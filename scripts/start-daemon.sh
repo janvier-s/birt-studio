@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BIRT_ENGINE="${BIRT_ENGINE:-/Users/Janvier/Work/50-59-tools/54-eclipse/.tools/birt-runtime-4.26.0/ReportEngine}"
+ECLIPSE_PLUGINS="/Applications/Eclipse Java.app/Contents/Eclipse/plugins"
+ECLIPSE_JAVA=$(find "$ECLIPSE_PLUGINS" -maxdepth 4 -path "*justj*/jre/bin/java" -type f 2>/dev/null | head -n 1 || true)
+PORT="${BIRT_DAEMON_PORT:-4170}"
+
+if [[ ! -d "$ROOT/daemon/build/birtstudio" ]]; then
+  "$ROOT/scripts/build-daemon.sh"
+fi
+
+TMPDIR_BIRT="${BIRT_TMPDIR:-/tmp/birt-studio}"
+mkdir -p "$TMPDIR_BIRT/workspace_dtp"
+
+BIRT_HOME_ARG=()
+if [[ -d "$BIRT_ENGINE/platform" ]]; then
+  BIRT_HOME_ARG=(-DBIRT_HOME="$BIRT_ENGINE/platform")
+fi
+
+exec "$ECLIPSE_JAVA" \
+  -Djava.awt.headless=true \
+  -Djava.io.tmpdir="$TMPDIR_BIRT" \
+  -Dorg.eclipse.datatools_workspacepath="$TMPDIR_BIRT/workspace_dtp" \
+  -Dbirt.daemon.port="$PORT" \
+  ${BIRT_HOME_ARG[@]+"${BIRT_HOME_ARG[@]}"} \
+  -cp "$ROOT/daemon/build:$BIRT_ENGINE/lib/*" \
+  birtstudio.BirtDaemon

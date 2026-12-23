@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BIRT_ENGINE="${BIRT_ENGINE:-/Users/Janvier/Work/50-59-tools/54-eclipse/.tools/birt-runtime-4.26.0/ReportEngine}"
+ECLIPSE_PLUGINS="/Applications/Eclipse Java.app/Contents/Eclipse/plugins"
+
+ECLIPSE_JAVA=$(find "$ECLIPSE_PLUGINS" -maxdepth 4 -path "*justj*/jre/bin/java" -type f 2>/dev/null | head -n 1 || true)
+ECJ_JAR=$(find "$ECLIPSE_PLUGINS" -maxdepth 2 -name "org.eclipse.jdt.core.compiler.batch_*.jar" -type f 2>/dev/null | head -n 1 || true)
+
+if [[ -z "$ECLIPSE_JAVA" || -z "$ECJ_JAR" ]]; then
+  echo "Could not locate Eclipse JDK 25 or ECJ batch compiler in $ECLIPSE_PLUGINS" >&2
+  exit 1
+fi
+
+OUT_DIR="$ROOT/daemon/build"
+rm -rf "$OUT_DIR"
+mkdir -p "$OUT_DIR"
+
+CP=$(printf '%s:' "$BIRT_ENGINE"/lib/*.jar)
+CP="${CP%:}"
+
+echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
+"$ECLIPSE_JAVA" -jar "$ECJ_JAR" \
+  -21 -nowarn \
+  -cp "$CP" \
+  -d "$OUT_DIR" \
+  "$ROOT/daemon/src/birtstudio/Json.java" \
+  "$ROOT/daemon/src/birtstudio/BirtDaemon.java"
+
+echo "Compiled cleanly to $OUT_DIR"
