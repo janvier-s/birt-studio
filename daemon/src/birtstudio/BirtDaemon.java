@@ -152,6 +152,23 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/rename")) {
+                String mid = path.substring("/api/element/".length(), path.length() - "/rename".length());
+                long id = parseId(mid);
+                Map<String, Object> body = readJsonBody(ex);
+                String newName = body.get("name") != null ? String.valueOf(body.get("name")).trim() : "";
+                synchronized (LOCK) {
+                    requireOpen();
+                    DesignElementHandle h = findElement(id);
+                    renameElement(h, newName);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("element", buildElementInspector(id));
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
             if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/structure")) {
                 String mid = path.substring("/api/element/".length(), path.length() - "/structure".length());
                 long id = parseId(mid);
@@ -363,6 +380,9 @@ public final class BirtDaemon {
         node.put("type", defn.getName());
         node.put("displayType", defn.getDisplayName());
         node.put("name", h.getName());
+        String displayLabel = readElementLabel(h);
+        if (displayLabel != null) node.put("displayLabel", displayLabel);
+        node.put("supportsRomName", defn.getNameOption() != MetaDataConstants.NO_NAME);
 
         // Common display fields for visual canvas & outline
         if (h instanceof LabelHandle lh) {
@@ -618,6 +638,76 @@ public final class BirtDaemon {
             || n.equals("type") || n.equals("orientation")) return "General";
         if (g != null && !g.isEmpty()) return g;
         return "Advanced";
+    }
+
+    private static String readElementLabel(DesignElementHandle h) {
+        if (h.getName() != null && !h.getName().isEmpty()) return h.getName();
+        if (h.getPropertyDefn("groupName") != null) {
+            String gn = safeStr(h.getStringProperty("groupName"));
+            if (gn != null && !gn.isEmpty()) return gn;
+        }
+        if (h.getPropertyDefn("bookmarkDisplayName") != null) {
+            String bd = safeStr(h.getStringProperty("bookmarkDisplayName"));
+            if (bd != null && !bd.isEmpty()) return bd;
+        }
+        if (currentDesign != null) {
+            String key = "birtStudio_label_" + h.getID();
+            PropertyHandle cv = currentDesign.getPropertyHandle(ModuleHandle.CONFIG_VARS_PROP);
+            if (cv != null) {
+                Iterator<?> it = cv.iterator();
+                while (it != null && it.hasNext()) {
+                    if (it.next() instanceof ConfigVariableHandle cvh && key.equals(cvh.getName())) {
+                        return cvh.getValue();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void renameElement(DesignElementHandle h, String newName) throws Exception {
+        IElementDefn defn = h.getDefn();
+        boolean clear = newName == null || newName.isEmpty();
+        if (defn.getNameOption() != MetaDataConstants.NO_NAME) {
+            try {
+                h.setName(clear ? null : newName);
+                return;
+            } catch (org.eclipse.birt.report.model.api.command.NameException ignored) {
+                // Element has nameSpace="none" (e.g. Row, Cell, Column); fall through to metadata label storage
+            }
+        }
+        if (h.getPropertyDefn("groupName") != null) {
+            if (clear) h.clearProperty("groupName");
+            else h.setProperty("groupName", newName);
+        } else if (h.getPropertyDefn("bookmarkDisplayName") != null) {
+            if (clear) h.clearProperty("bookmarkDisplayName");
+            else h.setProperty("bookmarkDisplayName", newName);
+        } else {
+            // Fallback for Column or elements with no ROM label property: store in standard BIRT <config-vars>
+            String key = "birtStudio_label_" + h.getID();
+            PropertyHandle cv = currentDesign.getPropertyHandle(ModuleHandle.CONFIG_VARS_PROP);
+            int existingIdx = -1;
+            int idx = 0;
+            Iterator<?> it = cv.iterator();
+            while (it != null && it.hasNext()) {
+                if (it.next() instanceof ConfigVariableHandle cvh && key.equals(cvh.getName())) {
+                    existingIdx = idx;
+                    break;
+                }
+                idx++;
+            }
+            if (clear) {
+                if (existingIdx >= 0) cv.removeItem(existingIdx);
+            } else if (existingIdx >= 0) {
+                ConfigVariableHandle cvh = (ConfigVariableHandle) cv.getAt(existingIdx);
+                cvh.setValue(newName);
+            } else {
+                ConfigVariable var = StructureFactory.createConfigVar();
+                var.setName(key);
+                var.setValue(newName);
+                cv.addItem(var);
+            }
+        }
     }
 
     private static void setSmartProperty(DesignElementHandle h, String propName, Object value) throws Exception {

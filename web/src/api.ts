@@ -25,6 +25,11 @@ export const api = {
       `/api/element/${id}/property`,
       { method: 'POST', body: JSON.stringify({ name, value, clear }) },
     ),
+  renameElement: (id: number, name: string) =>
+    jsonReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(
+      `/api/element/${id}/rename`,
+      { method: 'POST', body: JSON.stringify({ name }) },
+    ),
   mutateStructure: (
     id: number,
     name: string,

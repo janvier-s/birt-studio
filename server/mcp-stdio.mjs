@@ -51,7 +51,7 @@ function summarizeTree(nodes, depth = 0) {
     const item = {
       id: n.id,
       type: n.type,
-      ...(n.name ? { name: n.name } : {}),
+      ...(n.displayLabel ? { label: n.displayLabel } : n.name ? { name: n.name } : {}),
       ...(n.text ? { text: String(n.text).slice(0, 80) } : {}),
       ...(n.resultSetColumn ? { col: n.resultSetColumn } : {}),
       ...(n.colSpan > 1 ? { colSpan: n.colSpan } : {}),
@@ -86,6 +86,19 @@ const TOOLS = [
         group: { type: 'string', description: 'Optional group filter (e.g. General, Font & Text, Border, Spacing, Background, Page Break, Visibility, Data & Binding)' },
         onlySet: { type: 'boolean', description: 'If true, return only properties with a set/local value' },
       },
+    },
+  },
+  {
+    name: 'birt_rename_element',
+    description:
+      'Rename any element in the report outline (including Row, Cell, Column, Grid, Table, Label, Text, Data, Image). Uses ROM name when supported, or comments for unnamed structural elements.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Element numeric ID (defaults to currently selected element)' },
+        name: { type: 'string', description: 'New display name (empty string clears it)' },
+      },
+      required: ['name'],
     },
   },
   {
@@ -228,6 +241,16 @@ async function runTool(name, args = {}) {
         })),
         scripts: (el.scripts || []).map((s) => ({ name: s.name, value: s.value })),
       };
+    }
+    case 'birt_rename_element': {
+      const id = args.id ?? (await getSelectedId());
+      if (id == null) throw new Error('No element id provided and nothing is currently selected.');
+      await api(DAEMON, `/api/element/${id}/rename`, {
+        method: 'POST',
+        body: { name: args.name ?? '' },
+      });
+      await notifyUi(`rename:${id}`);
+      return { ok: true, id, name: args.name ?? '' };
     }
     case 'birt_set_property': {
       const id = args.id ?? (await getSelectedId());

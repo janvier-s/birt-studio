@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
@@ -17,24 +17,82 @@ const DAEMON_URL = process.env.BIRT_DAEMON_URL || 'http://127.0.0.1:4170';
 let selectedElementId = null;
 const sseClients = new Set();
 
-function findBin(name) {
-  const candidates = [
-    path.join(os.homedir(), '.local', 'bin', name),
-    `/opt/homebrew/bin/${name}`,
-    `/usr/local/bin/${name}`,
-  ];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
+function findBin(...names) {
+  for (const name of names) {
+    const candidates = [
+      path.join(os.homedir(), '.local', 'bin', name),
+      `/opt/homebrew/bin/${name}`,
+      `/usr/local/bin/${name}`,
+      path.join(os.homedir(), '.bun', 'bin', name),
+    ];
+    for (const c of candidates) {
+      if (existsSync(c)) return c;
+    }
+    try {
+      const found = execFileSync('which', [name], { encoding: 'utf8' }).trim();
+      if (found) return found;
+    } catch {
+      // continue
+    }
   }
-  try {
-    return execFileSync('which', [name], { encoding: 'utf8' }).trim();
-  } catch {
-    return null;
-  }
+  return null;
 }
 
-const CLAUDE_BIN = findBin('claude');
-const CODEX_BIN = findBin('codex');
+const PROVIDERS = [
+  { id: 'claude', label: 'Claude Code', bin: findBin('claude') },
+  { id: 'codex', label: 'OpenAI Codex', bin: findBin('codex') },
+  { id: 'antigravity', label: 'Antigravity (agy)', bin: findBin('agy', 'antigravity') },
+  { id: 'mistral', label: 'Mistral Vibe', bin: findBin('vibe', 'mistral') },
+  { id: 'copilot', label: 'GitHub Copilot', bin: findBin('copilot') },
+  { id: 'opencode', label: 'OpenCode', bin: findBin('opencode') },
+  { id: 'kilocode', label: 'Kilo Code', bin: findBin('kilocode', 'kilo') },
+  { id: 'freebuff', label: 'Freebuff', bin: findBin('freebuff') },
+];
+
+function getProvider(id) {
+  return PROVIDERS.find((p) => p.id === id) || null;
+}
+
+function prepareAgentWorkspace() {
+  const agentDir = path.join(os.tmpdir(), 'birt-studio-agent');
+  mkdirSync(agentDir, { recursive: true });
+
+  const mcpStdioEntry = {
+    command: process.execPath,
+    args: [MCP_SCRIPT],
+    env: {
+      BIRT_DAEMON_URL: DAEMON_URL,
+      BIRT_BRIDGE_URL: `http://127.0.0.1:${PORT}`,
+    },
+  };
+
+  // Standard MCP JSON (Claude, Copilot, Freebuff)
+  const mcpJsonPath = path.join(agentDir, 'mcp.json');
+  writeFileSync(mcpJsonPath, JSON.stringify({ mcpServers: { 'birt-studio': mcpStdioEntry } }, null, 2));
+
+  // OpenCode & Kilo Code project config
+  const opencodeJsonPath = path.join(agentDir, 'opencode.json');
+  writeFileSync(
+    opencodeJsonPath,
+    JSON.stringify(
+      {
+        $schema: 'https://opencode.ai/config.json',
+        mcp: {
+          'birt-studio': {
+            type: 'local',
+            command: [process.execPath, MCP_SCRIPT],
+            environment: mcpStdioEntry.env,
+            enabled: true,
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  );
+
+  return { agentDir, mcpJsonPath, mcpStdioEntry };
+}
 
 function broadcast(event, payload) {
   const data = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -66,13 +124,17 @@ function sendJson(res, status, obj) {
 async function handleChat(req, res) {
   const raw = (await readBody(req)).toString('utf8');
   const body = raw ? JSON.parse(raw) : {};
-  const { provider = CLAUDE_BIN ? 'claude' : 'codex', message = '', history = [] } = body;
+  const { provider: providerId = 'claude', message = '', history = [], lang = 'en' } = body;
 
   if (!message.trim()) {
     return sendJson(res, 400, { ok: false, error: 'Message is required' });
   }
 
-  // Fetch lightweight context from daemon so agent immediately knows open file & selection
+  const prov = getProvider(providerId);
+  if (!prov || !prov.bin) {
+    return sendJson(res, 400, { ok: false, error: `CLI provider not installed: ${providerId}` });
+  }
+
   let contextHeader = '';
   try {
     const repRes = await fetch(`${DAEMON_URL}/api/report`);
@@ -92,7 +154,7 @@ async function handleChat(req, res) {
       }
     }
   } catch {
-    // Daemon might not have a file open yet
+    // Daemon may not have a report open
   }
 
   const historyText = history
@@ -100,10 +162,12 @@ async function handleChat(req, res) {
     .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
     .join('\n');
 
+  const langHint = lang === 'fr' ? 'Reply in French.' : 'Reply in English.';
   const fullPrompt = [
-    'You are the built-in BIRT Studio AI assistant. You have MCP tools from `birt-studio` connected directly to the live Eclipse BIRT IDesignEngine and warm IReportEngine.',
-    'Always prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_set_property`, `birt_mutate_structure`, `birt_add_element`, `birt_delete_element`, `birt_render_preview`, `birt_undo`, `birt_save`) rather than editing XML directly on disk so the visual builder, undo stack, and preview update immediately.',
-    'Keep replies concise and report exact element IDs and properties changed.',
+    `You are the built-in BIRT Studio AI assistant. ${langHint}`,
+    'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_set_property`, `birt_mutate_structure`, `birt_add_element`, `birt_delete_element`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately.',
+    `If MCP tools are unavailable in this CLI session, you may call the live BIRT Studio REST API directly with curl at http://127.0.0.1:${PORT}/api (e.g. GET /api/report, GET /api/element/{id}, POST /api/element/{id}/property, POST /api/element/{id}/rename, POST /api/notify).`,
+    'Keep replies concise and list exact element IDs and properties changed.',
     contextHeader,
     historyText ? `Recent conversation:\n${historyText}\n` : '',
     `User request: ${message}`,
@@ -122,80 +186,137 @@ async function handleChat(req, res) {
     res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
-  let child;
+  const { agentDir, mcpJsonPath, mcpStdioEntry } = prepareAgentWorkspace();
   const env = {
     ...process.env,
     BIRT_DAEMON_URL: DAEMON_URL,
     BIRT_BRIDGE_URL: `http://127.0.0.1:${PORT}`,
+    NO_COLOR: '1',
   };
 
-  if (provider === 'claude') {
-    if (!CLAUDE_BIN) {
-      emit('error', { message: 'Claude CLI not found in PATH.' });
+  emit('status', { text: `Running ${prov.label}...` });
+
+  let child;
+  let pipePromptToStdin = false;
+
+  switch (prov.id) {
+    case 'claude':
+      child = spawn(
+        prov.bin,
+        [
+          '-p',
+          fullPrompt,
+          '--mcp-config',
+          mcpJsonPath,
+          '--strict-mcp-config',
+          '--allowedTools',
+          'mcp__birt-studio__*',
+          '--output-format',
+          'text',
+        ],
+        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      break;
+
+    case 'codex':
+      child = spawn(
+        prov.bin,
+        [
+          'exec',
+          '--skip-git-repo-check',
+          '-c',
+          `mcp_servers.birt_studio.command="${process.execPath}"`,
+          '-c',
+          `mcp_servers.birt_studio.args=["${MCP_SCRIPT}"]`,
+          fullPrompt,
+        ],
+        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      break;
+
+    case 'antigravity':
+      child = spawn(
+        prov.bin,
+        [
+          '-p',
+          fullPrompt,
+          '--output-format',
+          'text',
+          '--mode',
+          'accept-edits',
+          '--dangerously-skip-permissions',
+        ],
+        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      break;
+
+    case 'mistral':
+      child = spawn(
+        prov.bin,
+        ['-p', fullPrompt, '--output', 'text', '--auto-approve', '--workdir', agentDir],
+        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      break;
+
+    case 'copilot':
+      child = spawn(
+        prov.bin,
+        [
+          '-p',
+          fullPrompt,
+          '--additional-mcp-config',
+          JSON.stringify({ mcpServers: { 'birt-studio': mcpStdioEntry } }),
+          '--allow-all-tools',
+        ],
+        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      break;
+
+    case 'opencode':
+      child = spawn(
+        prov.bin,
+        ['run', '--auto', fullPrompt],
+        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      break;
+
+    case 'kilocode':
+      child = spawn(
+        prov.bin,
+        ['run', fullPrompt],
+        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      break;
+
+    case 'freebuff':
+      pipePromptToStdin = true;
+      child = spawn(
+        prov.bin,
+        ['--cwd', agentDir, '--trust-agents'],
+        { cwd: agentDir, env, stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+      break;
+
+    default:
+      emit('error', { message: `Unsupported provider: ${prov.id}` });
       return res.end();
-    }
-    const mcpConfigPath = path.join(os.tmpdir(), 'birt-studio-mcp.json');
-    writeFileSync(
-      mcpConfigPath,
-      JSON.stringify({
-        mcpServers: {
-          'birt-studio': {
-            command: process.execPath,
-            args: [MCP_SCRIPT],
-            env: {
-              BIRT_DAEMON_URL: DAEMON_URL,
-              BIRT_BRIDGE_URL: `http://127.0.0.1:${PORT}`,
-            },
-          },
-        },
-      }),
-    );
-    emit('status', { text: 'Running Claude CLI with birt-studio MCP tools...' });
-    child = spawn(
-      CLAUDE_BIN,
-      [
-        '-p',
-        fullPrompt,
-        '--mcp-config',
-        mcpConfigPath,
-        '--strict-mcp-config',
-        '--allowedTools',
-        'mcp__birt-studio__*',
-        '--output-format',
-        'text',
-      ],
-      { env, stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-  } else if (provider === 'codex') {
-    if (!CODEX_BIN) {
-      emit('error', { message: 'Codex CLI not found in PATH.' });
-      return res.end();
-    }
-    emit('status', { text: 'Running Codex CLI with birt-studio MCP tools...' });
-    child = spawn(
-      CODEX_BIN,
-      [
-        'exec',
-        '--skip-git-repo-check',
-        '-c',
-        `mcp_servers.birt_studio.command="${process.execPath}"`,
-        '-c',
-        `mcp_servers.birt_studio.args=["${MCP_SCRIPT}"]`,
-        fullPrompt,
-      ],
-      { env, stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-  } else {
-    emit('error', { message: `Unsupported provider: ${provider}` });
-    return res.end();
   }
+
+  if (pipePromptToStdin && child.stdin) {
+    child.stdin.write(fullPrompt + '\n');
+    child.stdin.end();
+  }
+
+  // Strip ANSI escape codes from CLI output for clean chat rendering
+  const stripAnsi = (s) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
 
   let stderrBuf = '';
   child.stdout.on('data', (chunk) => {
-    emit('chunk', { text: chunk.toString('utf8') });
+    const clean = stripAnsi(chunk.toString('utf8'));
+    if (clean) emit('chunk', { text: clean });
   });
   child.stderr.on('data', (chunk) => {
-    stderrBuf += chunk.toString('utf8');
+    stderrBuf += stripAnsi(chunk.toString('utf8'));
   });
   child.on('error', (err) => {
     emit('error', { message: err.message });
@@ -203,8 +324,10 @@ async function handleChat(req, res) {
   });
   child.on('close', (code) => {
     if (code !== 0 && stderrBuf.trim()) {
-      emit('error', { message: stderrBuf.trim().slice(-800) });
+      emit('error', { message: stderrBuf.trim().slice(-900) });
     }
+    // Always trigger UI refresh in case CLI edited via REST curl
+    broadcast('report-updated', { reason: `chat:${prov.id}` });
     emit('done', { code });
     res.end();
   });
@@ -222,6 +345,7 @@ const MIME = {
   '.png': 'image/png',
   '.json': 'application/json',
   '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -237,7 +361,6 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
-  // SSE live updates for MCP -> UI synchronization
   if (req.method === 'GET' && pathname === '/api/events') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -272,10 +395,12 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && pathname === '/api/chat/providers') {
     return sendJson(res, 200, {
-      providers: [
-        { id: 'claude', label: 'Claude Code CLI (subscription)', available: Boolean(CLAUDE_BIN), bin: CLAUDE_BIN },
-        { id: 'codex', label: 'Codex CLI (subscription)', available: Boolean(CODEX_BIN), bin: CODEX_BIN },
-      ],
+      providers: PROVIDERS.map((p) => ({
+        id: p.id,
+        label: p.label,
+        available: Boolean(p.bin),
+        bin: p.bin,
+      })),
       mcpCommand: `${process.execPath} ${MCP_SCRIPT}`,
     });
   }
@@ -324,7 +449,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
+  const found = PROVIDERS.filter((p) => p.bin).map((p) => p.id).join(', ');
   console.log(`[birt-bridge] Listening on http://127.0.0.1:${PORT} -> daemon ${DAEMON_URL}`);
-  console.log(`[birt-bridge] CLIs: claude=${CLAUDE_BIN || 'none'}, codex=${CODEX_BIN || 'none'}`);
+  console.log(`[birt-bridge] Available CLIs (${PROVIDERS.filter((p) => p.bin).length}/${PROVIDERS.length}): ${found || 'none'}`);
   console.log(`[birt-bridge] MCP stdio server: node ${MCP_SCRIPT}`);
 });

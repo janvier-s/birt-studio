@@ -2,18 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import Editor from '@monaco-editor/react';
 import { Check, Code2, Database, FileCode, AlertCircle } from 'lucide-react';
 import type { ElementInspector } from '../types';
+import type { Messages } from '../i18n';
 
 interface Props {
   xml: string;
   selectedId: number | null;
   inspector: ElementInspector | null;
+  theme: 'light' | 'dark';
+  t: Messages;
   onApplyXml: (xml: string) => Promise<void>;
   onUpdateProperty: (id: number, name: string, value: unknown) => Promise<void>;
 }
 
 type CodeTab = 'xml' | 'script' | 'sql';
 
-export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProperty }: Props) {
+export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, onUpdateProperty }: Props) {
   const [tab, setTab] = useState<CodeTab>('xml');
   const [draftXml, setDraftXml] = useState(xml);
   const [dirty, setDirty] = useState(false);
@@ -26,6 +29,7 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
 
   const sqlProp = inspector?.properties.find((p) => p.name === 'queryText');
   const scripts = inspector?.scripts || [];
+  const monacoTheme = theme === 'dark' ? 'vs-dark' : 'vs';
 
   useEffect(() => {
     setDraftXml(xml);
@@ -33,7 +37,6 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
     setError(null);
   }, [xml]);
 
-  // Auto-scroll XML editor to selected element id="XX"
   useEffect(() => {
     if (tab !== 'xml' || !selectedId || !editorRef.current) return;
     const model = editorRef.current.getModel?.();
@@ -105,13 +108,15 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
   }
 
   return (
-    <div className="flex flex-col h-full bg-slate-950 border-r border-slate-800">
-      <div className="flex items-center justify-between px-2.5 h-9 border-b border-slate-800 bg-slate-900/70 shrink-0 gap-2">
+    <div className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800">
+      <div className="flex items-center justify-between px-2.5 h-9 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 shrink-0 gap-2">
         <div className="flex items-center gap-1">
           <button
             onClick={() => setTab('xml')}
             className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-              tab === 'xml' ? 'bg-blue-600/25 text-blue-300 font-medium' : 'text-slate-400 hover:text-slate-200'
+              tab === 'xml'
+                ? 'bg-blue-600/15 dark:bg-blue-600/25 text-blue-700 dark:text-blue-300 font-medium'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             <Code2 className="w-3.5 h-3.5" />
@@ -121,18 +126,22 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
             <button
               onClick={() => setTab('script')}
               className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-                tab === 'script' ? 'bg-amber-600/25 text-amber-300 font-medium' : 'text-slate-400 hover:text-slate-200'
+                tab === 'script'
+                  ? 'bg-amber-600/15 dark:bg-amber-600/25 text-amber-700 dark:text-amber-300 font-medium'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <FileCode className="w-3.5 h-3.5" />
-              Scripts ({scripts.filter((s) => s.isLocal).length}/{scripts.length})
+              {t.scripts} ({scripts.filter((s) => s.isLocal).length}/{scripts.length})
             </button>
           )}
           {sqlProp && (
             <button
               onClick={() => setTab('sql')}
               className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-                tab === 'sql' ? 'bg-emerald-600/25 text-emerald-300 font-medium' : 'text-slate-400 hover:text-slate-200'
+                tab === 'sql'
+                  ? 'bg-emerald-600/15 dark:bg-emerald-600/25 text-emerald-700 dark:text-emerald-300 font-medium'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <Database className="w-3.5 h-3.5" />
@@ -149,11 +158,11 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
               className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded transition ${
                 dirty
                   ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                  : 'bg-slate-800 text-slate-500 cursor-default'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default'
               }`}
             >
               <Check className="w-3 h-3" />
-              {applying ? 'Applying...' : 'Apply XML'}
+              {applying ? t.applying : t.applyXml}
             </button>
           )}
           {tab === 'script' && (
@@ -163,7 +172,7 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
               className="flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-amber-600 hover:bg-amber-500 text-white"
             >
               <Check className="w-3 h-3" />
-              Save Script
+              {t.saveScript}
             </button>
           )}
           {tab === 'sql' && (
@@ -173,15 +182,15 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
               className="flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-emerald-600 hover:bg-emerald-500 text-white"
             >
               <Check className="w-3 h-3" />
-              Save SQL
+              {t.saveSql}
             </button>
           )}
         </div>
       </div>
 
       {tab === 'script' && scripts.length > 0 && (
-        <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900/40 border-b border-slate-800 overflow-x-auto shrink-0">
-          <span className="text-[11px] text-slate-400 shrink-0">
+        <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800 overflow-x-auto shrink-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
             #{inspector?.id} {inspector?.type}:
           </span>
           {scripts.map((s) => (
@@ -193,19 +202,19 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
               }}
               className={`px-2 py-0.5 text-[11px] rounded border shrink-0 ${
                 activeScript === s.name
-                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
-                  : 'border-slate-800 text-slate-400 hover:text-slate-200'
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                  : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               {s.name}
-              {s.isLocal && <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-amber-400" />}
+              {s.isLocal && <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-amber-500" />}
             </button>
           ))}
         </div>
       )}
 
       {error && (
-        <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-950/80 text-red-200 border-b border-red-800 shrink-0">
+        <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-50 dark:bg-red-950/80 text-red-700 dark:text-red-200 border-b border-red-200 dark:border-red-800 shrink-0">
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">{error}</span>
         </div>
@@ -216,7 +225,7 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
           <Editor
             height="100%"
             language="xml"
-            theme="vs-dark"
+            theme={monacoTheme}
             value={draftXml}
             onMount={(ed) => {
               editorRef.current = ed;
@@ -240,7 +249,7 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
           <Editor
             height="100%"
             language="javascript"
-            theme="vs-dark"
+            theme={monacoTheme}
             value={scriptDraft}
             onChange={(val) => setScriptDraft(val ?? '')}
             options={{
@@ -255,7 +264,7 @@ export function CodePanel({ xml, selectedId, inspector, onApplyXml, onUpdateProp
           <Editor
             height="100%"
             language="sql"
-            theme="vs-dark"
+            theme={monacoTheme}
             value={sqlDraft}
             onChange={(val) => setSqlDraft(val ?? '')}
             options={{

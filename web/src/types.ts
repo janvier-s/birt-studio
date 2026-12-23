@@ -10,6 +10,9 @@ export interface ElementNode {
   type: string;
   displayType?: string;
   name?: string | null;
+  comments?: string | null;
+  displayLabel?: string | null;
+  supportsRomName?: boolean;
   text?: string | null;
   contentType?: string | null;
   resultSetColumn?: string | null;
@@ -98,6 +101,9 @@ export interface ElementInspector {
   type: string;
   displayType?: string;
   name?: string | null;
+  comments?: string | null;
+  displayLabel?: string | null;
+  supportsRomName?: boolean;
   properties: RomProperty[];
   scripts: RomProperty[];
   slots: { slotId: number; name: string; displayName: string }[];

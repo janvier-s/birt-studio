@@ -3,14 +3,18 @@ import {
   Code2,
   Eye,
   FolderOpen,
+  Languages,
   LayoutPanelLeft,
+  Moon,
   Redo2,
   Save,
   Sparkles,
+  Sun,
   Undo2,
   X,
 } from 'lucide-react';
 import { api } from './api';
+import { getMessages, type Lang } from './i18n';
 import type { DesignFileEntry, ElementInspector, ReportSnapshot } from './types';
 import { CodePanel } from './components/CodePanel';
 import { VisualBuilder } from './components/VisualBuilder';
@@ -23,16 +27,31 @@ const DEFAULT_REPORT =
 
 type PanelKey = 'code' | 'visual' | 'preview' | 'ai';
 
+function getInitialLang(): Lang {
+  const saved = localStorage.getItem('birt-studio-lang');
+  if (saved === 'fr' || saved === 'en') return saved;
+  return navigator.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+}
+
+function getInitialTheme(): 'light' | 'dark' {
+  const saved = localStorage.getItem('birt-studio-theme');
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
 export default function App() {
+  const [lang, setLang] = useState<Lang>(getInitialLang);
+  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+  const t = getMessages(lang);
+
   const [report, setReport] = useState<ReportSnapshot | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [inspector, setInspector] = useState<ElementInspector | null>(null);
   const [renderVersion, setRenderVersion] = useState(0);
-  const [statusMsg, setStatusMsg] = useState<string>('Connecting to BIRT daemon...');
+  const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Panel visibility & widths (percentages)
   const [visible, setVisible] = useState<Record<PanelKey, boolean>>({
     code: true,
     visual: true,
@@ -40,11 +59,21 @@ export default function App() {
     ai: true,
   });
 
-  // File picker modal
   const [pickerOpen, setPickerOpen] = useState(false);
   const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_DIR);
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
   const [customPath, setCustomPath] = useState('');
+
+  // Apply light/dark class on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    localStorage.setItem('birt-studio-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    localStorage.setItem('birt-studio-lang', lang);
+  }, [lang]);
 
   const loadInspector = useCallback(async (id: number | null) => {
     if (id == null) {
@@ -71,7 +100,7 @@ export default function App() {
   const openPath = useCallback(
     async (path: string) => {
       setErrorMsg(null);
-      setStatusMsg(`Opening ${path.split('/').pop()}...`);
+      setStatusMsg(`${t.opening} ${path.split('/').pop()}...`);
       try {
         const snap = await api.openReport(path);
         setReport(snap);
@@ -86,7 +115,7 @@ export default function App() {
         setErrorMsg(e.message || 'Failed to open report');
       }
     },
-    [loadInspector],
+    [loadInspector, t.opening],
   );
 
   const refreshFromDaemon = useCallback(async () => {
@@ -98,11 +127,10 @@ export default function App() {
         await loadInspector(selectedId);
       }
     } catch {
-      // Ignore if no report open yet
+      // ignore
     }
   }, [selectedId, loadInspector]);
 
-  // Initial load: check daemon health, load open report or default sample
   useEffect(() => {
     (async () => {
       try {
@@ -123,7 +151,6 @@ export default function App() {
     })();
   }, []);
 
-  // Live SSE sync for MCP edits (AI Chat -> all 4 panels refresh automatically)
   useEffect(() => {
     const es = new EventSource('/api/events');
     es.addEventListener('report-updated', () => {
@@ -132,7 +159,6 @@ export default function App() {
     return () => es.close();
   }, [refreshFromDaemon]);
 
-  // Keyboard shortcuts: Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, Cmd/Ctrl+S
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -163,6 +189,12 @@ export default function App() {
     }
   }
 
+  async function handleRenameElement(id: number, name: string) {
+    const res = await api.renameElement(id, name);
+    setReport(res.report);
+    if (selectedId === id) setInspector(res.element);
+  }
+
   async function handleSetProperty(id: number, name: string, value: unknown, clear = false) {
     const res = await api.setProperty(id, name, value, clear);
     setReport(res.report);
@@ -184,7 +216,8 @@ export default function App() {
 
   async function handleAddElement(type: string) {
     if (!report) return;
-    const isContainer = inspector && ['ReportDesign', 'Cell', 'Grid', 'Table', 'SimpleMasterPage'].includes(inspector.type);
+    const isContainer =
+      inspector && ['ReportDesign', 'Cell', 'Grid', 'Table', 'SimpleMasterPage'].includes(inspector.type);
     const parentId = isContainer ? inspector.id : report.id;
     try {
       const res = await api.addElement({ parentId, type });
@@ -236,7 +269,7 @@ export default function App() {
     setSaving(true);
     try {
       await api.save();
-      setStatusMsg(`Saved ${report.fileName}`);
+      setStatusMsg(`${t.saved} ${report.fileName}`);
     } catch (e: any) {
       setErrorMsg(e.message);
     } finally {
@@ -247,7 +280,7 @@ export default function App() {
   function togglePanel(key: PanelKey) {
     setVisible((prev) => {
       const next = { ...prev, [key]: !prev[key] };
-      if (!Object.values(next).some(Boolean)) return prev; // Keep at least 1 panel open
+      if (!Object.values(next).some(Boolean)) return prev;
       return next;
     });
   }
@@ -255,47 +288,47 @@ export default function App() {
   const activePanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-slate-950 text-slate-100 select-none">
+    <div className="flex flex-col h-screen w-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 select-none">
       {/* Top IDE Bar */}
-      <header className="flex items-center justify-between px-3 h-11 border-b border-slate-800 bg-slate-900 shrink-0 gap-3">
+      <header className="flex items-center justify-between px-3 h-11 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-bold text-sm tracking-tight bg-gradient-to-r from-blue-400 to-violet-400 bg-clip-text text-transparent shrink-0">
-            BIRT Studio
+          <span className="font-bold text-sm tracking-tight bg-gradient-to-r from-blue-600 to-violet-600 dark:from-blue-400 dark:to-violet-400 bg-clip-text text-transparent shrink-0">
+            {t.appTitle}
           </span>
-          <div className="h-4 w-px bg-slate-700" />
+          <div className="h-4 w-px bg-slate-300 dark:bg-slate-700" />
           <button
             onClick={openPicker}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200 max-w-[260px]"
-            title={report?.path || 'Open .rptdesign'}
+            className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 max-w-[240px]"
+            title={report?.path || t.openReport}
           >
-            <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="truncate">{report?.fileName || 'Open report...'}</span>
+            <FolderOpen className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            <span className="truncate">{report?.fileName || t.openReport}</span>
           </button>
 
           <button
             onClick={handleSave}
             disabled={!report || saving}
-            className="flex items-center gap-1 px-2 py-1 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white"
-            title="Save to disk (Cmd+S)"
+            className="flex items-center gap-1 px-2 py-1 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 text-white"
+            title={`${t.save} (Cmd+S)`}
           >
             <Save className="w-3.5 h-3.5" />
-            {saving ? 'Saving' : 'Save'}
+            {saving ? t.saving : t.save}
           </button>
 
           <div className="flex items-center gap-0.5 ml-1">
             <button
               onClick={handleUndo}
               disabled={!report?.canUndo}
-              className="p-1.5 rounded text-slate-300 hover:bg-slate-800 disabled:text-slate-600"
-              title={report?.undoLabel ? `Undo: ${report.undoLabel}` : 'Undo'}
+              className="p-1.5 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:text-slate-300 dark:disabled:text-slate-600"
+              title={report?.undoLabel ? `${t.undo}: ${report.undoLabel}` : t.undo}
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={handleRedo}
               disabled={!report?.canRedo}
-              className="p-1.5 rounded text-slate-300 hover:bg-slate-800 disabled:text-slate-600"
-              title={report?.redoLabel ? `Redo: ${report.redoLabel}` : 'Redo'}
+              className="p-1.5 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:text-slate-300 dark:disabled:text-slate-600"
+              title={report?.redoLabel ? `${t.redo}: ${report.redoLabel}` : t.redo}
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
@@ -303,20 +336,20 @@ export default function App() {
         </div>
 
         {/* 4-Panel Switcher */}
-        <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950/80 p-1 rounded-lg border border-slate-200 dark:border-slate-800">
           {[
-            { key: 'code' as PanelKey, label: 'Code', icon: Code2 },
-            { key: 'visual' as PanelKey, label: 'Visual + ROM', icon: LayoutPanelLeft },
-            { key: 'preview' as PanelKey, label: 'Preview', icon: Eye },
-            { key: 'ai' as PanelKey, label: 'AI Chat', icon: Sparkles },
+            { key: 'code' as PanelKey, label: t.panelCode, icon: Code2 },
+            { key: 'visual' as PanelKey, label: t.panelVisual, icon: LayoutPanelLeft },
+            { key: 'preview' as PanelKey, label: t.panelPreview, icon: Eye },
+            { key: 'ai' as PanelKey, label: t.panelAi, icon: Sparkles },
           ].map(({ key, label, icon: Icon }) => (
             <button
               key={key}
               onClick={() => togglePanel(key)}
               className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded transition ${
                 visible[key]
-                  ? 'bg-slate-800 text-white font-medium shadow-sm'
-                  : 'text-slate-500 hover:text-slate-300'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -325,15 +358,35 @@ export default function App() {
           ))}
         </div>
 
-        <div className="text-[11px] text-slate-400 truncate max-w-[200px] hidden xl:block">
-          {statusMsg}
+        {/* Right Controls: Language (FR/EN) + Light/Dark Toggle */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[160px] hidden 2xl:block">
+            {statusMsg}
+          </span>
+
+          <button
+            onClick={() => setLang((l) => (l === 'en' ? 'fr' : 'en'))}
+            className="flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+            title="Switch language (EN / FR)"
+          >
+            <Languages className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            {lang.toUpperCase()}
+          </button>
+
+          <button
+            onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
+            className="p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+            title={theme === 'dark' ? t.lightMode : t.darkMode}
+          >
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
+          </button>
         </div>
       </header>
 
       {errorMsg && (
-        <div className="flex items-center justify-between px-3 py-1.5 bg-red-950 text-red-200 text-xs border-b border-red-800 shrink-0">
+        <div className="flex items-center justify-between px-3 py-1.5 bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-200 text-xs border-b border-red-200 dark:border-red-800 shrink-0">
           <span>{errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="text-red-300 hover:text-white">
+          <button onClick={() => setErrorMsg(null)} className="text-red-500 hover:text-red-700 dark:hover:text-white">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -345,9 +398,9 @@ export default function App() {
         style={{
           gridTemplateColumns: activePanels
             .map((k) => {
-              if (k === 'visual') return 'minmax(380px, 1.45fr)';
-              if (k === 'preview') return 'minmax(300px, 1.15fr)';
-              if (k === 'code') return 'minmax(280px, 1fr)';
+              if (k === 'visual') return 'minmax(440px, 1.55fr)';
+              if (k === 'preview') return 'minmax(290px, 1.1fr)';
+              if (k === 'code') return 'minmax(270px, 0.95fr)';
               return 'minmax(260px, 0.85fr)';
             })
             .join(' '),
@@ -360,11 +413,13 @@ export default function App() {
                 xml={report.xml}
                 selectedId={selectedId}
                 inspector={inspector}
+                theme={theme}
+                t={t}
                 onApplyXml={handleApplyXml}
                 onUpdateProperty={(id, name, val) => handleSetProperty(id, name, val, false)}
               />
             ) : (
-              <EmptyState text="Open a .rptdesign file to edit XML" />
+              <EmptyState text={t.openXmlPrompt} />
             )}
           </div>
         )}
@@ -376,27 +431,29 @@ export default function App() {
                 report={report}
                 selectedId={selectedId}
                 inspector={inspector}
+                t={t}
                 onSelect={handleSelect}
+                onRenameElement={handleRenameElement}
                 onSetProperty={handleSetProperty}
                 onMutateStructure={handleMutateStructure}
                 onAddElement={handleAddElement}
                 onDeleteElement={handleDeleteElement}
               />
             ) : (
-              <EmptyState text="Loading Visual Builder..." />
+              <EmptyState text={t.loadingVisual} />
             )}
           </div>
         )}
 
         {visible.preview && (
           <div className="min-w-0 min-h-0 overflow-hidden">
-            <PreviewPanel renderVersion={renderVersion} parameters={report?.parameters || []} />
+            <PreviewPanel renderVersion={renderVersion} parameters={report?.parameters || []} t={t} />
           </div>
         )}
 
         {visible.ai && (
           <div className="min-w-0 min-h-0 overflow-hidden">
-            <AiChatPanel inspector={inspector} />
+            <AiChatPanel inspector={inspector} lang={lang} t={t} />
           </div>
         )}
       </main>
@@ -404,16 +461,16 @@ export default function App() {
       {/* File Picker Modal */}
       {pickerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
           onClick={() => setPickerOpen(false)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-xl overflow-hidden"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-              <span className="text-sm font-semibold">Open BIRT Report (.rptdesign / .rpttemplate)</span>
-              <button onClick={() => setPickerOpen(false)} className="text-slate-400 hover:text-white">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+              <span className="text-sm font-semibold">{t.modalOpenTitle}</span>
+              <button onClick={() => setPickerOpen(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -423,32 +480,32 @@ export default function App() {
                   type="text"
                   value={workspaceDir}
                   onChange={(e) => setWorkspaceDir(e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded text-slate-200"
+                  className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
                 />
                 <button
                   onClick={async () => {
                     const res = await api.listFiles(workspaceDir);
                     setFiles(res.files);
                   }}
-                  className="px-3 py-1.5 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                  className="px-3 py-1.5 text-xs rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
                 >
-                  Scan
+                  {t.scan}
                 </button>
               </div>
 
-              <div className="max-h-60 overflow-y-auto divide-y divide-slate-800 border border-slate-800 rounded">
+              <div className="max-h-60 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded">
                 {files.map((f) => (
                   <button
                     key={f.path}
                     onClick={() => openPath(f.path)}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-800/80 flex flex-col"
+                    className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex flex-col"
                   >
-                    <span className="text-xs font-medium text-slate-100">{f.name}</span>
+                    <span className="text-xs font-medium text-slate-900 dark:text-slate-100">{f.name}</span>
                     <span className="text-[10px] font-mono text-slate-500 truncate">{f.relPath}</span>
                   </button>
                 ))}
                 {files.length === 0 && (
-                  <div className="p-4 text-xs text-slate-500 text-center">No .rptdesign files found in folder.</div>
+                  <div className="p-4 text-xs text-slate-500 text-center">{t.noFilesFound}</div>
                 )}
               </div>
 
@@ -457,15 +514,15 @@ export default function App() {
                   type="text"
                   value={customPath}
                   onChange={(e) => setCustomPath(e.target.value)}
-                  placeholder="Or paste an exact path to any .rptdesign file..."
-                  className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded text-slate-200"
+                  placeholder={t.pastePathPlaceholder}
+                  className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
                 />
                 <button
                   disabled={!customPath.trim()}
                   onClick={() => openPath(customPath.trim())}
-                  className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 text-white"
+                  className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white"
                 >
-                  Open
+                  {t.open}
                 </button>
               </div>
             </div>
