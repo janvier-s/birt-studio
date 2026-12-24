@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CLASSIC_MODELS_REPORT, findNode, startTestStack } from './_harness.mjs';
-import { elementIdFromInstance, elementReference, stripInstanceIds } from '../../web/src/lib/element-ref.ts';
+import { chartsAsPictures, elementIdFromInstance, elementReference, stripInstanceIds } from '../../web/src/lib/element-ref.ts';
 import { birtToCss } from '../../web/src/lib/canvas.ts';
 
 const report = {
@@ -29,6 +29,8 @@ describe('Links to an element', () => {
     assert.equal(elementIdFromInstance('/24'), 24);
     assert.equal(elementIdFromInstance(''), null);
     assert.equal(stripInstanceIds('<p class="a" iid="/3(0:1)">x</p>'), '<p class="a">x</p>');
+    assert.equal(chartsAsPictures('<embed iid="/3" src="data:image/svg+xml;base64,A">'), '<img iid="/3" src="data:image/svg+xml;base64,A">');
+    assert.equal(chartsAsPictures('<embed src="film.swf">'), '<embed src="film.swf">');
   });
 });
 

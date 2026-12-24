@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Download, FileText, Globe, RefreshCw, Sliders } from 'lucide-react';
 import { api } from '../api';
 import { ContextMenu } from './ContextMenu';
-import { elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
+import { PdfViewer } from './PdfViewer';
+import { chartsAsPictures, elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
+import type { PdfArea } from '../lib/pdf-areas';
 import { missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
@@ -12,12 +14,13 @@ interface Props {
   reportPath?: string;
   reportName?: string;
   parameters: ElementNode[];
+  selectedId: number | null;
   onSelect: (id: number) => void;
   onCopyReference: (id: number) => void;
   t: Messages;
 }
 
-export function PreviewPanel({ renderVersion, reportPath, reportName, parameters, onSelect, onCopyReference, t }: Props) {
+export function PreviewPanel({ renderVersion, reportPath, reportName, parameters, selectedId, onSelect, onCopyReference, t }: Props) {
   const [format, setFormat] = useState<'PDF' | 'HTML'>('PDF');
   const [autoRender, setAutoRender] = useState(true);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
@@ -25,11 +28,16 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
   const [loading, setLoading] = useState(false);
   const [renderMs, setRenderMs] = useState<number | null>(null);
   const [errors, setErrors] = useState<string>('');
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<{ url: string; areas: PdfArea[] } | null>(null);
+  const pdfUrl = pdf?.url ?? null;
+  const htmlFrame = useRef<HTMLIFrameElement>(null);
   const [html, setHtml] = useState<string | null>(null);
   const prevUrlRef = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
   const renderSeq = useRef(0);
+  // The HTML page keeps its listeners while the app changes
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
   const shownReport = useRef(reportPath);
   // Read by the delayed render, which must not use the values of the previous report
   const paramsRef = useRef<Record<string, string>>({});
@@ -40,10 +48,10 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
     setParamValues(next);
   }
 
-  function showPdf(url: string | null) {
+  function showPdf(url: string | null, areas: PdfArea[] = []) {
     if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
     prevUrlRef.current = url;
-    setPdfUrl(url);
+    setPdf(url ? { url, areas } : null);
   }
 
   useEffect(() => {
@@ -83,10 +91,10 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
       setRenderMs(res.renderMs);
       setErrors(res.errors);
       if (targetFormat === 'PDF') {
-        showPdf(res.pdfUrl);
+        showPdf(res.pdfUrl, res.areas);
         setHtml(null);
       } else {
-        setHtml(res.html);
+        setHtml(res.html && chartsAsPictures(res.html));
         showPdf(null);
       }
     } catch (e: any) {
@@ -111,17 +119,57 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
     return () => clearTimeout(tmr);
   }, [renderVersion, format, autoRender]);
 
-  // Right-click in the HTML preview: find the report element behind the clicked spot
+  // Outline the selected element in the HTML preview
+  function markHtml() {
+    const doc = htmlFrame.current?.contentDocument;
+    if (!doc) return;
+    for (const el of doc.querySelectorAll<HTMLElement>('[data-birt-studio-selected]')) {
+      el.removeAttribute('data-birt-studio-selected');
+      el.style.outline = '';
+    }
+    if (selectedId == null) return;
+    const found = [...doc.querySelectorAll<HTMLElement>('[iid]')].filter(
+      (el) => elementIdFromInstance(el.getAttribute('iid')) === selectedId,
+    );
+    for (const el of found) {
+      el.setAttribute('data-birt-studio-selected', '');
+      el.style.outline = '2px solid #3b82f6';
+    }
+    return found;
+  }
+
+  useEffect(() => {
+    const found = markHtml();
+    const height = htmlFrame.current?.clientHeight || 0;
+    const visible = found?.some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 0 && r.top < height;
+    });
+    const doc = htmlFrame.current?.contentDocument;
+    if (found?.length && !visible) doc?.defaultView?.scrollBy({ top: found[0].getBoundingClientRect().top - height / 3 });
+  }, [selectedId]);
+
+  // Clicks in the HTML preview: find the report element behind the clicked spot
   function watchHtml(frame: HTMLIFrameElement) {
     const doc = frame.contentDocument;
     if (!doc) return;
-    doc.addEventListener('mousedown', () => setMenu(null));
-    doc.addEventListener('contextmenu', (e) => {
+    markHtml();
+    const idAt = (e: MouseEvent) => {
       let hit = (e.target as Element | null)?.closest('[iid]') || null;
       while (hit && elementIdFromInstance(hit.getAttribute('iid')) == null) {
         hit = hit.parentElement?.closest('[iid]') || null;
       }
-      const id = elementIdFromInstance(hit?.getAttribute('iid'));
+      return elementIdFromInstance(hit?.getAttribute('iid'));
+    };
+    doc.addEventListener('mousedown', () => setMenu(null));
+    doc.addEventListener('click', (e) => {
+      const id = idAt(e);
+      // Links keep working, and dragging selects text
+      if (id == null || (e.target as Element).closest('a[href]') || doc.getSelection()?.toString()) return;
+      selectRef.current(id);
+    });
+    doc.addEventListener('contextmenu', (e) => {
+      const id = idAt(e);
       if (id == null) return;
       e.preventDefault();
       const box = frame.getBoundingClientRect();
@@ -267,11 +315,12 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
             {t.rendering}
           </div>
         )}
-        {format === 'PDF' && pdfUrl && (
-          <iframe src={pdfUrl} title="BIRT PDF Preview" className="w-full h-full border-0 bg-white" />
+        {format === 'PDF' && pdf && (
+          <PdfViewer url={pdf.url} areas={pdf.areas} selectedId={selectedId} onSelect={onSelect} onMenu={setMenu} t={t} />
         )}
         {format === 'HTML' && html && (
           <iframe
+            ref={htmlFrame}
             srcDoc={html}
             title="BIRT HTML Preview"
             onLoad={(e) => watchHtml(e.currentTarget)}

@@ -448,6 +448,10 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("GET".equals(method) && path.startsWith("/api/render-map/")) {
+                sendJson(ex, 200, describeAreas(path.substring("/api/render-map/".length())));
+                return;
+            }
             if ("POST".equals(method) && "/api/render".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
                 String format = String.valueOf(body.getOrDefault("format", "PDF")).toUpperCase(Locale.ROOT);
@@ -1772,6 +1776,45 @@ public final class BirtDaemon {
         return "image/png";
     }
 
+    /** Images are written into the page itself: a browser refuses to load local files, and a downloaded report stays complete. */
+    private static final class InlineImages extends HTMLCompleteImageHandler {
+        @Override
+        protected String handleImage(IImage image, Object context, String prefix, boolean needMap) {
+            byte[] data = image.getImageData();
+            if (data == null || data.length == 0) return super.handleImage(image, context, prefix, needMap);
+            String mime = image.getMimeType();
+            if (mime == null || mime.isBlank()) mime = guessImageMime(String.valueOf(image.getExtension()));
+            return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(data);
+        }
+    }
+
+    /** Element positions of the last PDF previews, fetched separately by the preview panel. */
+    private static final Map<String, List<long[]>> RENDER_MAPS = Collections.synchronizedMap(new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, List<long[]>> eldest) {
+            return size() > 6;
+        }
+    });
+
+    private static String rememberAreas(List<long[]> areas) {
+        String key = UUID.randomUUID().toString();
+        RENDER_MAPS.put(key, areas);
+        return key;
+    }
+
+    /** One {page, id, x, y, width, height} per drawn box, in points from the top left of the page. */
+    private static Map<String, Object> describeAreas(String key) {
+        List<long[]> areas = RENDER_MAPS.get(key);
+        if (areas == null) throw new IllegalArgumentException("Unknown preview: " + key);
+        List<Object> rows = new ArrayList<>(areas.size());
+        for (long[] a : areas) {
+            rows.add(List.of(a[0], a[1], a[2] / 1000.0, a[3] / 1000.0, a[4] / 1000.0, a[5] / 1000.0));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("areas", rows);
+        return out;
+    }
+
     /** The preview form sends text, but BIRT refuses a string for a typed parameter such as an integer. */
     private static Object toParameterType(IReportRunnable runnable, String name, Object value) {
         if (!(value instanceof String text)) return value;
@@ -1808,13 +1851,14 @@ public final class BirtDaemon {
                 }
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream(65536);
+            List<long[]> areas = new ArrayList<>();
             if ("HTML".equals(format)) {
                 HTMLRenderOption opt = new HTMLRenderOption();
                 opt.setOutputFormat("html");
                 opt.setOutputStream(out);
                 opt.setEmbeddable(false);
                 opt.setEnableInlineStyle(true);
-                opt.setImageHandler(new HTMLCompleteImageHandler());
+                opt.setImageHandler(new InlineImages());
                 // Writes an `iid` on each item, so that the preview can tell which element was clicked
                 opt.setEnableMetadata(true);
                 opt.setMetadataFilter(element -> {
@@ -1827,6 +1871,8 @@ public final class BirtDaemon {
                 PDFRenderOption opt = new PDFRenderOption();
                 opt.setOutputFormat("pdf");
                 opt.setOutputStream(out);
+                opt.setEmitterID(MappedPdfEmitter.ID);
+                opt.setOption(MappedPdfEmitter.AREAS, areas);
                 task.setRenderOption(opt);
             }
 
@@ -1849,7 +1895,8 @@ public final class BirtDaemon {
             ex.getResponseHeaders().set("Content-Type", "HTML".equals(format) ? "text/html; charset=utf-8" : "application/pdf");
             ex.getResponseHeaders().set("X-Render-Ms", String.valueOf(elapsed));
             ex.getResponseHeaders().set("X-Render-Errors", errSummary);
-            ex.getResponseHeaders().set("Access-Control-Expose-Headers", "X-Render-Ms, X-Render-Errors");
+            if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
+            ex.getResponseHeaders().set("Access-Control-Expose-Headers", "X-Render-Ms, X-Render-Errors, X-Render-Map");
             ex.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = ex.getResponseBody()) {
                 os.write(bytes);

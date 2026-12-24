@@ -60,7 +60,7 @@ Organized into implementation waves mapped onto [ROADMAP.md](ROADMAP.md).
 
 ### Wave B: Visual Review, Bidirectional Sync & Inline AI (Phase 2)
 
-5. **Bidirectional Preview ↔ Source/Visual Sync** *(Oleafly `/docs/synctex/`)*
+5. **Bidirectional Preview ↔ Source/Visual Sync** *(Oleafly `/docs/synctex/`)*: **done** for PDF and HTML, except the `⌘⇧J` shortcut and selecting an element from a click in the XML.
    - **Element → Preview (`⌘⇧J`)**: scroll & flash-highlight the selected element in HTML preview (via BIRT element ID/bookmark hooks) or PDF text layer.
    - **Preview → Element**: click any rendered block in HTML preview (or text in PDF) to select it in Visual Builder, ROM Inspector, and Monaco XML; dragging selects text without jumping.
 
@@ -102,6 +102,7 @@ Organized into implementation waves mapped onto [ROADMAP.md](ROADMAP.md).
 13. **Code Intelligence & Tab-Stop Snippets** *(Oleafly `/docs/code-intelligence/`, `/docs/snippets/`)*
     - **Hover cards** in Monaco: `row["col"]` → SQL column type; `style` → resolved properties & usage count; image URI → thumbnail; unresolved reference → red badge.
     - **`F12` Go-to-Definition / `⇧F12` Find References** across `row[...]`, `params[...]`, styles, and library components.
+    - **`F2` Rename everywhere** (style, data set, column binding, parameter), with the number of changes shown before applying.
     - **Axelor/BIRT Snippets**: `ax-img`, `ax-vis-html`, `ax-val`, `birt-cur`, `birt-agg`.
 
 ---

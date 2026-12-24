@@ -55,7 +55,7 @@ Faites un clic droit sur n'importe quel élément, dans la **Structure du corps*
 - **Sur une table (`Table`) :** Ajouter une ligne d'en-tête, de détail ou de pied, ajouter une colonne.
 - **Redimensionnement à la souris :** survolez le bord droit d'une cellule pour ajuster la largeur de sa colonne (`ColumnHandle.width`), ou le bord inférieur d'une ligne pour ajuster sa hauteur (`RowHandle.height`).
 
-**Envoyer un élément à une IA :** clic droit, puis **Copier le lien pour l'IA**. Cela marche sur le canevas, dans la Structure et dans l'**Aperçu HTML** (pas dans le PDF, affiché par le navigateur). L'icône de lien de l'inspecteur fait la même chose. Collez ce lien dans n'importe quel chat IA, suivi de votre demande.
+**Envoyer un élément à une IA :** clic droit, puis **Copier le lien pour l'IA**. Cela marche sur le canevas, dans la Structure et dans l'**Aperçu** (PDF et HTML). L'icône de lien de l'inspecteur fait la même chose. Collez ce lien dans n'importe quel chat IA, suivi de votre demande.
 
 ### 5. Éditer l'en-tête et le pied de page maître sans se battre avec la limite BIRT
 Les zones pointillées en haut et en bas de la feuille représentent l'**En-tête de page** et le **Pied de page** de votre `SimpleMasterPage` :
@@ -66,11 +66,14 @@ Les zones pointillées en haut et en bas de la feuille représentent l'**En-têt
 L'inspecteur en bas du panneau central lit l'intégralité des propriétés depuis `rom.def` (BIRT 4.26) :
 - Tapez un mot-clé dans **Filtrer les champs** (par exemple `border`, `pageBreak`, `padding`, `suppress`, `format`) pour afficher immédiatement la propriété cherchée sans changer d'onglet.
 - Cochez **Modifiés uniquement** pour ne voir que les surcharges locales de l'élément (point bleu = valeur locale ; cliquez sur la flèche `↺` pour revenir à la valeur héritée ou par défaut).
+- L'étiquette **pas en PDF** signale un réglage que BIRT ignore dans le PDF (par exemple les petites majuscules, ou les marges d'une cellule).
 - Modifiez les **listes de structures** (`Visibilité`, `Mise en forme conditionnelle`, `Map`, `Liaisons de données`, `Filtres`, `Tris`, `Paramètres`) sur place grâce au crayon d'édition ou au bouton `+ Ajouter`.
 
 ### 7. Aperçu PDF et HTML quasi instantané avec gestion des paramètres
 Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérifier le rendu :
 - Basculez entre **PDF** (~336 ms) et **HTML** (~136 ms), générés directement depuis votre modèle en mémoire (inutile d'enregistrer avant de tester).
+- **Cliquez sur un élément de l'aperçu** pour le sélectionner sur le canevas, dans la Structure, dans l'inspecteur et dans le XML. À l'inverse, un élément sélectionné ailleurs est encadré en bleu dans l'aperçu. Glisser la souris sélectionne du texte, et les liens du rapport restent cliquables.
+- En bas à droite du PDF : page, zoom (cliquez sur le pourcentage pour ajuster à la largeur) et ouverture dans un nouvel onglet pour imprimer ou rechercher.
 - Si le rapport comporte des paramètres, cliquez sur **Paramètres** pour tester différentes valeurs en direct.
 - Vous travaillez sur un rapport relié à une requête SQL lente ? Décochez **Auto** pour mettre en pause le rendu automatique le temps d'enchaîner vos modifications, puis cliquez sur **Rendre**.
 - Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré.

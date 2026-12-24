@@ -816,6 +816,7 @@ export default function App() {
                   reportPath={report?.path}
                   reportName={report?.fileName}
                   parameters={report?.parameters || []}
+                  selectedId={selectedId}
                   onSelect={handleSelect}
                   onCopyReference={handleCopyReference}
                   t={t}

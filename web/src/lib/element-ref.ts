@@ -49,3 +49,8 @@ export function elementIdFromInstance(iid: string | null | undefined): number | 
 export function stripInstanceIds(html: string): string {
   return html.replace(/ (?:iid|element_type)="[^"]*"/g, '');
 }
+
+/** BIRT embeds each chart as a separate document, which keeps the clicks for itself and whose script fails: show a picture. */
+export function chartsAsPictures(html: string): string {
+  return html.replace(/<embed (?=[^>]*src="data:image\/)/g, '<img ');
+}

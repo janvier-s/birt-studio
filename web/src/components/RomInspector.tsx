@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link2, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
+import { ignoredInPdf } from '../lib/pdf-support';
 import type { ElementInspector, RomProperty } from '../types';
 import type { Messages } from '../i18n';
 
@@ -173,6 +174,7 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
           <PropertyRow
             key={prop.name}
             prop={prop}
+            elementType={inspector.type}
             busy={busyProp === prop.name}
             t={t}
             onCommit={(val, clear) => commit(prop.name, val, clear)}
@@ -189,12 +191,14 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
 
 function PropertyRow({
   prop,
+  elementType,
   busy,
   t,
   onCommit,
   onMutateStructure,
 }: {
   prop: RomProperty;
+  elementType: string;
   busy: boolean;
   t: Messages;
   onCommit: (val: unknown, clear?: boolean) => Promise<void>;
@@ -240,6 +244,14 @@ function PropertyRow({
           >
             {prop.displayName}
           </span>
+          {ignoredInPdf(elementType, prop.name) && (
+            <span
+              title={t.romNotInPdfTip}
+              className="shrink-0 px-1 text-[9px] leading-4 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
+            >
+              {t.romNotInPdf}
+            </span>
+          )}
         </div>
         <div className="text-[10px] text-slate-400 dark:text-slate-600 font-mono truncate pl-3">
           {prop.name} · {prop.type}

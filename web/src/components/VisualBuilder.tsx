@@ -313,7 +313,21 @@ export function VisualBuilder({
   const [previewDataSetId, setPreviewDataSetId] = useState<number | null>(null);
   const [workbenchTableId, setWorkbenchTableId] = useState<number | null>(null);
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+
+  // A selection made in the preview or the code comes into view in the outline and on the page
+  useEffect(() => {
+    if (selectedId == null) return;
+    // After the closed branches of the outline have opened
+    const frame = requestAnimationFrame(() => {
+      for (const el of rootRef.current?.querySelectorAll(`[data-element-id="${selectedId}"]`) || []) {
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId]);
+
   const [canvasWidth, setCanvasWidth] = useState(0);
   const [zoomMode, setZoomMode] = useState<ZoomMode>(getInitialZoom);
 
@@ -654,7 +668,7 @@ export function VisualBuilder({
     isCellSelected && ((selectedNode?.colSpan || 1) > 1 || (selectedNode?.rowSpan || 1) > 1);
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 min-w-0">
+    <div ref={rootRef} className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 min-w-0">
       {/* Palette & Contextual Layout Toolbar */}
       <div className="flex items-center justify-between px-2.5 h-9 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 shrink-0 gap-2 overflow-x-auto">
         <div className="flex items-center gap-1">
@@ -1520,6 +1534,10 @@ function BodyTreeNode({
     setOpen(expandSignal.mode === 'expand');
   }, [expandSignal]);
 
+  useEffect(() => {
+    if (selectedId != null && selectedId !== node.id && findNodeInList([node], selectedId)) setOpen(true);
+  }, [selectedId]);
+
   const isSelected = selectedId === node.id;
   const isEditing = editingId === node.id;
   const isDraggable = DRAGGABLE_TYPES.has(node.type) && Boolean(onDragStartNode);
@@ -1534,6 +1552,7 @@ function BodyTreeNode({
   return (
     <div>
       <div
+        data-element-id={node.id}
         draggable={isDraggable && !isEditing}
         onDragStart={(e) => {
           if (!isDraggable) return;
@@ -1940,6 +1959,7 @@ function CanvasNode({
   };
 
   const dragProps = {
+    'data-element-id': node.id,
     draggable: isDraggable,
     onDragStart: (e: React.DragEvent) => {
       if (!isDraggable) return;
@@ -2049,6 +2069,7 @@ function CanvasNode({
             return (
               <td
                 key={cell.id}
+                data-element-id={cell.id}
                 colSpan={cell.colSpan || 1}
                 rowSpan={cell.rowSpan || 1}
                 onClick={(e) => {

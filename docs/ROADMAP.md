@@ -79,10 +79,12 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
 
 - **BIRT Expression Builder** (spec: [EXPRESSION_BUILDER.md](specs/EXPRESSION_BUILDER.md))
   - Modal editor (powered by Monaco) with autocomplete for `row["..."]`, `params["..."]`, `vars["..."]`, `reportContext`, `BirtMath`, `BirtDateTime`, and `BirtStr`.
+  - Later, in the script editor: help for `reportContext.openDataSet()` (BIRT 4.25+), which reads a data set from a script.
   - Inline syntax check and quick-insert snippets for common formatting and conditional expressions.
 - **Visibility Rules**
   - A simple "hide this element when..." form using the same editor (932 uses in the Axelor reports).
 - **Styles & Inheritance Inspector**
+  - Rename a style, data set or column binding everywhere it is used, with the number of changes shown first *(Oleafly, F2)*.
   - Known gap: background images are not drawn on the canvas (unused in the Axelor reports).
   - Create, edit, and apply named Report Styles visually (typography, borders, alternating row shading).
   - Show exact inheritance chain in the ROM Inspector (e.g., *inherited from style `table-header` → overridden locally*).
@@ -109,10 +111,9 @@ Requested on 2026-12-24. Large task: write a spec before any code. References: O
   - **Visual + ROM:** an element on the canvas or in the outline, or a single ROM property.
   - **Preview:** an element or area of the rendered PDF / HTML.
   - **BIRT Studio's own UI (maybe):** any button or panel, in **Edit App** mode only.
-- **Already there:** "Copy link for AI" on any element (canvas, outline, inspector, HTML preview), and an element ID on every item of the HTML preview.
+- **Already there:** "Copy link for AI" on any element (canvas, outline, inspector, preview), and a click in the PDF or HTML preview finds its report element.
 - **To settle in the spec:**
   - One note format for all surfaces (target, text, screenshot, status).
-  - How to trace a spot in the PDF back to its report element (solved for HTML). This is probably the hardest part.
   - How to trace a UI element back to its React source file.
   - Where notes are stored, and what happens when their target is moved or deleted.
   - Which AI agents can receive a screenshot, and what to send to the others.
@@ -125,11 +126,12 @@ Requested on 2026-12-24. Large task: write a spec before any code. References: O
 
 - **Libraries & Templates (`.rptlibrary` / `.rpttemplate`)**
   - Browse linked `.rptlibrary` assets, drop library components into a report (`extends`), and clearly highlight local overrides vs library defaults.
-  - Create new reports from `.rpttemplate` starters (invoices, letters, tabular reports).
+  - Create new reports from `.rpttemplate` starters (invoices, letters, tabular reports), plus the BIRT examples: product catalog, top N customers, top selling products.
 - **Report Diagnostics & Validation**
   - Surface `DesignEngine` validation (`checkReport()`) in a Diagnostics drawer: broken column bindings, missing fonts/images, invalid expressions, and layout overflows, clickable straight to the element.
 - **Multi-Format Export & Visual Regression Diff**
   - Add XLSX, DOCX, PPTX, and PostScript export options via the warm `IReportEngine`.
+  - Accessible PDF export (PDF/UA, tagged), available since BIRT 4.25, with PDF title, author and language.
   - **Visual PDF Diff**: snapshot before/after renders side-by-side (or pixel overlay) so you can verify AI or manual layout edits at a glance.
 - **Structured AI Recipes & Verification Loops**
   - One-click workflows in the AI panel: *Auto-rename body*, *Audit bindings & layout*, *Fix render errors* (edit → render PDF → verify zero errors), *Generate table from SQL query*, and *Translate labels (FR ↔ EN)*.

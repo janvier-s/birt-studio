@@ -36,6 +36,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const [scriptDraft, setScriptDraft] = useState<string>('');
   const [sqlDraft, setSqlDraft] = useState<string>('');
   const editorRef = useRef<any>(null);
+  const markRef = useRef<{ clear: () => void } | null>(null);
 
   const sqlProp = inspector?.properties.find((p) => p.name === 'queryText');
   const scripts = inspector?.scripts || [];
@@ -53,16 +54,23 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     setError(null);
   }, [xml]);
 
+  // Show the selected element: its line is centred and coloured
+  function showSelected() {
+    const editor = editorRef.current;
+    const model = editor?.getModel?.();
+    if (tab !== 'xml' || !model) return;
+    const range = selectedId ? model.findMatches(`id="${selectedId}"`, false, false, true, null, false)[0]?.range : null;
+    markRef.current?.clear();
+    if (!range) return;
+    markRef.current = editor.createDecorationsCollection([
+      { range, options: { isWholeLine: true, className: 'xml-selected-line', linesDecorationsClassName: 'xml-selected-mark' } },
+    ]);
+    editor.revealLineInCenterIfOutsideViewport(range.startLineNumber);
+    editor.setPosition({ lineNumber: range.startLineNumber, column: range.startColumn });
+  }
+
   useEffect(() => {
-    if (tab !== 'xml' || !selectedId || !editorRef.current) return;
-    const model = editorRef.current.getModel?.();
-    if (!model) return;
-    const matches = model.findMatches(`id="${selectedId}"`, false, false, true, null, false);
-    if (matches?.length) {
-      const range = matches[0].range;
-      editorRef.current.revealLineInCenter(range.startLineNumber);
-      editorRef.current.setPosition({ lineNumber: range.startLineNumber, column: range.startColumn });
-    }
+    showSelected();
   }, [selectedId, tab, xml]);
 
   useEffect(() => {
@@ -284,6 +292,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             value={draftXml}
             onMount={(ed) => {
               editorRef.current = ed;
+              showSelected();
             }}
             onChange={(val) => {
               setDraftXml(val ?? '');

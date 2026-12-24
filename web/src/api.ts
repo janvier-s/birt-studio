@@ -1,3 +1,4 @@
+import type { PdfArea } from './lib/pdf-areas';
 import type {
   AppChanges,
   BindTableColumnPayload,
@@ -227,10 +228,13 @@ export const api = {
     const errors = res.headers.get('x-render-errors') || '';
     if (format === 'HTML') {
       const html = await res.text();
-      return { format, html, pdfUrl: null, renderMs, errors };
+      return { format, html, pdfUrl: null, areas: [] as PdfArea[], renderMs, errors };
     }
     const blob = await res.blob();
     const pdfUrl = URL.createObjectURL(blob);
-    return { format, html: null, pdfUrl, renderMs, errors };
+    // Without the positions the PDF still shows: only the click to select is missing
+    const key = res.headers.get('x-render-map');
+    const map = key ? await fetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+    return { format, html: null, pdfUrl, areas: (map?.areas || []) as PdfArea[], renderMs, errors };
   },
 };

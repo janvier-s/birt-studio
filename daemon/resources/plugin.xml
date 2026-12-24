@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin id="birtstudio" name="BIRT Studio" version="1.0.0">
+  <extension name="BIRT Studio PDF emitter" point="org.eclipse.birt.report.engine.emitters">
+    <emitter class="birtstudio.MappedPdfEmitter" format="pdf" id="birtstudio.emitter.pdf" mimeType="application/pdf" pagination="paper-size-pagination" supportedImageFormats="PNG;GIF;JPG;BMP;SVG"/>
+  </extension>
+</plugin>

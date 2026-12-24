@@ -752,6 +752,8 @@ async function handleAppRollback(req, res) {
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -876,11 +878,12 @@ const server = http.createServer(async (req, res) => {
       const headers = {
         'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Expose-Headers': 'X-Render-Ms, X-Render-Errors',
+        'Access-Control-Expose-Headers': 'X-Render-Ms, X-Render-Errors, X-Render-Map',
         'Content-Length': buf.length,
       };
       if (upstream.headers.has('x-render-ms')) headers['X-Render-Ms'] = upstream.headers.get('x-render-ms');
       if (upstream.headers.has('x-render-errors')) headers['X-Render-Errors'] = upstream.headers.get('x-render-errors');
+      if (upstream.headers.has('x-render-map')) headers['X-Render-Map'] = upstream.headers.get('x-render-map');
       res.writeHead(upstream.status, headers);
       return res.end(buf);
     } catch (err) {

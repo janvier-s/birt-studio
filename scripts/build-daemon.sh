@@ -27,6 +27,10 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   -d "$OUT_DIR" \
   "$ROOT/daemon/src/birtstudio/Json.java" \
   "$ROOT/daemon/src/birtstudio/DataService.java" \
+  "$ROOT/daemon/src/birtstudio/MappedPdfEmitter.java" \
   "$ROOT/daemon/src/birtstudio/BirtDaemon.java"
+
+# Registers the PDF emitter with the BIRT engine
+cp -R "$ROOT/daemon/resources/." "$OUT_DIR/"
 
 echo "Compiled cleanly to $OUT_DIR"
