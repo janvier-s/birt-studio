@@ -53,3 +53,7 @@ You can also connect any external MCP client (Claude Code, Codex, Cursor, Orca) 
   }
 }
 ```
+
+## License
+
+AGPL-3.0-or-later, see [LICENSE](LICENSE) and [NOTICE](NOTICE).

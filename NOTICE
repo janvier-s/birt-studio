@@ -1,0 +1,12 @@
+BIRT Studio
+Copyright 2026 the BIRT Studio contributors
+
+Licensed under the GNU Affero General Public License, version 3 or later (see LICENSE).
+
+Parts that keep their own licence:
+- DejaVu fonts (fonts/axelor-dejavu/LICENSE)
+- PostgreSQL JDBC driver (drivers/, BSD-2-Clause)
+- Geist fonts (docs/design/mockups/assets/GEIST-LICENSE.txt, SIL Open Font License 1.1)
+- Lucide icons (ISC)
+
+Eclipse BIRT (EPL-2.0) is not included in this repository. It is installed separately and used by the Java service.
