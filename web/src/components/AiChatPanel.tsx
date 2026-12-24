@@ -1,20 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { Button } from './ui/button';
+import { IconButton } from './ui/icon-button';
+import { Menu, type MenuEntry } from './ui/menu';
+import { cn, FOCUS_RING } from '../lib/cn';
 import {
   AlertTriangle,
+  ArrowUp,
   Bot,
+  CheckCircle2,
+  ChevronDown,
   Cpu,
-  FileText,
-  HelpCircle,
+  MoreHorizontal,
+  Plus,
   RefreshCw,
-  Send,
   Sparkles,
   Square,
+  Tag,
   Terminal,
   Trash2,
   Undo2,
+  SlidersHorizontal,
   Wand2,
   Wifi,
-  Wrench,
+  X,
 } from 'lucide-react';
 import { api } from '../api';
 import { answerAuthor, filterModels, groupModels, inlineAlternative, sourceOf } from '../lib/ai-models';
@@ -53,8 +61,22 @@ const SOURCES: ChatSource[] = ['go', 'free', 'api'];
 // Above this many models, a text filter is shown
 const FILTER_FROM = 40;
 
-const STATUS_BUTTON =
-  'flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-400 dark:border-amber-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-violet-500';
+const PICK =
+  'h-7 min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-control bg-raised pl-1.5 pr-[18px] text-dense text-foreground [field-sizing:content] hover:bg-fill disabled:opacity-50';
+const INPUT =
+  'h-7 min-w-0 rounded-control border border-border bg-field px-2 text-dense text-foreground placeholder:text-muted-foreground';
+
+/** A list of the system that looks like a plain button of the message box */
+function Pick({ className, wrap, children, ...props }: ComponentProps<'select'> & { wrap?: string }) {
+  return (
+    <span className={cn('relative inline-flex min-w-0 max-w-full', wrap)}>
+      <select className={cn(PICK, FOCUS_RING, className)} aria-label={props.title} {...props}>
+        {children}
+      </select>
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-0.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
+    </span>
+  );
+}
 
 const MESSAGES_KEY = 'birt-studio-ai-messages';
 // The unsent message survives closing the panel
@@ -80,6 +102,8 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
   const [terminal, setTerminal] = useState<{ action: 'chat' | 'login'; opened: boolean; command: string } | null>(null);
   const [customModelMode, setCustomModelMode] = useState(false);
   const [effort, setEffort] = useState<string>('');
+  // In a narrow panel the lists are behind one button
+  const [picksOpen, setPicksOpen] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [mcpCmd, setMcpCmd] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>(getInitialMessages);
@@ -390,247 +414,158 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
         ? [t.aiAppQuick1, t.aiAppQuick2, t.aiAppQuick3, t.aiAppQuick4]
         : [t.aiQuick1, t.aiQuick2, t.aiQuick3, t.aiQuick4];
 
+  const title = messages.find((m) => m.role === 'user')?.content || t.aiChat;
+  const context = inspector
+    ? `${(t.canvasTypes as Record<string, string>)[inspector.type] || inspector.type}${inspector.displayLabel || inspector.name ? ` · ${inspector.displayLabel || inspector.name}` : ''} #${inspector.id}`
+    : t.reportRoot;
+  const canTest = Boolean(activeProvider?.available && !activeProvider.terminalOnly);
+  const moreEntries: MenuEntry[] = [
+    {
+      id: 'refresh',
+      label: t.aiRefreshModels,
+      icon: <RefreshCw aria-hidden />,
+      disabled: refreshingModels,
+      onSelect: () => fetchProviders(true),
+    },
+    ...(canTest
+      ? [{ id: 'test', label: t.aiTest, icon: <Wifi aria-hidden />, disabled: testing || streaming || !canSend, onSelect: testConnection }]
+      : []),
+    {
+      id: 'clear',
+      label: t.aiClear,
+      icon: <Trash2 aria-hidden />,
+      disabled: messages.length === 0,
+      danger: true,
+      dividerBefore: true,
+      onSelect: clearChat,
+    },
+  ];
+  const statusOk = testResult?.ok && !testing;
+
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-950 min-w-0">
-      {/* Header */}
-      <div className="flex items-center justify-between px-2.5 h-9 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 shrink-0 gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 shrink-0">
-          <Sparkles className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
-          {t.aiChat}
-          {mode === 'app' && (
-            <span className="px-1.5 py-0.2 text-[10px] font-semibold rounded bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-              {t.aiModeApp}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => fetchProviders(true)}
-            disabled={refreshingModels}
-            className="p-1 rounded text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 shrink-0"
-            title={t.aiRefreshModels}
-          >
-            <RefreshCw className={`w-3 h-3 ${refreshingModels ? 'animate-spin' : ''}`} />
-          </button>
-          {messages.length > 0 && (
-            <button
-              onClick={clearChat}
-              className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 shrink-0"
-              title={t.aiClear}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 3-Mode Segmented Control: Report | Help | Edit App */}
-      <div className="px-2.5 py-1.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 shrink-0">
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-          {(
-            [
-              { id: 'report', label: t.aiModeReport, icon: FileText },
-              { id: 'help', label: t.aiModeHelp, icon: HelpCircle },
-              { id: 'app', label: t.aiModeApp, icon: Wrench },
-            ] as { id: AiChatMode; label: string; icon: typeof FileText }[]
-          ).map(({ id, label, icon: Icon }) => {
-            const active = mode === id;
-            const activeClass =
-              id === 'app'
-                ? 'bg-amber-100 dark:bg-amber-950/90 text-amber-900 dark:text-amber-200 font-semibold shadow-sm'
-                : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm';
-            return (
+    <div className="@container flex h-full min-w-0 flex-col bg-background">
+      {/* Conversation bar */}
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+        <div className="flex h-full min-w-0 items-center">
+          <span className="relative flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-dense text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary">
+            <Sparkles aria-hidden className="size-3.5 shrink-0 text-primary" />
+            <span className="max-w-52 truncate" title={title}>{title}</span>
+            {messages.length > 0 && (
               <button
-                key={id}
                 type="button"
-                onClick={() => changeMode(id)}
-                className={`flex items-center justify-center gap-1 py-1 px-1.5 text-[11px] rounded-md transition truncate ${
-                  active
-                    ? activeClass
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                onClick={clearChat}
+                aria-label={t.aiClear}
+                title={t.aiClear}
+                className={cn('shrink-0 cursor-pointer rounded-control text-muted-foreground hover:text-foreground', FOCUS_RING)}
               >
-                <Icon
-                  className={`w-3 h-3 shrink-0 ${
-                    id === 'app' && active
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : id === 'help' && active
-                        ? 'text-sky-600 dark:text-sky-400'
-                        : active
-                          ? 'text-violet-600 dark:text-violet-400'
-                          : ''
-                  }`}
-                />
-                <span className="truncate">{label}</span>
+                <X aria-hidden className="size-3.5" />
               </button>
-            );
-          })}
+            )}
+          </span>
         </div>
+        <IconButton label={t.aiNewChat} disabled={messages.length === 0} onClick={clearChat}>
+          <Plus aria-hidden />
+        </IconButton>
+        <span className="flex-1" />
+        {(refreshingModels || testing) && (
+          <RefreshCw role="img" aria-label={testing ? t.aiTesting : t.aiRefreshModels} className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+        )}
+        <Menu
+          entries={moreEntries}
+          trigger={
+            <IconButton label={t.aiMore}>
+              <MoreHorizontal aria-hidden />
+            </IconButton>
+          }
+        />
       </div>
 
-      {/* App Self-Edit Mode Warning Banner */}
-      {mode === 'app' && (
-        <div className="flex items-start gap-1.5 px-2.5 py-1.5 text-[11px] bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 shrink-0">
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-          <div className="leading-snug">
-            <strong className="mr-1">{t.aiModeAppBadge}:</strong>
-            <span>{t.aiModeAppDesc}</span>
-          </div>
-        </div>
-      )}
-
-      {/* Unified Agent / Model / Effort Selector Bar */}
-      <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/80 dark:bg-slate-900/50 shrink-0">
-        {/* Agent */}
-        <select
-          value={provider}
-          onChange={(e) => changeProvider(e.target.value)}
-          title={t.aiAgent}
-          className="px-2 py-0.5 text-[11px] font-medium bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 max-w-[140px]"
-        >
-          {providers.map((p) => (
-            <option key={p.id} value={p.id} disabled={!p.available}>
-              {p.label} {p.available ? '' : t.notInstalled}
-            </option>
-          ))}
-        </select>
-
-        {/* OpenCode source */}
-        {activeProvider?.sources && (
-          <select
-            value={source}
-            onChange={(e) => changeSource(e.target.value as ChatSource)}
-            title={source === 'api' ? t.aiSourceApiTitle : t.aiSource}
-            className="px-2 py-0.5 text-[11px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 max-w-[235px]"
-          >
-            {SOURCES.map((s) => (
-              <option key={s} value={s}>
-                {{ go: t.aiSourceGo, free: t.aiSourceFree, api: t.aiSourceApi }[s]} · {activeProvider.sources![s].count}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {/* Model */}
-        {!customModelMode && sourceModels.length > FILTER_FROM && (
-          <input
-            type="search"
-            value={modelQuery}
-            onChange={(e) => setModelQuery(e.target.value)}
-            placeholder={t.aiFilterModels.replace('{n}', String(sourceModels.length))}
-            aria-label={t.aiFilterModels.replace('{n}', String(sourceModels.length))}
-            className="w-[125px] px-2 py-0.5 text-[11px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 placeholder:text-slate-400"
-          />
-        )}
-        {setupHint ? (
-          <span className="flex-1 min-w-[115px] px-2 py-0.5 text-[11px] italic text-slate-500">{t.aiNoModels}</span>
-        ) : activeProvider && !activeProvider.terminalOnly && (
-          customModelMode || activeProvider.models.length === 0 ? (
-            <div className="flex items-center gap-1 flex-1 min-w-[110px]">
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => changeModel(e.target.value)}
-                placeholder={t.aiModelDefault}
-                title={t.aiModel}
-                className="flex-1 min-w-0 px-2 py-0.5 text-[11px] font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 placeholder:text-slate-400"
-              />
-              {activeProvider.models.length > 0 && (
+      {/* Messages */}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[13.5px] leading-relaxed">
+        {messages.length === 0 && (
+          <div className="space-y-3">
+            <div className="font-semibold text-foreground">{modeIntroTitle}</div>
+            <p className="text-dense text-muted-foreground">{modeIntroDesc}</p>
+            <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
+              {modeQuickPrompts.map((q) => (
                 <button
-                  onClick={() => {
-                    setCustomModelMode(false);
-                    if (!sourceModels.some((m) => m.id === model)) changeModel(sourceInfo?.defaultModel || '');
-                  }}
-                  className="px-1.5 py-0.5 text-[10px] rounded border border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 shrink-0"
-                  title={t.aiModel}
+                  key={q}
+                  type="button"
+                  onClick={() => send(q)}
+                  disabled={!canSend}
+                  className={cn(
+                    'block w-full cursor-pointer px-3 py-2 text-left text-dense text-foreground hover:bg-fill disabled:cursor-default disabled:opacity-50',
+                    FOCUS_RING,
+                    'focus-visible:-outline-offset-2',
+                  )}
                 >
-                  ▾
+                  {q}
                 </button>
-              )}
+              ))}
+            </div>
+          </div>
+        )}
+
+        {messages.map((m) =>
+          m.role === 'user' ? (
+            <div
+              key={m.id}
+              aria-label={t.you}
+              role="group"
+              className="ml-12 whitespace-pre-wrap break-words rounded-[14px] rounded-br-[4px] bg-primary px-3 py-2 text-primary-foreground"
+            >
+              {m.content}
             </div>
           ) : (
-            <select
-              value={model}
-              onChange={(e) => {
-                if (e.target.value === '__custom__') {
-                  setCustomModelMode(true);
-                  changeModel('');
-                } else {
-                  changeModel(e.target.value);
-                }
-              }}
-              title={t.aiModel}
-              className="flex-1 min-w-[115px] px-2 py-0.5 text-[11px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 truncate"
-            >
-              <option value="" disabled={Boolean(activeProvider.sources)} hidden={Boolean(activeProvider.sources && model)}>
-                {activeProvider.sources ? t.aiPickModel : t.aiModelDefault}
-              </option>
-              {groupedModels.ungrouped.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-              {groupedModels.groups.map(([grp, items]) => (
-                <optgroup key={grp} label={grp}>
-                  {items.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              <option value="__custom__">{t.aiModelCustom}</option>
-            </select>
-          )
+            <div key={m.id} className="space-y-2 text-foreground">
+              <div className="flex items-center gap-1.5 text-detail text-muted-foreground">
+                <Bot aria-hidden className="size-3.5" />
+                {m.author || t.aiAssistant}
+              </div>
+              {m.status && <div className="animate-pulse text-dense text-muted-foreground">{m.status}</div>}
+              {m.content && <div className="whitespace-pre-wrap break-words">{m.content}</div>}
+              {m.error && (
+                <div role="alert" className="rounded-card border border-border bg-destructive/10 px-3 py-2 text-dense text-destructive">
+                  {m.error}
+                </div>
+              )}
+              {m.changes && <AppChangesCard message={m} changes={m.changes} t={t} onRollback={() => rollback(m)} />}
+            </div>
+          ),
         )}
-
-        {/* Effort */}
-        {availableEfforts.length > 0 && (
-          <select
-            value={effort}
-            onChange={(e) => changeEffort(e.target.value)}
-            title={t.aiEffort}
-            className="px-2 py-0.5 text-[11px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 shrink-0 max-w-[105px]"
-          >
-            <option value="">{t.aiEffortDefault}</option>
-            {availableEfforts.map((ef) => (
-              <option key={ef} value={ef}>
-                {ef}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {activeProvider?.available && !activeProvider.terminalOnly && (
-          <button
-            type="button"
-            onClick={testConnection}
-            disabled={testing || streaming || !canSend}
-            title={t.aiTestTitle}
-            className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-violet-500 disabled:opacity-50 shrink-0"
-          >
-            <Wifi className={`w-3 h-3 ${testing ? 'animate-pulse' : ''}`} />
-            {testing ? t.aiTesting : t.aiTest}
-          </button>
-        )}
+        <div ref={endRef} />
       </div>
 
-      {/* Connection status: setup hint or last test result */}
-      {(setupHint || testResult || terminal || activeProvider?.terminalOnly) && (
-        <div
-          role="status"
-          className={`px-2.5 py-1.5 text-[11px] leading-snug border-b shrink-0 whitespace-pre-wrap ${
-            testResult?.ok
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200'
-              : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-          }`}
-        >
-          {testResult?.ok
-            ? t.aiTestOk
-                .replace('{model}', activeModelObj?.label || model || activeProvider?.label || provider)
-                .replace('{s}', ((testResult.ms || 0) / 1000).toFixed(1))
-            : [
+      <div className="max-h-[60%] shrink-0 overflow-y-auto">
+        {/* App Self-Edit Mode Warning */}
+        {mode === 'app' && (
+          <div className="mx-3 mb-2 flex items-start gap-2 rounded-card bg-warning/10 px-3 py-2 text-detail leading-snug text-warning">
+            <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            <div>
+              <strong className="mr-1">{t.aiModeAppBadge}:</strong>
+              <span>{t.aiModeAppDesc}</span>
+            </div>
+          </div>
+        )}
+
+        {/* Connection status: setup hint or last test result */}
+        {(setupHint || testResult || terminal || activeProvider?.terminalOnly) && (
+          <div
+            role="status"
+            className={cn(
+              'mx-3 mb-2 whitespace-pre-wrap break-words rounded-card border border-border px-3 py-2 text-detail leading-snug',
+              statusOk ? 'text-success' : 'text-warning',
+            )}
+          >
+            {testResult?.ok ? (
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 aria-hidden className="size-3.5 shrink-0" />
+                {t.aiTestOk
+                  .replace('{model}', activeModelObj?.label || model || activeProvider?.label || provider)
+                  .replace('{s}', ((testResult.ms || 0) / 1000).toFixed(1))}
+              </span>
+            ) : (
+              [
                 activeProvider?.terminalOnly && t.aiTerminalOnly.replace('{agent}', activeProvider.label),
                 testResult && `${t.aiTestFailed} : ${testResult.error || ''}`,
                 (testResult?.setupHint || setupHint)?.[lang],
@@ -642,158 +577,240 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
                       : t.aiOpenedChat.replace('{agent}', activeProvider?.label || provider)),
               ]
                 .filter(Boolean)
-                .join('\n')}
-          <div className="flex flex-wrap gap-1.5 mt-1 empty:hidden">
-            {activeProvider?.terminalOnly && (
-              <button type="button" onClick={() => openTerminal('chat')} className={STATUS_BUTTON}>
-                <Terminal className="w-3 h-3" />
-                {t.aiOpenInTerminal.replace('{agent}', activeProvider.label)}
-              </button>
+                .join('\n')
             )}
-            {alternative && (
-              <button type="button" onClick={switchToAlternative} className={STATUS_BUTTON}>
-                <Bot className="w-3 h-3" />
-                {t.aiAnswerHereWith.replace(
-                  '{agent}',
-                  answerAuthor(alternativeProvider, alternative.provider, alternative.model),
-                )}
-              </button>
-            )}
-            {offerSignIn && (
-              <button type="button" onClick={() => openTerminal('login')} className={STATUS_BUTTON}>
-                <Terminal className="w-3 h-3" />
-                {t.aiSignIn}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Context + Auto-rename quick button */}
-      <div className="flex items-center justify-between px-2.5 py-1 text-[11px] border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50 dark:bg-slate-900/30 text-slate-500 dark:text-slate-400 shrink-0 gap-2">
-        <span className="truncate">
-          {t.context}:{' '}
-          <strong className="text-slate-800 dark:text-slate-200">
-            {inspector
-              ? `${inspector.type}${inspector.displayLabel || inspector.name ? ` · ${inspector.displayLabel || inspector.name}` : ''} #${inspector.id}`
-              : t.reportRoot}
-          </strong>
-        </span>
-        <div className="flex items-center gap-2 shrink-0">
-          {mode === 'report' && (
-            <button
-              onClick={() => send(t.aiQuick2)}
-              disabled={streaming || !canSend}
-              className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium rounded border border-violet-300 dark:border-violet-700/70 bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/60 disabled:opacity-40 transition"
-              title={t.aiQuick2}
-            >
-              <Wand2 className="w-2.5 h-2.5" />
-              {t.aiAutoRenameBtn}
-            </button>
-          )}
-          <span
-            className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"
-            title={`MCP: ${mcpCmd}`}
-          >
-            <Cpu className="w-3 h-3" />
-            {t.mcpLive}
-          </span>
-        </div>
-      </div>
-
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
-        {messages.length === 0 && (
-          <div className="space-y-2.5 text-slate-600 dark:text-slate-400 pt-2">
-            <div className="flex items-center gap-1.5 text-slate-800 dark:text-slate-300 font-medium">
-              <Terminal
-                className={`w-3.5 h-3.5 ${
-                  mode === 'app'
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : mode === 'help'
-                      ? 'text-sky-600 dark:text-sky-400'
-                      : 'text-violet-600 dark:text-violet-400'
-                }`}
-              />
-              {modeIntroTitle}
-            </div>
-            <p className="text-[11px] leading-relaxed text-slate-500">{modeIntroDesc}</p>
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {modeQuickPrompts.map((q) => (
-                <button
-                  key={q}
-                  onClick={() => send(q)}
-                  disabled={!canSend}
-                  className="disabled:opacity-50 text-left px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 hover:border-violet-500/50 hover:text-slate-900 dark:hover:text-slate-200 transition"
-                >
-                  {q}
-                </button>
-              ))}
+            <div className="mt-2 flex flex-wrap gap-1.5 whitespace-normal empty:hidden">
+              {activeProvider?.terminalOnly && (
+                <Button variant="outline" size="sm" onClick={() => openTerminal('chat')}>
+                  <Terminal aria-hidden />
+                  {t.aiOpenInTerminal.replace('{agent}', activeProvider.label)}
+                </Button>
+              )}
+              {alternative && (
+                <Button variant="outline" size="sm" className="h-auto min-h-7 whitespace-normal py-1" onClick={switchToAlternative}>
+                  <Bot aria-hidden />
+                  {t.aiAnswerHereWith.replace('{agent}', answerAuthor(alternativeProvider, alternative.provider, alternative.model))}
+                </Button>
+              )}
+              {offerSignIn && (
+                <Button variant="outline" size="sm" onClick={() => openTerminal('login')}>
+                  <Terminal aria-hidden />
+                  {t.aiSignIn}
+                </Button>
+              )}
             </div>
           </div>
         )}
-
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            className={`rounded-lg px-2.5 py-2 ${
-              m.role === 'user'
-                ? 'bg-blue-50 dark:bg-blue-600/20 border border-blue-200 dark:border-blue-500/30 text-slate-900 dark:text-slate-100 ml-4'
-                : 'bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 mr-2'
-            }`}
-          >
-            <div className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400 mb-1">
-              {m.role === 'assistant' && <Bot className="w-3 h-3 text-violet-600 dark:text-violet-400" />}
-              <span>{m.role === 'user' ? t.you : m.author || t.aiAssistant}</span>
-            </div>
-            {m.status && <div className="text-[11px] text-violet-600 dark:text-violet-300 animate-pulse">{m.status}</div>}
-            {m.content && <div className="whitespace-pre-wrap leading-relaxed break-words">{m.content}</div>}
-            {m.error && (
-              <div className="mt-1 text-[11px] text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 p-1.5 rounded border border-red-200 dark:border-red-800/60">
-                {m.error}
-              </div>
-            )}
-            {m.changes && <AppChangesCard message={m} changes={m.changes} t={t} onRollback={() => rollback(m)} />}
-          </div>
-        ))}
-        <div ref={endRef} />
       </div>
 
-      {/* Input */}
-      <div className="p-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 shrink-0">
-        <div className="flex items-end gap-1.5">
-          <textarea
-            ref={inputRef}
-            rows={2}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            placeholder={modePlaceholder}
-            className="flex-1 resize-none px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-          />
-          {streaming ? (
-            <button
-              onClick={stopStreaming}
-              className="p-2 rounded bg-red-600 hover:bg-red-500 text-white"
-              title={t.aiStop}
+      {/* Message box */}
+      <div className="mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
+        <textarea
+          ref={inputRef}
+          rows={2}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          placeholder={modePlaceholder}
+          aria-label={modePlaceholder}
+          className="block max-h-40 min-h-12 w-full resize-none bg-transparent px-1.5 py-1 text-ui text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
+        />
+
+        {((!customModelMode && sourceModels.length > FILTER_FROM) ||
+          (activeProvider && !activeProvider.terminalOnly && !setupHint && (customModelMode || activeProvider.models.length === 0))) && (
+          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+            {!customModelMode && sourceModels.length > FILTER_FROM && (
+              <input
+                type="search"
+                value={modelQuery}
+                onChange={(e) => setModelQuery(e.target.value)}
+                placeholder={t.aiFilterModels.replace('{n}', String(sourceModels.length))}
+                aria-label={t.aiFilterModels.replace('{n}', String(sourceModels.length))}
+                className={cn(INPUT, FOCUS_RING, 'flex-1')}
+              />
+            )}
+            {activeProvider && !activeProvider.terminalOnly && !setupHint && (customModelMode || activeProvider.models.length === 0) && (
+              <>
+                <input
+                  type="text"
+                  value={model}
+                  onChange={(e) => changeModel(e.target.value)}
+                  placeholder={t.aiModelDefault}
+                  aria-label={t.aiModel}
+                  title={t.aiModel}
+                  className={cn(INPUT, FOCUS_RING, 'flex-1 font-mono')}
+                />
+                {activeProvider.models.length > 0 && (
+                  <IconButton
+                    label={t.aiModelList}
+                    onClick={() => {
+                      setCustomModelMode(false);
+                      if (!sourceModels.some((m) => m.id === model)) changeModel(sourceInfo?.defaultModel || '');
+                    }}
+                  >
+                    <ChevronDown aria-hidden />
+                  </IconButton>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="@container">
+        <div className="flex items-end gap-1">
+          <div className="relative min-w-0 flex-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-w-full px-1.5 @[23rem]:hidden"
+            aria-expanded={picksOpen}
+            title={`${t.aiAgent} · ${t.aiModel} · ${t.aiMode}`}
+            onClick={() => setPicksOpen((v) => !v)}
+          >
+            <SlidersHorizontal aria-hidden />
+            <span className={cn('truncate', mode === 'app' && 'text-warning')}>{activeProvider?.label}</span>
+          </Button>
+          <div
+            onKeyDown={(e) => e.key === 'Escape' && setPicksOpen(false)}
+            className={cn(
+              'items-center gap-0.5 @[23rem]:flex',
+              picksOpen
+                ? 'absolute bottom-full left-0 z-30 mb-1 flex w-max max-w-[70vw] flex-col items-start rounded-card border border-border bg-raised p-1 shadow-float @[23rem]:static @[23rem]:m-0 @[23rem]:w-auto @[23rem]:max-w-none @[23rem]:flex-row @[23rem]:border-0 @[23rem]:p-0 @[23rem]:shadow-none'
+                : 'hidden',
+            )}
+          >
+            <Pick wrap="shrink-0" value={provider} onChange={(e) => changeProvider(e.target.value)} title={t.aiAgent}>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id} disabled={!p.available}>
+                  {p.label} {p.available ? '' : t.notInstalled}
+                </option>
+              ))}
+            </Pick>
+
+            {/* OpenCode source */}
+            {activeProvider?.sources && (
+              <Pick
+                wrap="min-w-12 max-w-44"
+                value={source}
+                onChange={(e) => changeSource(e.target.value as ChatSource)}
+                title={source === 'api' ? t.aiSourceApiTitle : t.aiSource}
+              >
+                {SOURCES.map((s) => (
+                  <option key={s} value={s}>
+                    {{ go: t.aiSourceGo, free: t.aiSourceFree, api: t.aiSourceApi }[s]} · {activeProvider.sources![s].count}
+                  </option>
+                ))}
+              </Pick>
+            )}
+
+            {setupHint ? (
+              <span className="px-1.5 text-detail italic text-muted-foreground">{t.aiNoModels}</span>
+            ) : (
+              activeProvider &&
+              !activeProvider.terminalOnly &&
+              !customModelMode &&
+              activeProvider.models.length > 0 && (
+                <Pick
+                  wrap="min-w-12 max-w-48"
+                  value={model}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setCustomModelMode(true);
+                      changeModel('');
+                    } else {
+                      changeModel(e.target.value);
+                    }
+                  }}
+                  title={t.aiModel}
+                >
+                  <option value="" disabled={Boolean(activeProvider.sources)} hidden={Boolean(activeProvider.sources && model)}>
+                    {activeProvider.sources ? t.aiPickModel : t.aiModelShort}
+                  </option>
+                  {groupedModels.ungrouped.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                  {groupedModels.groups.map(([grp, items]) => (
+                    <optgroup key={grp} label={grp}>
+                      {items.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  <option value="__custom__">{t.aiModelCustom}</option>
+                </Pick>
+              )
+            )}
+
+            {availableEfforts.length > 0 && (
+              <Pick wrap="shrink-0" value={effort} onChange={(e) => changeEffort(e.target.value)} title={t.aiEffort}>
+                <option value="">{t.aiEffortDefault}</option>
+                {availableEfforts.map((ef) => (
+                  <option key={ef} value={ef}>
+                    {ef}
+                  </option>
+                ))}
+              </Pick>
+            )}
+
+            <Pick
+              wrap="shrink-0"
+              value={mode}
+              onChange={(e) => changeMode(e.target.value as AiChatMode)}
+              title={t.aiMode}
+              className={mode === 'app' ? 'font-semibold text-warning' : undefined}
             >
-              <Square className="w-3.5 h-3.5" />
-            </button>
+              <option value="report">{t.aiModeReport}</option>
+              <option value="help">{t.aiModeHelp}</option>
+              <option value="app">{t.aiModeApp}</option>
+            </Pick>
+          </div>
+          </div>
+
+          {mode === 'report' && (
+            <IconButton label={t.aiAutoRenameBtn} side="top" disabled={streaming || !canSend} onClick={() => send(t.aiQuick2)}>
+              <Wand2 aria-hidden />
+            </IconButton>
+          )}
+          {streaming ? (
+            <Button variant="destructive" size="icon" className="size-8 rounded-full" onClick={stopStreaming} aria-label={t.aiStop} title={t.aiStop}>
+              <Square aria-hidden />
+            </Button>
           ) : (
-            <button
+            <Button
+              variant="primary"
+              size="icon"
+              className="size-8 rounded-full"
               onClick={() => send()}
               disabled={!input.trim() || !canSend}
-              className="p-2 rounded bg-violet-600 hover:bg-violet-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 text-white"
+              aria-label={t.aiSend}
+              title={t.aiSend}
             >
-              <Send className="w-3.5 h-3.5" />
-            </button>
+              <ArrowUp aria-hidden />
+            </Button>
           )}
         </div>
+        </div>
+      </div>
+
+      {/* What the message is about */}
+      <div className="mx-[26px] mb-3 flex shrink-0 items-center gap-2 rounded-b-[14px] border border-t-0 border-border px-3 py-1.5 text-[12.5px] text-muted-foreground">
+        <Tag aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate" title={context}>
+          {t.context}: {context}
+        </span>
+        <span className="flex shrink-0 items-center gap-1 text-detail" title={`MCP: ${mcpCmd}`}>
+          <Cpu aria-hidden className="size-3.5 text-success" />
+          <span className="hidden @xs:inline">{t.mcpLive}</span>
+        </span>
       </div>
     </div>
   );
@@ -810,58 +827,54 @@ function AppChangesCard({
   t: Messages;
   onRollback: () => void;
 }) {
-  if (changes.error) return <div className="mt-1.5 text-[11px] text-red-700 dark:text-red-300">{changes.error}</div>;
+  if (changes.error) return <div className="text-dense text-destructive">{changes.error}</div>;
   if (changes.files.length === 0) {
-    return <div className="mt-1.5 text-[11px] text-slate-500">{t.aiChangesNone}</div>;
+    return <div className="text-dense text-muted-foreground">{t.aiChangesNone}</div>;
   }
   const { rollback } = message;
   return (
-    <div className="mt-2 rounded border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-950 text-[11px]">
-      <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-amber-200 dark:border-amber-900">
-        <strong>{t.aiChangesTitle.replace('{n}', String(changes.files.length))}</strong>
-        {!rollback && (
-          <button
-            type="button"
-            onClick={onRollback}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 hover:border-red-500 hover:text-red-600"
-          >
-            <Undo2 className="w-3 h-3" />
-            {t.aiRollback}
-          </button>
-        )}
+    <div className="space-y-2">
+      <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border text-dense">
+        <div className="px-3 py-1.5 font-medium">{t.aiChangesTitle.replace('{n}', String(changes.files.length))}</div>
+        <ul className="max-h-40 divide-y divide-border-soft overflow-y-auto">
+          {changes.files.map((f) => (
+            <li key={f.path} className="flex items-center gap-2 px-3 py-1.5">
+              <span className="w-3 shrink-0 font-mono text-detail text-muted-foreground">{f.status}</span>
+              <span className="truncate font-mono text-detail" title={f.path}>
+                {f.path}
+              </span>
+              <span className="ml-auto shrink-0 font-mono text-detail">
+                <span className="text-success">+{f.additions || 0}</span>{' '}
+                <span className="text-destructive">-{f.deletions || 0}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="space-y-0.5 px-3 py-1.5 text-muted-foreground">
+          {rollback ? (
+            <>
+              <div>{t.aiRollbackDone.replace('{n}', String(rollback.restored.length))}</div>
+              {rollback.conflicts.length > 0 && (
+                <div className="text-warning">
+                  {t.aiRollbackConflicts} {rollback.conflicts.join(', ')}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {changes.areas.web && <div>{t.aiChangesWeb}</div>}
+              {changes.areas.server && <div>{t.aiChangesServer}</div>}
+              {changes.areas.daemon && <div>{t.aiChangesDaemon}</div>}
+            </>
+          )}
+        </div>
       </div>
-      <ul className="px-2 py-1 font-mono text-[10px] max-h-40 overflow-y-auto">
-        {changes.files.map((f) => (
-          <li key={f.path} className="flex gap-2">
-            <span className="w-2 shrink-0">{f.status}</span>
-            <span className="truncate" title={f.path}>
-              {f.path}
-            </span>
-            <span className="ml-auto shrink-0">
-              <span className="text-emerald-600">+{f.additions || 0}</span>{' '}
-              <span className="text-red-600">-{f.deletions || 0}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <div className="px-2 py-1 border-t border-amber-200 dark:border-amber-900 space-y-0.5 text-slate-600 dark:text-slate-400">
-        {rollback ? (
-          <>
-            <div>{t.aiRollbackDone.replace('{n}', String(rollback.restored.length))}</div>
-            {rollback.conflicts.length > 0 && (
-              <div className="text-amber-700 dark:text-amber-300">
-                {t.aiRollbackConflicts} {rollback.conflicts.join(', ')}
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            {changes.areas.web && <div>{t.aiChangesWeb}</div>}
-            {changes.areas.server && <div>{t.aiChangesServer}</div>}
-            {changes.areas.daemon && <div>{t.aiChangesDaemon}</div>}
-          </>
-        )}
-      </div>
+      {!rollback && (
+        <Button variant="outline" size="sm" onClick={onRollback}>
+          <Undo2 aria-hidden />
+          {t.aiRollback}
+        </Button>
+      )}
     </div>
   );
 }

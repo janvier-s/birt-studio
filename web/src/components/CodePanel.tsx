@@ -1,10 +1,16 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
-import { Check, Code2, Database, FileCode, AlertCircle, RotateCcw } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, ChevronRight, Redo2, RotateCcw, Search, Undo2 } from 'lucide-react';
 import { discardDraft, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
-import type { ElementInspector } from '../types';
+import type { ElementInspector, ReportHistory } from '../types';
 import type { Messages } from '../i18n';
 import { CodeDiff } from './CodeDiff';
+import { Button } from './ui/button';
+import { IconButton } from './ui/icon-button';
+import { SegmentedControl } from './ui/segmented-control';
+import { Toolbar } from './ui/toolbar';
+import { cn, FOCUS_RING } from '../lib/cn';
+import { EDITOR_OPTIONS } from '../monacoSetup';
 
 export interface CodePanelHandle {
   /** Applies the XML typed in the panel */
@@ -26,18 +32,30 @@ interface Props {
   onApplyDraft: (draft: CodeDraft) => Promise<void>;
   /** XML typed but not applied */
   onDirtyChange?: (dirty: boolean) => void;
+  history: ReportHistory;
+  /** The status of the window, in the footer when no other bar shows it */
+  status?: ReactNode;
+  version?: ReactNode;
 }
 
 type CodeTab = 'xml' | 'script' | 'sql';
 
-const UnsavedMark = ({ title }: { title: string }) => (
-  <span title={title} className="font-bold text-red-600 dark:text-red-400">
-    *
-  </span>
-);
+/** The selected element and its parents, from the outside in */
+function pathTo(xml: string, id: number): { id: number; type: string }[] {
+  let el: Element | null = new DOMParser().parseFromString(xml, 'application/xml').querySelector(`[id="${id}"]`);
+  const path: { id: number; type: string }[] = [];
+  for (; el; el = el.parentElement) {
+    const own = el.getAttribute('id');
+    // "text-data" is the TextData of the app; the report itself is not a step
+    if (own && el.tagName !== 'report') {
+      path.unshift({ id: Number(own), type: el.tagName.replace(/(^|-)(\w)/g, (_, __, letter) => letter.toUpperCase()) });
+    }
+  }
+  return path;
+}
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, history, status, version },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -59,7 +77,13 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const codeDraft = findDraft(drafts, place);
   const outdated = codeDraft !== undefined && isOutdated(codeDraft, place.type, savedCode);
   const hasDraft = (name: string) => findDraft(drafts, { ...place, name }) !== undefined;
-  const monacoTheme = theme === 'dark' ? 'vs-dark' : 'vs';
+  const monacoTheme = theme === 'dark' ? 'birt-dark' : 'birt-light';
+  const [cursor, setCursor] = useState({ lineNumber: 1, column: 1 });
+  const path = useMemo(() => (selectedId ? pathTo(xml, selectedId) : []), [xml, selectedId]);
+  const wellFormed = useMemo(
+    () => new DOMParser().parseFromString(draftXml, 'application/xml').getElementsByTagName('parsererror').length === 0,
+    [draftXml],
+  );
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -71,12 +95,30 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     setError(null);
   }, [xml]);
 
+  function findId(id: number) {
+    return editorRef.current?.getModel?.()?.findMatches(`id="${id}"`, false, false, true, null, false)[0]?.range;
+  }
+
+  function goTo(id: number) {
+    const range = findId(id);
+    if (!range) return;
+    editorRef.current.revealLineInCenter(range.startLineNumber);
+    editorRef.current.setPosition({ lineNumber: range.startLineNumber, column: range.startColumn });
+    editorRef.current.focus();
+  }
+
+  function onMount(ed: any) {
+    editorRef.current = ed;
+    setCursor(ed.getPosition() ?? { lineNumber: 1, column: 1 });
+    ed.onDidChangeCursorPosition((e: any) => setCursor(e.position));
+  }
+
   // Show the selected element: its line is centred and coloured
   function showSelected() {
     const editor = editorRef.current;
     const model = editor?.getModel?.();
     if (tab !== 'xml' || !model) return;
-    const range = selectedId ? model.findMatches(`id="${selectedId}"`, false, false, true, null, false)[0]?.range : null;
+    const range = selectedId ? findId(selectedId) : null;
     markRef.current?.clear();
     if (!range) return;
     markRef.current = editor.createDecorationsCollection([
@@ -132,139 +174,144 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     flushPending: async () => (dirty ? handleApplyXml() : true),
   }));
 
-  return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800">
-      <div className="flex items-center justify-between px-2.5 h-9 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 shrink-0 gap-2">
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setTab('xml')}
-            className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-              tab === 'xml'
-                ? 'bg-blue-600/15 dark:bg-blue-600/25 text-blue-700 dark:text-blue-300 font-medium'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            XML
-          </button>
-          {scripts.length > 0 && (
-            <button
-              onClick={() => setTab('script')}
-              className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-                tab === 'script'
-                  ? 'bg-amber-600/15 dark:bg-amber-600/25 text-amber-700 dark:text-amber-300 font-medium'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <FileCode className="w-3.5 h-3.5" />
-              {t.scripts} ({scripts.filter((s) => s.isLocal).length}/{scripts.length})
-              {scripts.some((s) => hasDraft(s.name)) && <UnsavedMark title={t.unsavedDraft} />}
-            </button>
-          )}
-          {sqlProp && (
-            <button
-              onClick={() => setTab('sql')}
-              className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-                tab === 'sql'
-                  ? 'bg-emerald-600/15 dark:bg-emerald-600/25 text-emerald-700 dark:text-emerald-300 font-medium'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <Database className="w-3.5 h-3.5" />
-              SQL
-              {hasDraft('queryText') && <UnsavedMark title={t.unsavedDraft} />}
-            </button>
-          )}
-        </div>
+  const typeName = (type: string) => (t.canvasTypes as Record<string, string>)[type] || type;
+  const hasEditor = tab === 'xml' || (!!inspector && !outdated);
+  // Text not applied yet is undone in the editor; otherwise undo and redo act on the report
+  const editing = tab === 'xml' ? dirty : !!codeDraft;
+  const run = (action: 'undo' | 'redo' | 'find') => {
+    if (!editing && action === 'undo') return history.onUndo();
+    if (!editing && action === 'redo') return history.onRedo();
+    const ed = editorRef.current;
+    if (!ed) return;
+    ed.focus();
+    if (action === 'find') ed.getAction('actions.find')?.run();
+    else ed.trigger('toolbar', action, null);
+  };
+  const tools = [
+    { id: 'undo', label: editing ? t.codeUndo : history.undoLabel, icon: <Undo2 aria-hidden />, disabled: editing ? !hasEditor : !history.canUndo, onSelect: () => run('undo') },
+    { id: 'redo', label: editing ? t.codeRedo : history.redoLabel, icon: <Redo2 aria-hidden />, disabled: editing ? !hasEditor : !history.canRedo, onSelect: () => run('redo') },
+    { id: 'find', label: t.codeFind, icon: <Search aria-hidden />, disabled: !hasEditor, onSelect: () => run('find') },
+  ];
+  const localScripts = scripts.filter((s) => s.isLocal).length;
+  const tabs: { value: CodeTab; label: string; tooltip?: string }[] = [{ value: 'xml', label: 'XML' }];
+  if (scripts.length > 0) {
+    const unsaved = scripts.some((s) => hasDraft(s.name));
+    tabs.push({
+      value: 'script',
+      label: `${t.scripts} ${localScripts}/${scripts.length}${unsaved ? ' *' : ''}`,
+      tooltip: unsaved ? t.unsavedDraft : undefined,
+    });
+  }
+  if (sqlProp) {
+    const unsaved = hasDraft('queryText');
+    tabs.push({ value: 'sql', label: `SQL${unsaved ? ' *' : ''}`, tooltip: unsaved ? t.unsavedDraft : undefined });
+  }
 
-        <div className="flex items-center gap-1.5">
-          {tab === 'xml' && (
-            <button
-              disabled={!dirty || applying}
-              onClick={handleApplyXml}
-              className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded transition ${
-                dirty
-                  ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default'
-              }`}
+  const canSave = tab === 'xml' ? dirty : !!codeDraft && !outdated;
+  const saveLabel = tab === 'xml' ? (applying ? t.applying : t.applyXml) : tab === 'script' ? t.saveScript : t.saveSql;
+
+  return (
+    <div className="@container flex h-full flex-col border-r border-border bg-background">
+      <Toolbar
+        label={t.codeToolbar}
+        moreLabel={t.codeMore}
+        className="[&>div]:justify-start"
+        start={
+          <>
+            <SegmentedControl label={t.codeToolbar} value={tab} onValueChange={setTab} options={tabs} />
+            <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
+          </>
+        }
+        items={tools}
+        end={
+          <>
+            {tab !== 'xml' && codeDraft && !outdated && (
+              <IconButton
+                label={t.discardDraft}
+                disabled={applying}
+                onClick={() => onDraftsChange((prev) => discardDraft(prev, place))}
+              >
+                <RotateCcw aria-hidden />
+              </IconButton>
+            )}
+            <Button
+              size="sm"
+              variant={canSave ? 'primary' : 'outline'}
+              className="h-[26px] px-2 @md:px-3"
+              disabled={!canSave || applying}
+              onClick={tab === 'xml' ? handleApplyXml : handleApplyCode}
+              aria-label={saveLabel}
+              title={saveLabel}
             >
-              <Check className="w-3 h-3" />
-              {applying ? t.applying : t.applyXml}
-            </button>
-          )}
-          {tab !== 'xml' && codeDraft && !outdated && (
-            <button
-              disabled={applying}
-              onClick={() => onDraftsChange((prev) => discardDraft(prev, place))}
-              title={t.discardDraft}
-              aria-label={t.discardDraft}
-              className="p-1 rounded text-slate-500 hover:text-amber-600"
-            >
-              <RotateCcw className="w-3 h-3" />
-            </button>
-          )}
-          {tab === 'script' && (
-            <button
-              disabled={!codeDraft || outdated || applying}
-              onClick={handleApplyCode}
-              className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded transition ${
-                codeDraft && !outdated
-                  ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default'
-              }`}
-            >
-              <Check className="w-3 h-3" />
-              {t.saveScript}
-            </button>
-          )}
-          {tab === 'sql' && (
-            <button
-              disabled={!codeDraft || outdated || applying}
-              onClick={handleApplyCode}
-              className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded transition ${
-                codeDraft && !outdated
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default'
-              }`}
-            >
-              <Check className="w-3 h-3" />
-              {t.saveSql}
-            </button>
-          )}
-        </div>
-      </div>
+              <Check aria-hidden className="@md:hidden" />
+              <span className="hidden @md:inline">{tab === 'xml' && !applying ? t.codeApply : saveLabel}</span>
+            </Button>
+          </>
+        }
+      />
+
+      {tab === 'xml' && path.length > 0 && (
+        <nav aria-label={t.codePath} className="flex h-7 shrink-0 items-center gap-1 overflow-hidden border-b border-border px-2 text-[12.5px] text-muted-foreground">
+          {path.map((step, i) => {
+            const last = i === path.length - 1;
+            const named = last && step.id === inspector?.id ? inspector.displayLabel || inspector.name : '';
+            return (
+              <Fragment key={step.id}>
+                {i > 0 && <ChevronRight aria-hidden className="size-3 shrink-0" />}
+                <button
+                  type="button"
+                  onClick={() => goTo(step.id)}
+                  className={cn(
+                    'cursor-pointer truncate rounded-control px-1 hover:bg-fill hover:text-foreground',
+                    last ? 'min-w-16 font-medium text-foreground' : 'shrink-[3] min-w-6',
+                    FOCUS_RING,
+                  )}
+                >
+                  {named || `${typeName(step.type)} #${step.id}`}
+                </button>
+              </Fragment>
+            );
+          })}
+        </nav>
+      )}
 
       {tab === 'script' && scripts.length > 0 && (
-        <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800 overflow-x-auto shrink-0">
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-            #{inspector?.id} {inspector?.type}:
+        <div className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3">
+          <span className="mr-1 shrink-0 text-[12.5px] text-muted-foreground">
+            {typeName(inspector?.type ?? '')} #{inspector?.id}
           </span>
           {scripts.map((s) => (
             <button
               key={s.name}
+              type="button"
               onClick={() => setActiveScript(s.name)}
-              className={`px-2 py-0.5 text-[11px] rounded border shrink-0 ${
-                activeScript === s.name
-                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                  : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
+              aria-pressed={activeScript === s.name}
+              className={cn(
+                'flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-control px-2 font-mono text-detail',
+                activeScript === s.name ? 'bg-selected text-foreground' : 'text-muted-foreground hover:bg-fill hover:text-foreground',
+                FOCUS_RING,
+              )}
             >
               {s.name}
-              {s.isLocal && <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-amber-500" />}
-              {hasDraft(s.name) && <UnsavedMark title={t.unsavedDraft} />}
+              {s.isLocal && <span aria-hidden className="size-1.5 rounded-full bg-primary" />}
+              {hasDraft(s.name) && (
+                <span title={t.unsavedDraft} className="font-bold text-warning">
+                  *
+                </span>
+              )}
             </button>
           ))}
         </div>
       )}
 
       {error && (
-        <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-50 dark:bg-red-950/80 text-red-700 dark:text-red-200 border-b border-red-200 dark:border-red-800 shrink-0">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{error}</span>
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-dense text-destructive">
+          <AlertCircle aria-hidden className="size-3.5 shrink-0" />
+          <span className="truncate" title={error}>{error}</span>
         </div>
       )}
 
-      <div className="flex-1 min-h-0">
+      <div className="min-h-0 flex-1">
         {tab === 'xml' && (
           <Editor
             height="100%"
@@ -272,40 +319,26 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             theme={monacoTheme}
             value={draftXml}
             onMount={(ed) => {
-              editorRef.current = ed;
+              onMount(ed);
               showSelected();
             }}
             onChange={(val) => {
               setDraftXml(val ?? '');
               setDirty(true);
             }}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 12,
-              lineNumbers: 'on',
-              wordWrap: 'off',
-              tabSize: 4,
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-            }}
+            options={{ ...EDITOR_OPTIONS, lineNumbers: 'on', wordWrap: 'off', tabSize: 4 }}
           />
         )}
         {tab !== 'xml' && inspector && outdated && codeDraft && (
-          <div className="flex flex-col h-full">
-            <div role="alert" className="flex items-center gap-2 px-3 py-1.5 text-xs bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800 shrink-0">
-              <span className="flex-1">{t.draftOutdated}</span>
-              <button
-                onClick={() => onDraftsChange((prev) => rebaseDraft(prev, place, savedCode))}
-                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white shrink-0"
-              >
+          <div className="flex h-full flex-col">
+            <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-warning/10 px-3 py-1.5 text-dense text-warning">
+              <span className="min-w-40 flex-1">{t.draftOutdated}</span>
+              <Button size="sm" variant="primary" onClick={() => onDraftsChange((prev) => rebaseDraft(prev, place, savedCode))}>
                 {t.draftKeepMine}
-              </button>
-              <button
-                onClick={() => onDraftsChange((prev) => discardDraft(prev, place))}
-                className="px-2 py-0.5 rounded border border-red-400 dark:border-red-700 text-red-700 dark:text-red-300 shrink-0"
-              >
+              </Button>
+              <Button size="sm" variant="outline" className="text-destructive" onClick={() => onDraftsChange((prev) => discardDraft(prev, place))}>
                 {t.draftTakeReport}
-              </button>
+              </Button>
             </div>
             <CodeDiff original={savedCode} modified={codeDraft.text} language={tab === 'sql' ? 'sql' : 'javascript'} theme={monacoTheme} />
           </div>
@@ -318,15 +351,28 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             language={tab === 'sql' ? 'sql' : 'javascript'}
             theme={monacoTheme}
             value={codeDraft?.text ?? savedCode}
+            onMount={onMount}
             onChange={handleCodeChange}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 12,
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-            }}
+            options={EDITOR_OPTIONS}
           />
         )}
+      </div>
+
+      <div className="flex h-[26px] shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-border px-3 text-[12px] text-muted-foreground">
+        {hasEditor && <span>{t.codeCursor.replace('{l}', String(cursor.lineNumber)).replace('{c}', String(cursor.column))}</span>}
+        {tab === 'xml' && (
+          <span className="flex items-center gap-1.5">
+            {wellFormed ? (
+              <CheckCircle2 aria-hidden className="size-3.5 text-success" />
+            ) : (
+              <AlertCircle aria-hidden className="size-3.5 text-destructive" />
+            )}
+            {wellFormed ? t.codeXmlOk : t.codeXmlBad}
+          </span>
+        )}
+        {status}
+        <span className="ml-auto">{tab === 'xml' ? 'XML' : tab === 'sql' ? 'SQL' : 'JavaScript'}</span>
+        {version}
       </div>
     </div>
   );

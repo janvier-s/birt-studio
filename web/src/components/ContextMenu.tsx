@@ -48,11 +48,11 @@ export function ContextMenu({ x, y, title, items, onClose }: Props) {
     <div
       ref={menuRef}
       style={{ left: clampedX, top: clampedY }}
-      className="fixed z-50 min-w-[205px] max-w-[250px] py-1 rounded-card border border-border bg-raised text-foreground shadow-float text-dense select-none"
+      className="fixed z-50 min-w-[205px] max-w-[250px] p-1 rounded-card border border-border bg-raised text-foreground shadow-float text-dense select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
       {title && (
-        <div className="px-2.5 py-1 text-detail font-mono text-muted-foreground border-b border-border-soft truncate">
+        <div className="px-2 py-1 mb-1 text-detail font-mono text-muted-foreground border-b border-border-soft truncate">
           {title}
         </div>
       )}
@@ -65,7 +65,7 @@ export function ContextMenu({ x, y, title, items, onClose }: Props) {
               onClose();
               item.onClick();
             }}
-            className={`w-full flex items-center justify-between gap-3 px-2.5 py-1.5 text-left transition disabled:opacity-40 disabled:pointer-events-none ${
+            className={`w-full flex items-center justify-between gap-3 rounded-control px-2 py-1 min-h-7 cursor-pointer text-left transition-colors disabled:opacity-40 disabled:pointer-events-none ${
               item.danger
                 ? 'text-destructive hover:bg-fill'
                 : 'text-foreground hover:bg-selected'

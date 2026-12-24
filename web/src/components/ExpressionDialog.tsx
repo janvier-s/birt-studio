@@ -7,6 +7,12 @@ import { buildDeclarations, insertSnippet, isSingleReference } from '../lib/expr
 import type { ExpressionCheck, ExpressionContext, ExpressionType } from '../types';
 import type { ExpressionRequest } from './ExpressionBuilder';
 import { Modal } from './Modal';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { Input } from './ui/field';
+import { IconButton } from './ui/icon-button';
+import { SegmentedControl } from './ui/segmented-control';
+import { cn, FOCUS_RING } from '../lib/cn';
 
 interface Props extends ExpressionRequest {
   /** Path of the report the expression belongs to */
@@ -26,6 +32,8 @@ interface Row {
 
 interface Section {
   title: string;
+  /** A group of functions: listed by name under one common heading */
+  isFunction?: boolean;
   note?: string;
   rows: Row[];
   startsClosed?: boolean;
@@ -57,7 +65,7 @@ function listSections(ctx: ExpressionContext, t: Messages): Section[] {
     add(
       f.group,
       { key: f.insert, name: f.signature, detail: '', title: f.description || f.signature, insert: f.insert },
-      { startsClosed: true, note: f.axelorOnly ? t.exprAxelorOnly : undefined },
+      { startsClosed: true, isFunction: true, note: f.axelorOnly ? t.exprAxelorOnly : undefined },
     );
   }
   return [...sections.values()];
@@ -246,111 +254,131 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
   }
 
   const readsOuterRow = /\brow\._outer\b/.test(text);
+  // Functions of BIRT first, then the helpers of Axelor, each under its own heading
+  const columnsAndValues = shown.filter((s) => !s.isFunction);
+  const functions = shown.filter((s) => s.isFunction && !s.note);
+  const axelor = shown.filter((s) => s.isFunction && s.note);
+
+  const renderSection = (s: Section) => {
+    const isOpen = query ? true : (toggled[s.title] ?? (!s.startsClosed || s.rows.some((r) => r.insert === initial)));
+    const Chevron = isOpen ? ChevronDown : ChevronRight;
+    return (
+      <div key={s.title}>
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={() => setToggled((prev) => ({ ...prev, [s.title]: !isOpen }))}
+          className={cn(
+            'flex w-full cursor-pointer items-center gap-2 text-left',
+            s.isFunction
+              ? 'mx-2 h-[30px] w-[calc(100%-1rem)] rounded-control px-2 text-dense hover:bg-selected'
+              : 'px-4 pb-1 pt-3 text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground',
+            FOCUS_RING,
+            'focus-visible:-outline-offset-2',
+          )}
+        >
+          <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className={cn('truncate', s.isFunction && 'font-mono')} title={s.title}>{s.title}</span>
+          <span className="ml-auto shrink-0 font-mono text-detail font-normal text-muted-foreground">{s.rows.length}</span>
+        </button>
+        {isOpen &&
+          s.rows.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              data-insert={r.insert}
+              title={r.title}
+              // The second click of a double-click must not insert twice
+              onClick={(e) => e.detail < 2 && insert(r.insert)}
+              onDoubleClick={r.isColumn ? () => apply(r.insert) : undefined}
+              className={cn(
+                'mx-2 flex h-[30px] w-[calc(100%-1rem)] cursor-pointer items-center gap-2 rounded-control px-2 text-left text-dense hover:bg-selected',
+                s.isFunction && 'pl-7',
+                r.insert === text.trim() && 'bg-selected',
+                FOCUS_RING,
+                'focus-visible:-outline-offset-2',
+              )}
+            >
+              <span className="truncate font-mono">{r.name}</span>
+              <span className="ml-auto max-w-[50%] shrink-0 truncate font-mono text-detail text-muted-foreground">{r.detail}</span>
+            </button>
+          ))}
+      </div>
+    );
+  };
+
+  const heading = (title: string, tip?: string) => (
+    <h3 title={tip} className="px-4 pb-1 pt-3 text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+  );
 
   return (
-    <Modal label={t.exprTitle} onClose={onClose} onKey={onKey} closeOnBackdrop={false} className="z-[70] text-slate-900 dark:text-slate-100">
-      <div ref={bodyRef} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-5xl h-[80vh] flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="italic font-serif text-violet-700 dark:text-violet-300">fx</span>
-            <span className="text-sm font-semibold shrink-0">{t.exprTitle}</span>
-            <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              #{place.elementId} · {label}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {!javascriptOnly && (
-              <select
+    <Modal label={t.exprTitle} onClose={onClose} onKey={onKey} closeOnBackdrop={false} className="z-[70]">
+      <div
+        ref={bodyRef}
+        className="flex h-[min(660px,90vh)] w-full max-w-[1040px] flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float"
+      >
+        <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border pl-5 pr-3">
+          <span aria-hidden className="font-serif text-[17px] font-semibold italic text-link">fx</span>
+          <h2 className="shrink-0 truncate text-ui font-semibold">{t.exprTitle}</h2>
+          <Badge className="min-w-0 shrink font-mono">
+            <span className="truncate">#{place.elementId} · {label}</span>
+          </Badge>
+          <span className="flex-1" />
+          {!javascriptOnly && (
+            <span title={t.exprTypeTip} className={cn('flex', !context && 'pointer-events-none opacity-50')}>
+              <SegmentedControl<ExpressionType>
+                label={t.exprType}
                 value={type}
-                disabled={!context}
-                onChange={(e) => {
-                  setType(e.target.value as ExpressionType);
+                onValueChange={(next) => {
+                  if (!context) return;
+                  setType(next);
                   setResult(null);
                 }}
-                aria-label={t.exprType}
-                title={t.exprTypeTip}
-                className="px-2 py-1 text-xs rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
-              >
-                <option value="javascript">JavaScript</option>
-                <option value="constant">{t.exprConstant}</option>
-              </select>
-            )}
-            <button type="button" onClick={onClose} aria-label={t.cancel} className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+                options={[
+                  { value: 'javascript', label: 'JavaScript' },
+                  { value: 'constant', label: t.exprConstant },
+                ]}
+              />
+            </span>
+          )}
+          <IconButton label={t.cancel} onClick={onClose}>
+            <X aria-hidden />
+          </IconButton>
         </div>
 
-        <div className="flex-1 min-h-0 flex">
-          <div className="w-72 shrink-0 flex flex-col border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50">
-            <div className="relative p-2 shrink-0">
-              <Search className="w-3 h-3 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-              <input
+        <div className="flex min-h-0 flex-1">
+          <div className="flex w-56 shrink-0 flex-col border-r border-border md:w-[290px]">
+            <div className="relative shrink-0 px-3 pb-1 pt-3">
+              <Search aria-hidden className="pointer-events-none absolute left-[22px] top-[26px] size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t.exprSearch}
                 aria-label={t.exprSearch}
-                className="w-full pl-6 pr-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:border-blue-500"
+                className="pl-8"
               />
             </div>
-            <div className="flex-1 overflow-y-auto pb-2 text-xs">
+            <div className="flex-1 overflow-y-auto pb-2">
               {isConstant ? (
-                <p className="px-3 py-2 text-slate-500 dark:text-slate-400">{t.exprConstantHint}</p>
+                <p className="px-4 py-2 text-dense text-muted-foreground">{t.exprConstantHint}</p>
               ) : (
                 <>
                   {context && context.columns.length === 0 && !query && (
-                    <p className="px-3 py-1.5 text-slate-500 dark:text-slate-400">{t.exprNoColumns}</p>
+                    <p className="px-4 py-1.5 text-dense text-muted-foreground">{t.exprNoColumns}</p>
                   )}
-                  {context && shown.length === 0 && <p className="px-3 py-1.5 text-slate-500">{t.exprNoMatch}</p>}
-                  {shown.map((s) => {
-                    const isOpen = query ? true : (toggled[s.title] ?? (!s.startsClosed || s.rows.some((r) => r.insert === initial)));
-                    return (
-                      <div key={s.title}>
-                        <button
-                          type="button"
-                          onClick={() => setToggled((prev) => ({ ...prev, [s.title]: !isOpen }))}
-                          className="w-full flex items-center gap-1 px-2 py-1 text-left font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800"
-                        >
-                          {isOpen ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronRight className="w-3 h-3 shrink-0" />}
-                          <span className="truncate" title={s.title}>{s.title}</span>
-                          <span className="font-normal opacity-60">{s.rows.length}</span>
-                          {s.note && (
-                            <span
-                              title={t.exprAxelorTip}
-                              className="ml-auto shrink-0 px-1 font-normal text-[10px] rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
-                            >
-                              {s.note}
-                            </span>
-                          )}
-                        </button>
-                        {isOpen &&
-                          s.rows.map((r) => (
-                            <button
-                              key={r.key}
-                              type="button"
-                              data-insert={r.insert}
-                              title={r.title}
-                              // The second click of a double-click must not insert twice
-                              onClick={(e) => e.detail < 2 && insert(r.insert)}
-                              onDoubleClick={r.isColumn ? () => apply(r.insert) : undefined}
-                              className={`w-full flex items-baseline gap-2 pl-6 pr-2 py-0.5 text-left hover:bg-blue-100 dark:hover:bg-blue-950/60 ${
-                                r.insert === text.trim() ? 'bg-blue-50 dark:bg-blue-950/40 font-semibold' : ''
-                              }`}
-                            >
-                              <span className="font-mono truncate">{r.name}</span>
-                              <span className="ml-auto shrink-0 max-w-[50%] truncate text-[10px] text-slate-400">{r.detail}</span>
-                            </button>
-                          ))}
-                      </div>
-                    );
-                  })}
+                  {context && shown.length === 0 && <p className="px-4 py-1.5 text-dense text-muted-foreground">{t.exprNoMatch}</p>}
+                  {columnsAndValues.map(renderSection)}
+                  {functions.length > 0 && heading(t.exprFunctions)}
+                  {functions.map(renderSection)}
+                  {axelor.length > 0 && heading(t.exprAxelorOnly, t.exprAxelorTip)}
+                  {axelor.map(renderSection)}
                 </>
               )}
             </div>
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="min-w-0 flex-1 bg-field pt-3">
             <Editor
               height="100%"
               language={isConstant ? 'plaintext' : 'javascript'}
@@ -369,6 +397,8 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
               options={{
                 minimap: { enabled: false },
                 fontSize: 13,
+                lineHeight: 21,
+                fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono'),
                 wordWrap: 'on',
                 scrollBeyondLastLine: false,
                 automaticLayout: true,
@@ -381,54 +411,51 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 px-4 py-2.5 space-y-2 text-xs">
-          {error && <div role="alert" className="text-red-700 dark:text-red-300">{error}</div>}
-          <div className="flex items-center gap-3 min-h-6">
-            <div className="flex-1 min-w-0" role="status">
+        <div className="shrink-0 border-t border-border py-2.5 pl-5 pr-4 text-dense">
+          {error && <div role="alert" className="pb-2 text-destructive">{error}</div>}
+          <div className="flex min-h-8 flex-wrap items-center justify-end gap-2">
+            <div className="flex min-w-[280px] flex-1 items-center gap-2" role="status">
               {check && !check.valid ? (
-                <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="flex min-w-0 items-center gap-1.5 text-warning">
+                  <AlertTriangle aria-hidden className="size-3.5 shrink-0" />
                   {t.exprSyntaxError.replace('{line}', String(check.line))} {check.message}
                 </span>
-              ) : result ? (
-                <span className={`block max-h-16 overflow-y-auto break-words ${result.failed ? 'text-amber-700 dark:text-amber-300' : ''}`}>
-                  {!result.failed && <span className="text-slate-500 dark:text-slate-400">{t.exprValue} </span>}
-                  <span className={result.failed ? '' : 'font-mono font-semibold'}>{result.text}</span>
-                </span>
-              ) : check?.valid ? (
-                <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-                  <Check className="w-3.5 h-3.5" />
-                  {t.exprSyntaxOk}
-                </span>
-              ) : null}
+              ) : (
+                <>
+                  {check?.valid && (
+                    <Badge tone="success">
+                      <Check aria-hidden className="size-3" />
+                      {t.exprSyntaxOk}
+                    </Badge>
+                  )}
+                  {result && (
+                    <span className={cn('block max-h-16 min-w-0 overflow-y-auto break-words', result.failed && 'text-warning')}>
+                      {!result.failed && <span className="text-muted-foreground">{t.exprValue} </span>}
+                      <span className={result.failed ? '' : 'font-mono'}>{result.text}</span>
+                    </span>
+                  )}
+                </>
+              )}
             </div>
-            {!isConstant && context?.dataSetId != null && (
-              <button
-                type="button"
-                disabled={computing || readsOuterRow || !text.trim() || check?.valid === false}
-                onClick={compute}
-                title={readsOuterRow ? t.exprOuterTip : t.exprComputeTip}
-                className="shrink-0 flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-              >
-                <Play className="w-3 h-3" />
-                {computing ? t.exprComputing : t.exprCompute}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="shrink-0 px-3 py-1 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              {t.cancel} <span className="opacity-60">Esc</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy || !context}
-              onClick={() => apply()}
-              className="shrink-0 px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-medium"
-            >
-              {t.exprApply} <span className="opacity-75">⌘↵</span>
-            </button>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {!isConstant && context?.dataSetId != null && (
+                <Button
+                  variant="outline"
+                  disabled={computing || readsOuterRow || !text.trim() || check?.valid === false}
+                  onClick={compute}
+                  title={readsOuterRow ? t.exprOuterTip : t.exprComputeTip}
+                >
+                  <Play aria-hidden />
+                  {computing ? t.exprComputing : t.exprCompute}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={onClose}>
+                {t.cancel} <kbd className="font-mono text-detail opacity-70">Esc</kbd>
+              </Button>
+              <Button variant="primary" disabled={busy || !context} onClick={() => apply()}>
+                {t.exprApply} <kbd className="font-mono text-detail opacity-80">⌘↵</kbd>
+              </Button>
+            </div>
           </div>
         </div>
       </div>

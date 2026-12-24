@@ -21,4 +21,63 @@ typescript.javascriptDefaults.setCompilerOptions({
 // Only real syntax errors. BIRT wraps each script in a function, so a top-level return is valid.
 typescript.javascriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true, diagnosticCodesToIgnore: [1108] });
 
+// The two looks of the editor: the colours of the app, and syntax colours taken from the mockups
+function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'text' | 'muted' | 'fill' | 'border' | 'tag' | 'attr' | 'str' | 'com' | 'key', string>) {
+  const rule = (token: string, color: string, fontStyle?: string) => ({ token, foreground: color.slice(1), fontStyle });
+  monaco.editor.defineTheme(name, {
+    base,
+    inherit: true,
+    rules: [
+      rule('tag', c.tag),
+      rule('metatag', c.muted),
+      rule('attribute.name', c.attr),
+      rule('attribute.value', c.str),
+      rule('string', c.str),
+      rule('string.sql', c.str),
+      rule('keyword', c.key),
+      rule('comment', c.com, 'italic'),
+      rule('delimiter.xml', c.muted),
+    ],
+    colors: {
+      'editor.background': c.bg,
+      'editor.foreground': c.text,
+      'editorLineNumber.foreground': c.muted,
+      'editorLineNumber.activeForeground': c.text,
+      'editor.lineHighlightBackground': `${c.fill}80`,
+      'editor.lineHighlightBorder': '#00000000',
+      'editorWidget.background': c.bg,
+      'editorWidget.border': c.border,
+    },
+  });
+}
+
+defineTheme('birt-light', 'vs', {
+  bg: '#ffffff', text: '#0a0a0a', muted: '#646464', fill: '#ececec', border: '#d9d9d9',
+  tag: '#116329', attr: '#953800', str: '#0a3069', com: '#6a737d', key: '#cf222e',
+});
+defineTheme('birt-dark', 'vs-dark', {
+  bg: '#0d0d0d', text: '#fafafa', muted: '#9b9b9b', fill: '#222222', border: '#252525',
+  tag: '#7ee787', attr: '#ffa657', str: '#a5d6ff', com: '#8b949e', key: '#ff7b72',
+});
+
+/** Shared by the editors and the comparison */
+export const EDITOR_OPTIONS = {
+  minimap: { enabled: false },
+  fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace",
+  fontSize: 13,
+  lineHeight: 21,
+  padding: { top: 6 },
+  scrollBeyondLastLine: false,
+  automaticLayout: true,
+  stickyScroll: { enabled: false },
+  guides: { indentation: false },
+  overviewRulerLanes: 0,
+  lineNumbersMinChars: 4,
+  // Menus and suggestions are not clipped by the panel
+  fixedOverflowWidgets: true,
+} satisfies monaco.editor.IStandaloneEditorConstructionOptions;
+
+// Monaco measures characters once: again when the code font has arrived
+void document.fonts.load("13px 'Geist Mono'").then(() => monaco.editor.remeasureFonts());
+
 loader.config({ monaco });

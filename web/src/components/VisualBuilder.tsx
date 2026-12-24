@@ -1,9 +1,11 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  BarChart3,
+  AlignLeft,
+  ArrowDownFromLine,
+  ArrowRightFromLine,
+  Braces,
   Check,
-  ChevronDown,
-  ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
   Columns3,
@@ -11,22 +13,33 @@ import {
   Database,
   EyeOff,
   FileText,
-  FolderClosed,
+  Folder,
   FolderTree,
-  Grid2x2,
+  Grid3x3,
   Hash,
   Image as ImageIcon,
-  Layers,
-  Merge,
-  Palette,
+  List,
+  ListTree,
+  MoreHorizontal,
+  PanelBottom,
+  PanelLeft,
+  Redo2,
+  Undo2,
+  PanelTop,
   Pencil,
+  Palette,
+  PieChart,
+  Plus,
+  Rows2,
   Rows3,
   Search,
-  Sliders,
-  Split,
-  Table2,
+  Server,
+  SlidersHorizontal,
+  Square,
+  Table,
+  TableCellsSplit,
+  Tag,
   Trash2,
-  Type,
   X,
 } from 'lucide-react';
 import type {
@@ -38,6 +51,7 @@ import type {
   ElementNode,
   ManageTableGroupPayload,
   ReportSnapshot,
+  ReportHistory,
 } from '../types';
 import type { Messages } from '../i18n';
 import {
@@ -50,12 +64,22 @@ import {
   resizeWidth,
   birtToCss,
   cellStartColumns,
+  PAPER_THEME,
 } from '../lib/canvas';
 import { RomInspector } from './RomInspector';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { DataExplorer } from './DataExplorer';
 import { DataPreviewModal } from './DataPreviewModal';
 import { TableDataWorkbench } from './TableDataWorkbench';
+import { Button } from './ui/button';
+import { IconButton } from './ui/icon-button';
+import { Input } from './ui/field';
+import { Menu, type MenuEntry } from './ui/menu';
+import { SectionTitle } from './ui/section-title';
+import { Toolbar, type ToolbarItem } from './ui/toolbar';
+import { TreeRow } from './ui/tree-row';
+import { ZoomBar } from './ui/zoom-bar';
+import { cn } from '../lib/cn';
 
 export type TableOpPayload = {
   op: 'insertRow' | 'deleteRow' | 'insertColumn' | 'deleteColumn' | 'mergeCells' | 'splitCell';
@@ -98,6 +122,10 @@ interface Props {
   onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
   onCopyReference: (id: number) => void;
   onSendReference: (id: number) => void;
+  /** False when the panel is closed: only the sidebar is shown, in its slot */
+  shown: boolean;
+  sidebarSlot: HTMLElement | null;
+  history: ReportHistory;
 }
 
 interface ParentContext {
@@ -118,13 +146,20 @@ interface ColumnDropTarget {
   cellId?: number;
 }
 
-type ZoomMode = 'fit' | 0.75 | 1 | 1.25;
-const ZOOM_MODES: ZoomMode[] = ['fit', 0.75, 1, 1.25];
+type ZoomMode = 'fit' | number;
+const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5];
 const CANVAS_GUTTER = 32;
+/** Under this width of the canvas, the insert buttons fold into one menu with names */
+const NARROW_CANVAS = 470;
+const TINY_CANVAS = 300;
+/** Under this window width, the sidebar stays closed until asked for, then lies over the panels */
+const NARROW_WINDOW = '(max-width: 1099px)';
+
+type SidebarSection = 'structure' | 'data' | 'resources';
 
 function getInitialZoom(): ZoomMode {
-  const saved = localStorage.getItem('birt-studio-canvas-zoom');
-  return ZOOM_MODES.find((z) => String(z) === saved) ?? 'fit';
+  const saved = Number(localStorage.getItem('birt-studio-canvas-zoom'));
+  return ZOOM_LEVELS.includes(saved) ? saved : 'fit';
 }
 
 function isColumnDrag(e: React.DragEvent): boolean {
@@ -174,17 +209,17 @@ const DRAGGABLE_TYPES = new Set([
   'Grid',
   'Table',
   'ExtendedItem',
+  'Chart',
   'List',
 ]);
 
 function getNodeLabel(node: ElementNode): { custom: string | null; fallback: string } {
   const custom = node.displayLabel || node.name || node.comments || null;
   const fallback =
-    (node.text ? `"${node.text.replace(/<[^>]+>/g, '').trim().slice(0, 28)}"` : '') ||
+    (node.text ? node.text.replace(/<[^>]+>/g, '').trim().slice(0, 40) : '') ||
     (node.resultSetColumn ? `[${node.resultSetColumn}]` : '') ||
     (node.autoTextType ? `[${node.autoTextType}]` : '') ||
-    node.extensionName ||
-    (node.dataSet ? `[${node.dataSet}]` : '') ||
+    (node.dataSet && node.type !== 'Chart' ? `[${node.dataSet}]` : '') ||
     '';
   return { custom, fallback };
 }
@@ -199,20 +234,65 @@ function nodeMatchesFilter(node: ElementNode, q: string): boolean {
   return false;
 }
 
-const TYPE_BADGE: Record<string, string> = {
-  Grid: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300',
-  Table: 'bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300',
-  Row: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  Cell: 'bg-slate-100 text-slate-600 dark:bg-slate-800/80 dark:text-slate-400',
-  Column: 'bg-slate-100 text-slate-500 dark:bg-slate-800/60 dark:text-slate-400',
-  Label: 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300',
-  Text: 'bg-orange-100 text-orange-800 dark:bg-orange-950/80 dark:text-orange-300',
-  TextData: 'bg-orange-100 text-orange-800 dark:bg-orange-950/80 dark:text-orange-300',
-  Data: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300',
-  Image: 'bg-pink-100 text-pink-700 dark:bg-pink-950/80 dark:text-pink-300',
-  AutoText: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950/80 dark:text-cyan-300',
-  ExtendedItem: 'bg-violet-100 text-violet-700 dark:bg-violet-950/80 dark:text-violet-300',
+const TYPE_ICON: Record<string, [typeof Tag, string]> = {
+  Grid: [Grid3x3, 'text-link'],
+  Table: [Table, 'text-success'],
+  Row: [Rows2, 'text-muted-foreground'],
+  Cell: [Square, 'text-muted-foreground'],
+  Column: [Columns3, 'text-muted-foreground'],
+  Label: [Tag, 'text-warning'],
+  Text: [AlignLeft, 'text-warning'],
+  TextData: [AlignLeft, 'text-warning'],
+  Data: [Braces, 'text-success'],
+  Image: [ImageIcon, 'text-link'],
+  AutoText: [Hash, 'text-link'],
+  ExtendedItem: [PieChart, 'text-destructive'],
+  Chart: [PieChart, 'text-destructive'],
+  List: [List, 'text-success'],
+  SimpleMasterPage: [FileText, 'text-muted-foreground'],
 };
+
+function typeIcon(type: string) {
+  const [Icon, tone] =
+    TYPE_ICON[type] ||
+    (type.includes('DataSource')
+      ? [Server, 'text-success']
+      : type.includes('DataSet')
+        ? [Database, 'text-link']
+        : type.includes('Parameter')
+          ? [SlidersHorizontal, 'text-link']
+          : type.includes('Style')
+            ? [Palette, 'text-link']
+            : [Square, 'text-muted-foreground']);
+  return <Icon className={tone} />;
+}
+
+function typeName(t: Messages, node: ElementNode): string {
+  if (node.type === 'ExtendedItem' && node.extensionName !== 'Chart') return node.extensionName || node.type;
+  return (t.canvasTypes as Record<string, string>)[node.type] || node.type;
+}
+
+/** The elements from the top of the tree down to `id` */
+function findPath(nodes: ElementNode[], id: number): ElementNode[] | null {
+  for (const n of nodes) {
+    if (n.id === id) return [n];
+    for (const s of n.slots || []) {
+      const hit = findPath(s.children, id);
+      if (hit) return [n, ...hit];
+    }
+  }
+  return null;
+}
+
+/** Up and down move between the rows of a tree */
+function onTreeArrows(e: React.KeyboardEvent<HTMLElement>) {
+  if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || (e.target as HTMLElement).tagName === 'INPUT') return;
+  const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+  const next = rows[rows.indexOf(e.target as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+}
 
 function findNodeInList(nodes: ElementNode[], id: number): ElementNode | null {
   for (const n of nodes) {
@@ -297,13 +377,17 @@ export function VisualBuilder({
   onManageTableGroup,
   onCopyReference,
   onSendReference,
+  shown,
+  sidebarSlot,
+  history,
 }: Props) {
-  const [showOutline, setShowOutline] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<'outline' | 'data'>('outline');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [openedWhenNarrow, setOpenedWhenNarrow] = useState(false);
+  const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia(NARROW_WINDOW).matches);
+  const [section, setSection] = useState<SidebarSection | null>('structure');
   const [outlineWidth, setOutlineWidth] = useState(270);
   const [inspectorHeight, setInspectorHeight] = useState(290);
   const [outlineFilter, setOutlineFilter] = useState('');
-  const [resourcesOpen, setResourcesOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [inlineEditId, setInlineEditId] = useState<number | null>(null);
@@ -318,13 +402,17 @@ export function VisualBuilder({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const [selectionTag, setSelectionTag] = useState<{ top: number; left: number } | null>(null);
 
   // A selection made in the preview or the code comes into view in the outline and on the page
   useEffect(() => {
     if (selectedId == null) return;
     // After the closed branches of the outline have opened
     const frame = requestAnimationFrame(() => {
-      for (const el of rootRef.current?.querySelectorAll(`[data-element-id="${selectedId}"]`) || []) {
+      const found = [rootRef, sidebarRef].flatMap((ref) => [...(ref.current?.querySelectorAll(`[data-element-id="${selectedId}"]`) || [])]);
+      for (const el of found) {
         el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     });
@@ -341,6 +429,16 @@ export function VisualBuilder({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_WINDOW);
+    const update = () => setNarrowWindow(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  const showOutline = narrowWindow ? openedWhenNarrow : sidebarOpen;
+  const setShowOutline = (open: boolean) => (narrowWindow ? setOpenedWhenNarrow : setSidebarOpen)(open);
 
   function changeZoom(next: ZoomMode) {
     setZoomMode(next);
@@ -660,10 +758,77 @@ export function VisualBuilder({
   const zoom =
     zoomMode === 'fit'
       ? canvasWidth > 0
-        ? Math.min(1, Math.max(0.4, (canvasWidth - CANVAS_GUTTER) / page.width))
+        ? Math.min(1, Math.max(0.1, (canvasWidth - CANVAS_GUTTER) / page.width))
         : 1
       : zoomMode;
   const pageMargin = (value?: string | null) => Math.max(16, lengthToPx(value) ?? 24);
+
+  // The name tag of the selection sits above it, outside the cells that would clip it
+  useLayoutEffect(() => {
+    const scroller = canvasRef.current;
+    const sheet = pageRef.current;
+    if (!scroller || !sheet) return;
+    const place = () => {
+      const el = selectedId != null ? sheet.querySelector(`[data-element-id="${selectedId}"]`) : null;
+      if (!el) return setSelectionTag(null);
+      const box = el.getBoundingClientRect();
+      const view = scroller.getBoundingClientRect();
+      const top = box.top - view.top + scroller.scrollTop;
+      const left = box.right - view.left + scroller.scrollLeft;
+      setSelectionTag((old) => (old && old.top === top && old.left === left ? old : { top, left }));
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(sheet);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [selectedId, report, zoom, inlineEditId]);
+
+  function stepZoom(direction: -1 | 1) {
+    const next =
+      direction === 1
+        ? ZOOM_LEVELS.find((z) => z > zoom + 0.01)
+        : [...ZOOM_LEVELS].reverse().find((z) => z < zoom - 0.01);
+    if (next !== undefined) changeZoom(next);
+  }
+
+  function openSection(next: SidebarSection) {
+    setShowOutline(true);
+    setSection(next);
+  }
+
+  function focusFilter() {
+    if (section !== 'data') setSection('structure');
+    requestAnimationFrame(() => sidebarRef.current?.querySelector('input')?.focus());
+  }
+
+  const path =
+    selectedId == null || selectedId === report.id
+      ? []
+      : findPath(report.body, selectedId) ||
+        findPath(report.masterPages, selectedId) ||
+        (selectedNode ? [selectedNode] : []);
+
+  const narrowCanvas = canvasWidth > 0 && canvasWidth < NARROW_CANVAS;
+  const tinyCanvas = canvasWidth > 0 && canvasWidth < TINY_CANVAS;
+  const canDuplicate = !!(selectedId && selectedNode && DRAGGABLE_TYPES.has(selectedNode.type));
+  const canDelete = !!selectedId && selectedId !== report.id;
+  const duplicateLabel = `${t.duplicate} (Cmd+D)`;
+  const deleteLabel = canDelete ? `${t.deleteSelected} #${selectedId}` : t.deleteSelected;
+  const inserts = [
+    { type: 'Label', icon: Tag },
+    { type: 'Text', icon: AlignLeft },
+    { type: 'Data', icon: Braces },
+    { type: 'Grid', icon: Grid3x3 },
+    { type: 'Table', icon: Table },
+    { type: 'Image', icon: ImageIcon },
+    { type: 'AutoText', icon: Hash, text: 'page-number' },
+  ].map(({ type, icon: Icon, text }) => ({
+    id: type,
+    label: text ? t.canvasInsertPageNum : `${t.canvasInsert} : ${(t.canvasTypes as Record<string, string>)[type]}`,
+    icon: <Icon aria-hidden />,
+    onSelect: () => void onAddElement(type, text ? { text } : undefined),
+  }));
 
   const isCellSelected = inspector?.type === 'Cell';
   const isTableSelected = inspector?.type === 'Table';
@@ -671,471 +836,384 @@ export function VisualBuilder({
   const canSplitSelected =
     isCellSelected && ((selectedNode?.colSpan || 1) > 1 || (selectedNode?.rowSpan || 1) > 1);
 
-  return (
-    <div ref={rootRef} className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 min-w-0">
-      {/* Palette & Contextual Layout Toolbar */}
-      <div className="flex items-center justify-between px-2.5 h-9 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 shrink-0 gap-2 overflow-x-auto">
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setShowOutline((v) => !v)}
-            className={`flex items-center gap-1 px-2 py-1 text-xs rounded shrink-0 ${
-              showOutline
-                ? 'bg-blue-600/15 dark:bg-slate-800 text-blue-700 dark:text-slate-100 font-medium'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            {t.outline}
-          </button>
-          <div className="h-4 w-px bg-slate-300 dark:bg-slate-800 mx-0.5 shrink-0" />
-          {[
-            { type: 'Label', icon: Type },
-            { type: 'Text', icon: FileText },
-            { type: 'Data', icon: Database },
-            { type: 'Grid', icon: Grid2x2 },
-            { type: 'Table', icon: Table2 },
-            { type: 'Image', icon: ImageIcon },
-          ].map(({ type, icon: Icon }) => (
-            <button
-              key={type}
-              onClick={() => onAddElement(type)}
-              className="flex items-center gap-1 px-1.5 py-1 text-[11px] rounded text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 shrink-0"
-            >
-              <Icon className="w-3 h-3 text-blue-600 dark:text-blue-400" />+{type}
-            </button>
-          ))}
-          <button
-            onClick={() => onAddElement('AutoText', { text: 'page-number' })}
-            className="flex items-center gap-1 px-1.5 py-1 text-[11px] rounded text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 shrink-0"
-            title="AutoText (page-number)"
-          >
-            <Hash className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
-            {t.addPageNum}
-          </button>
+  const tableTools: ToolbarItem[] = [];
+  const tool = (id: string, label: string, Icon: typeof Tag, onSelect: () => void) =>
+    tableTools.push({ id, label, icon: <Icon aria-hidden />, onSelect });
+  if (enclosingTable) {
+    tool('workbench', t.dataAndGroups, FolderTree, () => setWorkbenchTableId(enclosingTable.id));
+  }
+  if (isTableSelected) {
+    for (const [slotName, label, icon] of [
+      ['header', t.addHeaderRow, PanelTop],
+      ['detail', t.addDetailRow, Rows3],
+      ['footer', t.addFooterRow, PanelBottom],
+    ] as const) {
+      tool(slotName, label, icon, () => void onTableOp(inspector!.id, { op: 'insertRow', slotName }));
+    }
+  } else if (isGridOrRowSelected || isCellSelected) {
+    tool('row', t.insertRowBelow, Rows3, () => void onTableOp(inspector!.id, { op: 'insertRow', direction: 'below' }));
+  }
+  if (isTableSelected || isGridOrRowSelected || isCellSelected) {
+    tool('column', t.addColumn, Columns3, () => void onTableOp(inspector!.id, { op: 'insertColumn', direction: 'right' }));
+  }
+  if (isCellSelected) {
+    const merge = (direction: 'right' | 'down') => () =>
+      void onTableOp(inspector!.id, { op: 'mergeCells', cellId: inspector!.id, direction });
+    tool('mergeRight', t.mergeRight, ArrowRightFromLine, merge('right'));
+    tool('mergeDown', t.mergeDown, ArrowDownFromLine, merge('down'));
+    if (canSplitSelected) {
+      tool('split', t.splitCell, TableCellsSplit, () => void onTableOp(inspector!.id, { op: 'splitCell', cellId: inspector!.id }));
+    }
+  }
 
-          {/* Contextual Table / Grid / Cell Operations */}
-          {(enclosingTable || isTableSelected || isGridOrRowSelected || isCellSelected) && (
-            <>
-              <div className="h-4 w-px bg-slate-300 dark:bg-slate-800 mx-0.5 shrink-0" />
-              {enclosingTable && (
-                <button
-                  onClick={() => setWorkbenchTableId(enclosingTable.id)}
-                  className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/70 shrink-0"
-                  title={t.workbenchTitle}
-                >
-                  <FolderTree className="w-3 h-3" />
-                  {t.dataAndGroups}
-                </button>
-              )}
-              {(isTableSelected || isGridOrRowSelected || isCellSelected) && (
-                <>
-              {isTableSelected ? (
-                <>
-                  <button
-                    onClick={() => onTableOp(inspector!.id, { op: 'insertRow', slotName: 'header' })}
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 shrink-0"
-                  >
-                    <Rows3 className="w-3 h-3" />
-                    {t.addHeaderRow}
-                  </button>
-                  <button
-                    onClick={() => onTableOp(inspector!.id, { op: 'insertRow', slotName: 'detail' })}
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 shrink-0"
-                  >
-                    {t.addDetailRow}
-                  </button>
-                  <button
-                    onClick={() => onTableOp(inspector!.id, { op: 'insertRow', slotName: 'footer' })}
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 shrink-0"
-                  >
-                    {t.addFooterRow}
-                  </button>
-                </>
-              ) : (
-                <button
-                  onClick={() => onTableOp(inspector!.id, { op: 'insertRow', direction: 'below' })}
-                  className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 shrink-0"
-                >
-                  <Rows3 className="w-3 h-3" />
-                  +Row
-                </button>
-              )}
+  const structureMenu: MenuEntry[] = [
+    {
+      id: 'expand',
+      label: t.expandAll,
+      icon: <ChevronsUpDown aria-hidden />,
+      onSelect: () => setExpandSignal((s) => ({ mode: 'expand', seq: (s?.seq || 0) + 1 })),
+    },
+    {
+      id: 'collapse',
+      label: t.collapseAll,
+      icon: <ChevronsDownUp aria-hidden />,
+      onSelect: () => setExpandSignal((s) => ({ mode: 'collapse', seq: (s?.seq || 0) + 1 })),
+    },
+    {
+      id: 'rename',
+      label: t.rename,
+      shortcut: 'F2',
+      icon: <Pencil aria-hidden />,
+      disabled: !selectedNode,
+      onSelect: () => selectedNode && startRename(selectedNode),
+    },
+  ];
+  const resourceRows = {
+    selectedId,
+    editingId,
+    editDraft,
+    t,
+    onSelect,
+    onStartRename: startRename,
+    onEditChange: setEditDraft,
+    onCommitRename: commitRename,
+    onCancelRename: () => setEditingId(null),
+    onContextMenuNode: openNodeContextMenu,
+  };
 
-              <button
-                onClick={() => onTableOp(inspector!.id, { op: 'insertColumn', direction: 'right' })}
-                className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 shrink-0"
-              >
-                <Columns3 className="w-3 h-3" />
-                {t.addColumn}
-              </button>
-
-              {isCellSelected && (
-                <>
-                  <button
-                    onClick={() =>
-                      onTableOp(inspector!.id, { op: 'mergeCells', cellId: inspector!.id, direction: 'right' })
-                    }
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] rounded bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/70 shrink-0"
-                    title={t.mergeRight}
-                  >
-                    <Merge className="w-3 h-3" />→
-                  </button>
-                  <button
-                    onClick={() =>
-                      onTableOp(inspector!.id, { op: 'mergeCells', cellId: inspector!.id, direction: 'down' })
-                    }
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] rounded bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/70 shrink-0"
-                    title={t.mergeDown}
-                  >
-                    <Merge className="w-3 h-3" />↓
-                  </button>
-                  {canSplitSelected && (
-                    <button
-                      onClick={() => onTableOp(inspector!.id, { op: 'splitCell', cellId: inspector!.id })}
-                      className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] rounded bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/70 shrink-0"
-                      title={t.splitCell}
-                    >
-                      <Split className="w-3 h-3" />
-                    </button>
+  const sidebar = showOutline ? (
+        <div className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
+          <div ref={sidebarRef} style={{ width: outlineWidth }} className="flex min-h-0 max-w-[60vw] shrink-0 flex-col">
+            <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-hidden border-b border-border px-2">
+              {(
+                [
+                  ['structure', t.sidebarOutline, ListTree],
+                  ['data', t.sidebarData, Database],
+                  ['resources', t.reportResources, Folder],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <IconButton
+                  key={id}
+                  label={label}
+                  side="bottom"
+                  pressed={section === id}
+                  onClick={() => openSection(id)}
+                  className={cn(
+                    'relative aria-pressed:bg-transparent',
+                    section === id && 'after:absolute after:inset-x-1 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary',
                   )}
-                </>
-              )}
-                </>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          {selectedId && selectedNode && DRAGGABLE_TYPES.has(selectedNode.type) && (
-            <button
-              onClick={() => onDuplicateElement(selectedId)}
-              className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 shrink-0"
-              title={`${t.duplicate} (Cmd+D)`}
-            >
-              <Copy className="w-3 h-3" />
-            </button>
-          )}
-          {selectedId && selectedId !== report.id && (
-            <button
-              onClick={() => onDeleteElement(selectedId)}
-              className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60 shrink-0"
-              title={`${t.deleteSelected} #${selectedId}`}
-            >
-              <Trash2 className="w-3 h-3" />
-              #{selectedId}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Main Split: Prominent Body Outline + Interactive Visual Canvas */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        {showOutline && (
-          <>
-            <div
-              style={{ width: outlineWidth }}
-              className="shrink-0 flex flex-col bg-slate-50/70 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 min-h-0"
-            >
-              {/* Segmented Sidebar Tab: Outline | Data */}
-              <div className="px-2 pt-2 pb-1.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 shrink-0">
-                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <button
-                    onClick={() => setSidebarTab('outline')}
-                    className={`flex items-center justify-center gap-1.5 py-1 text-[11px] rounded-md transition ${
-                      sidebarTab === 'outline'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Layers className="w-3 h-3 text-blue-600 dark:text-blue-400" />
-                    <span>{t.sidebarOutline}</span>
-                  </button>
-                  <button
-                    onClick={() => setSidebarTab('data')}
-                    className={`flex items-center justify-center gap-1.5 py-1 text-[11px] rounded-md transition ${
-                      sidebarTab === 'data'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Database className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-                    <span>{t.sidebarData}</span>
-                    {report.dataSets.length > 0 && (
-                      <span className="text-[9px] px-1 rounded-full bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
-                        {report.dataSets.length}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {sidebarTab === 'data' ? (
-                <DataExplorer
-                  report={report}
-                  selectedId={selectedId}
-                  t={t}
-                  onSelect={onSelect}
-                  onPreviewDataSet={(ds) => setPreviewDataSetId(ds.id)}
-                  onCreateDataSource={onCreateDataSource}
-                  onCreateDataSet={onCreateDataSet}
-                />
-              ) : (
-                <>
-              {/* Body Outline Header */}
-              <div className="px-2.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 space-y-1.5 shrink-0">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                      {t.bodyOutline}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      onClick={() => setExpandSignal((s) => ({ mode: 'expand', seq: (s?.seq || 0) + 1 }))}
-                      className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 rounded"
-                      title={t.expandAll}
-                    >
-                      <ChevronsUpDown className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => setExpandSignal((s) => ({ mode: 'collapse', seq: (s?.seq || 0) + 1 }))}
-                      className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 rounded"
-                      title={t.collapseAll}
-                    >
-                      <ChevronsDownUp className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={outlineFilter}
-                    onChange={(e) => setOutlineFilter(e.target.value)}
-                    placeholder={t.filterOutline}
-                    className="w-full pl-6 pr-2 py-1 text-[11px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div className="text-[10px] text-slate-400 dark:text-slate-500">{t.renameHint}</div>
-              </div>
-
-              {/* Scrollable Prominent Body Tree */}
-              <div
-                className="flex-1 overflow-y-auto p-1.5 space-y-0.5 min-h-0"
-                onDragOver={(e) => {
-                  if (dragId != null && canDropOn(dragId, report.id)) {
-                    e.preventDefault();
-                  }
-                }}
-                onDrop={(e) => {
-                  if (e.defaultPrevented || dragId == null) return;
-                  e.preventDefault();
-                  handleDropTarget(dragId, report.id, 'body');
-                }}
-              >
-                {report.body
-                  .filter((n) => nodeMatchesFilter(n, filterLower))
-                  .map((n, idx) => (
-                    <BodyTreeNode
-                      key={n.id}
-                      node={n}
-                      parentId={report.id}
-                      parentSlotName="body"
-                      indexInParent={idx}
-                      selectedId={selectedId}
-                      editingId={editingId}
-                      editDraft={editDraft}
-                      filter={filterLower}
-                      expandSignal={expandSignal}
-                      dragId={dragId}
-                      dropIndicator={dropIndicator}
-                      depth={0}
-                      t={t}
-                      onSelect={onSelect}
-                      onStartRename={startRename}
-                      onEditChange={setEditDraft}
-                      onCommitRename={commitRename}
-                      onCancelRename={() => setEditingId(null)}
-                      onDragStartNode={setDragId}
-                      onDragEndNode={() => {
-                        setDragId(null);
-                        setDropIndicator(null);
-                      }}
-                      onSetDropIndicator={setDropIndicator}
-                      canDropOn={canDropOn}
-                      onDropMove={handleDropTarget}
-                      onContextMenuNode={openNodeContextMenu}
-                    />
-                  ))}
-              </div>
-
-              {/* Collapsible Non-Body Resources Group */}
-              <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60 shrink-0 max-h-[42%] flex flex-col">
-                <button
-                  onClick={() => setResourcesOpen((v) => !v)}
-                  className="flex items-center gap-1.5 w-full px-2.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/70 shrink-0"
                 >
-                  {resourcesOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                  <FolderClosed className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>{t.reportResources}</span>
-                  <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                    {resourceCount}
-                  </span>
-                </button>
-
-                {resourcesOpen && (
-                  <div className="overflow-y-auto px-2 pb-2 space-y-1.5 text-xs">
-                    <button
-                      onClick={() => onSelect(report.id)}
-                      className={`w-full text-left px-2 py-1 rounded font-medium text-[11px] truncate ${
-                        selectedId === report.id
-                          ? 'bg-blue-600/20 text-blue-700 dark:text-blue-200'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {t.reportRoot} (#{report.id})
-                    </button>
-
-                    <ResourceSubGroup
-                      title={t.dataSources}
-                      icon={<Database className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />}
-                      nodes={report.dataSources}
-                      selectedId={selectedId}
-                      editingId={editingId}
-                      editDraft={editDraft}
-                      t={t}
-                      onSelect={onSelect}
-                      onStartRename={startRename}
-                      onEditChange={setEditDraft}
-                      onCommitRename={commitRename}
-                      onCancelRename={() => setEditingId(null)}
-                      onContextMenuNode={openNodeContextMenu}
-                    />
-                    <ResourceSubGroup
-                      title={t.dataSets}
-                      icon={<Database className="w-3 h-3 text-teal-600 dark:text-teal-400" />}
-                      nodes={report.dataSets}
-                      selectedId={selectedId}
-                      editingId={editingId}
-                      editDraft={editDraft}
-                      t={t}
-                      onSelect={onSelect}
-                      onStartRename={startRename}
-                      onEditChange={setEditDraft}
-                      onCommitRename={commitRename}
-                      onCancelRename={() => setEditingId(null)}
-                      onContextMenuNode={openNodeContextMenu}
-                    />
-                    <ResourceSubGroup
-                      title={t.parameters}
-                      icon={<Sliders className="w-3 h-3 text-purple-600 dark:text-purple-400" />}
-                      nodes={report.parameters}
-                      selectedId={selectedId}
-                      editingId={editingId}
-                      editDraft={editDraft}
-                      t={t}
-                      onSelect={onSelect}
-                      onStartRename={startRename}
-                      onEditChange={setEditDraft}
-                      onCommitRename={commitRename}
-                      onCancelRename={() => setEditingId(null)}
-                      onContextMenuNode={openNodeContextMenu}
-                    />
-                    <ResourceSubGroup
-                      title={t.styles}
-                      icon={<Palette className="w-3 h-3 text-pink-600 dark:text-pink-400" />}
-                      nodes={report.styles}
-                      selectedId={selectedId}
-                      editingId={editingId}
-                      editDraft={editDraft}
-                      t={t}
-                      onSelect={onSelect}
-                      onStartRename={startRename}
-                      onEditChange={setEditDraft}
-                      onCommitRename={commitRename}
-                      onCancelRename={() => setEditingId(null)}
-                      onContextMenuNode={openNodeContextMenu}
-                    />
-                    <ResourceSubGroup
-                      title={t.masterPages}
-                      icon={<FileText className="w-3 h-3 text-amber-600 dark:text-amber-400" />}
-                      nodes={report.masterPages}
-                      selectedId={selectedId}
-                      editingId={editingId}
-                      editDraft={editDraft}
-                      t={t}
-                      onSelect={onSelect}
-                      onStartRename={startRename}
-                      onEditChange={setEditDraft}
-                      onCommitRename={commitRename}
-                      onCancelRename={() => setEditingId(null)}
-                      onContextMenuNode={openNodeContextMenu}
-                    />
-                  </div>
-                )}
-              </div>
-                </>
-              )}
+                  <Icon aria-hidden />
+                </IconButton>
+              ))}
+              <IconButton label={t.filterOutline} side="bottom" onClick={focusFilter}>
+                <Search aria-hidden />
+              </IconButton>
+              <span className="flex-1" />
+              <IconButton label={t.canvasHideSidebar} side="bottom" onClick={() => setShowOutline(false)}>
+                <PanelLeft aria-hidden />
+              </IconButton>
             </div>
 
-            {/* Horizontal resize handle for Outline */}
-            <div
-              onMouseDown={(e) => {
-                const startX = e.clientX;
-                const startW = outlineWidth;
-                const onMove = (ev: MouseEvent) => {
-                  setOutlineWidth(Math.max(190, Math.min(460, startW + (ev.clientX - startX))));
-                };
-                const onUp = () => {
-                  window.removeEventListener('mousemove', onMove);
-                  window.removeEventListener('mouseup', onUp);
-                };
-                window.addEventListener('mousemove', onMove);
-                window.addEventListener('mouseup', onUp);
-              }}
-              className="w-1 bg-slate-200 dark:bg-slate-800 hover:bg-blue-500/70 cursor-col-resize shrink-0 transition"
-            />
-          </>
-        )}
+            <SectionTitle
+              icon={<ListTree aria-hidden className="text-muted-foreground" />}
+              open={section === 'structure'}
+              onToggle={() => setSection((v) => (v === 'structure' ? null : 'structure'))}
+              className="border-b border-border"
+              actions={
+                <Menu
+                  entries={structureMenu}
+                  trigger={
+                    <IconButton label={t.canvasMore}>
+                      <MoreHorizontal aria-hidden />
+                    </IconButton>
+                  }
+                />
+              }
+            >
+              {t.sidebarOutline}
+            </SectionTitle>
+            {section === 'structure' && (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <SidebarFilter value={outlineFilter} onChange={setOutlineFilter} placeholder={t.filterOutline} title={t.renameHint} />
+                <div
+                  role="tree"
+                  aria-label={t.sidebarOutline}
+                  onKeyDown={onTreeArrows}
+                  className="min-h-0 flex-1 space-y-px overflow-y-auto py-0.5"
+                  onDragOver={(e) => {
+                    if (dragId != null && canDropOn(dragId, report.id)) {
+                      e.preventDefault();
+                    }
+                  }}
+                  onDrop={(e) => {
+                    if (e.defaultPrevented || dragId == null) return;
+                    e.preventDefault();
+                    handleDropTarget(dragId, report.id, 'body');
+                  }}
+                >
+                  {report.body
+                    .filter((n) => nodeMatchesFilter(n, filterLower))
+                    .map((n, idx) => (
+                      <BodyTreeNode
+                        key={n.id}
+                        {...resourceRows}
+                        node={n}
+                        parentId={report.id}
+                        parentSlotName="body"
+                        indexInParent={idx}
+                        tabbable={idx === 0 && !path.length}
+                        filter={filterLower}
+                        expandSignal={expandSignal}
+                        dragId={dragId}
+                        dropIndicator={dropIndicator}
+                        depth={0}
+                        onDragStartNode={setDragId}
+                        onDragEndNode={() => {
+                          setDragId(null);
+                          setDropIndicator(null);
+                        }}
+                        onSetDropIndicator={setDropIndicator}
+                        canDropOn={canDropOn}
+                        onDropMove={handleDropTarget}
+                      />
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <SectionTitle
+              icon={<Database aria-hidden className="text-muted-foreground" />}
+              count={report.dataSets.length}
+              open={section === 'data'}
+              onToggle={() => setSection((v) => (v === 'data' ? null : 'data'))}
+              className={cn('border-t border-border', section === 'data' && 'border-b')}
+            >
+              {t.sidebarData}
+            </SectionTitle>
+            {section === 'data' && (
+              <DataExplorer
+                report={report}
+                selectedId={selectedId}
+                t={t}
+                onSelect={onSelect}
+                onPreviewDataSet={(ds) => setPreviewDataSetId(ds.id)}
+                onCreateDataSource={onCreateDataSource}
+                onCreateDataSet={onCreateDataSet}
+              />
+            )}
+
+            <SectionTitle
+              icon={<Folder aria-hidden className="text-muted-foreground" />}
+              count={resourceCount}
+              open={section === 'resources'}
+              onToggle={() => setSection((v) => (v === 'resources' ? null : 'resources'))}
+              className={cn('border-t border-border', section === 'resources' && 'border-b')}
+            >
+              {t.canvasResources}
+            </SectionTitle>
+            {section === 'resources' && (
+              <div role="tree" aria-label={t.reportResources} onKeyDown={onTreeArrows} className="min-h-0 flex-1 overflow-y-auto py-0.5">
+                <TreeRow
+                  depth={0}
+                  tabIndex={0}
+                  selected={selectedId === report.id}
+                  icon={<FileText className="text-muted-foreground" />}
+                  label={t.reportRoot}
+                  meta={`#${report.id}`}
+                  onClick={() => onSelect(report.id)}
+                />
+                <ResourceSubGroup {...resourceRows} title={t.dataSources} icon={<Server className="text-success" />} nodes={report.dataSources} />
+                <ResourceSubGroup {...resourceRows} title={t.dataSets} icon={<Database className="text-link" />} nodes={report.dataSets} />
+                <ResourceSubGroup {...resourceRows} title={t.parameters} icon={<SlidersHorizontal className="text-link" />} nodes={report.parameters} />
+                <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} />
+                <ResourceSubGroup {...resourceRows} title={t.masterPages} icon={<FileText className="text-muted-foreground" />} nodes={report.masterPages} />
+              </div>
+            )}
+          </div>
+
+          {/* Width of the sidebar */}
+          <div
+            onMouseDown={(e) => {
+              const startX = e.clientX;
+              const startW = outlineWidth;
+              const onMove = (ev: MouseEvent) => {
+                setOutlineWidth(Math.max(190, Math.min(460, startW + (ev.clientX - startX))));
+              };
+              const onUp = () => {
+                window.removeEventListener('mousemove', onMove);
+                window.removeEventListener('mouseup', onUp);
+              };
+              window.addEventListener('mousemove', onMove);
+              window.addEventListener('mouseup', onUp);
+            }}
+            className="w-px shrink-0 cursor-col-resize bg-border transition hover:bg-primary"
+          />
+        </div>
+  ) : (
+    // With Visual closed, its toolbar button is gone: keep a way to open the sidebar
+    !shown && (
+      <div className="flex w-9 flex-col items-center border-r border-border bg-background pt-1">
+        <IconButton label={t.canvasShowSidebar} side="right" onClick={() => setShowOutline(true)}>
+          <PanelLeft aria-hidden />
+        </IconButton>
+      </div>
+    )
+  );
+
+  return (
+    <div ref={rootRef} className={shown ? 'flex h-full min-w-0 border-r border-border bg-background text-foreground' : 'contents'}>
+      {sidebarSlot && createPortal(sidebar, sidebarSlot)}
+
+      <div className={shown ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}>
+        <Toolbar
+          label={t.canvasToolbar}
+          moreLabel={t.canvasMore}
+          start={
+            <div className="flex shrink-0 items-center gap-0.5">
+              {!showOutline && (
+                <IconButton label={t.canvasShowSidebar} side="bottom" onClick={() => setShowOutline(true)}>
+                  <PanelLeft aria-hidden />
+                </IconButton>
+              )}
+              <IconButton label={history.undoLabel} side="bottom" disabled={!history.canUndo} onClick={history.onUndo}>
+                <Undo2 aria-hidden />
+              </IconButton>
+              <IconButton label={history.redoLabel} side="bottom" disabled={!history.canRedo} onClick={history.onRedo}>
+                <Redo2 aria-hidden />
+              </IconButton>
+              <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+              {narrowCanvas ? (
+                <Menu
+                  align="start"
+                  entries={inserts}
+                  trigger={
+                    tinyCanvas ? (
+                      <IconButton label={t.canvasInsert}>
+                        <Plus aria-hidden />
+                      </IconButton>
+                    ) : (
+                      <Button variant="ghost" size="sm">
+                        <Plus aria-hidden />
+                        {t.canvasInsert}
+                      </Button>
+                    )
+                  }
+                />
+              ) : (
+                inserts.map((item) => (
+                  <IconButton key={item.id} label={item.label} side="bottom" onClick={item.onSelect}>
+                    {item.icon}
+                  </IconButton>
+                ))
+              )}
+              {tableTools.length > 0 && <span aria-hidden className="mx-1 h-4 w-px bg-border" />}
+            </div>
+          }
+          items={tableTools}
+          menu={
+            tinyCanvas
+              ? [
+                  { id: 'duplicate', label: duplicateLabel, icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => onDuplicateElement(selectedId!) },
+                  { id: 'delete', label: deleteLabel, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => onDeleteElement(selectedId!) },
+                ]
+              : []
+          }
+          end={
+            !tinyCanvas && (
+              <div className="flex shrink-0 items-center gap-0.5">
+                <IconButton label={duplicateLabel} side="bottom" disabled={!canDuplicate} onClick={() => onDuplicateElement(selectedId!)}>
+                  <Copy aria-hidden />
+                </IconButton>
+                <IconButton label={deleteLabel} side="bottom" disabled={!canDelete} onClick={() => onDeleteElement(selectedId!)}>
+                  <Trash2 aria-hidden />
+                </IconButton>
+              </div>
+            )
+          }
+        />
+
+        <nav aria-label={t.canvasBreadcrumb} className="flex h-7 shrink-0 items-center gap-0.5 overflow-hidden whitespace-nowrap border-b border-border px-2 text-dense text-muted-foreground">
+          {[null, ...path].map((node, i) => {
+            const last = i === path.length;
+            // The report itself is named only when nothing under it is selected
+            if (!node && path.length) return null;
+            return (
+              <Fragment key={node?.id ?? 'report'}>
+                {i > 1 && <span aria-hidden>›</span>}
+                <button
+                  type="button"
+                  aria-current={last ? 'location' : undefined}
+                  onClick={() => onSelect(node ? node.id : report.id)}
+                  className={cn(
+                    'min-w-0 cursor-pointer truncate rounded-control px-1 hover:bg-fill hover:text-foreground',
+                    last && 'shrink-0 font-medium text-foreground',
+                  )}
+                >
+                  {!node
+                    ? t.reportRoot
+                    : (last && (node.displayLabel || node.name || getNodeLabel(node).fallback)) || `${typeName(t, node)} #${node.id}`}
+                </button>
+              </Fragment>
+            );
+          })}
+        </nav>
 
         {/* Interactive Visual Canvas */}
-        <div className="relative flex-1 min-w-0">
-          <div className="absolute bottom-3 right-4 z-20 flex rounded-md border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 shadow text-[10px] overflow-hidden">
-            {ZOOM_MODES.map((z) => (
-              <button
-                key={z}
-                type="button"
-                onClick={() => changeZoom(z)}
-                aria-pressed={zoomMode === z}
-                title={t.canvasZoom}
-                className={`px-1.5 py-1 ${
-                  zoomMode === z
-                    ? 'bg-blue-600 text-white font-semibold'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                {z === 'fit' ? `${t.canvasZoomFit}${zoomMode === 'fit' ? ` ${Math.round(zoom * 100)}%` : ''}` : `${z * 100}%`}
-              </button>
-            ))}
-          </div>
-        <div
-          ref={canvasRef}
-          data-testid="visual-canvas"
-          className="absolute inset-0 overflow-auto [scrollbar-gutter:stable] bg-slate-200/70 dark:bg-slate-900/70 p-4"
-          onClick={() => onSelect(report.id)}
-        >
+        <div className="relative min-h-0 flex-1">
+          <ZoomBar
+            value={zoom}
+            onStep={stepZoom}
+            onReset={() => changeZoom('fit')}
+            labels={{ bar: t.canvasZoom, zoomOut: t.canvasZoomOut, zoomIn: t.canvasZoomIn, reset: t.canvasZoomFit }}
+            className="absolute bottom-3 right-4 z-20"
+          />
           <div
+            ref={canvasRef}
+            data-testid="visual-canvas"
+            className="absolute inset-0 overflow-auto bg-desk p-4 [scrollbar-gutter:stable]"
+            onClick={() => onSelect(report.id)}
+          >
+          {selectionTag && selectedNode && (
+            <span
+              aria-hidden
+              style={{ top: selectionTag.top, left: selectionTag.left }}
+              className="pointer-events-none absolute z-10 -translate-x-full -translate-y-full whitespace-nowrap rounded-t bg-primary px-1.5 text-detail font-medium text-primary-foreground"
+            >
+              {typeName(t, selectedNode)} #{selectedNode.id}
+            </span>
+          )}
+          <div
+            ref={pageRef}
             style={{
+              ...PAPER_THEME,
               zoom,
               width: page.width,
               minHeight: page.height,
               paddingLeft: pageMargin(masterPage?.leftMargin),
               paddingRight: pageMargin(masterPage?.rightMargin),
             }}
-            className="mx-auto bg-white text-slate-900 shadow-lg rounded border border-slate-300 py-6 flex flex-col"
+            className="mx-auto flex flex-col rounded-sm border border-border-soft bg-paper py-6 shadow-md"
           >
             {/* Master Page Header Region */}
             {masterPage && (
@@ -1157,26 +1235,24 @@ export function VisualBuilder({
                   e.stopPropagation();
                   handleDropTarget(dragId, masterPage.id, 'pageHeader');
                 }}
-                className={`mb-4 p-2 rounded border border-dashed transition ${
+                title={`${t.masterPage} #${masterPage.id} (${masterPage.pageType || 'us-letter'} · ${masterPage.orientation || 'auto'})`}
+                className={`mb-4 rounded-sm border border-dashed px-2 py-0.5 transition ${
                   dropIndicator?.targetId === masterPage.id && dropIndicator.slotName === 'pageHeader'
-                    ? 'border-blue-500 bg-blue-50/70'
+                    ? 'border-primary bg-primary/10'
                     : selectedId === masterPage.id
-                      ? 'border-blue-600 bg-blue-50/40'
-                      : 'border-slate-300 bg-slate-50/70 hover:border-slate-400'
+                      ? 'border-primary bg-primary/5'
+                      : 'border-border hover:border-muted-foreground'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1 select-none">
-                  <span>
-                    {t.masterPage} · <strong>{t.pageHeader}</strong> (
-                    {masterPage.pageType || 'us-letter'} · {masterPage.orientation || 'auto'})
-                  </span>
+                <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
+                  <span>{t.pageHeader}</span>
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onAddElement('Label', { parentId: masterPage.id, slotName: 'pageHeader', text: 'Header' });
                       }}
-                      className="px-1 py-0.2 rounded bg-white border border-slate-300 hover:border-blue-500 text-slate-600 hover:text-blue-700"
+                      className="cursor-pointer rounded px-1 hover:bg-fill hover:text-foreground"
                     >
                       +Label
                     </button>
@@ -1189,11 +1265,10 @@ export function VisualBuilder({
                           text: 'page-number',
                         });
                       }}
-                      className="px-1 py-0.2 rounded bg-white border border-slate-300 hover:border-cyan-500 text-slate-600 hover:text-cyan-700"
+                      className="cursor-pointer rounded px-1 hover:bg-fill hover:text-foreground"
                     >
                       {t.addPageNum}
                     </button>
-                    <span className="font-mono">#{masterPage.id}</span>
                   </div>
                 </div>
                 {(masterHeaderSlot?.children || []).length > 0 && (
@@ -1242,7 +1317,7 @@ export function VisualBuilder({
 
             {/* Report Body Canvas */}
             <div
-              className="flex-1 space-y-3"
+              className="flex-1 space-y-4"
               onDragOver={(e) => {
                 if (dragId != null && canDropOn(dragId, report.id)) {
                   e.preventDefault();
@@ -1292,7 +1367,7 @@ export function VisualBuilder({
                 />
               ))}
               {report.body.length === 0 && (
-                <div className="py-12 text-center text-xs text-slate-400 border border-dashed border-slate-300 rounded">
+                <div className="rounded border border-dashed border-border py-12 text-center text-dense text-muted-foreground">
                   {t.emptyBody}
                 </div>
               )}
@@ -1318,23 +1393,22 @@ export function VisualBuilder({
                   e.stopPropagation();
                   handleDropTarget(dragId, masterPage.id, 'pageFooter');
                 }}
-                className={`mt-6 p-2 rounded border border-dashed transition ${
+                title={`${t.masterPage} #${masterPage.id}`}
+                className={`mt-6 rounded-sm border border-dashed px-2 py-0.5 transition ${
                   dropIndicator?.targetId === masterPage.id && dropIndicator.slotName === 'pageFooter'
-                    ? 'border-blue-500 bg-blue-50/70'
-                    : 'border-slate-300 bg-slate-50/70 hover:border-slate-400'
+                    ? 'border-primary bg-primary/10'
+                    : 'border-border hover:border-muted-foreground'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1 select-none">
-                  <span>
-                    {t.masterPage} · <strong>{t.pageFooter}</strong>
-                  </span>
+                <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
+                  <span>{t.pageFooter}</span>
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onAddElement('Label', { parentId: masterPage.id, slotName: 'pageFooter', text: 'Footer' });
                       }}
-                      className="px-1 py-0.2 rounded bg-white border border-slate-300 hover:border-blue-500 text-slate-600 hover:text-blue-700"
+                      className="cursor-pointer rounded px-1 hover:bg-fill hover:text-foreground"
                     >
                       +Label
                     </button>
@@ -1347,7 +1421,7 @@ export function VisualBuilder({
                           text: 'page-number',
                         });
                       }}
-                      className="px-1 py-0.2 rounded bg-white border border-slate-300 hover:border-cyan-500 text-slate-600 hover:text-cyan-700"
+                      className="cursor-pointer rounded px-1 hover:bg-fill hover:text-foreground"
                     >
                       {t.addPageNum}
                     </button>
@@ -1397,9 +1471,8 @@ export function VisualBuilder({
               </div>
             )}
           </div>
+          </div>
         </div>
-        </div>
-      </div>
 
       {/* Drag handle to resize ROM Inspector */}
       <div
@@ -1416,7 +1489,7 @@ export function VisualBuilder({
           window.addEventListener('mousemove', onMove);
           window.addEventListener('mouseup', onUp);
         }}
-        className="h-1.5 bg-slate-200 dark:bg-slate-900 hover:bg-blue-500/70 cursor-row-resize shrink-0 transition"
+        className="h-1 shrink-0 cursor-row-resize border-t border-border transition hover:bg-primary"
       />
 
       <div style={{ height: inspectorHeight }} className="shrink-0 min-h-0">
@@ -1428,6 +1501,7 @@ export function VisualBuilder({
           onCopyReference={onCopyReference}
           onSendReference={onSendReference}
         />
+      </div>
       </div>
 
       {/* Right-click Context Menu */}
@@ -1492,7 +1566,9 @@ function BodyTreeNode({
   canDropOn,
   onDropMove,
   onContextMenuNode,
+  tabbable,
 }: {
+  tabbable?: boolean;
   node: ElementNode;
   parentId?: number;
   parentSlotName?: string;
@@ -1547,8 +1623,7 @@ function BodyTreeNode({
   const isEditing = editingId === node.id;
   const isDraggable = DRAGGABLE_TYPES.has(node.type) && Boolean(onDragStartNode);
   const { custom, fallback } = getNodeLabel(node);
-  const badgeClass =
-    TYPE_BADGE[node.type] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+  const expanded = childEntries.length > 0 ? open || Boolean(filter) : undefined;
 
   const isDropBefore = dropIndicator?.targetId === node.id && dropIndicator.mode === 'before';
   const isDropAfter = dropIndicator?.targetId === node.id && dropIndicator.mode === 'after';
@@ -1556,8 +1631,14 @@ function BodyTreeNode({
 
   return (
     <div>
-      <div
+      <TreeRow
         data-element-id={node.id}
+        depth={depth}
+        selected={isSelected}
+        {...(tabbable ? { tabIndex: 0 } : {})}
+        expanded={expanded}
+        onToggle={() => setOpen((v) => !v)}
+        icon={typeIcon(node.type)}
         draggable={isDraggable && !isEditing}
         onDragStart={(e) => {
           if (!isDraggable) return;
@@ -1612,95 +1693,81 @@ function BodyTreeNode({
           e.stopPropagation();
           onStartRename(node);
         }}
-        className={`group flex items-center gap-1 px-1.5 py-1 rounded cursor-pointer text-[11px] transition ${
-          isDropBefore ? 'border-t-2 border-blue-500' : ''
-        } ${isDropAfter ? 'border-b-2 border-blue-500' : ''} ${
-          isDropInside
-            ? 'bg-blue-500/20 ring-1 ring-blue-500'
-            : isSelected
-              ? 'bg-blue-600/15 dark:bg-blue-600/30 text-blue-900 dark:text-blue-100 ring-1 ring-blue-500/40'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/70'
-        } ${dragId === node.id ? 'opacity-40' : ''}`}
-      >
-        {childEntries.length > 0 ? (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setOpen((v) => !v);
-            }}
-            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
-          >
-            {open || filter ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-          </button>
-        ) : (
-          <span className="w-3 shrink-0" />
+        title={custom || fallback || `${typeName(t, node)} #${node.id}`}
+        className={cn(
+          'group',
+          isDropBefore && 'border-t-2 border-primary',
+          isDropAfter && 'border-b-2 border-primary',
+          isDropInside && 'bg-primary/15 ring-1 ring-primary',
+          dragId === node.id && 'opacity-40',
         )}
-
-        <span className={`px-1 py-0.2 text-[9px] font-semibold rounded shrink-0 ${badgeClass}`}>
-          {slotLabel ? `${slotLabel}:${node.type}` : node.type}
-        </span>
-
-        {isEditing ? (
-          <div className="flex items-center gap-1 flex-1 min-w-0" onClick={(e) => e.stopPropagation()}>
-            <input
-              autoFocus
-              type="text"
-              value={editDraft}
-              onChange={(e) => onEditChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onCommitRename(node.id);
-                if (e.key === 'Escape') onCancelRename();
-              }}
-              onBlur={() => onCommitRename(node.id)}
-              className="flex-1 min-w-0 px-1 py-0.5 text-[11px] bg-white dark:bg-slate-900 border border-blue-500 rounded text-slate-900 dark:text-slate-100 focus:outline-none"
-            />
-            <button
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onCommitRename(node.id);
-              }}
-              className="text-emerald-600 dark:text-emerald-400"
-            >
-              <Check className="w-3 h-3" />
-            </button>
-            <button
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onCancelRename();
-              }}
-              className="text-slate-400 hover:text-red-500"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
-        ) : (
-          <>
-            <span
-              className={`truncate flex-1 ${
-                custom ? 'font-semibold text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400 italic'
-              }`}
-              title={custom || fallback || `#${node.id}`}
-            >
-              {custom || fallback || t.unnamed}
+        label={
+          isEditing ? (
+            <span className="flex min-w-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+              <input
+                autoFocus
+                type="text"
+                aria-label={t.rename}
+                value={editDraft}
+                onChange={(e) => onEditChange(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter') onCommitRename(node.id);
+                  if (e.key === 'Escape') onCancelRename();
+                }}
+                onBlur={() => onCommitRename(node.id)}
+                className="min-w-0 flex-1 rounded border border-primary bg-field px-1 text-dense text-foreground focus:outline-none"
+              />
+              <button
+                type="button"
+                aria-label={t.rename}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onCommitRename(node.id);
+                }}
+                className="text-success"
+              >
+                <Check className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label={t.cancel}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onCancelRename();
+                }}
+                className="text-muted-foreground hover:text-destructive"
+              >
+                <X className="size-3.5" />
+              </button>
             </span>
-
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onStartRename(node);
-              }}
-              className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 shrink-0 transition"
-              title={t.rename}
-            >
-              <Pencil className="w-2.5 h-2.5" />
-            </button>
-            <span className="text-[9px] text-slate-400 dark:text-slate-600 font-mono shrink-0">#{node.id}</span>
-          </>
-        )}
-      </div>
+          ) : (
+            custom || fallback || typeName(t, node)
+          )
+        }
+        meta={
+          !isEditing && (
+            <span className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStartRename(node);
+                }}
+                className="hidden cursor-pointer rounded hover:text-link group-hover:inline-flex"
+                title={t.rename}
+                aria-label={t.rename}
+              >
+                <Pencil className="size-3" />
+              </button>
+              {slotLabel && <span className="group-hover:hidden">{slotLabel}</span>}#{node.id}
+            </span>
+          )
+        }
+      />
 
       {(open || filter) && childEntries.length > 0 && (
-        <div className="pl-3 border-l border-slate-200 dark:border-slate-800 ml-2 space-y-0.5 mt-0.5">
+        <div role="group" className="space-y-px pt-px">
           {childEntries.map(({ child, slotName, rawSlotName, indexInSlot }) => (
             <BodyTreeNode
               key={child.id}
@@ -1737,6 +1804,27 @@ function BodyTreeNode({
   );
 }
 
+function SidebarFilter({ value, onChange, placeholder, title }: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  title?: string;
+}) {
+  return (
+    <div className="relative mx-2 my-2 shrink-0">
+      <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        title={title}
+        className="h-[30px] pl-8"
+      />
+    </div>
+  );
+}
+
 function ResourceSubGroup({
   title,
   icon,
@@ -1769,40 +1857,37 @@ function ResourceSubGroup({
   const [open, setOpen] = useState(false);
   return (
     <div>
-      <button
+      <TreeRow
+        depth={0}
+        expanded={open}
+        onToggle={() => setOpen((v) => !v)}
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1 w-full text-left text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 py-0.5"
-      >
-        {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-        {icon}
-        <span>{title}</span>
-        <span className="ml-auto text-[10px] text-slate-400 dark:text-slate-600">{nodes.length}</span>
-      </button>
-      {open && (
-        <div className="pl-2 mt-0.5 space-y-0.5">
-          {nodes.map((n) => (
-            <BodyTreeNode
-              key={n.id}
-              node={n}
-              selectedId={selectedId}
-              editingId={editingId}
-              editDraft={editDraft}
-              filter=""
-              expandSignal={null}
-              dragId={null}
-              dropIndicator={null}
-              depth={1}
-              t={t}
-              onSelect={onSelect}
-              onStartRename={onStartRename}
-              onEditChange={onEditChange}
-              onCommitRename={onCommitRename}
-              onCancelRename={onCancelRename}
-              onContextMenuNode={onContextMenuNode}
-            />
-          ))}
-        </div>
-      )}
+        icon={icon}
+        label={title}
+        meta={nodes.length}
+      />
+      {open &&
+        nodes.map((n) => (
+          <BodyTreeNode
+            key={n.id}
+            node={n}
+            selectedId={selectedId}
+            editingId={editingId}
+            editDraft={editDraft}
+            filter=""
+            expandSignal={null}
+            dragId={null}
+            dropIndicator={null}
+            depth={1}
+            t={t}
+            onSelect={onSelect}
+            onStartRename={onStartRename}
+            onEditChange={onEditChange}
+            onCommitRename={onCommitRename}
+            onCancelRename={onCancelRename}
+            onContextMenuNode={onContextMenuNode}
+          />
+        ))}
     </div>
   );
 }
@@ -1837,10 +1922,10 @@ function ImageCanvasBox({
       onClick={onClick}
       onContextMenu={onContextMenu}
       style={birtToCss(node.style)}
-      className={`inline-flex items-center gap-1.5 rounded cursor-pointer text-xs ${
+      className={`inline-flex items-center gap-1.5 cursor-pointer text-xs ${
         imgSrc && !broken
           ? 'p-0.5 bg-transparent'
-          : 'px-2.5 py-2 bg-slate-100 border border-slate-300 text-slate-600'
+          : 'px-2.5 py-2 bg-fill border border-border text-muted-foreground'
       } ${ring}`}
     >
       {imgSrc && !broken ? (
@@ -1852,7 +1937,7 @@ function ImageCanvasBox({
         />
       ) : (
         <>
-          <ImageIcon className="w-4 h-4 text-slate-500" />
+          <ImageIcon className="size-4" />
           <span className="truncate max-w-[200px]">{node.displayLabel || node.imageName || node.uri || 'Image'}</span>
         </>
       )}
@@ -1928,8 +2013,8 @@ function CanvasNode({
   const isDropAfter = dropIndicator?.targetId === node.id && dropIndicator.mode === 'after';
 
   const ring = `${
-    isSelected ? 'ring-2 ring-inset ring-blue-600 relative' : 'hover:ring-1 hover:ring-inset hover:ring-blue-400/70 relative'
-  } ${isDropBefore ? 'border-t-2 border-t-blue-600' : ''} ${isDropAfter ? 'border-b-2 border-b-blue-600' : ''} ${
+    isSelected ? 'outline-2 -outline-offset-2 outline-primary relative' : 'hover:outline-1 hover:-outline-offset-1 hover:outline-primary/60 relative'
+  } ${isDropBefore ? 'border-t-2 border-t-primary' : ''} ${isDropAfter ? 'border-b-2 border-b-primary' : ''} ${
     dragId === node.id || node.hidden ? 'opacity-40' : ''
   }`;
 
@@ -1942,10 +2027,10 @@ function CanvasNode({
   const visibilityMark = visibilityNote ? (
     <EyeOff
       aria-label={visibilityNote}
-      className="absolute top-0 right-0 w-2.5 h-2.5 p-px rounded-bl bg-amber-100 text-amber-700 pointer-events-none"
+      className="pointer-events-none absolute right-0 top-0 h-2.5 w-2.5 rounded-bl bg-warning/10 p-px text-warning"
     />
   ) : null;
-  const tip = (...lines: (string | null | undefined)[]) => [...lines, visibilityNote].filter(Boolean).join('\n\n');
+  const tip = (...lines: (string | false | null | undefined)[]) => [...lines, visibilityNote].filter(Boolean).join('\n\n');
   const boxStyle: React.CSSProperties = {
     ...birtToCss(node.style),
     maxWidth: '100%',
@@ -2053,7 +2138,8 @@ function CanvasNode({
           onContextMenu={(e) => onContextMenuNode(e, row)}
           style={birtToCss(row.style)}
           title={row.hidden ? t.canvasAlwaysHidden : undefined}
-          className={`${selectedId === row.id ? 'outline outline-2 outline-blue-500' : ''} ${row.hidden ? 'opacity-40' : ''}`}
+          data-element-id={row.id}
+          className={`${selectedId === row.id ? 'outline-2 outline-primary' : ''} ${row.hidden ? 'opacity-40' : ''}`}
         >
           {cells.map((cell, cellIdx) => {
             const cellStartCol = starts[cellIdx];
@@ -2122,43 +2208,38 @@ function CanvasNode({
                   onDropMove(dragId, cell.id, 'content');
                 }}
                 style={{
-                  border: '1px dashed #cbd5e1',
+                  border: '1px dashed var(--border)',
                   padding: '6px',
                   verticalAlign: 'top',
                   ...birtToCss(cell.style),
-                  ...(conditionalCol ? { boxShadow: 'inset 0 2px 0 #fbbf24' } : {}),
+                  ...(conditionalCol ? { boxShadow: 'inset 0 2px 0 var(--warning)' } : {}),
                 }}
                 className={`relative max-w-0 overflow-hidden cursor-pointer transition-colors ${
                   cellColumnDrop
-                    ? 'bg-emerald-100/80 outline outline-2 outline-emerald-500'
+                    ? 'bg-success/15 outline-2 outline-success'
                     : cellDropInside
-                      ? 'bg-blue-100/70 outline outline-2 outline-blue-500'
+                      ? 'bg-primary/15 outline-2 outline-primary'
                       : selectedId === cell.id
-                        ? 'outline outline-2 outline-blue-600'
+                        ? 'outline-2 outline-primary'
                         : inSelectedColumn
-                          ? 'outline outline-2 -outline-offset-2 outline-blue-500 bg-blue-100/60'
-                        : 'hover:bg-blue-50/40'
+                          ? 'outline-2 -outline-offset-2 outline-primary bg-primary/10'
+                        : 'hover:bg-primary/5'
                 }`}
               >
-                {selectedId === cell.id && !cellColumnDrop && (
-                  <span className="absolute top-0 right-0 z-10 max-w-full truncate px-1 rounded-bl bg-blue-600 text-white text-[8px] font-mono font-normal pointer-events-none">
-                    {cellTag}
-                  </span>
-                )}
                 {cellColumnDrop && (
-                  <span className="absolute top-0 right-0 z-10 max-w-full truncate px-1 rounded-bl bg-emerald-600 text-white text-[8px] font-sans font-semibold pointer-events-none">
+                  <span className="pointer-events-none absolute right-0 top-0 z-10 max-w-full truncate rounded-bl bg-success px-1 font-sans text-[8px] font-semibold text-paper">
                     {t.dropToBindColumn}
                   </span>
                 )}
                 {isEmptyRow && cellIdx === 0 && bandLabel && (
-                  <span className="absolute inset-0 px-1 truncate text-[9px] leading-4 font-sans font-normal text-slate-400 pointer-events-none">
+                  <span className="absolute inset-0 px-1 truncate text-[9px] leading-4 font-sans font-normal text-muted-foreground pointer-events-none">
                     {bandLabel}
                   </span>
                 )}
                 {cell.hidden && (
                   <EyeOff
                     aria-label={t.canvasCellHidden}
-                    className="absolute top-0 left-0 w-2.5 h-2.5 p-px rounded-br bg-amber-100 text-amber-700 pointer-events-none"
+                    className="pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 rounded-br bg-warning/10 p-px text-warning"
                   />
                 )}
                 <div className={`space-y-0.5 min-h-[14px] ${cell.hidden ? 'opacity-40' : ''}`}>
@@ -2203,7 +2284,7 @@ function CanvasNode({
                   <div
                     onMouseDown={(e) => startColumnResize(colHandle, e)}
                     title={`Resize column #${colHandle.id}${colHandle.width ? ` (${colHandle.width})` : ''}`}
-                    className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-500/50 transition"
+                    className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/50 transition"
                   />
                 )}
                 {/* Row height resize handle: the bottom of a cell spanning rows is not this row's border */}
@@ -2211,7 +2292,7 @@ function CanvasNode({
                   <div
                     onMouseDown={(e) => startRowResize(row, e)}
                     title={`Resize row #${row.id}${row.height ? ` (${row.height})` : ''}`}
-                    className={`absolute left-0 bottom-0 h-1 cursor-row-resize hover:bg-blue-500/50 transition ${colHandle ? 'right-1.5' : 'right-0'}`}
+                    className={`absolute left-0 bottom-0 h-1 cursor-row-resize hover:bg-primary/50 transition ${colHandle ? 'right-1.5' : 'right-0'}`}
                   />
                 )}
               </td>
@@ -2248,44 +2329,40 @@ function CanvasNode({
         }}
         onClick={handleClick}
         onContextMenu={handleContext}
-        title={tip(`${node.type}${titleLabel ? ` · ${titleLabel}` : ''} #${node.id}`, node.dataSet && `[${node.dataSet}]`)}
-        className={`@container min-w-0 rounded border border-slate-300/80 bg-white ${isNested ? 'p-0.5' : 'p-1.5'} ${
-          isTableDirectColumnDrop ? 'ring-2 ring-emerald-500 bg-emerald-50/30' : ring
+        title={tip(
+          `${node.type}${titleLabel ? ` · ${titleLabel}` : ''} #${node.id}`,
+          node.dataSet && `[${node.dataSet}]`,
+          columns.length > 0 && `${columns.length} ${t.cols}`,
+        )}
+        className={`@container min-w-0 border border-dashed border-border ${node.type === 'Table' || !isNested ? 'mt-2 pt-1.5' : ''} ${
+          isTableDirectColumnDrop ? 'relative outline-2 outline-success bg-success/10' : ring
         }`}
       >
         {visibilityMark}
         {/* Nested grids stay bare, like on paper; tables keep a one-line bar */}
         {(node.type === 'Table' || !isNested) && (
-          <div className="flex items-center justify-between gap-2 text-[10px] leading-4 text-slate-500 mb-0.5 select-none font-normal">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-mono font-semibold text-blue-700 truncate">
-                {node.type}
-                {titleLabel ? ` · ${titleLabel}` : ''}
-                <span className="hidden @xs:inline">
-                  {' '}
-                  #{node.id} {node.dataSet ? `[${node.dataSet}]` : ''}
-                </span>
-              </span>
-              {node.type === 'Table' && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelect(node.id);
-                    onOpenTableWorkbench(node.id);
-                  }}
-                  title={t.workbenchTitle}
-                  className="hidden @xs:inline-flex items-center gap-1 px-1.5 text-[10px] font-medium rounded-full bg-teal-50 text-teal-800 border border-teal-300 hover:bg-teal-100 shrink-0 transition"
-                >
-                  <FolderTree className="w-2.5 h-2.5 text-teal-600" />
-                  {t.dataAndGroups}
-                </button>
-              )}
-            </div>
-            {columns.length > 0 && (
-              <span className="hidden @xs:inline text-slate-400 shrink-0">
-                {columns.length} {t.cols}
-              </span>
+          // The name of the block sits on its top border
+          <div className="absolute -top-[9px] left-2 right-2 flex select-none items-center gap-1.5 font-mono text-[10.5px] font-normal leading-4 text-muted-foreground">
+            <span className="truncate bg-paper px-1">
+              {(t.canvasTypes as Record<string, string>)[node.type]}
+              <span className="hidden @3xs:inline"> #{node.id}</span>
+              {titleLabel ? ` · ${titleLabel}` : ''}
+              <span className="hidden @xs:inline">{node.dataSet ? ` [${node.dataSet}]` : ''}</span>
+            </span>
+            {node.type === 'Table' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect(node.id);
+                  onOpenTableWorkbench(node.id);
+                }}
+                title={t.workbenchTitle}
+                className="hidden shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-paper px-1.5 font-sans text-[10px] font-medium hover:bg-fill hover:text-foreground @xs:inline-flex"
+              >
+                <FolderTree className="size-2.5" />
+                {t.dataAndGroups}
+              </button>
             )}
           </div>
         )}
@@ -2326,7 +2403,7 @@ function CanvasNode({
         }}
         title={tip(node.text, t.dblClickEditHint)}
         style={boxStyle}
-        className={`px-0.5 rounded cursor-pointer text-sm overflow-hidden break-words ${ring}`}
+        className={`px-0.5 cursor-pointer text-sm overflow-hidden break-words ${ring}`}
       >
         {visibilityMark}
         {isInlineEditing ? (
@@ -2342,10 +2419,10 @@ function CanvasNode({
             }}
             onBlur={() => onCommitInlineEdit(node)}
             style={birtToCss(node.style)}
-            className="w-full px-1 py-0.5 bg-white text-slate-900 border border-blue-500 rounded focus:outline-none"
+            className="w-full rounded border border-primary bg-field px-1 py-0.5 text-foreground focus:outline-none"
           />
         ) : (
-          node.text || <span className="italic text-slate-400">{t.canvasEmptyLabel}</span>
+          node.text || <span className="italic text-muted-foreground">{t.canvasEmptyLabel}</span>
         )}
       </div>
     );
@@ -2369,7 +2446,7 @@ function CanvasNode({
         }}
         title={tip(node.bindingHint, node.text, node.type === 'Text' ? t.dblClickEditHint : null)}
         style={boxStyle}
-        className={`px-0.5 rounded cursor-pointer text-xs ${isInlineEditing ? '' : 'truncate'} ${ring}`}
+        className={`px-0.5 cursor-pointer text-xs ${isInlineEditing ? '' : 'whitespace-pre-line break-words'} ${ring}`}
       >
         {visibilityMark}
         {isInlineEditing ? (
@@ -2384,21 +2461,21 @@ function CanvasNode({
               if (e.key === 'Escape') onCancelInlineEdit();
             }}
             onBlur={() => onCommitInlineEdit(node)}
-            className="w-full px-1.5 py-1 text-xs font-mono bg-white text-slate-900 border border-blue-500 rounded focus:outline-none"
+            className="w-full rounded border border-primary bg-field px-1.5 py-1 font-mono text-xs text-foreground focus:outline-none"
           />
         ) : (
           segments.map((seg, i) =>
             seg.kind === 'text' ? (
               <span key={i}>{seg.value}</span>
             ) : (
-              <span key={i} className="rounded-sm bg-violet-50 text-violet-900 shadow-[inset_0_0_0_1px_#ddd6fe] px-0.5">
+              <span key={i} className="font-mono text-link">
                 {seg.label}
               </span>
             ),
           )
         )}
         {!isInlineEditing && segments.length === 0 && (
-          <span className="italic text-slate-400">{t.canvasEmptyText}</span>
+          <span className="italic text-muted-foreground">{t.canvasEmptyText}</span>
         )}
       </div>
     );
@@ -2412,12 +2489,10 @@ function CanvasNode({
         onContextMenu={handleContext}
         title={tip(node.resultSetColumn || node.name)}
         style={boxStyle}
-        className={`px-0.5 rounded cursor-pointer text-xs truncate ${ring}`}
+        className={`px-0.5 cursor-pointer text-xs truncate ${ring}`}
       >
         {visibilityMark}
-        <span className="rounded-sm bg-emerald-50 text-emerald-900 shadow-[inset_0_0_0_1px_#a7f3d0] px-0.5">
-          {node.resultSetColumn || node.name || 'data'}
-        </span>
+        <span className="font-mono text-link">[{node.resultSetColumn || node.name || 'data'}]</span>
       </div>
     );
   }
@@ -2429,9 +2504,9 @@ function CanvasNode({
         onClick={handleClick}
         onContextMenu={handleContext}
         style={birtToCss(node.style)}
-        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer text-xs bg-cyan-50 border border-cyan-300 text-cyan-900 font-mono ${ring}`}
+        className={`inline-flex cursor-pointer items-center gap-1 rounded-sm bg-fill px-1.5 font-mono text-xs text-muted-foreground ${ring}`}
       >
-        <Hash className="w-3 h-3 text-cyan-600" />
+        <Hash className="size-3" />
         {node.autoTextType || 'page-number'}
       </div>
     );
@@ -2451,18 +2526,17 @@ function CanvasNode({
     );
   }
 
-  if (node.type === 'ExtendedItem') {
+  if (node.type === 'ExtendedItem' || node.type === 'Chart') {
     return (
       <div
         {...dragProps}
         onClick={handleClick}
         onContextMenu={handleContext}
-        style={birtToCss(node.style)}
-        className={`flex items-center gap-2 px-3 py-4 rounded cursor-pointer text-xs bg-indigo-50 border border-indigo-200 text-indigo-800 ${ring}`}
+        className={`flex cursor-pointer items-center gap-2 px-2 py-3 text-xs text-muted-foreground ${ring}`}
       >
-        <BarChart3 className="w-4 h-4 text-indigo-600" />
-        <span className="font-semibold">{node.displayLabel || node.extensionName || 'ExtendedItem'}</span>
-        <span className="text-[10px] text-indigo-500 font-mono">#{node.id}</span>
+        <PieChart className="size-4" />
+        <span>{node.displayLabel || typeName(t, node)}</span>
+        <span className="font-mono text-[10px]">#{node.id}</span>
       </div>
     );
   }
@@ -2472,7 +2546,7 @@ function CanvasNode({
       {...dragProps}
       onClick={handleClick}
       onContextMenu={handleContext}
-      className={`px-2 py-1 rounded border border-slate-200 text-xs text-slate-700 cursor-pointer ${ring}`}
+      className={`cursor-pointer border border-border px-2 py-1 text-xs ${ring}`}
     >
       {node.type} #{node.id} {node.displayLabel || node.name || ''}
     </div>

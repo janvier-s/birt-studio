@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as monaco from 'monaco-editor';
+import { EDITOR_OPTIONS } from '../monacoSetup';
 
 interface Props {
   original: string;
@@ -14,12 +15,10 @@ export function CodeDiff({ original, modified, language, theme }: Props) {
 
   useEffect(() => {
     const editor = monaco.editor.createDiffEditor(ref.current!, {
+      ...EDITOR_OPTIONS,
       theme,
       readOnly: true,
       renderSideBySide: false,
-      minimap: { enabled: false },
-      fontSize: 12,
-      automaticLayout: true,
     });
     const models = { original: monaco.editor.createModel(original, language), modified: monaco.editor.createModel(modified, language) };
     editor.setModel(models);

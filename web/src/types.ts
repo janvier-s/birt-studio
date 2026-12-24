@@ -376,3 +376,13 @@ export interface ChatMessage {
   changes?: AppChanges;
   rollback?: { restored: string[]; conflicts: string[] };
 }
+
+/** Undo and redo of the report, shown in the panel toolbars. */
+export interface ReportHistory {
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string;
+  redoLabel: string;
+  onUndo: () => void;
+  onRedo: () => void;
+}

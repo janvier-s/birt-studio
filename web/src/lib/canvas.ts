@@ -27,12 +27,16 @@ export function summarizeExpression(expr: string): string {
 
 function htmlToText(html: string): string {
   return html
+    // Source newlines are plain spaces in HTML; only tags break a line
+    .replace(/\s+/g, ' ')
+    .replace(/<br\s*\/?>|<\/(p|div|li|h\d)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ');
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n');
 }
 
 /** Splits a BIRT text item into literal text and `<VALUE-OF>` expressions.
@@ -42,7 +46,7 @@ export function parseTextContent(content: string, hint?: string | null): TextSeg
   const pushText = (value: string) => {
     if (!value) return;
     const last = out[out.length - 1];
-    if (last?.kind === 'text') last.value = (last.value + value).replace(/\s+/g, ' ');
+    if (last?.kind === 'text') last.value = (last.value + value).replace(/[^\S\n]+/g, ' ');
     else out.push({ kind: 'text', value });
   };
   let pos = 0;
@@ -60,6 +64,9 @@ export function parseTextContent(content: string, hint?: string | null): TextSeg
     out.push({ kind: 'expr', label, raw });
   }
   pushText(htmlToText(content.slice(pos)));
+  // Blank lines at the end take no room in the PDF
+  const end = out[out.length - 1];
+  if (end?.kind === 'text') end.value = end.value.replace(/\n[\s]*$/, '');
   return out.filter((s) => s.kind === 'expr' || s.value.trim() || out.length > 1);
 }
 
@@ -208,3 +215,23 @@ export function birtToCss(s?: Record<string, string>): CSSProperties {
     css.borderLeft = `${s.borderLeftWidth || '1px'} ${s.borderLeftStyle} ${s.borderLeftColor || '#94a3b8'}`;
   return css;
 }
+
+/** The page stays white paper in both themes: the theme variables used on it keep their light values. */
+export const PAPER_THEME = {
+  '--background': '#ffffff',
+  '--foreground': '#0a0a0a',
+  '--muted-foreground': '#646464',
+  '--fill': '#ececec',
+  '--selected': '#e8e8e8',
+  '--border': '#d9d9d9',
+  '--border-soft': '#ebebeb',
+  '--field': '#ffffff',
+  '--primary': '#195be3',
+  '--link': '#1650c8',
+  '--ring': '#195be3',
+  '--success': '#07703b',
+  '--warning': '#9a4807',
+  '--destructive': '#c5221f',
+  color: '#0a0a0a',
+  colorScheme: 'light',
+} as Record<string, string>;

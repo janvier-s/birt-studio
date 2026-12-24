@@ -1,21 +1,39 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Download, ExternalLink, FileText, Globe, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
 import { SegmentedControl } from './ui/segmented-control';
-import { Toolbar, type ToolbarItem } from './ui/toolbar';
+import { Menu, type MenuEntry } from './ui/menu';
 import { api } from '../api';
 import { ContextMenu } from './ContextMenu';
-import { PdfViewer } from './PdfViewer';
+import { PdfViewer, type PdfHandle } from './PdfViewer';
 import { chartsAsPictures, elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
 import type { PdfArea } from '../lib/pdf-areas';
 import { missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
 
+export type OutputFormat = 'PDF' | 'HTML';
+
+/** What the top bar and the status bar show of the preview */
+export interface PreviewState {
+  busy: boolean;
+  error: string;
+  rendered: boolean;
+  download: (() => void) | null;
+}
+
 interface Props {
+  format: OutputFormat;
+  onFormatChange: (format: OutputFormat) => void;
+  autoRender: boolean;
+  onAutoRenderChange: (value: boolean) => void;
+  /** Set by the Render button of the top bar, cleared once taken */
+  renderAsked: boolean;
+  onRenderTaken: () => void;
+  onState: (state: PreviewState | null) => void;
   renderVersion: number;
   reportPath?: string;
   reportName?: string;
@@ -27,9 +45,7 @@ interface Props {
   t: Messages;
 }
 
-export function PreviewPanel({ renderVersion, reportPath, reportName, parameters, selectedId, onSelect, onCopyReference, onSendReference, t }: Props) {
-  const [format, setFormat] = useState<'PDF' | 'HTML'>('PDF');
-  const [autoRender, setAutoRender] = useState(true);
+export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, selectedId, onSelect, onCopyReference, onSendReference, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -42,7 +58,9 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
   const prevUrlRef = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
   const renderSeq = useRef(0);
-  const [pages, setPages] = useState('');
+  const [pages, setPages] = useState<{ current: number; total: number } | null>(null);
+  const viewer = useRef<PdfHandle>(null);
+  const delayed = useRef<number>(undefined);
   // The HTML page keeps its listeners while the app changes
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
@@ -60,7 +78,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
     if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
     prevUrlRef.current = url;
     setPdf(url ? { url, areas } : null);
-    if (!url) setPages('');
+    if (!url) setPages(null);
   }
 
   useEffect(() => {
@@ -88,6 +106,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
 
   async function runRender(targetFormat = format) {
     const seq = ++renderSeq.current;
+    clearTimeout(delayed.current);
     setLoading(true);
     setErrors('');
     try {
@@ -122,11 +141,15 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
 
   useEffect(() => {
     if (renderVersion === 0 || !autoRender) return;
-    const tmr = setTimeout(() => {
-      runRender(format);
-    }, 200);
-    return () => clearTimeout(tmr);
+    delayed.current = window.setTimeout(() => runRender(format), 200);
+    return () => clearTimeout(delayed.current);
   }, [renderVersion, format, autoRender]);
+
+  useEffect(() => {
+    if (!renderAsked) return;
+    onRenderTaken();
+    runRender(format);
+  }, [renderAsked]);
 
   // Outline the selected element in the HTML preview
   function markHtml() {
@@ -205,65 +228,81 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
   }
 
   const output = format === 'PDF' ? pdfUrl : html;
-  const items: ToolbarItem[] = [];
+
+  useEffect(() => {
+    onState({ busy: loading, error: errors, rendered: Boolean(output), download: output ? handleDownload : null });
+  }, [loading, errors, output, format, reportName]);
+
+  useEffect(() => () => onState(null), []);
+
+  const entries: MenuEntry[] = [];
+  const paramsLabel = `${t.params} (${parameters.length})`;
+  const openTab = () => window.open(pdfUrl!, '_blank', 'noopener');
+  // A narrow panel moves the icons of the header into the menu
   if (parameters.length > 0) {
-    items.push({ id: 'params', label: `${t.params} (${parameters.length})`, icon: <SlidersHorizontal aria-hidden />, pressed: showParams, onSelect: () => setShowParams((v) => !v) });
+    entries.push({ id: 'params', label: paramsLabel, icon: <SlidersHorizontal aria-hidden />, checked: showParams, onSelect: () => setShowParams((v) => !v) });
   }
   if (format === 'PDF' && pdfUrl) {
-    items.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: () => window.open(pdfUrl, '_blank', 'noopener') });
+    entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: openTab });
   }
   if (output) {
-    items.push({ id: 'download', label: `${t.download} ${format}`, icon: <Download aria-hidden />, onSelect: handleDownload });
+    entries.push({ id: 'download', label: `${t.download} ${format}`, icon: <Download aria-hidden />, onSelect: handleDownload });
   }
-
-  const pageCount = format === 'PDF' && pdf && pages;
-  // In the bar when there is room, on a line of its own in a narrow panel
-  const status = (testId?: string) => (
-    <>
-      {renderMs !== null && (
-        <Badge tone="success" className="font-mono">
-          {renderMs} ms
-        </Badge>
-      )}
-      {pageCount && (
-        <span className="shrink-0 whitespace-nowrap font-mono text-detail text-muted-foreground" title={t.previewPage} data-testid={testId}>
-          {pages}
-        </span>
-      )}
-    </>
-  );
+  entries.push({ id: 'auto', label: t.autoRender, checked: autoRender, dividerBefore: entries.length > 0, onSelect: () => onAutoRenderChange(!autoRender) });
 
   return (
-    <div className="flex flex-col h-full bg-background border-r border-border min-w-0 @container">
-      <Toolbar
-        label={t.previewBar}
-        moreLabel={t.moreActions}
-        start={
-          <>
-            <SegmentedControl
-              label={t.previewFormat}
-              value={format}
-              onValueChange={setFormat}
-              options={[
-                { value: 'PDF', label: 'PDF', icon: <FileText aria-hidden /> },
-                { value: 'HTML', label: 'HTML', icon: <Globe aria-hidden />, tooltip: t.previewHtmlTip },
-              ]}
-            />
-            <div className="hidden shrink-0 items-center gap-1.5 @min-[420px]:flex">{status('pdf-page-count')}</div>
-          </>
-        }
-        items={items}
-        menu={[{ id: 'auto', label: t.autoRender, checked: autoRender, onSelect: () => setAutoRender((v) => !v) }]}
-        end={
-          <IconButton label={t.render} variant="primary" onClick={() => runRender(format)} disabled={loading}>
-            <RefreshCw aria-hidden className={loading ? 'animate-spin' : ''} />
-          </IconButton>
-        }
-      />
-
-      {(renderMs !== null || pageCount) && (
-        <div className="flex h-6 shrink-0 items-center gap-2 border-b border-border px-2 @min-[420px]:hidden">{status()}</div>
-      )}
+    <div className="flex flex-col h-full bg-background min-w-0 @container">
+      <div role="toolbar" aria-label={t.previewBar} className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-background px-2">
+        <SegmentedControl
+          label={t.previewFormat}
+          value={format}
+          onValueChange={onFormatChange}
+          options={[
+            { value: 'PDF', label: 'PDF', icon: <FileText aria-hidden /> },
+            { value: 'HTML', label: 'HTML', icon: <Globe aria-hidden />, tooltip: t.previewHtmlTip },
+          ]}
+        />
+        {renderMs !== null && (
+          <Badge tone="success" className="ml-1 hidden font-mono @min-[420px]:inline-flex">
+            {(renderMs / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s
+          </Badge>
+        )}
+        <span className="flex-1" />
+        {format === 'PDF' && pdf && pages && (
+          <div className="flex shrink-0 items-center">
+            <IconButton label={t.pagePrevious} className="hidden @min-[340px]:inline-flex" disabled={pages.current <= 1} onClick={() => viewer.current?.goTo(pages.current - 1)}>
+              <ChevronUp aria-hidden />
+            </IconButton>
+            <span className="whitespace-nowrap px-1 font-mono text-detail" title={t.previewPage} data-testid="pdf-page-count">
+              {pages.current} / {pages.total}
+            </span>
+            <IconButton label={t.pageNext} className="hidden @min-[340px]:inline-flex" disabled={pages.current >= pages.total} onClick={() => viewer.current?.goTo(pages.current + 1)}>
+              <ChevronDown aria-hidden />
+            </IconButton>
+          </div>
+        )}
+        <div className="hidden shrink-0 items-center gap-0.5 @min-[460px]:flex">
+          {(parameters.length > 0 || pdfUrl) && <span aria-hidden className="mx-1 h-[18px] w-px bg-border" />}
+          {parameters.length > 0 && (
+            <IconButton label={paramsLabel} pressed={showParams} onClick={() => setShowParams((v) => !v)}>
+              <SlidersHorizontal aria-hidden />
+            </IconButton>
+          )}
+          {format === 'PDF' && pdfUrl && (
+            <IconButton label={t.pdfOpenTab} onClick={openTab}>
+              <ExternalLink aria-hidden />
+            </IconButton>
+          )}
+        </div>
+        <Menu
+          entries={entries}
+          trigger={
+            <IconButton label={t.moreActions}>
+              <MoreHorizontal aria-hidden />
+            </IconButton>
+          }
+        />
+      </div>
 
       {showParams && parameters.length > 0 && (
         <form
@@ -312,12 +351,13 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
         )}
         {format === 'PDF' && pdf && (
           <PdfViewer
+            ref={viewer}
             url={pdf.url}
             areas={pdf.areas}
             selectedId={selectedId}
             onSelect={onSelect}
             onMenu={setMenu}
-            onPage={(current, total) => setPages(`${current} / ${total}`)}
+            onPage={(current, total) => setPages({ current, total })}
             t={t}
           />
         )}

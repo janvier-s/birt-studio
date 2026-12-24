@@ -1,4 +1,6 @@
 import type { Messages } from '../i18n';
+import { cn, FOCUS_RING } from '../lib/cn';
+import { CONTROL_CLASS } from './ui/field';
 import { useExpressionBuilder, type ExpressionRequest } from './ExpressionBuilder';
 
 interface ButtonProps extends ExpressionRequest {
@@ -16,7 +18,7 @@ export function ExpressionButton({ t, disabled, ...request }: ButtonProps) {
       onClick={() => open(request)}
       title={`${t.exprOpen} · ${request.label}`}
       aria-label={`${t.exprOpen} · ${request.label}`}
-      className="shrink-0 px-1.5 py-0.5 text-[11px] italic font-serif rounded border border-violet-300 dark:border-violet-800 text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/60 disabled:opacity-40"
+      className={cn('inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control font-serif text-ui font-semibold italic text-link hover:bg-fill disabled:pointer-events-none disabled:opacity-40', FOCUS_RING)}
     >
       fx
     </button>
@@ -39,7 +41,7 @@ export function ExpressionField({ onChange, onCommit, required, placeholder, cla
   const multiline = builder.value.includes('\n');
 
   return (
-    <div className="flex items-center gap-1 min-w-0 w-full">
+    <div className="relative flex w-full min-w-0 items-center">
       <input
         type="text"
         value={multiline ? builder.value.replace(/\s+/g, ' ') : builder.value}
@@ -53,9 +55,12 @@ export function ExpressionField({ onChange, onCommit, required, placeholder, cla
         onKeyDown={(e) => {
           if (e.key === 'Enter') onCommit?.();
         }}
-        className={`flex-1 min-w-0 ${className}`}
+        // The room for the fx button wins over the padding of the caller
+        className={cn(CONTROL_CLASS, 'flex-1', className, 'pr-8')}
       />
-      <ExpressionButton {...builder} />
+      <span className="absolute right-0.5 flex">
+        <ExpressionButton {...builder} />
+      </span>
     </div>
   );
 }

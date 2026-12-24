@@ -1,5 +1,5 @@
 import { ZoomBar } from './ui/zoom-bar';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 // The legacy build also runs in browsers that are a few versions old
 import { getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/display/api';
@@ -36,9 +36,15 @@ interface Props {
   /** The page in the middle of the view and the number of pages */
   onPage: (current: number, total: number) => void;
   t: Messages;
+  /** Page navigation from the panel header */
+  ref?: Ref<PdfHandle>;
 }
 
-export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t }: Props) {
+export interface PdfHandle {
+  goTo: (page: number) => void;
+}
+
+export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t, ref }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -122,6 +128,8 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t 
   function goTo(pageNumber: number) {
     scroller.current?.querySelector(`[data-page="${pageNumber}"]`)?.scrollIntoView({ block: 'start' });
   }
+
+  useImperativeHandle(ref, () => ({ goTo }), []);
 
   async function follow(dest: unknown) {
     const doc = loaded?.doc;

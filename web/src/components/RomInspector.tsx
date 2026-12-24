@@ -1,11 +1,20 @@
-import { useMemo, useRef, useState } from 'react';
-import { ChevronDown, Link2, MessageSquarePlus, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
+// Layout adapted from Oleafly (commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Link2, ListFilter, MessageSquarePlus, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
 import type { ElementInspector, ExpressionEdit, RomChoice, RomProperty, RomStructMember } from '../types';
 import type { Messages } from '../i18n';
 import { ExpressionField } from './ExpressionField';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { CONTROL_CLASS, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
+import { Menu } from './ui/menu';
+import { SECTION_TITLE_CLASS } from './ui/section-title';
+import { SegmentedControl } from './ui/segmented-control';
+import { Select } from './ui/select';
+import { cn, FOCUS_RING } from '../lib/cn';
 
 interface Props {
   inspector: ElementInspector | null;
@@ -42,6 +51,12 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
   const [busyProp, setBusyProp] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Names in the language of the interface, for the rows, the search and the labels of the fields
+  const properties = useMemo(
+    () => (inspector?.properties ?? []).map((p) => ({ ...p, displayName: t.romLabels[p.name] ?? p.displayName })),
+    [inspector, t],
+  );
+
   const groups = useMemo(() => {
     if (!inspector) return [];
     const counts = new Map<string, number>();
@@ -67,19 +82,19 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
   const filtered = useMemo(() => {
     if (!inspector) return [];
     const q = search.trim().toLowerCase();
-    return inspector.properties.filter((p) => {
+    return properties.filter((p) => {
       if (onlyLocal && !p.isLocal) return false;
       if (!q && effectiveGroup !== 'All' && p.group !== effectiveGroup) return false;
       if (q) {
         return (
           p.name.toLowerCase().includes(q) ||
           p.displayName.toLowerCase().includes(q) ||
-          p.group.toLowerCase().includes(q)
+          (t.groups[p.group] || p.group).toLowerCase().includes(q)
         );
       }
       return true;
     });
-  }, [inspector, effectiveGroup, search, onlyLocal]);
+  }, [inspector, properties, effectiveGroup, search, onlyLocal, t]);
 
   async function commit(propName: string, value: unknown, clear = false) {
     if (!inspector) return;
@@ -96,87 +111,74 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
 
   if (!inspector) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-slate-500 text-xs gap-2 p-4 bg-white dark:bg-slate-950">
-        <SlidersHorizontal className="w-5 h-5 opacity-60" />
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-background p-4 text-dense text-muted-foreground">
+        <SlidersHorizontal aria-hidden className="size-5 opacity-60" />
         <span className="text-center">{t.selectElementHint}</span>
       </div>
     );
   }
 
-  return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800">
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/80 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-blue-600/15 dark:bg-blue-600/25 text-blue-700 dark:text-blue-300 border border-blue-500/30">
-            #{inspector.id}
-          </span>
-          <button
-            onClick={() => onCopyReference(inspector.id)}
-            title={t.copyReferenceTitle}
-            aria-label={t.copyReference}
-            className="p-0.5 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-300"
-          >
-            <Link2 className="w-3 h-3" />
-          </button>
-          <IconButton label={t.sendToAi} onClick={() => onSendReference(inspector.id)} className="h-4 w-4 shrink-0">
-            <MessageSquarePlus className="w-3 h-3" />
-          </IconButton>
-          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-            {inspector.displayType || inspector.type}
-            {(inspector.displayLabel || inspector.name) ? ` · ${inspector.displayLabel || inspector.name}` : ''}
-          </span>
-          <span className="text-[10px] text-slate-500 dark:text-slate-400">
-            ({inspector.properties.length} {t.romFields})
-          </span>
-        </div>
+  const name = inspector.displayLabel || inspector.name;
+  const title = `${inspector.displayType || inspector.type}${name ? ` · ${name}` : ''}`;
 
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={onlyLocal}
-              onChange={(e) => setOnlyLocal(e.target.checked)}
-              className="accent-blue-600"
-            />
-            {t.modifiedOnly}
-          </label>
-          <div className="relative">
-            <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t.searchFields.replace('{n}', String(inspector.properties.length))}
-              className="pl-6 pr-2 py-0.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-44 focus:outline-none focus:border-blue-500"
-            />
-          </div>
+  return (
+    <div className="@container flex h-full flex-col overflow-y-auto bg-background text-foreground">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-1.5 border-b border-border px-2 py-0.5">
+        <SlidersHorizontal aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <h3 className={cn('m-0 hidden @md:block', SECTION_TITLE_CLASS)}>{t.romProperties}</h3>
+        <Badge className="font-mono" title={`${title} · ${inspector.properties.length} ${t.romFields}`}>
+          {inspector.displayType || inspector.type} #{inspector.id}
+        </Badge>
+        <div className="flex shrink-0 items-center">
+          <IconButton label={t.copyReferenceTitle} onClick={() => onCopyReference(inspector.id)}>
+            <Link2 aria-hidden />
+          </IconButton>
+          <IconButton label={t.sendToAi} onClick={() => onSendReference(inspector.id)}>
+            <MessageSquarePlus aria-hidden />
+          </IconButton>
+        </div>
+        <span className="min-w-0 flex-1 truncate text-detail text-muted-foreground" title={title}>
+          {name}
+        </span>
+        <div className="relative w-48 min-w-28 shrink @max-xs:w-full">
+          <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label={t.searchFields.replace('{n}', String(inspector.properties.length))}
+            placeholder={t.searchFields.replace('{n}', String(inspector.properties.length))}
+            className="pl-7"
+          />
         </div>
       </div>
 
-      {/* Eclipse-like Group Tabs */}
-      <div className="flex items-center gap-1 px-2 py-1 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 overflow-x-auto shrink-0">
-        {groups.map((g) => (
-          <button
-            key={g.name}
-            onClick={() => setGroup(g.name)}
-            className={`px-2 py-0.5 text-[11px] rounded shrink-0 transition ${
-              effectiveGroup === g.name && !search
-                ? 'bg-blue-600 text-white font-medium'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            {t.groups[g.name] || g.name} <span className="opacity-65">{g.count}</span>
-          </button>
-        ))}
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-2">
+        <GroupBar groups={groups} value={search ? '' : effectiveGroup} onChange={setGroup} t={t} />
+        <button
+          type="button"
+          aria-pressed={onlyLocal}
+          onClick={() => setOnlyLocal((v) => !v)}
+          className={cn(
+            'hidden h-7 shrink-0 cursor-pointer whitespace-nowrap rounded-control px-2 text-detail @sm:block',
+            onlyLocal ? 'bg-selected font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
+            FOCUS_RING,
+          )}
+        >
+          {t.modifiedOnly}
+        </button>
+        <IconButton label={t.modifiedOnly} pressed={onlyLocal} onClick={() => setOnlyLocal((v) => !v)} className="@sm:hidden">
+          <ListFilter aria-hidden />
+        </IconButton>
       </div>
 
       {error && (
-        <div className="px-3 py-1 text-xs bg-red-50 dark:bg-red-950/90 text-red-700 dark:text-red-200 border-b border-red-200 dark:border-red-800 shrink-0">
+        <div role="alert" className="shrink-0 border-b border-border bg-destructive/10 px-3 py-1 text-detail text-destructive">
           {error}
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800/70">
+      <div className="min-h-24 flex-1 overflow-y-auto">
         {filtered.map((prop) => (
           <PropertyRow
             key={`${inspector.id}.${prop.name}`}
@@ -191,15 +193,111 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
           />
         ))}
         {filtered.length === 0 && (
-          <div className="p-4 text-xs text-slate-500 text-center">{t.noMatchingProps}</div>
+          <div className="p-4 text-center text-dense text-muted-foreground">{t.noMatchingProps}</div>
         )}
       </div>
     </div>
   );
 }
 
-const FIELD_CLASS =
-  'px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-blue-500';
+/** The property groups on one line: those that do not fit go into the "..." menu. */
+function GroupBar({
+  groups,
+  value,
+  onChange,
+  t,
+}: {
+  groups: { name: string; count: number }[];
+  value: string;
+  onChange: (group: string) => void;
+  t: Messages;
+}) {
+  const room = useRef<HTMLDivElement>(null);
+  const ruler = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ room: number; items: number[] }>({ room: 0, items: [] });
+
+  // The ruler also changes size when the font arrives or the language changes
+  useLayoutEffect(() => {
+    const measure = () =>
+      setSize({
+        room: room.current!.clientWidth,
+        items: Array.from(ruler.current!.children, (c) => (c as HTMLElement).offsetWidth),
+      });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(room.current!);
+    observer.observe(ruler.current!);
+    return () => observer.disconnect();
+  }, [groups, t]);
+
+  const label = (name: string) => t.groups[name] || name;
+  // 4px of padding in the control, 2px between options, 30px for the "..." button
+  const total = size.items.reduce((sum, w) => sum + w + 2, 2);
+  let visible = groups;
+  // Too narrow even for the chosen group and the "..." button: everything goes into the menu
+  function chosenAlone() {
+    const w = size.items[groups.findIndex((g) => g.name === value)];
+    return w === undefined ? 0 : w + 40;
+  }
+  if (chosenAlone() > size.room) {
+    visible = [];
+  } else if (total > size.room) {
+    let free = size.room - 34;
+    const chosen = groups.findIndex((g) => g.name === value);
+    if (chosen >= 0) free -= size.items[chosen] + 2;
+    let fits = true;
+    visible = groups.filter((_, i) => {
+      if (i === chosen) return true;
+      fits = fits && size.items[i] + 2 <= free;
+      if (fits) free -= size.items[i] + 2;
+      return fits;
+    });
+  }
+  const hidden = groups.filter((g) => !visible.includes(g));
+
+  return (
+    <div ref={room} className="relative flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden py-1">
+      <div ref={ruler} aria-hidden className="invisible absolute left-0 top-0 flex w-max">
+        {groups.map((g) => (
+          <span key={g.name} className="whitespace-nowrap px-2.5 text-dense font-medium">
+            {label(g.name)}
+          </span>
+        ))}
+      </div>
+      {visible.length > 0 && (
+        <SegmentedControl
+          label={t.romGroups}
+          value={value}
+          onValueChange={onChange}
+          options={visible.map((g) => ({ value: g.name, label: label(g.name), tooltip: `${g.count} ${t.romFields}` }))}
+          className="whitespace-nowrap"
+        />
+      )}
+      {hidden.length > 0 && (
+        <Menu
+          entries={hidden.map((g) => ({ id: g.name, label: label(g.name), shortcut: String(g.count), onSelect: () => onChange(g.name) }))}
+          trigger={
+            <IconButton label={t.moreActions}>
+              <MoreHorizontal aria-hidden />
+            </IconButton>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+const EXPRESSION_CLASS = cn(CONTROL_CLASS, 'font-mono');
+
+/** A text of several lines, in the look of the fields. */
+const AREA_CLASS = cn(CONTROL_CLASS, 'h-auto py-1 font-mono');
+
+/** An invisible native control laid over an icon or a swatch, which shows the focus for it. */
+const OVERLAY_HOST =
+  'absolute top-1/2 flex -translate-y-1/2 items-center justify-center rounded has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring';
+
+const ROW_CLASS =
+  'grid min-h-10 grid-cols-[min(210px,40%)_minmax(0,1fr)_28px] items-center gap-2.5 border-b border-border-soft px-3 py-1 text-dense @max-3xs:flex @max-3xs:flex-col @max-3xs:items-stretch @max-3xs:gap-1';
 
 /** The BIRT colour names, to show them in the picker. */
 const COLOR_NAMES: Record<string, string> = {
@@ -231,31 +329,35 @@ function SuggestField({
   onCommit?: (text: string) => void;
 }) {
   const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const hex = /^#[0-9a-fA-F]{6}$/.test(value) ? value : (COLOR_NAMES[value.toLowerCase()] ?? '#000000');
+  const named = COLOR_NAMES[value.toLowerCase()];
+  const known = /^#[0-9a-fA-F]{6}$/.test(value) ? value : named;
   const pick = (text: string) => {
     onChange(text);
     onCommit?.(text);
   };
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="relative min-w-0">
       {isColor && (
-        <input
-          type="color"
-          disabled={disabled}
-          value={hex}
-          aria-label={t.pickColor}
-          onChange={(e) => {
-            const color = e.target.value;
-            onChange(color);
-            // Dragging in the picker sends dozens of colours: keep one change, one undo step
-            clearTimeout(colorTimer.current);
-            colorTimer.current = setTimeout(() => onCommit?.(color), 350);
-          }}
-          className="w-6 h-6 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
-        />
+        <span className={cn(OVERLAY_HOST, 'left-2 size-3.5 border border-border')} style={{ background: known }}>
+          <input
+            type="color"
+            disabled={disabled}
+            value={known ?? '#000000'}
+            aria-label={t.pickColor}
+            title={t.pickColor}
+            onChange={(e) => {
+              const color = e.target.value;
+              onChange(color);
+              // Dragging in the picker sends dozens of colours: keep one change, one undo step
+              clearTimeout(colorTimer.current);
+              colorTimer.current = setTimeout(() => onCommit?.(color), 350);
+            }}
+            className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+          />
+        </span>
       )}
-      <input
+      <Input
         type="text"
         disabled={disabled}
         value={value}
@@ -265,18 +367,18 @@ function SuggestField({
         onKeyDown={(e) => {
           if (e.key === 'Enter') onCommit?.(value);
         }}
-        className={`flex-1 min-w-0 ${FIELD_CLASS}`}
+        className={cn('pr-8', isColor && 'pl-7.5')}
       />
       {/* Not a datalist: it would only propose what matches the value already there */}
-      <span className="relative shrink-0 w-6 h-6 flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 text-slate-500 focus-within:border-blue-500">
-        <ChevronDown className="w-3 h-3" />
+      <span className={cn(OVERLAY_HOST, 'right-1 size-5 text-muted-foreground')}>
+        <ChevronDown aria-hidden className="size-3.5" />
         <select
           disabled={disabled}
           value="?"
           onChange={(e) => pick(e.target.value)}
           aria-label={t.suggestedValues}
           title={t.suggestedValues}
-          className="absolute inset-0 w-full opacity-0 cursor-pointer text-slate-900 dark:text-slate-200 bg-white dark:bg-slate-900"
+          className="absolute inset-0 w-full cursor-pointer bg-field text-foreground opacity-0"
         >
           <option value="?" hidden />
           <option value="">{inheritLabel}</option>
@@ -333,34 +435,18 @@ function PropertyRow({
   const isMultiline = prop.name === 'content' || prop.name === 'text' || prop.name === 'queryText' || prop.type === 'html';
 
   return (
-    <div className="grid grid-cols-[175px_1fr_24px] items-center gap-2 px-3 py-1.5 text-xs hover:bg-slate-50 dark:hover:bg-slate-900/50">
-      <div className="min-w-0">
+    <div className={ROW_CLASS}>
+      <div className="min-w-0 leading-4" title={`${prop.displayName} (${prop.name} · ${prop.type})`}>
         <div className="flex items-center gap-1.5">
-          <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              prop.isLocal ? 'bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'
-            }`}
-          />
-          <span
-            className={`truncate ${
-              prop.isLocal ? 'text-slate-900 dark:text-slate-100 font-medium' : 'text-slate-600 dark:text-slate-400'
-            }`}
-            title={`${prop.displayName} (${prop.name})`}
-          >
-            {prop.displayName}
-          </span>
+          {prop.isLocal && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
+          <span className={cn('truncate', prop.isLocal && 'font-medium')}>{prop.displayName}</span>
           {ignoredInPdf(elementType, prop.name) && (
-            <span
-              title={t.romNotInPdfTip}
-              className="shrink-0 px-1 text-[9px] leading-4 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
-            >
+            <Badge tone="warning" title={t.romNotInPdfTip}>
               {t.romNotInPdf}
-            </span>
+            </Badge>
           )}
         </div>
-        <div className="text-[10px] text-slate-400 dark:text-slate-600 font-mono truncate pl-3">
-          {prop.name} · {prop.type}
-        </div>
+        <div className="truncate font-mono text-detail text-muted-foreground">{prop.name}</div>
       </div>
 
       <div className="min-w-0">
@@ -377,25 +463,27 @@ function PropertyRow({
               if (draft !== strVal && !busy) onCommit(draft, draft === '');
             }}
             onApply={onApply}
-            className={FIELD_CLASS}
+            className={EXPRESSION_CLASS}
           />
         ) : isBool ? (
-          <label className="inline-flex items-center gap-2 cursor-pointer">
+          <label className="inline-flex h-7 cursor-pointer items-center gap-2">
             <input
               type="checkbox"
               disabled={prop.isReadOnly || busy}
               checked={strVal === 'true'}
               onChange={(e) => onCommit(e.target.checked)}
-              className="accent-blue-600"
+              aria-label={prop.displayName}
+              className={cn('size-4 cursor-pointer accent-primary', FOCUS_RING)}
             />
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">{strVal === 'true' ? 'true' : 'false'}</span>
+            <span className="font-mono text-detail text-muted-foreground">{strVal === 'true' ? 'true' : 'false'}</span>
           </label>
         ) : prop.type === 'choice' && hasChoices ? (
-          <select
+          <Select
             disabled={prop.isReadOnly || busy}
             value={strVal}
+            aria-label={prop.displayName}
+            className={cn(strVal === '' && '[&>select]:text-muted-foreground')}
             onChange={(e) => onCommit(e.target.value, e.target.value === '')}
-            className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 focus:outline-none focus:border-blue-500"
           >
             <option value="">{inheritLabel}</option>
             {prop.choices!.map((c) => (
@@ -403,14 +491,14 @@ function PropertyRow({
                 {c.label} ({c.name})
               </option>
             ))}
-          </select>
+          </Select>
         ) : hasChoices || isColor ? (
           <SuggestField
             value={draft}
             choices={prop.choices || []}
             isColor={isColor}
             disabled={prop.isReadOnly || busy}
-            placeholder={prop.defaultValue || (isColor ? '#RRGGBB' : '')}
+            placeholder={isColor ? prop.defaultValue || '#RRGGBB' : inheritLabel}
             inheritLabel={inheritLabel}
             t={t}
             onChange={setDraft}
@@ -428,7 +516,8 @@ function PropertyRow({
               onBlur={() => {
                 if (draft !== strVal) onCommit(draft, draft === '');
               }}
-              className={`w-full ${FIELD_CLASS}`}
+              aria-label={prop.displayName}
+              className={AREA_CLASS}
             />
             {prop.name === 'content' &&
               listValueOf(draft).map((part, i) => (
@@ -445,13 +534,14 @@ function PropertyRow({
                     if (draft !== strVal && !busy) onCommit(draft);
                   }}
                   onApply={(edit) => onApply({ ...edit, value: replaceValueOf(draft, i, edit.value) })}
-                  className={FIELD_CLASS}
+                  className={EXPRESSION_CLASS}
                 />
               ))}
           </div>
         ) : (
-          <input
+          <Input
             type="text"
+            aria-label={prop.displayName}
             disabled={prop.isReadOnly || busy}
             value={draft}
             placeholder={
@@ -466,20 +556,15 @@ function PropertyRow({
             onKeyDown={(e) => {
               if (e.key === 'Enter') onCommit(draft, draft === '');
             }}
-            className="w-full px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
           />
         )}
       </div>
 
       <div className="flex justify-end">
         {prop.isLocal && !prop.isReadOnly && (
-          <button
-            onClick={() => onCommit(null, true)}
-            title={t.clearOverride}
-            className="p-1 text-slate-400 hover:text-amber-500 rounded"
-          >
-            <RotateCcw className="w-3 h-3" />
-          </button>
+          <IconButton label={t.clearOverride} onClick={() => onCommit(null, true)}>
+            <RotateCcw aria-hidden />
+          </IconButton>
         )}
       </div>
     </div>
@@ -563,18 +648,18 @@ function StructPropertyRow({
     index: number | null,
   ) {
     return (
-      <div className="p-2 rounded bg-white dark:bg-slate-900 border border-blue-500/40 space-y-1.5">
-        <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+      <div className="space-y-2 rounded-card border border-border bg-raised p-2">
+        <div className="max-h-56 space-y-1.5 overflow-y-auto p-0.5">
           {entryFields(members, values).map((m) => (
-            <div key={m.name} className="grid grid-cols-[120px_1fr] items-center gap-1.5">
-              <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={`${m.displayName} (${m.name})`}>
+            <div key={m.name} className="grid grid-cols-[min(140px,38%)_minmax(0,1fr)] items-center gap-2">
+              <span className="truncate text-dense text-muted-foreground" title={`${m.displayName} (${m.name})`}>
                 {m.displayName}
               </span>
               {m.type === 'choice' && m.choices?.length ? (
-                <select
+                <Select
                   value={values[m.name] || ''}
+                  aria-label={m.displayName}
                   onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
-                  className="px-1.5 py-0.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
                 >
                   <option value="">--</option>
                   {m.choices.map((c) => (
@@ -582,7 +667,7 @@ function StructPropertyRow({
                       {c}
                     </option>
                   ))}
-                </select>
+                </Select>
               ) : m.choices?.length || m.type === 'color' ? (
                 <SuggestField
                   value={values[m.name] || ''}
@@ -603,70 +688,74 @@ function StructPropertyRow({
                   placeholder={m.name}
                   onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
                   onApply={(edit) => applyExpression(m.name, edit, index)}
-                  className="px-1.5 py-0.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
+                  className={EXPRESSION_CLASS}
                 />
               ) : (
-                <input
+                <Input
                   type="text"
                   value={values[m.name] || ''}
+                  aria-label={m.displayName}
                   onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
                   placeholder={m.name}
-                  className="px-1.5 py-0.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
+                  className="font-mono"
                 />
               )}
             </div>
           ))}
         </div>
-        <div className="flex justify-end gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800">
-          <button onClick={onCancel} className="px-2 py-0.5 text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+        <div className="flex justify-end gap-1.5 border-t border-border-soft pt-2">
+          <Button variant="ghost" size="sm" onClick={onCancel}>
             {t.cancel}
-          </button>
-          <button
-            onClick={onSubmit}
-            className="px-2 py-0.5 text-[11px] rounded bg-blue-600 hover:bg-blue-500 text-white"
-          >
+          </Button>
+          <Button variant="primary" size="sm" onClick={onSubmit}>
             {submitLabel}
-          </button>
+          </Button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="px-3 py-2 text-xs bg-slate-50/70 dark:bg-slate-900/25">
-      <div className="flex items-center justify-between mb-1.5">
-        <div>
-          <span className="font-medium text-slate-900 dark:text-slate-200">{prop.displayName}</span>
-          <span className="ml-1.5 text-[10px] font-mono text-slate-500">
-            {prop.name} ({items.length})
-          </span>
+    <div className="border-b border-border-soft px-3 py-1.5 text-dense">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            {items.length > 0 && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
+            <span className="truncate font-medium">{prop.displayName}</span>
+            <Badge>{items.length}</Badge>
+          </div>
+          <div className="truncate font-mono text-detail text-muted-foreground">{prop.name}</div>
         </div>
-        <button
+        <Button
+          variant="secondary"
+          size="sm"
           onClick={() => {
             setEditingIdx(null);
             // Without an expression, BIRT ignores the rule: start from one that hides everywhere
             if (!adding && prop.structName === 'HideRule') setNewItem({ format: 'all', valueExpr: 'true' });
             setAdding((v) => !v);
           }}
-          className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
         >
-          <Plus className="w-3 h-3" />
+          <Plus aria-hidden />
           {t.add}
-        </button>
+        </Button>
       </div>
 
       {items.length > 0 && (
-        <div className="space-y-1 mb-1.5">
+        <div className="my-1.5 space-y-1">
           {items.map((row, idx) => (
             <div key={idx} className="space-y-1">
-              <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px]">
-                <div className="truncate text-slate-700 dark:text-slate-300">
+              <div className="flex min-h-7 items-center justify-between gap-2 rounded-control border border-border bg-field pl-2 pr-0.5">
+                <div className="truncate font-mono text-detail">
                   {Object.entries(row)
                     .map(([k, v]) => `${k}=${v}`)
                     .join(' · ')}
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
+                <div className="flex shrink-0 items-center">
+                  <IconButton
+                    label={t.editEntry}
+                    pressed={editingIdx === idx}
+                    className="size-6"
                     onClick={() => {
                       setAdding(false);
                       if (editingIdx === idx) {
@@ -677,18 +766,16 @@ function StructPropertyRow({
                         setEditBase(row);
                       }
                     }}
-                    className="text-slate-400 hover:text-blue-500"
-                    title={t.editEntry}
                   >
-                    <Pencil className="w-3 h-3" />
-                  </button>
-                  <button
+                    <Pencil aria-hidden />
+                  </IconButton>
+                  <IconButton
+                    label={t.removeEntry}
+                    className="size-6 hover:text-destructive"
                     onClick={() => onMutateStructure('remove', { index: idx })}
-                    className="text-slate-400 hover:text-red-500"
-                    title={t.removeEntry}
                   >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
+                    <Trash2 aria-hidden />
+                  </IconButton>
                 </div>
               </div>
               {editingIdx === idx &&

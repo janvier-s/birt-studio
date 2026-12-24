@@ -1,14 +1,21 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Clock,
-  Code2,
-  Eye,
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  Download,
+  FileChartColumn,
+  FileCode,
   FilePlus2,
+  FileText,
   FolderOpen,
   Languages,
-  LayoutPanelLeft,
+  LayoutPanelTop,
   Moon,
+  MoreHorizontal,
   Redo2,
+  RefreshCw,
   Save,
   Sparkles,
   Sun,
@@ -29,10 +36,18 @@ import type {
 import { filterFiles } from './lib/canvas';
 import { discardDraft, elementSpot, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from './lib/code-drafts';
 import { ExpressionBuilder } from './components/ExpressionBuilder';
-import { Modal } from './components/Modal';
+import { Badge } from './components/ui/badge';
+import { Button } from './components/ui/button';
+import { Dialog } from './components/ui/dialog';
+import { Input } from './components/ui/field';
+import { IconButton } from './components/ui/icon-button';
+import { Menu, type MenuEntry } from './components/ui/menu';
+import { SECTION_TITLE_CLASS } from './components/ui/section-title';
+import { Tooltip } from './components/ui/tooltip';
+import { cn, FOCUS_RING } from './lib/cn';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
 import { VisualBuilder, type TableOpPayload } from './components/VisualBuilder';
-import { PreviewPanel } from './components/PreviewPanel';
+import { PreviewPanel, type OutputFormat, type PreviewState } from './components/PreviewPanel';
 import { elementReference } from './lib/element-ref';
 import { AiChatPanel } from './components/AiChatPanel';
 
@@ -122,6 +137,11 @@ export default function App() {
   const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [birtVersion, setBirtVersion] = useState('4.26');
+  const [format, setFormat] = useState<OutputFormat>('PDF');
+  const [autoRender, setAutoRender] = useState(true);
+  const [renderAsked, setRenderAsked] = useState(false);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
   const [codeDirty, setCodeDirty] = useState(false);
   const [codeDrafts, setCodeDrafts] = useState<CodeDrafts>([]);
   // A save lasts several requests: it reads the drafts as they are now, not as they were when it started
@@ -132,6 +152,7 @@ export default function App() {
   }, []);
   const codePanelRef = useRef<CodePanelHandle>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null);
 
   const [visible, setVisible] = useState<Record<PanelKey, boolean>>(getInitialPanels);
   const [panelWeights, setPanelWeights] = useState<Record<PanelKey, number>>(getInitialWeights);
@@ -239,7 +260,7 @@ export default function App() {
         setSelectedId(initialId);
         api.setSelection(initialId);
         await loadInspector(initialId);
-        setStatusMsg(`BIRT 4.26 · ${snap.fileName}`);
+        setStatusMsg('');
         recordRecent(snap.path);
         setPickerOpen(false);
       } catch (e: any) {
@@ -270,23 +291,32 @@ export default function App() {
 
   const shownFiles = filterFiles(files, fileFilter);
 
+  // Reloads the selection after the whole report changed; an element that is gone leaves the report selected
+  const reselect = useCallback(
+    async (snap: ReportSnapshot) => {
+      if (selectedId == null) return;
+      if (selectedId !== snap.id && elementSpot(snap.xml, selectedId) === null) handleSelect(snap.id);
+      else await loadInspector(selectedId);
+    },
+    [selectedId, handleSelect, loadInspector],
+  );
+
   const refreshFromDaemon = useCallback(async () => {
     try {
       const snap = await api.getReport();
       setReport(snap);
       setRenderVersion((v) => v + 1);
-      if (selectedId != null) {
-        await loadInspector(selectedId);
-      }
+      await reselect(snap);
     } catch {
       // ignore
     }
-  }, [selectedId, loadInspector]);
+  }, [reselect]);
 
   useEffect(() => {
     (async () => {
       try {
         const h = await api.health();
+        if (h.birtVersion) setBirtVersion(h.birtVersion);
         if (h.defaultDir) {
           setDefaultWorkspaceDir(h.defaultDir);
           setWorkspaceDir(h.defaultDir);
@@ -298,7 +328,7 @@ export default function App() {
           const initialId = snap.body[0]?.id ?? snap.id;
           handleSelect(initialId);
           recordRecent(snap.path);
-          setStatusMsg(`BIRT ${h.birtVersion} · ${snap.fileName}`);
+          setStatusMsg('');
         } else {
           await openPath(DEFAULT_REPORT);
         }
@@ -585,7 +615,7 @@ export default function App() {
     changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before));
     setReport(snap);
     setRenderVersion((v) => v + 1);
-    if (selectedId != null) await loadInspector(selectedId);
+    await reselect(snap);
   }
 
   async function handleUndo() {
@@ -593,7 +623,7 @@ export default function App() {
     const snap = await api.undo();
     setReport(snap);
     setRenderVersion((v) => v + 1);
-    if (selectedId != null) await loadInspector(selectedId);
+    await reselect(snap);
   }
 
   async function handleRedo() {
@@ -601,7 +631,7 @@ export default function App() {
     const snap = await api.redo();
     setReport(snap);
     setRenderVersion((v) => v + 1);
-    if (selectedId != null) await loadInspector(selectedId);
+    await reselect(snap);
   }
 
   async function handleCopyReference(id: number) {
@@ -707,144 +737,232 @@ export default function App() {
     window.addEventListener('mouseup', onUp);
   }
 
+  function askRender() {
+    if (!visible.preview) togglePanel('preview');
+    setRenderAsked(true);
+  }
+
+  const panels = [
+    { key: 'code' as PanelKey, label: t.panelCode, icon: FileCode },
+    { key: 'visual' as PanelKey, label: t.panelVisual, icon: LayoutPanelTop },
+    { key: 'preview' as PanelKey, label: t.panelPreview, icon: FileText },
+    { key: 'ai' as PanelKey, label: t.panelAi, icon: Sparkles },
+  ];
+  const otherLang = () => setLang((l) => (l === 'en' ? 'fr' : 'en'));
+  const undoLabel = report?.undoLabel ? `${t.undo}: ${report.undoLabel}` : t.undo;
+  const redoLabel = report?.redoLabel ? `${t.redo}: ${report.redoLabel}` : t.redo;
+  const downloadLabel = `${t.download} ${format}`;
+  const history = {
+    canUndo: Boolean(report?.canUndo),
+    canRedo: Boolean(report?.canRedo),
+    undoLabel,
+    redoLabel,
+    onUndo: () => void handleUndo(),
+    onRedo: () => void handleRedo(),
+  };
+  // Undo and redo are in the Code and Visual toolbars; the top bar has them only when both are closed
+  const topHistory = !visible.code && !visible.visual;
+  // The icons that a narrow window moves into a menu
+  const narrowEntries: MenuEntry[] = [
+    { id: 'saveAs', label: t.saveAs, icon: <FilePlus2 aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
+    { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
+    ...(topHistory
+      ? [
+          { id: 'undo', label: undoLabel, icon: <Undo2 aria-hidden />, disabled: !report?.canUndo, onSelect: handleUndo },
+          { id: 'redo', label: redoLabel, icon: <Redo2 aria-hidden />, disabled: !report?.canRedo, onSelect: handleRedo },
+        ]
+      : []),
+    { id: 'lang', label: t.switchLanguage, icon: <Languages aria-hidden />, onSelect: otherLang },
+  ];
+  const separator = <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:hidden" />;
+
+  // Under Visual when it is open, else in the footer of Code, else along the window
+  const renderState = preview?.error ? (
+    <span className="flex shrink-0 items-center gap-1.5">
+      <AlertTriangle aria-hidden className="size-[13px] text-warning" />
+      {t.renderFailed}
+    </span>
+  ) : preview?.busy ? (
+    <span className="shrink-0">{t.rendering}</span>
+  ) : preview?.rendered ? (
+    <span className="flex shrink-0 items-center gap-1.5">
+      <CircleCheck aria-hidden className="size-[13px] text-success" />
+      {t.renderNoError}
+    </span>
+  ) : null;
+  const statusText = <span role="status" className="min-w-0 truncate select-text">{statusMsg}</span>;
+  const version = report && <span className="shrink-0 whitespace-nowrap font-mono">BIRT {birtVersion}</span>;
+  const statusBar = (
+    <footer aria-label={t.statusBar} className="flex h-[26px] shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-border bg-background px-3.5 text-[12px] text-muted-foreground">
+      {renderState}
+      {statusText}
+      <span className="flex-1" />
+      {version}
+    </footer>
+  );
+  // A narrow code panel only has room for what went wrong
+  const codeStatus = !visible.visual && (
+    <>
+      {preview?.rendered && !preview.busy && !preview.error ? <span className="hidden @xl:contents">{renderState}</span> : renderState}
+      {statusText}
+    </>
+  );
+
   const activePanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
+  // Shares of the width add up to 1 whatever is open: a lone panel fills it
+  const totalWeight = activePanels.reduce((acc, k) => acc + panelWeights[k], 0);
+  // Visual stays mounted when closed: it owns the sidebar, which is in every layout
+  const mountedPanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k] || k === 'visual');
 
   return (
     <ExpressionBuilder report={report?.path ?? ''} t={t}>
-    <div className="flex flex-col h-screen w-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 select-none">
-      {/* Top IDE Bar */}
-      <header className="flex items-center justify-between px-3 h-11 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-bold text-sm tracking-tight bg-gradient-to-r from-blue-600 to-violet-600 dark:from-blue-400 dark:to-violet-400 bg-clip-text text-transparent shrink-0">
-            {t.appTitle}
+    <div className="flex flex-col h-screen w-screen bg-background text-foreground select-none">
+      <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pl-4 pr-3 max-[960px]:gap-2 max-[960px]:px-2">
+        <div className="flex min-w-0 items-center gap-1">
+          <span className="flex shrink-0 items-center gap-2 text-ui font-semibold whitespace-nowrap">
+            <FileChartColumn aria-hidden className="size-[18px] text-primary" />
+            <span className="max-[1100px]:sr-only">{t.appTitle}</span>
           </span>
-          <div className="h-4 w-px bg-slate-300 dark:bg-slate-700" />
-          <button
-            onClick={openPicker}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 max-w-[240px]"
-            title={report?.path || t.openReport}
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span className="truncate">{report?.fileName || t.openReport}</span>
-          </button>
-
-          <button
-            onClick={() => handleSave()}
-            disabled={!report || saving}
-            className="flex items-center gap-1 px-2 py-1 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 text-white"
-            title={isDirty ? `${t.save} (Cmd+S) · ${t.unsavedChanges}` : `${t.save} (Cmd+S)`}
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? t.saving : t.save}
-            {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-300 ml-0.5" />}
-          </button>
-
-          <button
-            onClick={openSaveAs}
-            disabled={!report || saving}
-            className="p-1.5 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:text-slate-300 dark:disabled:text-slate-600"
-            title={t.saveAs}
-          >
-            <FilePlus2 className="w-3.5 h-3.5" />
-          </button>
-
-          <div className="flex items-center gap-0.5 ml-1">
-            <button
-              onClick={handleUndo}
-              disabled={!report?.canUndo}
-              className="p-1.5 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:text-slate-300 dark:disabled:text-slate-600"
-              title={report?.undoLabel ? `${t.undo}: ${report.undoLabel}` : t.undo}
-            >
-              <Undo2 className="w-3.5 h-3.5" />
+          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <Tooltip label={report?.path || t.openReport} side="bottom">
+            <button type="button" onClick={openPicker} className={cn('flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-control px-1.5 text-ui text-muted-foreground hover:bg-fill hover:text-foreground', FOCUS_RING)}>
+              {isDirty && <span role="img" aria-label={t.unsavedChanges} className="size-2 shrink-0 rounded-full bg-warning" />}
+              <span className="truncate">{report ? report.fileName.replace(REPORT_EXT_RE, '') : t.openReport}</span>
             </button>
-            <button
-              onClick={handleRedo}
-              disabled={!report?.canRedo}
-              className="p-1.5 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:text-slate-300 dark:disabled:text-slate-600"
-              title={report?.redoLabel ? `${t.redo}: ${report.redoLabel}` : t.redo}
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          </Tooltip>
         </div>
 
-        {/* 4-Panel Switcher */}
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950/80 p-1 rounded-lg border border-slate-200 dark:border-slate-800">
-          {[
-            { key: 'code' as PanelKey, label: t.panelCode, icon: Code2 },
-            { key: 'visual' as PanelKey, label: t.panelVisual, icon: LayoutPanelLeft },
-            { key: 'preview' as PanelKey, label: t.panelPreview, icon: Eye },
-            { key: 'ai' as PanelKey, label: t.panelAi, icon: Sparkles },
-          ].map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              onClick={() => togglePanel(key)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded transition ${
-                visible[key]
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
-            </button>
+        <nav aria-label={t.panelsBar} className="flex h-9 items-center gap-0.5 rounded-[9px] bg-fill p-[3px]">
+          {panels.map(({ key, label, icon: Icon }) => (
+            <Tooltip key={key} label={label} side="bottom">
+              <button
+                type="button"
+                aria-pressed={visible[key]}
+                aria-label={label}
+                onClick={() => togglePanel(key)}
+                className={cn(
+                  'relative flex h-[30px] cursor-pointer items-center gap-1.5 rounded-control px-2.5 text-dense transition-colors',
+                  visible[key]
+                    ? "text-foreground font-medium after:absolute after:inset-x-[7px] after:-bottom-[3px] after:h-[3px] after:rounded-full after:bg-primary after:content-['']"
+                    : 'text-muted-foreground hover:text-foreground',
+                  FOCUS_RING,
+                )}
+              >
+                <Icon aria-hidden className="size-4" />
+                <span className="max-[960px]:hidden">{label}</span>
+              </button>
+            </Tooltip>
           ))}
-        </div>
+        </nav>
 
-        {/* Right Controls: Language (FR/EN) + Light/Dark Toggle */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[160px] hidden 2xl:block">
-            {statusMsg}
-          </span>
-
-          <button
-            onClick={() => setLang((l) => (l === 'en' ? 'fr' : 'en'))}
-            className="flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
-            title="Switch language (EN / FR)"
+        <div className="flex min-w-0 items-center justify-end gap-0.5">
+          <div className="flex shrink-0">
+            <Button variant="primary" size="sm" className="rounded-r-none max-[1100px]:px-2" aria-label={t.render} disabled={preview?.busy} onClick={askRender}>
+              <RefreshCw aria-hidden className={preview?.busy ? 'animate-spin' : ''} />
+              <span className="max-[1100px]:hidden">{t.render}</span>
+            </Button>
+            <Menu
+              entries={[
+                { id: 'pdf', label: 'PDF', checked: format === 'PDF', onSelect: () => setFormat('PDF') },
+                { id: 'html', label: 'HTML', checked: format === 'HTML', onSelect: () => setFormat('HTML') },
+                { id: 'auto', label: t.autoRender, checked: autoRender, dividerBefore: true, onSelect: () => setAutoRender((v) => !v) },
+              ]}
+              trigger={
+                <Button variant="primary" size="sm" className="rounded-l-none border-l border-primary-foreground/25 px-1" aria-label={t.renderOptions}>
+                  <ChevronDown aria-hidden />
+                </Button>
+              }
+            />
+          </div>
+          <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border" />
+          <IconButton label={t.modalOpenTitle} side="bottom" onClick={openPicker}>
+            <FolderOpen aria-hidden />
+          </IconButton>
+          <IconButton
+            label={saving ? t.saving : isDirty ? `${t.save} (Cmd+S) · ${t.unsavedChanges}` : `${t.save} (Cmd+S)`}
+            side="bottom"
+            className={cn(isDirty && 'text-foreground')}
+            disabled={!report || saving}
+            onClick={() => handleSave()}
           >
-            <Languages className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-            {lang.toUpperCase()}
-          </button>
-
-          <button
-            onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
-            className="p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
-            title={theme === 'dark' ? t.lightMode : t.darkMode}
-          >
-            {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
-          </button>
+            <Save aria-hidden />
+          </IconButton>
+          <div className="flex items-center gap-0.5 max-[960px]:hidden">
+            <IconButton label={t.saveAs} side="bottom" disabled={!report || saving} onClick={openSaveAs}>
+              <FilePlus2 aria-hidden />
+            </IconButton>
+            <IconButton label={downloadLabel} side="bottom" disabled={!preview?.download} onClick={() => preview?.download?.()}>
+              <Download aria-hidden />
+            </IconButton>
+            {topHistory && (
+              <>
+                {separator}
+                <IconButton label={undoLabel} side="bottom" disabled={!report?.canUndo} onClick={handleUndo}>
+                  <Undo2 aria-hidden />
+                </IconButton>
+                <IconButton label={redoLabel} side="bottom" disabled={!report?.canRedo} onClick={handleRedo}>
+                  <Redo2 aria-hidden />
+                </IconButton>
+              </>
+            )}
+            {separator}
+            <IconButton label={t.switchLanguage} side="bottom" onClick={otherLang}>
+              <Languages aria-hidden />
+            </IconButton>
+          </div>
+          <div className="min-[961px]:hidden">
+            <Menu
+              entries={narrowEntries}
+              trigger={
+                <IconButton label={t.moreActions} side="bottom">
+                  <MoreHorizontal aria-hidden />
+                </IconButton>
+              }
+            />
+          </div>
+          <IconButton label={theme === 'dark' ? t.lightMode : t.darkMode} side="bottom" onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}>
+            {theme === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}
+          </IconButton>
         </div>
       </header>
 
       {errorMsg && (
-        <div className="flex items-center justify-between px-3 py-1.5 bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-200 text-xs border-b border-red-200 dark:border-red-800 shrink-0">
-          <span>{errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="text-red-500 hover:text-red-700 dark:hover:text-white">
-            <X className="w-3.5 h-3.5" />
-          </button>
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-border bg-destructive/10 px-3 py-1 text-dense text-destructive">
+          <AlertTriangle aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 select-text break-words">{errorMsg}</span>
+          <IconButton label={t.closeDialog} onClick={() => setErrorMsg(null)}>
+            <X aria-hidden />
+          </IconButton>
         </div>
       )}
 
-      {/* Resizable 4-Panel Main Workspace */}
       {lostDrafts.length > 0 && (
-        <div role="alert" className="flex items-center gap-2 px-3 py-1.5 text-xs bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800 shrink-0">
-          <span className="flex-1">{t.draftLost.replace('{list}', describeDrafts(lostDrafts))}</span>
-          <button onClick={() => navigator.clipboard.writeText(lostDrafts.map((d) => d.text).join('\n\n'))} className="underline shrink-0">
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-border bg-warning/10 px-3 py-1 text-dense text-warning">
+          <AlertTriangle aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1">{t.draftLost.replace('{list}', describeDrafts(lostDrafts))}</span>
+          <Button variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(lostDrafts.map((d) => d.text).join('\n\n'))}>
             {t.draftCopy}
-          </button>
-          <button onClick={() => changeDrafts((drafts) => lostDrafts.reduce(discardDraft, drafts))} className="underline shrink-0">
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => changeDrafts((drafts) => lostDrafts.reduce(discardDraft, drafts))}>
             {t.draftDrop}
-          </button>
+          </Button>
         </div>
       )}
 
-      <main ref={mainRef} className="flex-1 min-h-0 flex select-text overflow-hidden">
-        {activePanels.map((key, idx) => (
+      <div className="relative flex min-h-0 flex-1">
+      <div ref={setSidebarSlot} className="flex min-h-0 shrink-0 select-text" />
+      <main ref={mainRef} className="flex-1 min-h-0 min-w-0 flex select-text overflow-hidden">
+        {mountedPanels.map((key) => {
+          const idx = activePanels.indexOf(key);
+          const shown = idx >= 0;
+          return (
           <Fragment key={key}>
             <div
-              style={{ flex: `${panelWeights[key]} 1 0%` }}
-              className="min-w-[240px] min-h-0 overflow-hidden"
+              // Narrow windows share the width instead of pushing the last panel off screen
+              style={shown ? { flex: `${panelWeights[key] / totalWeight} 1 0%`, minWidth: `min(240px, ${100 / activePanels.length}% - 1px)` } : undefined}
+              className={shown ? 'flex min-h-0 flex-col overflow-hidden' : 'contents'}
             >
+              <div className={shown ? 'min-h-0 flex-1' : 'contents'}>
               {key === 'code' &&
                 (report ? (
                   <CodePanel
@@ -860,6 +978,9 @@ export default function App() {
                     onDraftsChange={changeDrafts}
                     onApplyDraft={applyDraft}
                     onDirtyChange={setCodeDirty}
+                    history={history}
+                    status={codeStatus}
+                    version={!visible.visual && version}
                   />
                 ) : (
                   <EmptyState text={t.openXmlPrompt} />
@@ -868,6 +989,9 @@ export default function App() {
               {key === 'visual' &&
                 (report ? (
                   <VisualBuilder
+                    shown={shown}
+                    sidebarSlot={sidebarSlot}
+                    history={history}
                     report={report}
                     selectedId={selectedId}
                     inspector={inspector}
@@ -893,11 +1017,18 @@ export default function App() {
                     onManageTableGroup={handleManageTableGroup}
                   />
                 ) : (
-                  <EmptyState text={t.loadingVisual} />
+                  shown && <EmptyState text={t.loadingVisual} />
                 ))}
 
               {key === 'preview' && (
                 <PreviewPanel
+                  format={format}
+                  onFormatChange={setFormat}
+                  autoRender={autoRender}
+                  onAutoRenderChange={setAutoRender}
+                  renderAsked={renderAsked}
+                  onRenderTaken={() => setRenderAsked(false)}
+                  onState={setPreview}
                   renderVersion={renderVersion}
                   reportPath={report?.path}
                   reportName={report?.fileName}
@@ -911,177 +1042,159 @@ export default function App() {
               )}
 
               {key === 'ai' && <AiChatPanel inspector={inspector} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
+              </div>
+              {key === 'visual' && shown && statusBar}
             </div>
 
-            {idx < activePanels.length - 1 && (
+            {shown && idx < activePanels.length - 1 && (
               <div
                 onMouseDown={(e) => startPanelResize(key, activePanels[idx + 1], e)}
-                className="w-1 bg-slate-200 dark:bg-slate-800 hover:bg-blue-500/70 cursor-col-resize shrink-0 transition"
+                className="relative z-10 w-px shrink-0 cursor-col-resize bg-border transition-colors after:absolute after:inset-y-0 after:-inset-x-[3px] after:content-[''] hover:bg-primary"
               />
             )}
           </Fragment>
-        ))}
+          );
+        })}
       </main>
+      </div>
 
-      {/* File Picker Modal */}
+      {!visible.visual && !visible.code && statusBar}
+
       {pickerOpen && (
-        <Modal label={t.modalOpenTitle} onClose={() => setPickerOpen(false)}>
-          <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-              <span className="text-sm font-semibold">{t.modalOpenTitle}</span>
-              <button onClick={() => setPickerOpen(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 space-y-3">
-              {recentFiles.length > 0 && (
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    <Clock className="w-3 h-3" />
-                    {t.recentFiles}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {recentFiles.map((rp) => (
-                      <button
-                        key={rp}
-                        onClick={() => requestOpen(rp)}
-                        title={rp}
-                        className="px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-blue-500/60 text-slate-700 dark:text-slate-300 truncate max-w-[240px]"
-                      >
-                        {rp.split('/').pop()}
-                      </button>
-                    ))}
-                  </div>
+        <Dialog title={t.modalOpenTitle} closeLabel={t.closeDialog} onClose={() => setPickerOpen(false)} className="max-w-xl">
+          <div className="flex flex-col gap-4">
+            {recentFiles.length > 0 && (
+              <section className="flex flex-col gap-1.5">
+                <h3 className={cn(SECTION_TITLE_CLASS, 'text-muted-foreground')}>{t.recentFiles}</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {recentFiles.map((rp) => (
+                    <Button key={rp} variant="outline" size="sm" className="max-w-[240px] rounded-full" title={rp} onClick={() => requestOpen(rp)}>
+                      <FileText aria-hidden />
+                      <span className="truncate">{rp.split('/').pop()}</span>
+                    </Button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className="flex flex-col gap-1.5">
+              <h3 className={cn(SECTION_TITLE_CLASS, 'text-muted-foreground')}>{t.pickerStep1}</h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: t.folderEclipseWorkspace, dir: defaultWorkspaceDir },
+                  { label: t.folderAxelorInvoices, dir: AXELOR_REPORTS_DIR },
+                ].map((qf) => (
+                  <Button
+                    key={qf.dir}
+                    variant={scannedDir === qf.dir ? 'primary' : 'secondary'}
+                    size="sm"
+                    className="rounded-full"
+                    aria-pressed={scannedDir === qf.dir}
+                    title={qf.dir}
+                    onClick={() => scanDirectory(qf.dir)}
+                  >
+                    <FolderOpen aria-hidden />
+                    {qf.label}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  type="text"
+                  aria-label={t.pickerFolderPlaceholder}
+                  value={workspaceDir}
+                  onChange={(e) => setWorkspaceDir(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      submitPickerPath(workspaceDir);
+                    }
+                  }}
+                  placeholder={t.pickerFolderPlaceholder}
+                  className="flex-1 font-mono"
+                />
+                <Button variant="primary" size="sm" disabled={!workspaceDir.trim()} onClick={() => submitPickerPath(workspaceDir)}>
+                  {REPORT_EXT_RE.test(workspaceDir.trim()) ? t.open : t.scan}
+                </Button>
+              </div>
+              {errorMsg && <div className="rounded-control bg-destructive/10 px-2 py-1 text-detail text-destructive">{errorMsg}</div>}
+            </section>
+
+            <section className="flex flex-col gap-1.5">
+              <h3 className={cn(SECTION_TITLE_CLASS, 'flex items-center gap-1.5 text-muted-foreground')}>
+                {t.pickerStep2}
+                {files.length > 0 && <Badge>{shownFiles.length}</Badge>}
+              </h3>
+              <Input
+                type="search"
+                aria-label={t.pickerFilterPlaceholder}
+                value={fileFilter}
+                onChange={(e) => setFileFilter(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && shownFiles.length === 1) requestOpen(shownFiles[0].path);
+                }}
+                placeholder={t.pickerFilterPlaceholder}
+              />
+              {scannedDir && files.length > 0 && (
+                <div title={scannedDir} className="text-detail text-muted-foreground">
+                  {(fileFilter.trim() ? t.pickerCountFiltered : t.pickerCount)
+                    .replace('{shown}', String(shownFiles.length))
+                    .replace('{n}', String(files.length))
+                    .replace('{dir}', scannedDir.split('/').filter(Boolean).slice(-1)[0] || scannedDir)}
                 </div>
               )}
-
-              <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{t.pickerStep1}</div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {[
-                    { label: t.folderEclipseWorkspace, dir: defaultWorkspaceDir },
-                    { label: t.folderAxelorInvoices, dir: AXELOR_REPORTS_DIR },
-                  ].map((qf) => (
-                    <button
-                      key={qf.dir}
-                      type="button"
-                      onClick={() => scanDirectory(qf.dir)}
-                      title={qf.dir}
-                      className={`px-2 py-0.5 text-[11px] rounded-full border transition ${
-                        scannedDir === qf.dir
-                          ? 'bg-blue-600/15 dark:bg-blue-600/25 border-blue-500/60 text-blue-800 dark:text-blue-200 font-medium'
-                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-blue-500/60'
-                      }`}
-                    >
-                      {qf.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={workspaceDir}
-                    onChange={(e) => setWorkspaceDir(e.target.value)}
-                    onFocus={(e) => e.target.select()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        submitPickerPath(workspaceDir);
-                      }
-                    }}
-                    placeholder={t.pickerFolderPlaceholder}
-                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
-                  />
+              <div className="max-h-60 overflow-y-auto rounded-card border border-border p-1">
+                {shownFiles.map((f) => (
                   <button
-                    disabled={!workspaceDir.trim()}
-                    onClick={() => submitPickerPath(workspaceDir)}
-                    className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white"
+                    type="button"
+                    key={f.path}
+                    onClick={() => requestOpen(f.path)}
+                    className={cn('flex w-full cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-left hover:bg-selected', FOCUS_RING, 'focus-visible:-outline-offset-2')}
                   >
-                    {REPORT_EXT_RE.test(workspaceDir.trim()) ? t.open : t.scan}
+                    <FileText aria-hidden className="size-4 shrink-0 text-primary" />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-dense font-medium">{f.name}</span>
+                      <span className="truncate font-mono text-detail text-muted-foreground">{f.relPath}</span>
+                    </span>
                   </button>
-                </div>
-                {errorMsg && (
-                  <div className="text-[11px] px-2.5 py-1 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300">
-                    {errorMsg}
-                  </div>
+                ))}
+                {shownFiles.length === 0 && (
+                  <div className="p-4 text-center text-dense text-muted-foreground">{files.length > 0 ? t.pickerNoMatch : t.noFilesFound}</div>
                 )}
               </div>
-
-              <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{t.pickerStep2}</div>
-                <input
-                  type="search"
-                  value={fileFilter}
-                  onChange={(e) => setFileFilter(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && shownFiles.length === 1) requestOpen(shownFiles[0].path);
-                  }}
-                  placeholder={t.pickerFilterPlaceholder}
-                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
-                />
-                {scannedDir && files.length > 0 && (
-                  <div
-                    title={scannedDir}
-                    className="text-[11px] px-2.5 py-1 rounded bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-900 text-sky-800 dark:text-sky-200"
-                  >
-                    {(fileFilter.trim() ? t.pickerCountFiltered : t.pickerCount)
-                      .replace('{shown}', String(shownFiles.length))
-                      .replace('{n}', String(files.length))
-                      .replace('{dir}', scannedDir.split('/').filter(Boolean).slice(-1)[0] || scannedDir)}
-                  </div>
-                )}
-                <div className="max-h-60 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded">
-                  {shownFiles.map((f) => (
-                    <button
-                      key={f.path}
-                      onClick={() => requestOpen(f.path)}
-                      className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex flex-col"
-                    >
-                      <span className="text-xs font-medium text-slate-900 dark:text-slate-100">{f.name}</span>
-                      <span className="text-[10px] font-mono text-slate-500 truncate">{f.relPath}</span>
-                    </button>
-                  ))}
-                  {shownFiles.length === 0 && (
-                    <div className="p-4 text-xs text-slate-500 text-center">
-                      {files.length > 0 ? t.pickerNoMatch : t.noFilesFound}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+            </section>
           </div>
-        </Modal>
+        </Dialog>
       )}
 
       {/* Unsaved changes, before opening another report */}
       {pendingOpen && report && (
-        <Modal label={t.unsavedChanges} onClose={() => setPendingOpen(null)} closeOnBackdrop={false} className="z-[60]">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-md p-4 space-y-3">
-            <div className="text-sm font-semibold">{t.unsavedChanges}</div>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              {t.unsavedOpenPrompt
-                .replace('{current}', report.fileName)
-                .replace('{next}', pendingOpen.split('/').pop() || pendingOpen)}
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setPendingOpen(null)}
-                className="px-3 py-1.5 text-xs rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
+        <Dialog
+          title={t.unsavedChanges}
+          closeLabel={t.closeDialog}
+          onClose={() => setPendingOpen(null)}
+          closeOnBackdrop={false}
+          className="max-w-md"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setPendingOpen(null)}>
                 {t.cancel}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive"
                 onClick={() => {
                   setPendingOpen(null);
                   openPath(pendingOpen);
                 }}
-                className="px-3 py-1.5 text-xs rounded border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50"
               >
                 {t.discardAndOpen}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
                 autoFocus
                 disabled={saving}
                 onClick={async () => {
@@ -1090,57 +1203,45 @@ export default function App() {
                   setPendingOpen(null);
                   if (ok) await openPath(next);
                 }}
-                className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 text-white"
               >
                 {saving ? t.saving : t.saveAndOpen}
-              </button>
-            </div>
-          </div>
-        </Modal>
+              </Button>
+            </>
+          }
+        >
+          <p>{t.unsavedOpenPrompt.replace('{current}', report.fileName).replace('{next}', pendingOpen.split('/').pop() || pendingOpen)}</p>
+        </Dialog>
       )}
 
-      {/* Save As Modal */}
       {saveAsOpen && (
-        <Modal label={t.saveAsTitle} onClose={() => setSaveAsOpen(false)}>
-          <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden"
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-              <span className="text-sm font-semibold">{t.saveAsTitle}</span>
-              <button onClick={() => setSaveAsOpen(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 space-y-3">
-              <input
-                type="text"
-                autoFocus
-                value={saveAsPath}
-                onChange={(e) => setSaveAsPath(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && saveAsPath.trim()) handleSave(saveAsPath.trim());
-                }}
-                placeholder={t.saveAsPlaceholder}
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  onClick={() => setSaveAsOpen(false)}
-                  className="px-3 py-1.5 text-xs rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  disabled={!saveAsPath.trim() || saving}
-                  onClick={() => handleSave(saveAsPath.trim())}
-                  className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white"
-                >
-                  {saving ? t.saving : t.save}
-                </button>
-              </div>
-            </div>
-          </div>
-        </Modal>
+        <Dialog
+          title={t.saveAsTitle}
+          closeLabel={t.closeDialog}
+          onClose={() => setSaveAsOpen(false)}
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setSaveAsOpen(false)}>
+                {t.cancel}
+              </Button>
+              <Button variant="primary" size="sm" disabled={!saveAsPath.trim() || saving} onClick={() => handleSave(saveAsPath.trim())}>
+                {saving ? t.saving : t.save}
+              </Button>
+            </>
+          }
+        >
+          <Input
+            type="text"
+            autoFocus
+            aria-label={t.saveAsPlaceholder}
+            value={saveAsPath}
+            onChange={(e) => setSaveAsPath(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && saveAsPath.trim()) handleSave(saveAsPath.trim());
+            }}
+            placeholder={t.saveAsPlaceholder}
+            className="font-mono"
+          />
+        </Dialog>
       )}
     </div>
     </ExpressionBuilder>
@@ -1150,5 +1251,5 @@ export default function App() {
 const describeDrafts = (drafts: CodeDraft[]) => drafts.map((d) => `#${d.id} ${d.name}`).join(', ');
 
 function EmptyState({ text }: { text: string }) {
-  return <div className="flex items-center justify-center h-full text-xs text-slate-500">{text}</div>;
+  return <div className="flex items-center justify-center h-full text-dense text-muted-foreground">{text}</div>;
 }
