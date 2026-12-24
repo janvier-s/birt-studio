@@ -1,0 +1,148 @@
+// Pure helpers behind the visual canvas (tested in scripts/tests/01d-canvas.test.mjs).
+
+export type TextSegment =
+  | { kind: 'text'; value: string }
+  | { kind: 'expr'; label: string; raw: string };
+
+const FIELD_RE = /(?:row|dataSetRow|params|vars)(?:\._outer)*\s*\[\s*["']([^"']+)["']\s*\]/g;
+
+/** Short label for a BIRT JavaScript expression, e.g. `fmt(price)` or `translation | unitname`. */
+export function summarizeExpression(expr: string): string {
+  const src = expr.trim();
+  const format = src.match(/Formatter\.format\(([^,]*)/);
+  if (format) {
+    const field = [...format[1].matchAll(FIELD_RE)][0]?.[1];
+    if (field) return `fmt(${field})`;
+  }
+  const fields = [...new Set([...src.matchAll(FIELD_RE)].map((m) => m[1]))];
+  if (fields.length === 0) {
+    const flat = src.replace(/\s+/g, ' ');
+    return flat.length > 40 ? `${flat.slice(0, 39)}…` : flat;
+  }
+  const conditional = /\bif\s*\(|\?[^:]*:/.test(src);
+  const shown = fields.slice(0, 2).join(conditional ? ' | ' : ' + ');
+  return fields.length > 2 ? `${shown}…` : shown;
+}
+
+function htmlToText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+}
+
+/** Splits a BIRT text item into literal text and `<VALUE-OF>` expressions.
+ *  `hint` is the literal bound to the item's data set, such as an Axelor translation key. */
+export function parseTextContent(content: string, hint?: string | null): TextSegment[] {
+  const out: TextSegment[] = [];
+  const pushText = (value: string) => {
+    if (!value) return;
+    const last = out[out.length - 1];
+    if (last?.kind === 'text') last.value = (last.value + value).replace(/\s+/g, ' ');
+    else out.push({ kind: 'text', value });
+  };
+  let pos = 0;
+  for (const m of content.matchAll(/<VALUE-OF[^>]*>([\s\S]*?)<\/VALUE-OF>/gi)) {
+    pushText(htmlToText(content.slice(pos, m.index)));
+    pos = m.index + m[0].length;
+    const raw = m[1].trim();
+    const literal = raw.match(/^(["'])([^"']*)\1$/);
+    if (literal) {
+      pushText(literal[2]);
+      continue;
+    }
+    let label = summarizeExpression(raw);
+    if (hint) label = label.replace(/^translation\b/, hint.split('.').pop() || hint);
+    out.push({ kind: 'expr', label, raw });
+  }
+  pushText(htmlToText(content.slice(pos)));
+  return out.filter((s) => s.kind === 'expr' || s.value.trim() || out.length > 1);
+}
+
+const PX_PER_UNIT: Record<string, number> = { in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, pc: 16, px: 1 };
+
+function parseLength(value: string | null | undefined): { n: number; unit: string } | null {
+  const m = value?.trim().match(/^([\d.]+)\s*(in|cm|mm|pt|pc|px|%)$/i);
+  return m ? { n: Number(m[1]), unit: m[2].toLowerCase() } : null;
+}
+
+export function lengthToPx(value: string | null | undefined): number | null {
+  const len = parseLength(value);
+  return len && len.unit !== '%' ? len.n * PX_PER_UNIT[len.unit] : null;
+}
+
+/** Widths as percentages of their sum. Null when a width is missing or units cannot be compared,
+ *  in which case the browser lays the columns out from the declared widths. */
+export function columnPercents(widths: (string | null | undefined)[]): number[] | null {
+  const parsed = widths.map(parseLength);
+  const allPercent = parsed.every((p) => p?.unit === '%');
+  const values = parsed.map((p, i) => (allPercent ? p!.n : lengthToPx(widths[i])));
+  if (values.length === 0 || values.some((v) => v == null)) return null;
+  const sum = (values as number[]).reduce((a, b) => a + b, 0);
+  return sum > 0 ? (values as number[]).map((v) => Math.round((v / sum) * 10000) / 100) : null;
+}
+
+export function expandColumns<T extends { repeat?: number }>(columns: T[]): T[] {
+  return columns.flatMap((c) => Array<T>(Math.max(1, c.repeat || 1)).fill(c));
+}
+
+/** New declared width after a drag from `startPx` to `endPx` on screen. */
+export function resizeWidth(declared: string | null | undefined, startPx: number, endPx: number, zoom: number): string {
+  const len = parseLength(declared);
+  if (!len || startPx <= 0) return `${Math.round(endPx / zoom)}px`;
+  return `${Number((len.n * (endPx / startPx)).toFixed(3))}${len.unit}`;
+}
+
+const PAGE_SIZES: Record<string, [number, number]> = {
+  a3: [1123, 1587],
+  a4: [794, 1123],
+  a5: [559, 794],
+  'us-letter': [816, 1056],
+  'us-legal': [816, 1344],
+  'us-ledger': [1056, 1632],
+  'us-super-b': [1152, 1824],
+};
+
+export function pageSizePx(
+  type?: string | null,
+  orientation?: string | null,
+  customWidth?: string | null,
+  customHeight?: string | null,
+): { width: number; height: number } {
+  if (type === 'custom') {
+    return { width: lengthToPx(customWidth) || 816, height: lengthToPx(customHeight) || 1056 };
+  }
+  const [w, h] = PAGE_SIZES[type || ''] || PAGE_SIZES['us-letter'];
+  return orientation === 'landscape' ? { width: h, height: w } : { width: w, height: h };
+}
+
+interface SlotLike<R> {
+  name: string;
+  children: R[];
+}
+
+/** Table rows in the order they print: header, group headers, detail, group footers, footer. */
+export function orderTableBands<R extends { slots?: SlotLike<R>[] }>(
+  slots: SlotLike<R>[],
+): { band: string; rows: R[] }[] {
+  const rows = (list: SlotLike<R>[] | undefined, name: string) => list?.find((s) => s.name === name)?.children || [];
+  const groups = rows(slots, 'groups');
+  return [
+    { band: 'header', rows: rows(slots, 'header') },
+    ...groups.map((g) => ({ band: 'group header', rows: rows(g.slots, 'header') })),
+    { band: 'detail', rows: rows(slots, 'detail') },
+    { band: 'rows', rows: rows(slots, 'rows') },
+    ...[...groups].reverse().map((g) => ({ band: 'group footer', rows: rows(g.slots, 'footer') })),
+    { band: 'footer', rows: rows(slots, 'footer') },
+  ].filter((b) => b.rows.length > 0);
+}
+
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+export function filterFiles<F extends { name: string; relPath: string }>(files: F[], query: string): F[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  return files.filter((f) => words.every((w) => fold(`${f.name} ${f.relPath}`).includes(w)));
+}

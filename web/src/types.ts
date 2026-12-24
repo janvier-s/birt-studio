@@ -1,3 +1,122 @@
+export interface DataSetColumn {
+  name: string;
+  dataType: string;
+  displayName?: string | null;
+  isComputed?: boolean;
+  expression?: string | null;
+}
+
+export interface BoundColumnInfo {
+  name: string;
+  displayName?: string | null;
+  dataType?: string | null;
+  expression?: string | null;
+  aggregateFunction?: string | null;
+  aggregateOn?: string | null;
+  filterExpr?: string | null;
+}
+
+export interface TableGroupInfo {
+  id: number;
+  name: string;
+  keyExpr?: string | null;
+  sortDirection?: string | null;
+  interval?: string | null;
+  intervalRange?: number | null;
+  pageBreakBefore?: string | null;
+  pageBreakAfter?: string | null;
+  repeatHeader?: boolean;
+  hasHeader?: boolean;
+  hasFooter?: boolean;
+}
+
+export interface SortKeyInfo {
+  key: string;
+  direction?: string | null;
+}
+
+export interface FilterCondInfo {
+  expr: string;
+  operator: string;
+  value1?: string | null;
+  value2?: string | null;
+}
+
+export interface DataPreviewResult {
+  ok: boolean;
+  mode: 'live' | 'mock';
+  ddlBlocked?: boolean;
+  code?: string | null;
+  error?: string | null;
+  warning?: string | null;
+  warnings?: string[];
+  fallbackReason?: string | null;
+  columns: { name: string; dataType: string; displayName?: string | null }[];
+  rows: (Record<string, unknown> | unknown[])[];
+  rowCount?: number;
+  elapsedMs?: number;
+}
+
+export interface CreateDataSourcePayload {
+  kind: 'jdbc' | 'flatfile' | 'xml' | 'script';
+  name: string;
+  odaDriverClass?: string;
+  odaURL?: string;
+  odaUser?: string;
+  odaPassword?: string;
+  homeFolder?: string;
+  xmlFile?: string;
+}
+
+export interface CreateDataSetPayload {
+  kind: 'oda' | 'script';
+  name: string;
+  dataSource: string;
+  queryText?: string;
+  columns?: { name: string; dataType: string; displayName?: string }[];
+}
+
+export interface PreviewDataSetPayload {
+  mode?: 'auto' | 'live' | 'mock';
+  maxRows?: number;
+  allowDdl?: boolean;
+  params?: Record<string, string>;
+}
+
+export interface BindTableColumnPayload {
+  columnName: string;
+  bindingName?: string;
+  displayName?: string;
+  dataType?: string;
+  expression?: string;
+  dataSetName?: string;
+  targetCellId?: number;
+  createHeaderLabel?: boolean;
+  aggregateFunction?: string;
+  aggregateOn?: string;
+  filterExpr?: string;
+}
+
+export interface ManageTableGroupPayload {
+  action: 'add' | 'update' | 'remove';
+  groupId?: number;
+  name?: string;
+  keyExpr?: string;
+  sortDirection?: 'asc' | 'desc';
+  addHeaderRow?: boolean;
+  addFooterRow?: boolean;
+  pageBreakBefore?: string;
+  pageBreakAfter?: string;
+  repeatHeader?: boolean;
+}
+
+export interface DraggedColumnData {
+  dataSetName: string;
+  columnName: string;
+  displayName: string;
+  dataType: string;
+}
+
 export interface ElementSlot {
   slotId: number;
   name: string;
@@ -33,6 +152,18 @@ export interface ElementNode {
   isRequired?: boolean;
   dataSource?: string | null;
   queryText?: string | null;
+  extensionId?: string | null;
+  odaDriverClass?: string | null;
+  odaURL?: string | null;
+  odaUser?: string | null;
+  hasPropertyBindings?: boolean;
+  columns?: DataSetColumn[];
+  hasBeforeOpenScript?: boolean;
+  hasDdlStatements?: boolean;
+  boundDataColumns?: BoundColumnInfo[];
+  tableGroups?: TableGroupInfo[];
+  sortKeys?: SortKeyInfo[];
+  filterConds?: FilterCondInfo[];
   pageType?: string | null;
   orientation?: string | null;
   topMargin?: string | null;
@@ -40,6 +171,9 @@ export interface ElementNode {
   leftMargin?: string | null;
   rightMargin?: string | null;
   extensionName?: string | null;
+  hasVisibility?: boolean;
+  visibilitySummary?: string;
+  bindingHint?: string;
   dataSet?: string | null;
   styleName?: string | null;
   style?: Record<string, string>;
@@ -123,7 +257,12 @@ export interface ChatModelOption {
   label: string;
   group?: string;
   efforts?: string[];
+  free?: boolean;
+  source?: ChatSource;
 }
+
+/** OpenCode: Go subscription, free models, or the other connected providers */
+export type ChatSource = 'go' | 'free' | 'api';
 
 export interface ChatProvider {
   id: string;
@@ -133,12 +272,39 @@ export interface ChatProvider {
   defaultModel?: string;
   models: ChatModelOption[];
   efforts: string[];
+  setupHint?: { fr: string; en: string };
+  sources?: Record<ChatSource, { count: number; defaultModel: string; hint?: { fr: string; en: string } }>;
+  /** Cannot answer inside the panel */
+  terminalOnly?: boolean;
+}
+
+export interface ChatTestResult {
+  ok: boolean;
+  ms?: number;
+  reply?: string;
+  error?: string;
+  kind?: 'limit' | 'auth' | 'model' | 'terminal' | 'other';
+  setupHint?: { fr: string; en: string };
+}
+
+export interface AppChanges {
+  turnId: string;
+  files: { path: string; status: string; additions?: number; deletions?: number }[];
+  areas: { web?: boolean; server?: boolean; daemon?: boolean };
+  error?: string;
 }
 
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
+  /** Agent and model that produced this answer */
+  author?: string;
   content: string;
   status?: string;
   error?: string;
+  turnId?: string;
+  /** Set while an "Edit App" turn has not reported its file changes yet */
+  awaitingChanges?: boolean;
+  changes?: AppChanges;
+  rollback?: { restored: string[]; conflicts: string[] };
 }

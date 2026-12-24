@@ -254,6 +254,91 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("POST".equals(method) && "/api/data/source".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    long createdId = DataService.createDataSource(currentDesign, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("id", createdId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && "/api/data/dataset".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    long createdId = DataService.createDataSet(currentDesign, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("id", createdId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/data/dataset/") && path.endsWith("/preview")) {
+                String mid = path.substring("/api/data/dataset/".length(), path.length() - "/preview".length());
+                long id = parseId(mid);
+                Map<String, Object> body = readJsonBody(ex);
+                byte[] xmlBytes;
+                String baseName;
+                String dsName;
+                boolean hasDdl;
+                List<Map<String, Object>> cachedCols;
+                synchronized (LOCK) {
+                    requireOpen();
+                    DesignElementHandle h = findElement(id);
+                    if (!(h instanceof DataSetHandle dsh)) {
+                        throw new IllegalArgumentException("Element #" + id + " is not a DataSet.");
+                    }
+                    dsName = dsh.getName();
+                    hasDdl = DataService.hasDdlStatements(dsh);
+                    cachedCols = DataService.extractDataSetColumns(dsh);
+                    xmlBytes = serializeDesignBytes();
+                    baseName = currentPath;
+                }
+                DataService.PreviewResult pr = DataService.previewDataSet(
+                    designEngine, xmlBytes, baseName, id, dsName, hasDdl, cachedCols, body
+                );
+                sendJson(ex, pr.status(), pr.payload());
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/table/") && path.endsWith("/bind-column")) {
+                String mid = path.substring("/api/table/".length(), path.length() - "/bind-column".length());
+                long id = parseId(mid);
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    DataService.BindResult br = DataService.bindTableColumn(currentDesign, id, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("bindingName", br.bindingName());
+                    out.put("dataItemId", br.dataItemId());
+                    out.put("headerLabelId", br.headerLabelId());
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/table/") && path.endsWith("/group")) {
+                String mid = path.substring("/api/table/".length(), path.length() - "/group".length());
+                long id = parseId(mid);
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    long groupId = DataService.mutateTableGroup(currentDesign, id, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("groupId", groupId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
             if ("POST".equals(method) && path.startsWith("/api/table/") && path.endsWith("/op")) {
                 String mid = path.substring("/api/table/".length(), path.length() - "/op".length());
                 long id = parseId(mid);
@@ -534,9 +619,31 @@ public final class BirtDaemon {
             node.put("promptText", sph.getPromptText());
             node.put("defaultValue", sph.getDefaultValue());
             node.put("isRequired", sph.isRequired());
-        } else if (h instanceof OdaDataSetHandle dsh) {
+        } else if (h instanceof OdaDataSourceHandle odsrc) {
+            String extId = odsrc.getExtensionID();
+            node.put("extensionId", extId != null ? extId : "");
+            node.put("odaDriverClass", DataService.safePropStr(odsrc, "odaDriverClass"));
+            node.put("odaURL", DataService.safePropStr(odsrc, "odaURL"));
+            node.put("odaUser", DataService.safePropStr(odsrc, "odaUser"));
+            node.put("hasPropertyBindings", DataService.hasPropertyBindings(odsrc));
+        } else if (h instanceof ScriptDataSourceHandle sdsrc) {
+            node.put("extensionId", "script");
+            node.put("hasPropertyBindings", DataService.hasPropertyBindings(sdsrc));
+        } else if (h instanceof DataSetHandle dsh) {
             node.put("dataSource", dsh.getDataSourceName());
-            node.put("queryText", dsh.getQueryText());
+            if (dsh instanceof OdaDataSetHandle odsh) {
+                node.put("queryText", odsh.getQueryText());
+                String extId = odsh.getExtensionID();
+                node.put("extensionId", extId != null ? extId : "");
+            } else if (dsh instanceof ScriptDataSetHandle) {
+                node.put("extensionId", "script");
+            }
+            node.put("columns", DataService.extractDataSetColumns(dsh));
+            String beforeOpen = dsh.getBeforeOpen();
+            node.put("hasBeforeOpenScript", beforeOpen != null && !beforeOpen.isBlank());
+            node.put("hasDdlStatements", DataService.hasDdlStatements(dsh));
+        } else if (h instanceof TableHandle tbl) {
+            DataService.serializeTableMetadata(tbl, node);
         } else if (h instanceof SimpleMasterPageHandle mph) {
             node.put("pageType", mph.getPageType());
             node.put("orientation", mph.getOrientation());
@@ -552,6 +659,14 @@ public final class BirtDaemon {
         if (dataSet != null && !dataSet.isEmpty()) node.put("dataSet", dataSet);
         String styleName = safeStr(h.getStringProperty("style"));
         if (styleName != null && !styleName.isEmpty()) node.put("styleName", styleName);
+
+        String visibility = summarizeVisibility(h);
+        if (visibility != null) {
+            node.put("hasVisibility", true);
+            node.put("visibilitySummary", visibility);
+        }
+        String bindingHint = readLiteralParamBinding(h);
+        if (bindingHint != null) node.put("bindingHint", bindingHint);
 
         // Computed visual styles for WYSIWYG rendering
         Map<String, String> css = new LinkedHashMap<>();
@@ -585,6 +700,35 @@ public final class BirtDaemon {
         if (!slots.isEmpty()) node.put("slots", slots);
 
         return node;
+    }
+
+    /** One "format: hide expression" line per visibility rule, or null when the element is always shown. */
+    private static String summarizeVisibility(DesignElementHandle h) {
+        PropertyHandle ph = h.getPropertyHandle("visibility");
+        if (ph == null) return null;
+        List<String> rules = new ArrayList<>();
+        for (Iterator<?> it = ph.iterator(); it.hasNext();) {
+            if (it.next() instanceof HideRuleHandle rule) {
+                String expr = rule.getExpression();
+                rules.add(rule.getFormat() + ": " + (expr == null || expr.isBlank() ? "true" : expr.strip()));
+            }
+        }
+        return rules.isEmpty() ? null : String.join("\n", rules);
+    }
+
+    private static final java.util.regex.Pattern STRING_LITERAL =
+        java.util.regex.Pattern.compile("^\\s*(['\"])([^'\"]+)\\1\\s*;?\\s*$");
+
+    /** The value of a parameter binding that is a plain string, e.g. the Axelor key 'Invoice.productCode'. */
+    private static String readLiteralParamBinding(DesignElementHandle h) {
+        if (!(h instanceof ReportItemHandle item)) return null;
+        for (Iterator<?> it = item.paramBindingsIterator(); it.hasNext();) {
+            if (it.next() instanceof ParamBindingHandle pb && pb.getExpression() != null) {
+                java.util.regex.Matcher m = STRING_LITERAL.matcher(pb.getExpression());
+                if (m.matches()) return m.group(2);
+            }
+        }
+        return null;
     }
 
     private static Map<String, Object> buildElementInspector(long id) {

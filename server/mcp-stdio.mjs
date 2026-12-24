@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline';
 import { writeFileSync } from 'node:fs';
+import { READ_ONLY_TOOLS } from './ai-plan.mjs';
 
 const DAEMON = process.env.BIRT_DAEMON_URL || 'http://127.0.0.1:4170';
 const BRIDGE = process.env.BIRT_BRIDGE_URL || 'http://127.0.0.1:4171';
+// Set by the bridge for the AI "Help" mode
+const READ_ONLY = process.env.BIRT_READ_ONLY === '1';
 
 async function api(base, path, opts = {}) {
   const res = await fetch(`${base}${path}`, {
@@ -226,6 +229,170 @@ const TOOLS = [
     },
   },
   {
+    name: 'birt_create_data_source',
+    description:
+      'Create a new BIRT DataSource (JDBC, Flat File, XML, or Scripted) in the current report (undoable).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: {
+          type: 'string',
+          enum: ['jdbc', 'flatfile', 'xml', 'script'],
+          description: 'Data source type: jdbc, flatfile, xml, or script',
+        },
+        name: { type: 'string', description: 'Unique DataSource name' },
+        odaDriverClass: { type: 'string', description: 'JDBC driver class (e.g. org.postgresql.Driver)' },
+        odaURL: { type: 'string', description: 'JDBC connection URL (e.g. jdbc:postgresql://localhost:5432/demo)' },
+        odaUser: { type: 'string', description: 'JDBC username' },
+        odaPassword: { type: 'string', description: 'JDBC password' },
+        homeFolder: { type: 'string', description: 'Folder path for Flat File data source' },
+        xmlFile: { type: 'string', description: 'File path or URI for XML data source' },
+      },
+      required: ['kind', 'name'],
+    },
+  },
+  {
+    name: 'birt_create_data_set',
+    description:
+      'Create a new BIRT DataSet (ODA SQL/FlatFile/XML or Scripted DataSet) bound to an existing DataSource (undoable).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: {
+          type: 'string',
+          enum: ['oda', 'script'],
+          description: 'DataSet type: oda (JDBC/FlatFile/XML) or script (Scripted DataSet)',
+        },
+        name: { type: 'string', description: 'Unique DataSet name' },
+        dataSource: { type: 'string', description: 'Name of the parent DataSource' },
+        queryText: { type: 'string', description: 'SQL or ODA query text for ODA datasets' },
+        extensionId: {
+          type: 'string',
+          description: 'Optional ODA extension ID (defaults to JDBC select dataset for oda)',
+        },
+        openScript: { type: 'string', description: 'Optional Rhino open script for Scripted DataSets' },
+        fetchScript: { type: 'string', description: 'Optional Rhino fetch script for Scripted DataSets' },
+        columns: {
+          type: 'array',
+          description: 'Optional column metadata definitions (required for Scripted DataSets or offline mock preview)',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Column name' },
+              dataType: {
+                type: 'string',
+                description: 'BIRT data type (string, integer, decimal, float, date, date-time, boolean)',
+              },
+              displayName: { type: 'string', description: 'Optional display label' },
+            },
+            required: ['name'],
+          },
+        },
+      },
+      required: ['kind', 'name', 'dataSource'],
+    },
+  },
+  {
+    name: 'birt_preview_data',
+    description:
+      'Preview rows from a DataSet in live mode, offline mock mode, or auto (live with mock fallback). Protected by the DDL Safety Guard unless allowDdl is true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Numeric ID of the DataSet to preview' },
+        mode: {
+          type: 'string',
+          enum: ['auto', 'live', 'mock'],
+          default: 'auto',
+          description: 'Preview execution mode: auto, live, or mock',
+        },
+        maxRows: { type: 'number', description: 'Maximum number of rows to return (default 20)' },
+        allowDdl: {
+          type: 'boolean',
+          description: 'Set true to explicitly permit DDL/write statements in live mode (default false)',
+        },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'birt_bind_column',
+    description:
+      'Bind a dataset column or aggregation (SUM, COUNT, AVG, MIN, MAX, RUNNINGSUM) onto a Table, optionally inserting a bound Data item into targetCellId and a header Label in a single undoable transaction.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Numeric ID of the Table element' },
+        columnName: { type: 'string', description: 'Source dataset column name (e.g. PRODUCTNAME)' },
+        bindingName: { type: 'string', description: 'Bound column name on the Table (defaults to columnName)' },
+        displayName: { type: 'string', description: 'Display name and optional header label text' },
+        dataType: {
+          type: 'string',
+          description: 'BIRT data type (string, integer, decimal, float, date, date-time, boolean)',
+        },
+        expression: {
+          type: 'string',
+          description: 'Optional BIRT binding expression (e.g. dataSetRow["QUANTITYORDERED"])',
+        },
+        aggregateFunction: {
+          type: 'string',
+          description: 'Optional aggregation function (SUM, COUNT, AVG, MIN, MAX, RUNNINGSUM)',
+        },
+        aggregateOn: { type: 'string', description: 'Optional aggregation scope (table or group name)' },
+        filterExpr: { type: 'string', description: 'Optional aggregation filter expression' },
+        targetCellId: {
+          type: 'number',
+          description: 'Optional Cell ID in the Table where a bound Data item will be inserted',
+        },
+        createHeaderLabel: {
+          type: 'boolean',
+          description: 'If true with targetCellId, also creates a Label in the matching Table header cell',
+        },
+        dataSetName: {
+          type: 'string',
+          description: 'Optional DataSet name to bind onto the Table if not already set',
+        },
+      },
+      required: ['id', 'columnName'],
+    },
+  },
+  {
+    name: 'birt_manage_table_group',
+    description:
+      'Add, update, or remove a TableGroup on a Table (including group key expression, sort direction, header/footer rows, and page breaks) in a single undoable transaction.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Numeric ID of the Table element' },
+        action: {
+          type: 'string',
+          enum: ['add', 'update', 'remove'],
+          description: 'Operation to perform on the table group',
+        },
+        groupId: { type: 'number', description: 'Numeric ID of the TableGroup (for update/remove)' },
+        name: { type: 'string', description: 'Group name (e.g. ByProductLine)' },
+        keyExpr: { type: 'string', description: 'BIRT group key expression (e.g. row["PRODUCTLINE"])' },
+        sortDirection: {
+          type: 'string',
+          enum: ['asc', 'desc'],
+          description: 'Group sort direction (asc or desc)',
+        },
+        addHeaderRow: { type: 'boolean', description: 'Add a group header row when adding a group' },
+        addFooterRow: { type: 'boolean', description: 'Add a group footer row when adding a group' },
+        repeatHeader: { type: 'boolean', description: 'Repeat the group header row at the top of each new page' },
+        pageBreakBefore: {
+          type: 'string',
+          description: 'Page break before group (auto, always, always-excluding-first, avoid)',
+        },
+        pageBreakAfter: {
+          type: 'string',
+          description: 'Page break after group (auto, always, always-excluding-last, avoid)',
+        },
+      },
+      required: ['id', 'action'],
+    },
+  },
+  {
     name: 'birt_render_preview',
     description: 'Render the current in-memory report via the warm BIRT ReportEngine to PDF or HTML, returning timing, byte size, and any engine errors.',
     inputSchema: {
@@ -269,10 +436,18 @@ async function runTool(name, args = {}) {
           dataType: p.dataType,
           defaultValue: p.defaultValue,
         })),
-        dataSets: report.dataSets.map((d) => ({
+        dataSources: (report.dataSources || []).map((ds) => ({
+          id: ds.id,
+          name: ds.name,
+          ...(ds.extensionId ? { extensionId: ds.extensionId } : {}),
+        })),
+        dataSets: (report.dataSets || []).map((d) => ({
           id: d.id,
           name: d.name,
           dataSource: d.dataSource,
+          ...(Array.isArray(d.columns) ? { columns: d.columns.map((c) => `${c.name}:${c.dataType}`) } : {}),
+          ...(d.hasBeforeOpenScript ? { hasBeforeOpenScript: true } : {}),
+          ...(d.hasDdlStatements ? { hasDdlStatements: true } : {}),
         })),
         styles: report.styles.map((s) => ({ id: s.id, name: s.name })),
         masterPages: summarizeTree(report.masterPages),
@@ -390,6 +565,106 @@ async function runTool(name, args = {}) {
       await notifyUi(`delete:${args.id}`);
       return { ok: true, deletedId: args.id };
     }
+    case 'birt_create_data_source': {
+      const body = { kind: args.kind, name: args.name };
+      for (const key of ['odaDriverClass', 'odaURL', 'odaUser', 'odaPassword', 'homeFolder', 'xmlFile']) {
+        if (args[key] !== undefined) body[key] = args[key];
+      }
+      const res = await api(DAEMON, '/api/data/source', { method: 'POST', body });
+      await notifyUi(`data-source:${args.name}`);
+      const created = res.report?.dataSources?.find((ds) => ds.name === args.name);
+      return {
+        ok: true,
+        id: res.id ?? res.newId ?? created?.id ?? null,
+        name: args.name,
+        kind: args.kind,
+      };
+    }
+    case 'birt_create_data_set': {
+      const body = { kind: args.kind, name: args.name, dataSource: args.dataSource };
+      for (const key of ['queryText', 'extensionId', 'openScript', 'fetchScript', 'columns']) {
+        if (args[key] !== undefined) body[key] = args[key];
+      }
+      const res = await api(DAEMON, '/api/data/dataset', { method: 'POST', body });
+      await notifyUi(`data-set:${args.name}`);
+      const created = res.report?.dataSets?.find((d) => d.name === args.name);
+      return {
+        ok: true,
+        id: res.id ?? res.newId ?? created?.id ?? null,
+        name: args.name,
+        kind: args.kind,
+        dataSource: args.dataSource,
+        columnCount: created?.columns?.length ?? (Array.isArray(args.columns) ? args.columns.length : 0),
+        hasDdlStatements: Boolean(created?.hasDdlStatements),
+      };
+    }
+    case 'birt_preview_data': {
+      const body = { mode: args.mode || 'auto' };
+      if (args.maxRows !== undefined) body.maxRows = args.maxRows;
+      if (args.allowDdl !== undefined) body.allowDdl = Boolean(args.allowDdl);
+      return await api(DAEMON, `/api/data/dataset/${args.id}/preview`, {
+        method: 'POST',
+        body,
+      });
+    }
+    case 'birt_bind_column': {
+      const body = {};
+      for (const key of [
+        'columnName',
+        'bindingName',
+        'displayName',
+        'dataType',
+        'expression',
+        'aggregateFunction',
+        'aggregateOn',
+        'filterExpr',
+        'targetCellId',
+        'createHeaderLabel',
+        'dataSetName',
+      ]) {
+        if (args[key] !== undefined) body[key] = args[key];
+      }
+      const res = await api(DAEMON, `/api/table/${args.id}/bind-column`, {
+        method: 'POST',
+        body,
+      });
+      await notifyUi(`bind-column:${args.id}:${res.bindingName || args.bindingName || args.columnName}`);
+      return {
+        ok: true,
+        tableId: args.id,
+        bindingName: res.bindingName ?? args.bindingName ?? args.columnName,
+        dataItemId: res.dataItemId ?? null,
+        headerLabelId: res.headerLabelId ?? null,
+      };
+    }
+    case 'birt_manage_table_group': {
+      const body = { action: args.action };
+      for (const key of [
+        'groupId',
+        'name',
+        'keyExpr',
+        'sortDirection',
+        'addHeaderRow',
+        'addFooterRow',
+        'repeatHeader',
+        'pageBreakBefore',
+        'pageBreakAfter',
+      ]) {
+        if (args[key] !== undefined) body[key] = args[key];
+      }
+      const res = await api(DAEMON, `/api/table/${args.id}/group`, {
+        method: 'POST',
+        body,
+      });
+      await notifyUi(`table-group:${args.action}:${args.id}`);
+      return {
+        ok: true,
+        tableId: args.id,
+        action: args.action,
+        groupId: res.groupId ?? args.groupId ?? null,
+        name: args.name ?? null,
+      };
+    }
     case 'birt_render_preview': {
       const format = (args.format || 'PDF').toUpperCase();
       const res = await fetch(`${DAEMON}/api/render`, {
@@ -456,8 +731,11 @@ async function handleLine(line) {
         },
       });
     } else if (method === 'tools/list') {
-      send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+      send({ jsonrpc: '2.0', id, result: { tools: READ_ONLY ? TOOLS.filter((x) => READ_ONLY_TOOLS.includes(x.name)) : TOOLS } });
     } else if (method === 'tools/call') {
+      if (READ_ONLY && !READ_ONLY_TOOLS.includes(params?.name)) {
+        throw new Error(`${params?.name} is disabled: Help mode is read-only`);
+      }
       const result = await runTool(params?.name, params?.arguments || {});
       send({
         jsonrpc: '2.0',

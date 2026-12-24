@@ -1,4 +1,17 @@
-import type { ChatProvider, DesignFileEntry, ElementInspector, ReportSnapshot } from './types';
+import type {
+  AppChanges,
+  BindTableColumnPayload,
+  ChatProvider,
+  ChatTestResult,
+  CreateDataSetPayload,
+  CreateDataSourcePayload,
+  DataPreviewResult,
+  DesignFileEntry,
+  ElementInspector,
+  ManageTableGroupPayload,
+  PreviewDataSetPayload,
+  ReportSnapshot,
+} from './types';
 
 async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -102,6 +115,69 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  createDataSource: (payload: CreateDataSourcePayload) =>
+    jsonReq<{ ok: boolean; id?: number; newId?: number; report: ReportSnapshot }>('/api/data/source', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createDataSet: (payload: CreateDataSetPayload) =>
+    jsonReq<{ ok: boolean; id?: number; newId?: number; report: ReportSnapshot }>('/api/data/dataset', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  previewDataSet: async (id: number, payload: PreviewDataSetPayload = {}): Promise<DataPreviewResult> => {
+    const res = await fetch(`/api/data/dataset/${id}/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    const errText = String(data.error || '');
+    const isDdlBlocked =
+      data.code === 'DDL_BLOCKED' ||
+      /ddl.*safety.*guard|safety.*guard|ddl_blocked/i.test(errText);
+    if (!res.ok) {
+      if (isDdlBlocked) {
+        return {
+          ok: false,
+          mode: payload.mode === 'mock' ? 'mock' : 'live',
+          ddlBlocked: true,
+          code: data.code || 'DDL_BLOCKED',
+          error: errText || 'DDL Safety Guard blocked query execution',
+          columns: [],
+          rows: [],
+        };
+      }
+      throw new Error(errText || `HTTP ${res.status}`);
+    }
+    if (isDdlBlocked && !data.ok) {
+      return {
+        ...data,
+        ok: false,
+        ddlBlocked: true,
+        code: data.code || 'DDL_BLOCKED',
+        columns: Array.isArray(data.columns) ? data.columns : [],
+        rows: Array.isArray(data.rows) ? data.rows : [],
+      };
+    }
+    return data as DataPreviewResult;
+  },
+  bindTableColumn: (tableId: number, payload: BindTableColumnPayload) =>
+    jsonReq<{
+      ok: boolean;
+      bindingName: string;
+      dataItemId?: number;
+      headerLabelId?: number;
+      report: ReportSnapshot;
+    }>(`/api/table/${tableId}/bind-column`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  manageTableGroup: (tableId: number, payload: ManageTableGroupPayload) =>
+    jsonReq<{ ok: boolean; groupId?: number; report: ReportSnapshot }>(`/api/table/${tableId}/group`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   undo: () => jsonReq<ReportSnapshot>('/api/undo', { method: 'POST', body: '{}' }),
   redo: () => jsonReq<ReportSnapshot>('/api/redo', { method: 'POST', body: '{}' }),
   applyXml: (xml: string) =>
@@ -121,6 +197,22 @@ export const api = {
     jsonReq<{ providers: ChatProvider[]; mcpCommand: string }>(
       refresh ? '/api/chat/providers?refresh=1' : '/api/chat/providers',
     ),
+  chatTest: (body: { provider: string; model?: string; effort?: string; lang: string }) =>
+    jsonReq<ChatTestResult>('/api/chat/test', { method: 'POST', body: JSON.stringify({ ...body, live: true }) }),
+  chatOpenTerminal: (provider: string, action: 'chat' | 'login') =>
+    jsonReq<{ opened: boolean; command: string }>('/api/chat/open-terminal', {
+      method: 'POST',
+      body: JSON.stringify({ provider, action }),
+    }),
+  chatStop: (turnId: string) =>
+    jsonReq<{ ok: boolean }>('/api/chat/stop', { method: 'POST', body: JSON.stringify({ turnId }) }),
+  chatAppChanges: (turnId: string) =>
+    jsonReq<AppChanges>(`/api/chat/app-changes?turnId=${encodeURIComponent(turnId)}`),
+  chatAppRollback: (turnId: string) =>
+    jsonReq<{ restored: string[]; conflicts: string[] }>('/api/chat/app-rollback', {
+      method: 'POST',
+      body: JSON.stringify({ turnId }),
+    }),
   render: async (format: 'PDF' | 'HTML', params: Record<string, string>) => {
     const res = await fetch('/api/render', {
       method: 'POST',

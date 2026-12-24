@@ -1,15 +1,30 @@
 #!/usr/bin/env node
 import http from 'node:http';
 import { spawn, execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
+import {
+  OPENCODE_SETUP_HINT,
+  buildCommand,
+  buildPrompt,
+  classifyCliError,
+  describeOpenCodeSources,
+  explainCliError,
+  openCodeSource,
+  pickOpenCodeDefaultModel,
+} from './ai-plan.mjs';
+import { sortOpenCodeModels } from './model-ranking.mjs';
+import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const MCP_SCRIPT = path.join(__dirname, 'mcp-stdio.mjs');
 const DIST_DIR = path.join(ROOT, 'web', 'dist');
+// Repository edited by the AI "Edit App" mode
+const APP_ROOT = process.env.BIRT_APP_ROOT || ROOT;
 
 const PORT = Number(process.env.BIRT_BRIDGE_PORT || 4171);
 const DAEMON_URL = process.env.BIRT_DAEMON_URL || 'http://127.0.0.1:4170';
@@ -67,7 +82,7 @@ const PROVIDERS = [
   },
   {
     id: 'antigravity',
-    label: 'Antigravity (agy)',
+    label: 'Antigravity',
     bin: findBin('agy', 'antigravity'),
     models: [
       {
@@ -132,7 +147,8 @@ const PROVIDERS = [
   {
     id: 'opencode',
     label: 'OpenCode',
-    bin: findBin('opencode'),
+    bin: process.env.BIRT_CLI_OPENCODE || findBin('opencode'),
+    // Filled only from `opencode models`: never list a model the CLI does not serve
     models: [],
     efforts: ['low', 'medium', 'high', 'max'],
   },
@@ -146,11 +162,25 @@ const PROVIDERS = [
   {
     id: 'freebuff',
     label: 'Freebuff',
-    bin: findBin('freebuff'),
+    bin: process.env.BIRT_CLI_FREEBUFF || findBin('freebuff'),
+    // Freebuff only has a full-screen terminal UI: it cannot answer a piped prompt
+    terminalOnly: true,
     models: [],
     efforts: [],
   },
 ];
+
+// The only sign-in commands /api/chat/open-terminal may launch
+const LOGIN_ARGS = {
+  claude: ['auth', 'login'],
+  codex: ['login'],
+  antigravity: ['login'],
+  mistral: ['--setup'],
+  copilot: ['login'],
+  opencode: ['auth', 'login'],
+  kilocode: ['auth', 'login'],
+  freebuff: ['login'],
+};
 
 function stripAnsiCodes(s) {
   return s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '\n');
@@ -216,7 +246,8 @@ function parseSlashModels(raw, isKilo = false) {
       baseToken = token.slice(0, hashIdx);
       effortVal = token.slice(hashIdx + 1).toLowerCase();
     } else {
-      const m = token.match(/^(.*)-(none|off|minimal|low|medium|high|xhigh)$/i);
+      // OpenCode always writes the effort after `#`: a trailing `-high` belongs to the model name
+      const m = isKilo && token.match(/^(.*)-(none|off|minimal|low|medium|high|xhigh)$/i);
       if (m) {
         baseToken = m[1];
         effortVal = m[2].toLowerCase();
@@ -229,9 +260,8 @@ function parseSlashModels(raw, isKilo = false) {
     if (isKilo && parts.length >= 3 && parts[0] === 'kilo') {
       group = parts[1].replace(/^~/, '');
       label = parts.slice(2).join('/');
-    } else if (!isKilo && parts.length >= 3 && parts[0] === 'openrouter') {
-      group = `openrouter / ${parts[1].replace(/^~/, '')}`;
-      label = parts.slice(2).join('/');
+    } else if (!isKilo) {
+      group = parts[0].toLowerCase();
     }
 
     let entry = byBase.get(baseToken);
@@ -254,42 +284,40 @@ function parseSlashModels(raw, isKilo = false) {
     }
   }
 
-  // Prioritize opencode-go models first, then deepseek, then alphabetical by group/label
-  if (!isKilo) {
-    const rankGroup = (g) => {
-      const gl = String(g || '').toLowerCase();
-      if (gl === 'opencode-go' || gl.startsWith('opencode-go')) return 0;
-      if (gl === 'opencode' || gl.startsWith('opencode')) return 1;
-      if (gl.includes('deepseek')) return 2;
-      if (gl === 'openai') return 3;
-      if (gl === 'mistral') return 4;
-      return 5;
-    };
-    list.sort((a, b) => {
-      const ra = rankGroup(a.group);
-      const rb = rankGroup(b.group);
-      if (ra !== rb) return ra - rb;
-      const gCmp = String(a.group || '').localeCompare(String(b.group || ''));
-      if (gCmp !== 0) return gCmp;
-      // Put deepseek-1214 models right at the top of their group
-      const a1214 = a.id.includes('1214') && !a.id.endsWith(':tee') ? 0 : 1;
-      const b1214 = b.id.includes('1214') && !b.id.endsWith(':tee') ? 0 : 1;
-      if (a1214 !== b1214) return a1214 - b1214;
-      return a.label.localeCompare(b.label);
-    });
-  }
-
   return list;
 }
 
-function pickOpenCodeDefaultModel(models) {
-  if (!Array.isArray(models) || models.length === 0) return '';
-  return (
-    models.find((m) => m.id.toLowerCase().includes('opencode-go') && m.id.includes('1214') && !m.id.endsWith(':tee'))?.id ||
-    models.find((m) => m.id.toLowerCase().includes('deepseek') && m.id.includes('1214') && !m.id.endsWith(':tee'))?.id ||
-    models.find((m) => m.id.includes('1214'))?.id ||
-    ''
-  );
+// Display names and accepted effort levels, which `opencode models` does not print.
+// Optional: without them the raw model IDs are shown.
+async function addOpenCodeDetails(bin, models) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let catalog = [];
+    try {
+      catalog = JSON.parse(await execModelsAsync(bin, ['api', 'get', '/api/model'])).data || [];
+    } catch {
+      return models;
+    }
+    // The OpenCode background service answers with an empty list while it warms up
+    if (catalog.length === 0) {
+      await new Promise((r) => setTimeout(r, 700));
+      continue;
+    }
+    const byId = new Map(catalog.map((c) => [`${c.providerID}/${c.id}`, c]));
+    return models.map((m) => {
+      const details = byId.get(m.id);
+      if (!details) return m;
+      const prices = Array.isArray(details.cost) ? details.cost : [];
+      return {
+        ...m,
+        ...(m.group === 'opencode' && prices.length > 0
+          ? { free: prices.every((c) => !c.input && !c.output) }
+          : {}),
+        label: details.name || m.label,
+        ...(Array.isArray(details.variants) ? { efforts: details.variants.map((v) => v.id) } : {}),
+      };
+    });
+  }
+  return models;
 }
 
 let discoveryPromise = null;
@@ -310,12 +338,17 @@ function discoverCliModels(force = false) {
   const oc = PROVIDERS.find((p) => p.id === 'opencode');
   if (oc?.bin) {
     tasks.push(
-      execModelsAsync(oc.bin, ['models']).then((out) => {
-        const parsed = parseSlashModels(out, false);
-        if (parsed.length > 0) {
-          oc.models = parsed;
-          oc.defaultModel = pickOpenCodeDefaultModel(parsed);
-        }
+      execModelsAsync(oc.bin, ['models']).then(async (serviceOut) => {
+        // Fall back to a private server when OpenCode's background service does not answer
+        const out = serviceOut || (await execModelsAsync(oc.bin, ['models', '--standalone']));
+        const listed = parseSlashModels(out, false).map((m) =>
+          // Good enough when the price catalog is unavailable
+          m.group === 'opencode' && /-free$|\/big-pickle$/.test(m.id) ? { ...m, free: true } : m,
+        );
+        oc.models = sortOpenCodeModels(listed.length > 0 ? await addOpenCodeDetails(oc.bin, listed) : listed);
+        oc.defaultModel = pickOpenCodeDefaultModel(oc.models);
+        oc.sources = describeOpenCodeSources(oc.models);
+        oc.setupHint = oc.models.length === 0 ? OPENCODE_SETUP_HINT : undefined;
       }),
     );
   }
@@ -341,22 +374,24 @@ function getProvider(id) {
   return PROVIDERS.find((p) => p.id === id) || null;
 }
 
-function prepareAgentWorkspace() {
-  const agentDir = path.join(os.tmpdir(), 'birt-studio-agent');
+function prepareAgentWorkspace(mode) {
+  // One folder per bridge and mode: concurrent sessions must not share an MCP config
+  const agentDir = path.join(os.tmpdir(), `birt-studio-agent-${PORT}`, mode);
   mkdirSync(agentDir, { recursive: true });
 
-  const mcpStdioEntry = {
+  const mcpEntry = {
     command: process.execPath,
     args: [MCP_SCRIPT],
     env: {
       BIRT_DAEMON_URL: DAEMON_URL,
       BIRT_BRIDGE_URL: `http://127.0.0.1:${PORT}`,
+      ...(mode === 'help' ? { BIRT_READ_ONLY: '1' } : {}),
     },
   };
 
-  // Standard MCP JSON (Claude, Copilot, Freebuff)
+  // Standard MCP JSON (Claude, Copilot)
   const mcpJsonPath = path.join(agentDir, 'mcp.json');
-  writeFileSync(mcpJsonPath, JSON.stringify({ mcpServers: { 'birt-studio': mcpStdioEntry } }, null, 2));
+  writeFileSync(mcpJsonPath, JSON.stringify({ mcpServers: { 'birt-studio': mcpEntry } }, null, 2));
 
   // OpenCode & Kilo Code project config
   const opencodeJsonPath = path.join(agentDir, 'opencode.json');
@@ -369,7 +404,7 @@ function prepareAgentWorkspace() {
           'birt-studio': {
             type: 'local',
             command: [process.execPath, MCP_SCRIPT],
-            environment: mcpStdioEntry.env,
+            environment: mcpEntry.env,
             enabled: true,
           },
         },
@@ -379,7 +414,47 @@ function prepareAgentWorkspace() {
     ),
   );
 
-  return { agentDir, mcpJsonPath, mcpStdioEntry };
+  return { agentDir, mcpJsonPath, mcpEntry };
+}
+
+const shellQuote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
+
+// Opens a terminal on a fixed command: the agent itself (terminal-only agents) or its sign-in
+async function handleOpenTerminal(req, res) {
+  const { provider, action, dryRun } = await readJson(req);
+  const prov = getProvider(provider);
+  let args;
+  if (action === 'login') args = LOGIN_ARGS[prov?.id];
+  const { agentDir, mcpEntry } = prepareAgentWorkspace('report');
+  if (action === 'chat' && prov?.terminalOnly) {
+    mkdirSync(path.join(agentDir, '.agents'), { recursive: true });
+    writeFileSync(
+      path.join(agentDir, '.agents', 'mcp.json'),
+      JSON.stringify({ mcpServers: { 'birt-studio': mcpEntry } }, null, 2),
+    );
+    args = ['--cwd', agentDir, '--trust-agents'];
+  }
+  if (!prov?.bin || !args) return sendJson(res, 400, { ok: false, error: 'Unknown agent or action' });
+
+  const command = [prov.bin, ...args].map(shellQuote).join(' ');
+  const script = path.join(agentDir, `${prov.id}-${action}.command`);
+  writeFileSync(script, `#!/bin/sh\ncd ${shellQuote(agentDir)}\n${command}\n`);
+  chmodSync(script, 0o755);
+  const opened =
+    !dryRun &&
+    process.platform === 'darwin' &&
+    (await new Promise((resolve) => execFile('open', [script], (err) => resolve(!err))));
+  return sendJson(res, 200, { ok: true, opened, command, script, cwd: agentDir });
+}
+
+// The AI routes start programs, so other websites open in the browser must not reach them
+function isLocalOrigin(origin) {
+  if (origin === undefined) return true;
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
 }
 
 function broadcast(event, payload) {
@@ -409,68 +484,137 @@ function sendJson(res, status, obj) {
   res.end(buf);
 }
 
-async function handleChat(req, res) {
+async function readJson(req) {
   const raw = (await readBody(req)).toString('utf8');
-  const body = raw ? JSON.parse(raw) : {};
-  const {
-    provider: providerId = 'claude',
-    model: rawModel = '',
-    effort: rawEffort = '',
-    message = '',
-    history = [],
-    lang = 'en',
-  } = body;
-  const model = typeof rawModel === 'string' ? rawModel.trim() : '';
-  const effort = typeof rawEffort === 'string' ? rawEffort.trim() : '';
+  return raw ? JSON.parse(raw) : {};
+}
 
-  if (!message.trim()) {
-    return sendJson(res, 400, { ok: false, error: 'Message is required' });
-  }
+const stripAnsi = (s) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
 
-  const prov = getProvider(providerId);
-  if (!prov || !prov.bin) {
-    return sendJson(res, 400, { ok: false, error: `CLI provider not installed: ${providerId}` });
-  }
-
-  let contextHeader = '';
+async function describeOpenReport() {
+  let context = '';
   try {
     const repRes = await fetch(`${DAEMON_URL}/api/report`);
-    if (repRes.ok) {
-      const rep = await repRes.json();
-      contextHeader += `Open BIRT report: ${rep.path} (units: ${rep.units || 'default'})\n`;
-      if (selectedElementId != null) {
-        const elRes = await fetch(`${DAEMON_URL}/api/element/${selectedElementId}`);
-        if (elRes.ok) {
-          const el = await elRes.json();
-          const setProps = (el.properties || [])
-            .filter((p) => p.isLocal)
-            .map((p) => `${p.name}=${JSON.stringify(p.value)}`)
-            .join(', ');
-          contextHeader += `Currently selected element in Visual Builder: id=${el.id}, type=${el.type}, name=${el.name || '(unnamed)'}. Local properties: ${setProps || 'none'}.\n`;
-        }
-      }
-    }
+    if (!repRes.ok) return context;
+    const rep = await repRes.json();
+    context += `Open BIRT report: ${rep.path} (units: ${rep.units || 'default'})\n`;
+    if (selectedElementId == null) return context;
+    const elRes = await fetch(`${DAEMON_URL}/api/element/${selectedElementId}`);
+    if (!elRes.ok) return context;
+    const el = await elRes.json();
+    const setProps = (el.properties || [])
+      .filter((p) => p.isLocal)
+      .map((p) => `${p.name}=${JSON.stringify(p.value)}`)
+      .join(', ');
+    context += `Currently selected element in Visual Builder: id=${el.id}, type=${el.type}, name=${el.name || '(unnamed)'}. Local properties: ${setProps || 'none'}.\n`;
   } catch {
     // Daemon may not have a report open
   }
+  return context;
+}
 
-  const historyText = history
-    .slice(-6)
-    .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
-    .join('\n');
+const terminalOnlyMessage = (prov, lang) =>
+  lang === 'fr'
+    ? `${prov.label} ne fonctionne que dans un terminal et ne peut pas répondre dans ce panneau.`
+    : `${prov.label} only works in a terminal and cannot answer in this panel.`;
 
-  const langHint = lang === 'fr' ? 'Reply in French.' : 'Reply in English.';
-  const fullPrompt = [
-    `You are the built-in BIRT Studio AI assistant. ${langHint}`,
-    'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_mutate_structure`, `birt_add_element`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.',
-    `If MCP tools are unavailable in this CLI session, you may call the live BIRT Studio REST API directly with curl at http://127.0.0.1:${PORT}/api (e.g. GET /api/report, GET /api/element/{id}, POST /api/element/{id}/property, POST /api/element/{id}/rename, POST /api/elements/rename-batch, POST /api/notify).`,
-    'Keep replies concise and list exact element IDs and properties changed.',
-    contextHeader,
-    historyText ? `Recent conversation:\n${historyText}\n` : '',
-    `User request: ${message}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+// Resolves a chat request into everything needed to spawn the CLI
+async function planChat(body, { rawPrompt } = {}) {
+  const prov = getProvider(body.provider || 'claude');
+  if (!prov?.bin) throw new Error(`CLI provider not installed: ${body.provider}`);
+  const mode = ['report', 'help', 'app'].includes(body.mode) ? body.mode : 'report';
+  const lang = body.lang === 'fr' ? 'fr' : 'en';
+  if (prov.terminalOnly) throw new Error(terminalOnlyMessage(prov, lang));
+  const model = typeof body.model === 'string' ? body.model.trim() : '';
+  const effort = typeof body.effort === 'string' ? body.effort.trim() : '';
+  if (prov.id === 'opencode' && !model) {
+    await discoverCliModels();
+    if (!prov.defaultModel) {
+      throw new Error(lang === 'fr' ? 'Choisissez un modèle OpenCode dans la liste.' : 'Pick an OpenCode model from the list.');
+    }
+  }
+
+  const { agentDir, mcpJsonPath, mcpEntry } = prepareAgentWorkspace(mode);
+  const cwd = mode === 'app' ? APP_ROOT : agentDir;
+  const prompt =
+    rawPrompt ||
+    buildPrompt({
+      mode,
+      lang,
+      message: body.message,
+      history: Array.isArray(body.history) ? body.history : [],
+      context: mode === 'app' ? '' : await describeOpenReport(),
+      root: APP_ROOT,
+      port: PORT,
+    });
+  const { args, stdin } = buildCommand({ prov, model, effort, mode, prompt, cwd, mcpEntry, mcpJsonPath });
+  return { prov, mode, lang, model, effort, cwd, prompt, args, stdin };
+}
+
+function spawnPlan(plan) {
+  const child = spawn(plan.prov.bin, plan.args, {
+    cwd: plan.cwd,
+    env: {
+      ...process.env,
+      BIRT_DAEMON_URL: DAEMON_URL,
+      BIRT_BRIDGE_URL: `http://127.0.0.1:${PORT}`,
+      NO_COLOR: '1',
+    },
+    stdio: [plan.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  });
+  if (plan.stdin) child.stdin.end(`${plan.stdin}\n`);
+  return child;
+}
+
+const runningTurns = new Map(); // turnId -> child process
+const appTurns = new Map(); // turnId -> { before, after, card: Promise }
+const MAX_APP_TURNS = 20;
+
+function rememberAppTurn(turnId, turn) {
+  appTurns.set(turnId, turn);
+  while (appTurns.size > MAX_APP_TURNS) {
+    const [oldId, old] = appTurns.entries().next().value;
+    appTurns.delete(oldId);
+    disposeSnapshot(old.before);
+    disposeSnapshot(old.after);
+  }
+}
+
+async function finishAppTurn(turnId, turn) {
+  turn.after = await takeSnapshot(APP_ROOT);
+  const files = await diffSnapshots(turn.before, turn.after);
+  const touches = (dir) => files.some((f) => f.path.startsWith(dir));
+  return {
+    turnId,
+    files,
+    areas: { web: touches('web/'), server: touches('server/'), daemon: touches('daemon/') },
+  };
+}
+
+async function handleChat(req, res) {
+  const body = await readJson(req);
+  if (typeof body.message !== 'string' || !body.message.trim()) {
+    return sendJson(res, 400, { ok: false, error: 'Message is required' });
+  }
+  const turnId = typeof body.turnId === 'string' && body.turnId ? body.turnId : randomUUID();
+
+  let plan;
+  let appTurn = null;
+  let child;
+  try {
+    plan = await planChat(body);
+    if (plan.mode === 'app') appTurn = { before: await takeSnapshot(APP_ROOT), after: null, card: null };
+    child = spawnPlan(plan);
+  } catch (err) {
+    disposeSnapshot(appTurn?.before);
+    return sendJson(res, 400, { ok: false, error: err.message });
+  }
+  runningTurns.set(turnId, child);
+  let resolveCard;
+  if (appTurn) {
+    appTurn.card = new Promise((r) => { resolveCard = r; });
+    rememberAppTurn(turnId, appTurn);
+  }
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -478,158 +622,16 @@ async function handleChat(req, res) {
     Connection: 'keep-alive',
     'Access-Control-Allow-Origin': '*',
   });
-
   const emit = (type, data) => {
-    res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+    if (!res.destroyed) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
-  const { agentDir, mcpJsonPath, mcpStdioEntry } = prepareAgentWorkspace();
-  const env = {
-    ...process.env,
-    BIRT_DAEMON_URL: DAEMON_URL,
-    BIRT_BRIDGE_URL: `http://127.0.0.1:${PORT}`,
-    NO_COLOR: '1',
-  };
-
-  const runMeta = [model, effort].filter(Boolean).join(' · ');
-  emit('status', { text: `Running ${prov.label}${runMeta ? ` (${runMeta})` : ''}...` });
-
-  let child;
-  let pipePromptToStdin = false;
-
-  switch (prov.id) {
-    case 'claude': {
-      const args = [
-        '-p',
-        fullPrompt,
-        '--mcp-config',
-        mcpJsonPath,
-        '--strict-mcp-config',
-        '--allowedTools',
-        'mcp__birt-studio__*',
-        '--output-format',
-        'text',
-      ];
-      if (model) args.push('--model', model);
-      if (effort) args.push('--effort', effort);
-      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      break;
-    }
-
-    case 'codex': {
-      const args = [
-        'exec',
-        '--skip-git-repo-check',
-        '-c',
-        `mcp_servers.birt_studio.command="${process.execPath}"`,
-        '-c',
-        `mcp_servers.birt_studio.args=["${MCP_SCRIPT}"]`,
-      ];
-      if (model) args.push('--model', model);
-      if (effort) args.push('--effort', effort);
-      args.push(fullPrompt);
-      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      break;
-    }
-
-    case 'antigravity': {
-      const args = [
-        '-p',
-        fullPrompt,
-        '--output-format',
-        'text',
-        '--mode',
-        'accept-edits',
-        '--dangerously-skip-permissions',
-      ];
-      const modelEntry = (prov.models || []).find((m) => m.id === model);
-      if (modelEntry?.variants) {
-        const concrete =
-          (effort && modelEntry.variants[effort]) ||
-          modelEntry.variants.high ||
-          modelEntry.variants.medium ||
-          Object.values(modelEntry.variants)[0];
-        if (concrete) args.push('--model', concrete);
-      } else {
-        if (model) args.push('--model', model);
-        if (effort) args.push('--effort', effort);
-      }
-      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      break;
-    }
-
-    case 'mistral': {
-      const args = ['-p', fullPrompt, '--output', 'text', '--auto-approve', '--workdir', agentDir];
-      if (model) args.push('--model', model);
-      if (effort) args.push('--thinking', effort);
-      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      break;
-    }
-
-    case 'copilot': {
-      const args = [
-        '-p',
-        fullPrompt,
-        '--additional-mcp-config',
-        JSON.stringify({ mcpServers: { 'birt-studio': mcpStdioEntry } }),
-        '--allow-all-tools',
-      ];
-      if (model) args.push('--model', model);
-      if (effort) args.push('--reasoning-effort', effort);
-      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      break;
-    }
-
-    case 'opencode': {
-      const args = ['run', '--auto'];
-      const chosenModel = model || prov.defaultModel || '';
-      if (chosenModel) {
-        const modelEntry = (prov.models || []).find((m) => m.id === chosenModel);
-        let spec = chosenModel;
-        if (effort && modelEntry?.variants?.[effort]) {
-          spec = modelEntry.variants[effort];
-        } else if (effort && !chosenModel.includes('#')) {
-          spec = `${chosenModel}#${effort}`;
-        }
-        args.push('--model', spec);
-      }
-      args.push(fullPrompt);
-      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      break;
-    }
-
-    case 'kilocode': {
-      const args = ['run'];
-      if (model) args.push('--model', model);
-      if (effort) args.push('--variant', effort);
-      args.push(fullPrompt);
-      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      break;
-    }
-
-    case 'freebuff':
-      pipePromptToStdin = true;
-      child = spawn(
-        prov.bin,
-        ['--cwd', agentDir, '--trust-agents'],
-        { cwd: agentDir, env, stdio: ['pipe', 'pipe', 'pipe'] },
-      );
-      break;
-
-    default:
-      emit('error', { message: `Unsupported provider: ${prov.id}` });
-      return res.end();
-  }
-
-  if (pipePromptToStdin && child.stdin) {
-    child.stdin.write(fullPrompt + '\n');
-    child.stdin.end();
-  }
-
-  // Strip ANSI escape codes from CLI output for clean chat rendering
-  const stripAnsi = (s) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+  const runMeta = [plan.mode !== 'report' ? plan.mode : '', plan.model, plan.effort].filter(Boolean).join(' · ');
+  emit('status', { text: `${plan.prov.label}${runMeta ? ` (${runMeta})` : ''}...` });
 
   let stderrBuf = '';
+  let stopped = false;
+  let finished = false;
   child.stdout.on('data', (chunk) => {
     const clean = stripAnsi(chunk.toString('utf8'));
     if (clean) emit('chunk', { text: clean });
@@ -638,22 +640,113 @@ async function handleChat(req, res) {
     stderrBuf += stripAnsi(chunk.toString('utf8'));
   });
   child.on('error', (err) => {
-    emit('error', { message: err.message });
-    res.end();
+    stderrBuf += err.message;
   });
-  child.on('close', (code) => {
-    if (code !== 0 && stderrBuf.trim()) {
-      emit('error', { message: stderrBuf.trim().slice(-900) });
+  child.on('close', async (code, signal) => {
+    finished = true;
+    runningTurns.delete(turnId);
+    if (code !== 0 && !signal && !stopped) {
+      emit('error', { message: explainCliError(stderrBuf, code, plan.lang) });
     }
-    // Always trigger UI refresh in case CLI edited via REST curl
-    broadcast('report-updated', { reason: `chat:${prov.id}` });
+    if (appTurn) {
+      let card;
+      try {
+        card = await finishAppTurn(turnId, appTurn);
+      } catch (err) {
+        card = { turnId, files: [], areas: {}, error: err.message };
+      }
+      resolveCard(card);
+      emit('app-changes', card);
+    }
+    // Always refresh the UI in report mode in case the CLI edited via REST curl
+    if (plan.mode === 'report') broadcast('report-updated', { reason: `chat:${plan.prov.id}` });
     emit('done', { code });
     res.end();
   });
 
-  req.on('close', () => {
-    if (child && !child.killed) child.kill('SIGTERM');
+  // A closed tab stops report/help turns. App turns go on: editing web/src can reload
+  // the page itself, and killing the agent there would leave half-written code.
+  res.on('close', () => {
+    if (!finished && plan.mode !== 'app') {
+      stopped = true;
+      child.kill('SIGTERM');
+    }
   });
+}
+
+// Quick check by default; `live: true` sends one tiny prompt through the real CLI
+async function handleChatTest(req, res) {
+  const body = await readJson(req);
+  const prov = getProvider(body.provider);
+  if (!prov?.bin) {
+    return sendJson(res, 400, {
+      ok: false,
+      error: `CLI provider not installed: ${body.provider}`,
+      setupHint: { fr: 'Ce CLI n\'est pas installé sur cette machine.', en: 'This CLI is not installed on this machine.' },
+    });
+  }
+  const started = Date.now();
+  const fail = (error, setupHint, kind = 'other') =>
+    sendJson(res, 200, {
+      ok: false,
+      kind,
+      ms: Date.now() - started,
+      error,
+      // The other kinds of error already say what to do
+      setupHint: setupHint || (kind === 'other' && {
+        fr: `Ouvrez un terminal et vérifiez que "${path.basename(prov.bin)}" fonctionne et que vous êtes connecté.`,
+        en: `Open a terminal and check that "${path.basename(prov.bin)}" runs and that you are signed in.`,
+      }) || undefined,
+    });
+
+  if (prov.terminalOnly) return fail(terminalOnlyMessage(prov, body.lang), undefined, 'terminal');
+
+  await discoverCliModels(true);
+  if (prov.setupHint) return fail('No OpenCode model available', prov.setupHint);
+  if (!body.live) {
+    const version = await execModelsAsync(prov.bin, ['--version']);
+    if (!version.trim()) return fail(`${prov.label} did not answer`);
+    return sendJson(res, 200, { ok: true, ms: Date.now() - started, version: version.trim().split('\n')[0] });
+  }
+
+  let child;
+  try {
+    child = spawnPlan(await planChat({ ...body, mode: 'help' }, { rawPrompt: 'Reply with exactly: OK' }));
+  } catch (err) {
+    return fail(err.message);
+  }
+  let out = '';
+  let errOut = '';
+  child.stdout.on('data', (c) => { out += c; });
+  child.stderr.on('data', (c) => { errOut += c; });
+  const timer = setTimeout(() => child.kill('SIGTERM'), 60000);
+  child.on('error', (err) => { errOut += err.message; });
+  child.on('close', (code, signal) => {
+    clearTimeout(timer);
+    if (signal) return fail('No answer after 60 s');
+    const reply = stripAnsi(out).trim();
+    if (code !== 0 || !reply) {
+      const text = stripAnsi(errOut);
+      return fail(explainCliError(text, code, body.lang), undefined, classifyCliError(text));
+    }
+    return sendJson(res, 200, { ok: true, ms: Date.now() - started, reply: reply.slice(-200) });
+  });
+}
+
+async function handleAppRollback(req, res) {
+  const { turnId, files } = await readJson(req);
+  const only = Array.isArray(files) ? files : null;
+  const escapes = (f) =>
+    typeof f !== 'string' || !path.resolve(APP_ROOT, f).startsWith(path.resolve(APP_ROOT) + path.sep);
+  if (only?.some(escapes)) {
+    return sendJson(res, 400, { ok: false, error: 'Path outside the repository' });
+  }
+  const turn = appTurns.get(turnId);
+  if (!turn?.after) {
+    return sendJson(res, 400, { ok: false, error: 'Unknown or unfinished AI turn' });
+  }
+  const result = await rollbackSnapshot(turn.before, turn.after, only);
+  return sendJson(res, 200, { ok: true, ...result });
 }
 
 const MIME = {
@@ -678,6 +771,10 @@ const server = http.createServer(async (req, res) => {
       'Access-Control-Allow-Headers': 'Content-Type',
     });
     return res.end();
+  }
+
+  if (pathname.startsWith('/api/chat') && !isLocalOrigin(req.headers.origin)) {
+    return sendJson(res, 403, { ok: false, error: 'Origin not allowed' });
   }
 
   if (req.method === 'GET' && pathname === '/api/events') {
@@ -714,10 +811,8 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && pathname === '/api/chat/providers') {
     const refresh = url.searchParams.get('refresh') === '1';
-    await Promise.race([
-      discoverCliModels(refresh),
-      new Promise((r) => setTimeout(r, 3000)),
-    ]);
+    // Each CLI lookup has its own 8 s timeout
+    await discoverCliModels(refresh);
     return sendJson(res, 200, {
       providers: PROVIDERS.map((p) => ({
         id: p.id,
@@ -730,15 +825,42 @@ const server = http.createServer(async (req, res) => {
           label: m.label,
           ...(m.group ? { group: m.group } : {}),
           ...(m.efforts ? { efforts: m.efforts } : {}),
+          ...(m.free ? { free: true } : {}),
+          ...(p.id === 'opencode' ? { source: openCodeSource(m) } : {}),
         })),
         efforts: p.efforts || [],
+        ...(p.setupHint ? { setupHint: p.setupHint } : {}),
+        ...(p.sources ? { sources: p.sources } : {}),
+        ...(p.terminalOnly ? { terminalOnly: true } : {}),
       })),
       mcpCommand: `${process.execPath} ${MCP_SCRIPT}`,
     });
   }
 
-  if (req.method === 'POST' && pathname === '/api/chat') {
-    return handleChat(req, res);
+  if (pathname.startsWith('/api/chat')) {
+    try {
+      if (req.method === 'POST' && pathname === '/api/chat/open-terminal') return await handleOpenTerminal(req, res);
+      if (req.method === 'POST' && pathname === '/api/chat') return await handleChat(req, res);
+      if (req.method === 'POST' && pathname === '/api/chat/test') return await handleChatTest(req, res);
+      if (req.method === 'POST' && pathname === '/api/chat/app-rollback') return await handleAppRollback(req, res);
+      if (req.method === 'POST' && pathname === '/api/chat/dry-run') {
+        const plan = await planChat(await readJson(req));
+        const args = plan.args.map((a) => (a === plan.prompt ? '<prompt>' : a));
+        return sendJson(res, 200, { ok: true, provider: plan.prov.id, mode: plan.mode, cwd: plan.cwd, args, prompt: plan.prompt });
+      }
+      if (req.method === 'POST' && pathname === '/api/chat/stop') {
+        const child = runningTurns.get((await readJson(req)).turnId);
+        if (child) child.kill('SIGTERM');
+        return sendJson(res, 200, { ok: Boolean(child) });
+      }
+      if (req.method === 'GET' && pathname === '/api/chat/app-changes') {
+        const turn = appTurns.get(url.searchParams.get('turnId'));
+        if (!turn) return sendJson(res, 404, { ok: false, error: 'Unknown AI turn' });
+        return sendJson(res, 200, await turn.card);
+      }
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
   }
 
   // Proxy all other /api/* requests to Java BIRT daemon

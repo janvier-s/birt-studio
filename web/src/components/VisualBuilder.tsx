@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Check,
@@ -9,8 +9,10 @@ import {
   Columns3,
   Copy,
   Database,
+  EyeOff,
   FileText,
   FolderClosed,
+  FolderTree,
   Grid2x2,
   Hash,
   Image as ImageIcon,
@@ -27,10 +29,31 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import type { ElementInspector, ElementNode, ReportSnapshot } from '../types';
+import type {
+  BindTableColumnPayload,
+  CreateDataSetPayload,
+  CreateDataSourcePayload,
+  DraggedColumnData,
+  ElementInspector,
+  ElementNode,
+  ManageTableGroupPayload,
+  ReportSnapshot,
+} from '../types';
 import type { Messages } from '../i18n';
+import {
+  columnPercents,
+  expandColumns,
+  lengthToPx,
+  orderTableBands,
+  pageSizePx,
+  parseTextContent,
+  resizeWidth,
+} from '../lib/canvas';
 import { RomInspector } from './RomInspector';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
+import { DataExplorer } from './DataExplorer';
+import { DataPreviewModal } from './DataPreviewModal';
+import { TableDataWorkbench } from './TableDataWorkbench';
 
 export type TableOpPayload = {
   op: 'insertRow' | 'deleteRow' | 'insertColumn' | 'deleteColumn' | 'mergeCells' | 'splitCell';
@@ -67,6 +90,10 @@ interface Props {
   onCopyElement: (id: number) => void;
   onPasteElement: (targetParentId: number, targetSlotName?: string) => Promise<void>;
   onTableOp: (id: number, op: TableOpPayload) => Promise<void>;
+  onCreateDataSource: (payload: CreateDataSourcePayload) => Promise<void>;
+  onCreateDataSet: (payload: CreateDataSetPayload) => Promise<void>;
+  onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
+  onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
 }
 
 interface ParentContext {
@@ -80,6 +107,57 @@ interface DropIndicator {
   targetId: number;
   mode: 'before' | 'after' | 'inside';
   slotName?: string;
+}
+
+interface ColumnDropTarget {
+  tableId: number;
+  cellId?: number;
+}
+
+type ZoomMode = 'fit' | 0.75 | 1 | 1.25;
+const ZOOM_MODES: ZoomMode[] = ['fit', 0.75, 1, 1.25];
+const CANVAS_GUTTER = 32;
+
+function getInitialZoom(): ZoomMode {
+  const saved = localStorage.getItem('birt-studio-canvas-zoom');
+  return ZOOM_MODES.find((z) => String(z) === saved) ?? 'fit';
+}
+
+function isColumnDrag(e: React.DragEvent): boolean {
+  return Array.from(e.dataTransfer.types || []).includes('application/x-birt-column');
+}
+
+function parseDraggedColumn(e: React.DragEvent): DraggedColumnData | null {
+  try {
+    const raw = e.dataTransfer.getData('application/x-birt-column');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.columnName !== 'string') return null;
+    return {
+      dataSetName: String(parsed.dataSetName || ''),
+      columnName: parsed.columnName,
+      displayName: String(parsed.displayName || parsed.columnName),
+      dataType: String(parsed.dataType || 'string'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function findEnclosingTable(
+  nodes: ElementNode[],
+  targetId: number,
+  currentTable: ElementNode | null = null,
+): ElementNode | null {
+  for (const n of nodes) {
+    const nextTable = n.type === 'Table' ? n : currentTable;
+    if (n.id === targetId) return nextTable;
+    for (const s of n.slots || []) {
+      const hit = findEnclosingTable(s.children, targetId, nextTable);
+      if (hit) return hit;
+    }
+  }
+  return null;
 }
 
 const DRAGGABLE_TYPES = new Set([
@@ -237,8 +315,13 @@ export function VisualBuilder({
   onCopyElement,
   onPasteElement,
   onTableOp,
+  onCreateDataSource,
+  onCreateDataSet,
+  onBindTableColumn,
+  onManageTableGroup,
 }: Props) {
   const [showOutline, setShowOutline] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<'outline' | 'data'>('outline');
   const [outlineWidth, setOutlineWidth] = useState(270);
   const [inspectorHeight, setInspectorHeight] = useState(290);
   const [outlineFilter, setOutlineFilter] = useState('');
@@ -250,7 +333,33 @@ export function VisualBuilder({
   const [expandSignal, setExpandSignal] = useState<{ mode: 'expand' | 'collapse'; seq: number } | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
+  const [columnDropTarget, setColumnDropTarget] = useState<ColumnDropTarget | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: ElementNode } | null>(null);
+  const [previewDataSetId, setPreviewDataSetId] = useState<number | null>(null);
+  const [workbenchTableId, setWorkbenchTableId] = useState<number | null>(null);
+
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [canvasWidth, setCanvasWidth] = useState(0);
+  const [zoomMode, setZoomMode] = useState<ZoomMode>(getInitialZoom);
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setCanvasWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  function changeZoom(next: ZoomMode) {
+    setZoomMode(next);
+    localStorage.setItem('birt-studio-canvas-zoom', String(next));
+  }
+
+  useEffect(() => {
+    const clearColDrop = () => setColumnDropTarget(null);
+    window.addEventListener('dragend', clearColDrop);
+    return () => window.removeEventListener('dragend', clearColDrop);
+  }, []);
 
   const resourceCount =
     report.dataSources.length +
@@ -260,6 +369,23 @@ export function VisualBuilder({
     report.masterPages.length;
 
   const selectedNode = selectedId != null ? findNodeInReport(report, selectedId) : null;
+  const enclosingTable = selectedId != null ? findEnclosingTable(report.body, selectedId) : null;
+  const previewDataSet =
+    previewDataSetId != null ? report.dataSets.find((d) => d.id === previewDataSetId) || null : null;
+  const workbenchTable =
+    workbenchTableId != null ? findNodeInList(report.body, workbenchTableId) : null;
+
+  async function handleDropColumn(tableId: number, col: DraggedColumnData, cellId?: number) {
+    setColumnDropTarget(null);
+    await onBindTableColumn(tableId, {
+      columnName: col.columnName,
+      displayName: col.displayName,
+      dataType: col.dataType,
+      ...(col.dataSetName ? { dataSetName: col.dataSetName } : {}),
+      ...(cellId != null ? { targetCellId: cellId } : {}),
+      createHeaderLabel: true,
+    });
+  }
 
   function startRename(node: ElementNode) {
     setEditingId(node.id);
@@ -489,6 +615,15 @@ export function VisualBuilder({
       );
     }
 
+    const nodeEnclosingTable = findEnclosingTable(report.body, node.id);
+    if (nodeEnclosingTable) {
+      items.push({
+        label: t.dataAndGroups,
+        dividerBefore: true,
+        onClick: () => setWorkbenchTableId(nodeEnclosingTable.id),
+      });
+    }
+
     if (node.id !== report.id && node.type !== 'Cell' && node.type !== 'Row' && node.type !== 'Column') {
       items.push({
         label: `${t.deleteSelected} #${node.id}`,
@@ -521,6 +656,20 @@ export function VisualBuilder({
   const masterPage = report.masterPages[0];
   const masterHeaderSlot = masterPage?.slots?.find((s) => s.name === 'pageHeader');
   const masterFooterSlot = masterPage?.slots?.find((s) => s.name === 'pageFooter');
+
+  const page = pageSizePx(
+    masterPage?.pageType,
+    masterPage?.orientation,
+    masterPage?.style?.width,
+    masterPage?.style?.height,
+  );
+  const zoom =
+    zoomMode === 'fit'
+      ? canvasWidth > 0
+        ? Math.min(1, Math.max(0.4, (canvasWidth - CANVAS_GUTTER) / page.width))
+        : 1
+      : zoomMode;
+  const pageMargin = (value?: string | null) => Math.max(16, lengthToPx(value) ?? 24);
 
   const isCellSelected = inspector?.type === 'Cell';
   const isTableSelected = inspector?.type === 'Table';
@@ -571,9 +720,21 @@ export function VisualBuilder({
           </button>
 
           {/* Contextual Table / Grid / Cell Operations */}
-          {(isTableSelected || isGridOrRowSelected || isCellSelected) && (
+          {(enclosingTable || isTableSelected || isGridOrRowSelected || isCellSelected) && (
             <>
               <div className="h-4 w-px bg-slate-300 dark:bg-slate-800 mx-0.5 shrink-0" />
+              {enclosingTable && (
+                <button
+                  onClick={() => setWorkbenchTableId(enclosingTable.id)}
+                  className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/70 shrink-0"
+                  title={t.workbenchTitle}
+                >
+                  <FolderTree className="w-3 h-3" />
+                  {t.dataAndGroups}
+                </button>
+              )}
+              {(isTableSelected || isGridOrRowSelected || isCellSelected) && (
+                <>
               {isTableSelected ? (
                 <>
                   <button
@@ -645,6 +806,8 @@ export function VisualBuilder({
                   )}
                 </>
               )}
+                </>
+              )}
             </>
           )}
         </div>
@@ -680,6 +843,51 @@ export function VisualBuilder({
               style={{ width: outlineWidth }}
               className="shrink-0 flex flex-col bg-slate-50/70 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 min-h-0"
             >
+              {/* Segmented Sidebar Tab: Outline | Data */}
+              <div className="px-2 pt-2 pb-1.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 shrink-0">
+                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <button
+                    onClick={() => setSidebarTab('outline')}
+                    className={`flex items-center justify-center gap-1.5 py-1 text-[11px] rounded-md transition ${
+                      sidebarTab === 'outline'
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                    <span>{t.sidebarOutline}</span>
+                  </button>
+                  <button
+                    onClick={() => setSidebarTab('data')}
+                    className={`flex items-center justify-center gap-1.5 py-1 text-[11px] rounded-md transition ${
+                      sidebarTab === 'data'
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Database className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+                    <span>{t.sidebarData}</span>
+                    {report.dataSets.length > 0 && (
+                      <span className="text-[9px] px-1 rounded-full bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
+                        {report.dataSets.length}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {sidebarTab === 'data' ? (
+                <DataExplorer
+                  report={report}
+                  selectedId={selectedId}
+                  t={t}
+                  onSelect={onSelect}
+                  onPreviewDataSet={(ds) => setPreviewDataSetId(ds.id)}
+                  onCreateDataSource={onCreateDataSource}
+                  onCreateDataSet={onCreateDataSet}
+                />
+              ) : (
+                <>
               {/* Body Outline Header */}
               <div className="px-2.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 space-y-1.5 shrink-0">
                 <div className="flex items-center justify-between">
@@ -875,6 +1083,8 @@ export function VisualBuilder({
                   </div>
                 )}
               </div>
+                </>
+              )}
             </div>
 
             {/* Horizontal resize handle for Outline */}
@@ -898,11 +1108,41 @@ export function VisualBuilder({
         )}
 
         {/* Interactive Visual Canvas */}
+        <div className="relative flex-1 min-w-0">
+          <div className="absolute bottom-3 right-4 z-20 flex rounded-md border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 shadow text-[10px] overflow-hidden">
+            {ZOOM_MODES.map((z) => (
+              <button
+                key={z}
+                type="button"
+                onClick={() => changeZoom(z)}
+                aria-pressed={zoomMode === z}
+                title={t.canvasZoom}
+                className={`px-1.5 py-1 ${
+                  zoomMode === z
+                    ? 'bg-blue-600 text-white font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {z === 'fit' ? `${t.canvasZoomFit}${zoomMode === 'fit' ? ` ${Math.round(zoom * 100)}%` : ''}` : `${z * 100}%`}
+              </button>
+            ))}
+          </div>
         <div
-          className="flex-1 overflow-auto bg-slate-200/70 dark:bg-slate-900/70 p-4"
+          ref={canvasRef}
+          data-testid="visual-canvas"
+          className="absolute inset-0 overflow-auto bg-slate-200/70 dark:bg-slate-900/70 p-4"
           onClick={() => onSelect(report.id)}
         >
-          <div className="max-w-[780px] mx-auto bg-white text-slate-900 shadow-lg rounded border border-slate-300 p-6 min-h-[480px] flex flex-col">
+          <div
+            style={{
+              zoom,
+              width: page.width,
+              minHeight: page.height,
+              paddingLeft: pageMargin(masterPage?.leftMargin),
+              paddingRight: pageMargin(masterPage?.rightMargin),
+            }}
+            className="mx-auto bg-white text-slate-900 shadow-lg rounded border border-slate-300 py-6 flex flex-col"
+          >
             {/* Master Page Header Region */}
             {masterPage && (
               <div
@@ -971,12 +1211,15 @@ export function VisualBuilder({
                         parentId={masterPage.id}
                         parentSlotName="pageHeader"
                         indexInParent={idx}
+                        enclosingTableId={null}
                         selectedId={selectedId}
                         inlineEditId={inlineEditId}
                         inlineDraft={inlineDraft}
                         dragId={dragId}
                         dropIndicator={dropIndicator}
+                        columnDropTarget={columnDropTarget}
                         renderVersion={renderVersion}
+                        zoom={zoom}
                         t={t}
                         onSelect={onSelect}
                         onStartInlineEdit={startInlineEdit}
@@ -990,6 +1233,9 @@ export function VisualBuilder({
                           setDropIndicator(null);
                         }}
                         onSetDropIndicator={setDropIndicator}
+                        onSetColumnDropTarget={setColumnDropTarget}
+                        onDropColumn={handleDropColumn}
+                        onOpenTableWorkbench={setWorkbenchTableId}
                         canDropOn={canDropOn}
                         onDropMove={handleDropTarget}
                         onContextMenuNode={openNodeContextMenu}
@@ -1021,12 +1267,15 @@ export function VisualBuilder({
                   parentId={report.id}
                   parentSlotName="body"
                   indexInParent={idx}
+                  enclosingTableId={null}
                   selectedId={selectedId}
                   inlineEditId={inlineEditId}
                   inlineDraft={inlineDraft}
                   dragId={dragId}
                   dropIndicator={dropIndicator}
+                  columnDropTarget={columnDropTarget}
                   renderVersion={renderVersion}
+                  zoom={zoom}
                   t={t}
                   onSelect={onSelect}
                   onStartInlineEdit={startInlineEdit}
@@ -1040,6 +1289,9 @@ export function VisualBuilder({
                     setDropIndicator(null);
                   }}
                   onSetDropIndicator={setDropIndicator}
+                  onSetColumnDropTarget={setColumnDropTarget}
+                  onDropColumn={handleDropColumn}
+                  onOpenTableWorkbench={setWorkbenchTableId}
                   canDropOn={canDropOn}
                   onDropMove={handleDropTarget}
                   onContextMenuNode={openNodeContextMenu}
@@ -1116,12 +1368,15 @@ export function VisualBuilder({
                         parentId={masterPage.id}
                         parentSlotName="pageFooter"
                         indexInParent={idx}
+                        enclosingTableId={null}
                         selectedId={selectedId}
                         inlineEditId={inlineEditId}
                         inlineDraft={inlineDraft}
                         dragId={dragId}
                         dropIndicator={dropIndicator}
+                        columnDropTarget={columnDropTarget}
                         renderVersion={renderVersion}
+                        zoom={zoom}
                         t={t}
                         onSelect={onSelect}
                         onStartInlineEdit={startInlineEdit}
@@ -1135,6 +1390,9 @@ export function VisualBuilder({
                           setDropIndicator(null);
                         }}
                         onSetDropIndicator={setDropIndicator}
+                        onSetColumnDropTarget={setColumnDropTarget}
+                        onDropColumn={handleDropColumn}
+                        onOpenTableWorkbench={setWorkbenchTableId}
                         canDropOn={canDropOn}
                         onDropMove={handleDropTarget}
                         onContextMenuNode={openNodeContextMenu}
@@ -1145,6 +1403,7 @@ export function VisualBuilder({
               </div>
             )}
           </div>
+        </div>
         </div>
       </div>
 
@@ -1183,6 +1442,28 @@ export function VisualBuilder({
           title={`${contextMenu.node.type} #${contextMenu.node.id}${contextMenu.node.displayLabel ? ` · ${contextMenu.node.displayLabel}` : ''}`}
           items={buildContextMenuItems(contextMenu.node)}
           onClose={() => setContextMenu(null)}
+        />
+      )}
+
+      {/* Live & Offline Mock Data Preview Modal */}
+      {previewDataSet && (
+        <DataPreviewModal
+          dataSet={previewDataSet}
+          t={t}
+          onClose={() => setPreviewDataSetId(null)}
+        />
+      )}
+
+      {/* Table Data Workbench Modal */}
+      {workbenchTable && (
+        <TableDataWorkbench
+          table={workbenchTable}
+          report={report}
+          t={t}
+          onClose={() => setWorkbenchTableId(null)}
+          onBindTableColumn={onBindTableColumn}
+          onManageTableGroup={onManageTableGroup}
+          onMutateStructure={onMutateStructure}
         />
       )}
     </div>
@@ -1583,12 +1864,15 @@ function CanvasNode({
   parentId,
   parentSlotName,
   indexInParent,
+  enclosingTableId,
   selectedId,
   inlineEditId,
   inlineDraft,
   dragId,
   dropIndicator,
+  columnDropTarget,
   renderVersion,
+  zoom,
   t,
   onSelect,
   onStartInlineEdit,
@@ -1599,6 +1883,9 @@ function CanvasNode({
   onDragStartNode,
   onDragEndNode,
   onSetDropIndicator,
+  onSetColumnDropTarget,
+  onDropColumn,
+  onOpenTableWorkbench,
   canDropOn,
   onDropMove,
   onContextMenuNode,
@@ -1607,12 +1894,15 @@ function CanvasNode({
   parentId: number;
   parentSlotName: string;
   indexInParent: number;
+  enclosingTableId: number | null;
   selectedId: number | null;
   inlineEditId: number | null;
   inlineDraft: string;
   dragId: number | null;
   dropIndicator: DropIndicator | null;
+  columnDropTarget: ColumnDropTarget | null;
   renderVersion: number;
+  zoom: number;
   t: Messages;
   onSelect: (id: number) => void;
   onStartInlineEdit: (node: ElementNode) => void;
@@ -1623,6 +1913,9 @@ function CanvasNode({
   onDragStartNode: (id: number) => void;
   onDragEndNode: () => void;
   onSetDropIndicator: (ind: DropIndicator | null) => void;
+  onSetColumnDropTarget: (target: ColumnDropTarget | null) => void;
+  onDropColumn: (tableId: number, col: DraggedColumnData, cellId?: number) => Promise<void>;
+  onOpenTableWorkbench: (tableId: number) => void;
   canDropOn: (srcId: number | null, tgtId: number) => boolean;
   onDropMove: (srcId: number, parentId: number, slotName: string | undefined, pos?: number) => void;
   onContextMenuNode: (e: React.MouseEvent, node: ElementNode) => void;
@@ -1634,10 +1927,27 @@ function CanvasNode({
   const isDropAfter = dropIndicator?.targetId === node.id && dropIndicator.mode === 'after';
 
   const ring = `${
-    isSelected ? 'ring-2 ring-blue-600 ring-offset-1 relative' : 'hover:ring-1 hover:ring-blue-400/70 relative'
+    isSelected ? 'ring-2 ring-inset ring-blue-600 relative' : 'hover:ring-1 hover:ring-inset hover:ring-blue-400/70 relative'
   } ${isDropBefore ? 'border-t-2 border-t-blue-600' : ''} ${isDropAfter ? 'border-b-2 border-b-blue-600' : ''} ${
     dragId === node.id ? 'opacity-40' : ''
   }`;
+
+  // Conditionally hidden items (visibility rules) carry an amber marker, rule on hover
+  const visibilityNote = node.visibilitySummary ? `${t.canvasHiddenWhen}\n${node.visibilitySummary}` : '';
+  const visibilityMark = node.hasVisibility ? (
+    <EyeOff
+      aria-label={visibilityNote}
+      className="absolute top-0 right-0 w-2.5 h-2.5 p-px rounded-bl bg-amber-100 text-amber-700 pointer-events-none"
+    />
+  ) : null;
+  const tip = (...lines: (string | null | undefined)[]) => [...lines, visibilityNote].filter(Boolean).join('\n\n');
+  const boxStyle: React.CSSProperties = {
+    ...birtToCss(node.style),
+    maxWidth: '100%',
+    ...(node.style?.display === 'inline' && node.type !== 'Grid' && node.type !== 'Table'
+      ? { display: 'inline-block', verticalAlign: 'top', marginRight: 4 }
+      : {}),
+  };
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1678,11 +1988,17 @@ function CanvasNode({
 
   if (node.type === 'Grid' || node.type === 'Table') {
     const slots = node.slots || [];
-    const rowSlots = slots.filter((s) => ['rows', 'header', 'detail', 'footer'].includes(s.name));
-    const groupSlot = slots.find((s) => s.name === 'groups');
-    const colSlot = slots.find((s) => s.name === 'column');
-    const columns = colSlot?.children || [];
+    const bands = orderTableBands(slots);
+    // The slot is named `columns` in rom.def
+    const columns = expandColumns(slots.find((s) => s.name === 'columns')?.children || []);
+    const percents = columnPercents(columns.map((col) => col.width));
+    const isNested = parentSlotName === 'content';
     const titleLabel = node.displayLabel || node.name;
+    const activeTableId = node.type === 'Table' ? node.id : enclosingTableId;
+    const isTableDirectColumnDrop =
+      node.type === 'Table' &&
+      columnDropTarget?.tableId === node.id &&
+      columnDropTarget.cellId == null;
 
     function startColumnResize(col: ElementNode, e: React.MouseEvent) {
       e.preventDefault();
@@ -1693,9 +2009,9 @@ function CanvasNode({
       const startW = td.getBoundingClientRect().width;
       const onUp = (ev: MouseEvent) => {
         window.removeEventListener('mouseup', onUp);
-        const nextPx = Math.max(40, Math.round(startW + (ev.clientX - startX)));
-        if (Math.abs(nextPx - startW) >= 3) {
-          onSetProperty(col.id, 'width', `${nextPx}px`, false);
+        const endW = Math.max(12, startW + (ev.clientX - startX));
+        if (Math.abs(endW - startW) >= 3) {
+          onSetProperty(col.id, 'width', resizeWidth(col.width, startW, endW, zoom), false);
         }
       };
       window.addEventListener('mouseup', onUp);
@@ -1710,9 +2026,9 @@ function CanvasNode({
       const startH = tr.getBoundingClientRect().height;
       const onUp = (ev: MouseEvent) => {
         window.removeEventListener('mouseup', onUp);
-        const nextPx = Math.max(20, Math.round(startH + (ev.clientY - startY)));
-        if (Math.abs(nextPx - startH) >= 3) {
-          onSetProperty(row.id, 'height', `${nextPx}px`, false);
+        const endH = Math.max(10, startH + (ev.clientY - startY));
+        if (Math.abs(endH - startH) >= 3) {
+          onSetProperty(row.id, 'height', `${Math.round(endH / zoom)}px`, false);
         }
       };
       window.addEventListener('mouseup', onUp);
@@ -1720,6 +2036,8 @@ function CanvasNode({
 
     const renderRow = (row: ElementNode, bandLabel: string | null) => {
       let visualCol = 0;
+      const cells = row.slots?.[0]?.children || [];
+      const isEmptyRow = cells.every((cell) => !cell.slots?.[0]?.children.length);
       return (
         <tr
           key={row.id}
@@ -1731,12 +2049,20 @@ function CanvasNode({
           style={birtToCss(row.style)}
           className={selectedId === row.id ? 'outline outline-2 outline-blue-500' : ''}
         >
-          {(row.slots?.[0]?.children || []).map((cell) => {
+          {cells.map((cell, cellIdx) => {
             const cellStartCol = visualCol;
             const span = Math.max(1, cell.colSpan || 1);
             visualCol += span;
             const colHandle = columns[cellStartCol + span - 1];
+            const conditionalCol = columns[cellStartCol]?.visibilitySummary;
+            const cellTag = `${bandLabel ? `${bandLabel} · ` : ''}${cell.displayLabel || `cell #${cell.id}`}${
+              span > 1 || (cell.rowSpan || 1) > 1 ? ` (${span}×${cell.rowSpan || 1})` : ''
+            }`;
             const cellDropInside = dropIndicator?.targetId === cell.id && dropIndicator.mode === 'inside';
+            const cellColumnDrop =
+              activeTableId != null &&
+              columnDropTarget?.tableId === activeTableId &&
+              columnDropTarget.cellId === cell.id;
 
             return (
               <td
@@ -1748,7 +2074,21 @@ function CanvasNode({
                   onSelect(cell.id);
                 }}
                 onContextMenu={(e) => onContextMenuNode(e, cell)}
+                title={[
+                  cellTag,
+                  cell.visibilitySummary && `${t.canvasHiddenWhen}\n${cell.visibilitySummary}`,
+                  conditionalCol && `${t.canvasColumnHiddenWhen}\n${conditionalCol}`,
+                ]
+                  .filter(Boolean)
+                  .join('\n\n')}
                 onDragOver={(e) => {
+                  if (activeTableId != null && isColumnDrag(e)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'copy';
+                    onSetColumnDropTarget({ tableId: activeTableId, cellId: cell.id });
+                    return;
+                  }
                   if (dragId != null && canDropOn(dragId, cell.id)) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -1756,6 +2096,15 @@ function CanvasNode({
                   }
                 }}
                 onDrop={(e) => {
+                  if (activeTableId != null && isColumnDrag(e)) {
+                    const col = parseDraggedColumn(e);
+                    if (col) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onDropColumn(activeTableId, col, cell.id);
+                      return;
+                    }
+                  }
                   if (dragId == null || !canDropOn(dragId, cell.id)) return;
                   e.preventDefault();
                   e.stopPropagation();
@@ -1766,25 +2115,34 @@ function CanvasNode({
                   padding: '6px',
                   verticalAlign: 'top',
                   ...birtToCss(cell.style),
+                  ...(conditionalCol ? { boxShadow: 'inset 0 2px 0 #fbbf24' } : {}),
                 }}
-                className={`relative cursor-pointer ${
-                  cellDropInside
-                    ? 'bg-blue-100/70 outline outline-2 outline-blue-500'
-                    : selectedId === cell.id
-                      ? 'outline outline-2 outline-blue-600'
-                      : 'hover:bg-blue-50/40'
+                className={`relative max-w-0 overflow-hidden cursor-pointer transition-colors ${
+                  cellColumnDrop
+                    ? 'bg-emerald-100/80 outline outline-2 outline-emerald-500'
+                    : cellDropInside
+                      ? 'bg-blue-100/70 outline outline-2 outline-blue-500'
+                      : selectedId === cell.id
+                        ? 'outline outline-2 outline-blue-600'
+                        : 'hover:bg-blue-50/40'
                 }`}
               >
-                <div className="text-[9px] text-slate-400 font-mono mb-0.5 select-none flex items-center justify-between">
-                  <span>
-                    {bandLabel ? `${bandLabel} · ` : ''}
-                    {cell.displayLabel || `cell #${cell.id}`}
-                    {(cell.colSpan || 1) > 1 || (cell.rowSpan || 1) > 1
-                      ? ` (${cell.colSpan || 1}×${cell.rowSpan || 1})`
-                      : ''}
+                {selectedId === cell.id && !cellColumnDrop && (
+                  <span className="absolute top-0 right-0 z-10 max-w-full truncate px-1 rounded-bl bg-blue-600 text-white text-[8px] font-mono font-normal pointer-events-none">
+                    {cellTag}
                   </span>
-                </div>
-                <div className="space-y-1 min-h-[14px]">
+                )}
+                {cellColumnDrop && (
+                  <span className="absolute top-0 right-0 z-10 max-w-full truncate px-1 rounded-bl bg-emerald-600 text-white text-[8px] font-sans font-semibold pointer-events-none">
+                    {t.dropToBindColumn}
+                  </span>
+                )}
+                {isEmptyRow && cellIdx === 0 && bandLabel && (
+                  <span className="absolute inset-0 px-1 truncate text-[9px] leading-4 font-sans font-normal text-slate-400 pointer-events-none">
+                    {bandLabel}
+                  </span>
+                )}
+                <div className="space-y-0.5 min-h-[14px]">
                   {(cell.slots?.[0]?.children || []).map((child, cIdx) => (
                     <CanvasNode
                       key={child.id}
@@ -1792,12 +2150,15 @@ function CanvasNode({
                       parentId={cell.id}
                       parentSlotName="content"
                       indexInParent={cIdx}
+                      enclosingTableId={activeTableId}
                       selectedId={selectedId}
                       inlineEditId={inlineEditId}
                       inlineDraft={inlineDraft}
                       dragId={dragId}
                       dropIndicator={dropIndicator}
+                      columnDropTarget={columnDropTarget}
                       renderVersion={renderVersion}
+                      zoom={zoom}
                       t={t}
                       onSelect={onSelect}
                       onStartInlineEdit={onStartInlineEdit}
@@ -1808,6 +2169,9 @@ function CanvasNode({
                       onDragStartNode={onDragStartNode}
                       onDragEndNode={onDragEndNode}
                       onSetDropIndicator={onSetDropIndicator}
+                      onSetColumnDropTarget={onSetColumnDropTarget}
+                      onDropColumn={onDropColumn}
+                      onOpenTableWorkbench={onOpenTableWorkbench}
                       canDropOn={canDropOn}
                       onDropMove={onDropMove}
                       onContextMenuNode={onContextMenuNode}
@@ -1839,38 +2203,88 @@ function CanvasNode({
     return (
       <div
         {...dragProps}
+        onDragOver={(e) => {
+          if (node.type === 'Table' && isColumnDrag(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'copy';
+            onSetColumnDropTarget({ tableId: node.id });
+            return;
+          }
+          dragProps.onDragOver(e);
+        }}
+        onDrop={(e) => {
+          if (node.type === 'Table' && isColumnDrag(e)) {
+            const col = parseDraggedColumn(e);
+            if (col) {
+              e.preventDefault();
+              e.stopPropagation();
+              onDropColumn(node.id, col, undefined);
+              return;
+            }
+          }
+          dragProps.onDrop(e);
+        }}
         onClick={handleClick}
         onContextMenu={handleContext}
-        className={`p-1.5 rounded border border-slate-300/80 bg-white ${ring}`}
+        title={tip(`${node.type}${titleLabel ? ` · ${titleLabel}` : ''} #${node.id}`, node.dataSet && `[${node.dataSet}]`)}
+        className={`@container min-w-0 rounded border border-slate-300/80 bg-white ${isNested ? 'p-0.5' : 'p-1.5'} ${
+          isTableDirectColumnDrop ? 'ring-2 ring-emerald-500 bg-emerald-50/30' : ring
+        }`}
       >
-        <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1 select-none">
-          <span className="font-mono font-semibold text-blue-700">
-            {node.type}
-            {titleLabel ? ` · ${titleLabel}` : ''} #{node.id} {node.dataSet ? `[${node.dataSet}]` : ''}
-          </span>
-          {colSlot && (
-            <span className="text-slate-400">
-              {colSlot.children.length} {t.cols}
-            </span>
-          )}
-        </div>
-        <table className="w-full border-collapse table-fixed" style={birtToCss(node.style)}>
+        {visibilityMark}
+        {/* Nested grids stay bare, like on paper; tables keep a one-line bar */}
+        {(node.type === 'Table' || !isNested) && (
+          <div className="flex items-center justify-between gap-2 text-[10px] leading-4 text-slate-500 mb-0.5 select-none font-normal">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-mono font-semibold text-blue-700 truncate">
+                {node.type}
+                {titleLabel ? ` · ${titleLabel}` : ''}
+                <span className="hidden @xs:inline">
+                  {' '}
+                  #{node.id} {node.dataSet ? `[${node.dataSet}]` : ''}
+                </span>
+              </span>
+              {node.type === 'Table' && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelect(node.id);
+                    onOpenTableWorkbench(node.id);
+                  }}
+                  title={t.workbenchTitle}
+                  className="hidden @xs:inline-flex items-center gap-1 px-1.5 text-[10px] font-medium rounded-full bg-teal-50 text-teal-800 border border-teal-300 hover:bg-teal-100 shrink-0 transition"
+                >
+                  <FolderTree className="w-2.5 h-2.5 text-teal-600" />
+                  {t.dataAndGroups}
+                </button>
+              )}
+            </div>
+            {columns.length > 0 && (
+              <span className="hidden @xs:inline text-slate-400 shrink-0">
+                {columns.length} {t.cols}
+              </span>
+            )}
+          </div>
+        )}
+        <table className="w-full border-collapse table-fixed" style={boxStyle}>
           {columns.length > 0 && (
             <colgroup>
-              {columns.map((c) => (
-                <col key={c.id} style={c.width ? { width: c.width } : undefined} />
+              {columns.map((col, i) => (
+                <col
+                  key={`${col.id}-${i}`}
+                  style={{ width: percents ? `${percents[i]}%` : col.width || undefined }}
+                />
               ))}
             </colgroup>
           )}
           <tbody>
-            {rowSlots.map((slot) =>
-              slot.children.map((row) => renderRow(row, slot.name !== 'rows' ? slot.name : null)),
-            )}
-            {groupSlot?.children.map((grp) =>
-              (grp.slots || []).map((gs) =>
-                gs.children.map((row) => renderRow(row, `group:${gs.name}`)),
-              ),
-            )}
+            {bands.map((b, i) => (
+              <Fragment key={`${b.band}-${i}`}>
+                {b.rows.map((row) => renderRow(row, b.band === 'rows' ? null : b.band))}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </div>
@@ -1887,10 +2301,11 @@ function CanvasNode({
           e.stopPropagation();
           onStartInlineEdit(node);
         }}
-        title={t.dblClickEditHint}
-        style={birtToCss(node.style)}
-        className={`px-1 py-0.5 rounded cursor-pointer text-sm ${ring}`}
+        title={tip(node.text, t.dblClickEditHint)}
+        style={boxStyle}
+        className={`px-0.5 rounded cursor-pointer text-sm overflow-hidden break-words ${ring}`}
       >
+        {visibilityMark}
         {isInlineEditing ? (
           <input
             autoFocus
@@ -1907,14 +2322,17 @@ function CanvasNode({
             className="w-full px-1 py-0.5 bg-white text-slate-900 border border-blue-500 rounded focus:outline-none"
           />
         ) : (
-          node.text || <span className="italic text-slate-400">(empty label)</span>
+          node.text || <span className="italic text-slate-400">{t.canvasEmptyLabel}</span>
         )}
       </div>
     );
   }
 
   if (node.type === 'Text' || node.type === 'TextData') {
-    const plain = (node.text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const segments =
+      node.type === 'TextData'
+        ? parseTextContent(node.text ? `<VALUE-OF>${node.text}</VALUE-OF>` : '', node.bindingHint)
+        : parseTextContent(node.text || '', node.bindingHint);
     return (
       <div
         {...dragProps}
@@ -1926,10 +2344,11 @@ function CanvasNode({
             onStartInlineEdit(node);
           }
         }}
-        title={node.type === 'Text' ? t.dblClickEditHint : undefined}
-        style={birtToCss(node.style)}
-        className={`px-1.5 py-1 rounded cursor-pointer text-xs border border-slate-200/80 bg-slate-50/40 ${ring}`}
+        title={tip(node.bindingHint, node.text, node.type === 'Text' ? t.dblClickEditHint : null)}
+        style={boxStyle}
+        className={`px-0.5 rounded cursor-pointer text-xs ${isInlineEditing ? '' : 'truncate'} ${ring}`}
       >
+        {visibilityMark}
         {isInlineEditing ? (
           <textarea
             autoFocus
@@ -1945,7 +2364,18 @@ function CanvasNode({
             className="w-full px-1.5 py-1 text-xs font-mono bg-white text-slate-900 border border-blue-500 rounded focus:outline-none"
           />
         ) : (
-          plain || <span className="italic text-slate-400">(text block)</span>
+          segments.map((seg, i) =>
+            seg.kind === 'text' ? (
+              <span key={i}>{seg.value}</span>
+            ) : (
+              <span key={i} className="rounded-sm bg-violet-50 text-violet-900 shadow-[inset_0_0_0_1px_#ddd6fe] px-0.5">
+                {seg.label}
+              </span>
+            ),
+          )
+        )}
+        {!isInlineEditing && segments.length === 0 && (
+          <span className="italic text-slate-400">{t.canvasEmptyText}</span>
         )}
       </div>
     );
@@ -1957,11 +2387,14 @@ function CanvasNode({
         {...dragProps}
         onClick={handleClick}
         onContextMenu={handleContext}
-        style={birtToCss(node.style)}
-        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer text-xs bg-emerald-50 border border-emerald-300 text-emerald-900 font-mono ${ring}`}
+        title={tip(node.resultSetColumn || node.name)}
+        style={boxStyle}
+        className={`px-0.5 rounded cursor-pointer text-xs truncate ${ring}`}
       >
-        <Database className="w-3 h-3 text-emerald-600" />
-        [{node.resultSetColumn || node.name || 'data'}]
+        {visibilityMark}
+        <span className="rounded-sm bg-emerald-50 text-emerald-900 shadow-[inset_0_0_0_1px_#a7f3d0] px-0.5">
+          {node.resultSetColumn || node.name || 'data'}
+        </span>
       </div>
     );
   }

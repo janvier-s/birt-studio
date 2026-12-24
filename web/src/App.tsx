@@ -17,15 +17,27 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { getMessages, type Lang } from './i18n';
-import type { DesignFileEntry, ElementInspector, ReportSnapshot } from './types';
+import type {
+  BindTableColumnPayload,
+  CreateDataSetPayload,
+  CreateDataSourcePayload,
+  DesignFileEntry,
+  ElementInspector,
+  ManageTableGroupPayload,
+  ReportSnapshot,
+} from './types';
+import { filterFiles } from './lib/canvas';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
 import { VisualBuilder, type TableOpPayload } from './components/VisualBuilder';
 import { PreviewPanel } from './components/PreviewPanel';
 import { AiChatPanel } from './components/AiChatPanel';
 
 const DEFAULT_DIR = '/Users/Janvier/Work/50-59-tools/54-eclipse';
+const AXELOR_REPORTS_DIR =
+  '/Users/Janvier/Work/80-89-reference/81-third-party-repos/81.03-axelor-open-suite/modules/axelor-open-suite/axelor-account/src/main/resources/reports';
 const DEFAULT_REPORT =
   '/Users/Janvier/Work/50-59-tools/54-eclipse/BIRT Sample Reports/Website Templates/ClassicModelsTopSellingProducts.rptdesign';
+const REPORT_EXT_RE = /\.(rptdesign|rpttemplate|rptlibrary)$/i;
 
 type PanelKey = 'code' | 'visual' | 'preview' | 'ai';
 
@@ -116,10 +128,12 @@ export default function App() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [saveAsPath, setSaveAsPath] = useState('');
+  const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState(DEFAULT_DIR);
   const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_DIR);
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
+  const [scannedDir, setScannedDir] = useState('');
+  const [fileFilter, setFileFilter] = useState('');
   const [recentFiles, setRecentFiles] = useState<string[]>(getRecentFiles);
-  const [customPath, setCustomPath] = useState('');
 
   const isDirty = Boolean(report?.needsSave || codeDirty);
 
@@ -174,6 +188,23 @@ export default function App() {
     [loadInspector],
   );
 
+  const scanDirectory = useCallback(async (rawDir: string) => {
+    const dir = rawDir.trim().replace(/^['"]|['"]$/g, '');
+    if (!dir) return;
+    setErrorMsg(null);
+    setWorkspaceDir(dir);
+    setFileFilter('');
+    try {
+      const res = await api.listFiles(dir);
+      setFiles(res.files);
+      setScannedDir(dir);
+    } catch (e: any) {
+      setFiles([]);
+      setScannedDir('');
+      setErrorMsg(e.message || 'Failed to scan directory');
+    }
+  }, []);
+
   const openPath = useCallback(
     async (path: string) => {
       setErrorMsg(null);
@@ -190,11 +221,23 @@ export default function App() {
         recordRecent(snap.path);
         setPickerOpen(false);
       } catch (e: any) {
-        setErrorMsg(e.message || 'Failed to open report');
+        setErrorMsg(String(e?.message || 'Failed to open report'));
       }
     },
     [loadInspector, recordRecent, t.opening],
   );
+
+  // One input for both cases: a report path opens it, anything else is scanned as a folder
+  const submitPickerPath = useCallback(
+    async (rawPath: string) => {
+      const path = rawPath.trim().replace(/^['"]|['"]$/g, '');
+      if (REPORT_EXT_RE.test(path)) await openPath(path);
+      else await scanDirectory(path);
+    },
+    [openPath, scanDirectory],
+  );
+
+  const shownFiles = filterFiles(files, fileFilter);
 
   const refreshFromDaemon = useCallback(async () => {
     try {
@@ -213,7 +256,10 @@ export default function App() {
     (async () => {
       try {
         const h = await api.health();
-        if (h.defaultDir) setWorkspaceDir(h.defaultDir);
+        if (h.defaultDir) {
+          setDefaultWorkspaceDir(h.defaultDir);
+          setWorkspaceDir(h.defaultDir);
+        }
         if (h.openPath) {
           const snap = await api.getReport();
           setReport(snap);
@@ -284,12 +330,7 @@ export default function App() {
 
   async function openPicker() {
     setPickerOpen(true);
-    try {
-      const res = await api.listFiles(workspaceDir);
-      setFiles(res.files);
-    } catch (e: any) {
-      setErrorMsg(e.message);
-    }
+    await scanDirectory(scannedDir || defaultWorkspaceDir);
   }
 
   async function handleRenameElement(id: number, name: string) {
@@ -301,7 +342,11 @@ export default function App() {
   async function handleSetProperty(id: number, name: string, value: unknown, clear = false) {
     const res = await api.setProperty(id, name, value, clear);
     setReport(res.report);
-    setInspector(res.element);
+    if (selectedId === id) {
+      setInspector(res.element);
+    } else if (selectedId != null) {
+      await loadInspector(selectedId);
+    }
     setRenderVersion((v) => v + 1);
   }
 
@@ -313,7 +358,11 @@ export default function App() {
   ) {
     const res = await api.mutateStructure(id, name, action, opts);
     setReport(res.report);
-    setInspector(res.element);
+    if (selectedId === id) {
+      setInspector(res.element);
+    } else if (selectedId != null) {
+      await loadInspector(selectedId);
+    }
     setRenderVersion((v) => v + 1);
   }
 
@@ -399,6 +448,62 @@ export default function App() {
       handleSelect(res.focusId);
     } catch (e: any) {
       setErrorMsg(e.message);
+    }
+  }
+
+  async function handleCreateDataSource(payload: CreateDataSourcePayload) {
+    setErrorMsg(null);
+    const res = await api.createDataSource(payload);
+    setReport(res.report);
+    setRenderVersion((v) => v + 1);
+    const createdId =
+      res.id ?? res.newId ?? res.report.dataSources.find((d) => d.name === payload.name)?.id;
+    if (createdId != null) {
+      handleSelect(createdId);
+    }
+  }
+
+  async function handleCreateDataSet(payload: CreateDataSetPayload) {
+    setErrorMsg(null);
+    const res = await api.createDataSet(payload);
+    setReport(res.report);
+    setRenderVersion((v) => v + 1);
+    const createdId =
+      res.id ?? res.newId ?? res.report.dataSets.find((d) => d.name === payload.name)?.id;
+    if (createdId != null) {
+      handleSelect(createdId);
+    }
+  }
+
+  async function handleBindTableColumn(tableId: number, payload: BindTableColumnPayload) {
+    try {
+      setErrorMsg(null);
+      const res = await api.bindTableColumn(tableId, payload);
+      setReport(res.report);
+      setRenderVersion((v) => v + 1);
+      if (typeof res.dataItemId === 'number') {
+        handleSelect(res.dataItemId);
+      } else if (selectedId != null) {
+        await loadInspector(selectedId);
+      }
+    } catch (e: any) {
+      setErrorMsg(e.message);
+      throw e;
+    }
+  }
+
+  async function handleManageTableGroup(tableId: number, payload: ManageTableGroupPayload) {
+    try {
+      setErrorMsg(null);
+      const res = await api.manageTableGroup(tableId, payload);
+      setReport(res.report);
+      setRenderVersion((v) => v + 1);
+      if (selectedId != null) {
+        await loadInspector(selectedId);
+      }
+    } catch (e: any) {
+      setErrorMsg(e.message);
+      throw e;
     }
   }
 
@@ -670,6 +775,10 @@ export default function App() {
                     onCopyElement={setClipboardId}
                     onPasteElement={handlePasteElement}
                     onTableOp={handleTableOp}
+                    onCreateDataSource={handleCreateDataSource}
+                    onCreateDataSet={handleCreateDataSet}
+                    onBindTableColumn={handleBindTableColumn}
+                    onManageTableGroup={handleManageTableGroup}
                   />
                 ) : (
                   <EmptyState text={t.loadingVisual} />
@@ -735,55 +844,98 @@ export default function App() {
                 </div>
               )}
 
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={workspaceDir}
-                  onChange={(e) => setWorkspaceDir(e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
-                />
-                <button
-                  onClick={async () => {
-                    const res = await api.listFiles(workspaceDir);
-                    setFiles(res.files);
-                  }}
-                  className="px-3 py-1.5 text-xs rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
-                >
-                  {t.scan}
-                </button>
-              </div>
-
-              <div className="max-h-60 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded">
-                {files.map((f) => (
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{t.pickerStep1}</div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {[
+                    { label: t.folderEclipseWorkspace, dir: defaultWorkspaceDir },
+                    { label: t.folderAxelorInvoices, dir: AXELOR_REPORTS_DIR },
+                  ].map((qf) => (
+                    <button
+                      key={qf.dir}
+                      type="button"
+                      onClick={() => scanDirectory(qf.dir)}
+                      title={qf.dir}
+                      className={`px-2 py-0.5 text-[11px] rounded-full border transition ${
+                        scannedDir === qf.dir
+                          ? 'bg-blue-600/15 dark:bg-blue-600/25 border-blue-500/60 text-blue-800 dark:text-blue-200 font-medium'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-blue-500/60'
+                      }`}
+                    >
+                      {qf.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={workspaceDir}
+                    onChange={(e) => setWorkspaceDir(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        submitPickerPath(workspaceDir);
+                      }
+                    }}
+                    placeholder={t.pickerFolderPlaceholder}
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
+                  />
                   <button
-                    key={f.path}
-                    onClick={() => openPath(f.path)}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex flex-col"
+                    disabled={!workspaceDir.trim()}
+                    onClick={() => submitPickerPath(workspaceDir)}
+                    className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white"
                   >
-                    <span className="text-xs font-medium text-slate-900 dark:text-slate-100">{f.name}</span>
-                    <span className="text-[10px] font-mono text-slate-500 truncate">{f.relPath}</span>
+                    {REPORT_EXT_RE.test(workspaceDir.trim()) ? t.open : t.scan}
                   </button>
-                ))}
-                {files.length === 0 && (
-                  <div className="p-4 text-xs text-slate-500 text-center">{t.noFilesFound}</div>
+                </div>
+                {errorMsg && (
+                  <div className="text-[11px] px-2.5 py-1 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300">
+                    {errorMsg}
+                  </div>
                 )}
               </div>
 
-              <div className="flex gap-2 pt-1">
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{t.pickerStep2}</div>
                 <input
-                  type="text"
-                  value={customPath}
-                  onChange={(e) => setCustomPath(e.target.value)}
-                  placeholder={t.pastePathPlaceholder}
-                  className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
+                  type="search"
+                  value={fileFilter}
+                  onChange={(e) => setFileFilter(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && shownFiles.length === 1) openPath(shownFiles[0].path);
+                  }}
+                  placeholder={t.pickerFilterPlaceholder}
+                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
                 />
-                <button
-                  disabled={!customPath.trim()}
-                  onClick={() => openPath(customPath.trim())}
-                  className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white"
-                >
-                  {t.open}
-                </button>
+                {scannedDir && files.length > 0 && (
+                  <div
+                    title={scannedDir}
+                    className="text-[11px] px-2.5 py-1 rounded bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-900 text-sky-800 dark:text-sky-200"
+                  >
+                    {(fileFilter.trim() ? t.pickerCountFiltered : t.pickerCount)
+                      .replace('{shown}', String(shownFiles.length))
+                      .replace('{n}', String(files.length))
+                      .replace('{dir}', scannedDir.split('/').filter(Boolean).slice(-1)[0] || scannedDir)}
+                  </div>
+                )}
+                <div className="max-h-60 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded">
+                  {shownFiles.map((f) => (
+                    <button
+                      key={f.path}
+                      onClick={() => openPath(f.path)}
+                      className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex flex-col"
+                    >
+                      <span className="text-xs font-medium text-slate-900 dark:text-slate-100">{f.name}</span>
+                      <span className="text-[10px] font-mono text-slate-500 truncate">{f.relPath}</span>
+                    </button>
+                  ))}
+                  {shownFiles.length === 0 && (
+                    <div className="p-4 text-xs text-slate-500 text-center">
+                      {files.length > 0 ? t.pickerNoMatch : t.noFilesFound}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>

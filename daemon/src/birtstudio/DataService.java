@@ -1,0 +1,1103 @@
+package birtstudio;
+
+import com.ibm.icu.util.ULocale;
+import org.eclipse.birt.core.data.DataType;
+import org.eclipse.birt.data.engine.api.IPreparedQuery;
+import org.eclipse.birt.data.engine.api.IQueryResults;
+import org.eclipse.birt.data.engine.api.IResultIterator;
+import org.eclipse.birt.data.engine.api.IResultMetaData;
+import org.eclipse.birt.data.engine.api.querydefn.InputParameterBinding;
+import org.eclipse.birt.data.engine.api.querydefn.QueryDefinition;
+import org.eclipse.birt.data.engine.api.querydefn.ScriptExpression;
+import org.eclipse.birt.report.data.adapter.api.DataRequestSession;
+import org.eclipse.birt.report.data.adapter.api.DataSessionContext;
+import org.eclipse.birt.report.data.adapter.api.IModelAdapter;
+import org.eclipse.birt.report.model.api.*;
+import org.eclipse.birt.report.model.api.elements.structures.*;
+
+import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.regex.Pattern;
+
+final class DataService {
+    private static final Pattern DDL_PATTERN = Pattern.compile(
+        "\\b(DROP|CREATE|ALTER|INSERT|UPDATE|DELETE|TRUNCATE)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final DateTimeFormatter ISO_DATE_FMT =
+        DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC);
+
+    private DataService() {}
+
+    record PreviewResult(int status, Map<String, Object> payload) {}
+    record BindResult(String bindingName, Long dataItemId, Long headerLabelId) {}
+
+    static boolean hasDdlStatements(String queryText) {
+        return queryText != null && !queryText.isBlank() && DDL_PATTERN.matcher(queryText).find();
+    }
+
+    static boolean hasDdlStatements(DataSetHandle dsh) {
+        if (dsh instanceof OdaDataSetHandle odsh) {
+            return hasDdlStatements(odsh.getQueryText());
+        }
+        return false;
+    }
+
+    static boolean hasPropertyBindings(DesignElementHandle h) {
+        try {
+            List<?> pbs = h.getPropertyBindings();
+            if (pbs != null && !pbs.isEmpty()) return true;
+        } catch (Exception ignored) {}
+        try {
+            List<?> propList = h.getListProperty("propertyBindings");
+            if (propList != null && !propList.isEmpty()) return true;
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    static String safePropStr(DesignElementHandle h, String propName) {
+        try {
+            return h.getStringProperty(propName);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    static List<Map<String, Object>> extractDataSetColumns(DataSetHandle dsh) {
+        Map<String, String> displayHints = new LinkedHashMap<>();
+        try {
+            Iterator<?> hit = dsh.columnHintsIterator();
+            while (hit != null && hit.hasNext()) {
+                Object obj = hit.next();
+                if (obj instanceof ColumnHintHandle ch) {
+                    String colName = ch.getColumnName();
+                    String disp = ch.getDisplayName();
+                    String alias = ch.getAlias();
+                    if (colName != null && disp != null && !disp.isBlank()) {
+                        displayHints.put(colName, disp);
+                    }
+                    if (alias != null && !alias.isBlank() && disp != null && !disp.isBlank()) {
+                        displayHints.put(alias, disp);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        Map<String, Map<String, Object>> byName = new LinkedHashMap<>();
+
+        // 1. cachedMetaData.resultSet
+        try {
+            CachedMetaDataHandle cmd = dsh.getCachedMetaDataHandle();
+            if (cmd != null) {
+                MemberHandle rs = cmd.getResultSet();
+                if (rs != null) {
+                    Iterator<?> it = rs.iterator();
+                    while (it != null && it.hasNext()) {
+                        addResultSetCol(byName, it.next(), displayHints);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // 2. resultSet
+        try {
+            Iterator<?> it = dsh.resultSetIterator();
+            while (it != null && it.hasNext()) {
+                addResultSetCol(byName, it.next(), displayHints);
+            }
+        } catch (Exception ignored) {}
+
+        // 3. resultSetHints
+        try {
+            Iterator<?> it = dsh.resultSetHintsIterator();
+            while (it != null && it.hasNext()) {
+                addResultSetCol(byName, it.next(), displayHints);
+            }
+        } catch (Exception ignored) {}
+
+        // 4. computedColumns
+        try {
+            Iterator<?> it = dsh.computedColumnsIterator();
+            while (it != null && it.hasNext()) {
+                Object obj = it.next();
+                if (obj instanceof ComputedColumnHandle cch) {
+                    String name = cch.getName();
+                    if (name == null || name.isBlank()) continue;
+                    if (byName.containsKey(name)) continue;
+                    Map<String, Object> col = new LinkedHashMap<>();
+                    col.put("name", name);
+                    col.put("dataType", normalizeDataType(cch.getDataType()));
+                    String disp = displayHints.get(name);
+                    if (disp == null || disp.isBlank()) disp = cch.getDisplayName();
+                    col.put("displayName", (disp != null && !disp.isBlank()) ? disp : name);
+                    col.put("isComputed", true);
+                    col.put("expression", cch.getExpression());
+                    byName.put(name, col);
+                }
+            }
+        } catch (Exception ignored) {}
+
+        return new ArrayList<>(byName.values());
+    }
+
+    private static void addResultSetCol(
+        Map<String, Map<String, Object>> byName,
+        Object item,
+        Map<String, String> displayHints
+    ) {
+        if (!(item instanceof ResultSetColumnHandle rsc)) return;
+        String name = rsc.getColumnName();
+        if (name == null || name.isBlank()) return;
+        if (byName.containsKey(name)) return;
+        Map<String, Object> col = new LinkedHashMap<>();
+        col.put("name", name);
+        col.put("dataType", normalizeDataType(rsc.getDataType()));
+        String disp = displayHints.get(name);
+        col.put("displayName", (disp != null && !disp.isBlank()) ? disp : name);
+        col.put("isComputed", false);
+        col.put("expression", null);
+        byName.put(name, col);
+    }
+
+    static void serializeTableMetadata(TableHandle th, Map<String, Object> node) {
+        // boundDataColumns
+        List<Map<String, Object>> bindings = new ArrayList<>();
+        try {
+            Iterator<?> bit = th.columnBindingsIterator();
+            while (bit != null && bit.hasNext()) {
+                Object obj = bit.next();
+                if (obj instanceof ComputedColumnHandle cch) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("name", cch.getName());
+                    m.put("displayName", cch.getDisplayName());
+                    m.put("dataType", cch.getDataType());
+                    String expr = cch.getExpression();
+                    if (expr == null) {
+                        Iterator<?> ait = cch.argumentsIterator();
+                        while (ait != null && ait.hasNext()) {
+                            Object aObj = ait.next();
+                            if (aObj instanceof AggregationArgumentHandle aah
+                                && "Expression".equalsIgnoreCase(aah.getName())) {
+                                expr = aah.getValue();
+                                break;
+                            }
+                        }
+                    }
+                    m.put("expression", expr);
+                    m.put("aggregateFunction", cch.getAggregateFunction());
+                    m.put("aggregateOn", cch.getAggregateOn());
+                    m.put("filterExpr", cch.getFilterExpression());
+                    bindings.add(m);
+                }
+            }
+        } catch (Exception ignored) {}
+        node.put("boundDataColumns", bindings);
+
+        // tableGroups
+        List<Map<String, Object>> groups = new ArrayList<>();
+        try {
+            SlotHandle gSlot = th.getGroups();
+            if (gSlot != null) {
+                for (DesignElementHandle g : gSlot.getContents()) {
+                    if (g instanceof TableGroupHandle tgh) {
+                        Map<String, Object> gm = new LinkedHashMap<>();
+                        gm.put("id", tgh.getID());
+                        gm.put("name", tgh.getName());
+                        gm.put("keyExpr", tgh.getKeyExpr());
+                        gm.put("sortDirection", tgh.getSortDirection());
+                        gm.put("pageBreakBefore", tgh.getPageBreakBefore());
+                        gm.put("pageBreakAfter", tgh.getPageBreakAfter());
+                        gm.put("repeatHeader", tgh.repeatHeader());
+                        gm.put("hasHeader", tgh.getHeader() != null && tgh.getHeader().getCount() > 0);
+                        gm.put("hasFooter", tgh.getFooter() != null && tgh.getFooter().getCount() > 0);
+                        groups.add(gm);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        node.put("tableGroups", groups);
+
+        // sortKeys
+        List<Map<String, Object>> sorts = new ArrayList<>();
+        try {
+            Iterator<?> sit = th.sortsIterator();
+            while (sit != null && sit.hasNext()) {
+                Object obj = sit.next();
+                if (obj instanceof SortKeyHandle sk) {
+                    Map<String, Object> sm = new LinkedHashMap<>();
+                    sm.put("key", sk.getKey());
+                    sm.put("direction", sk.getDirection());
+                    sorts.add(sm);
+                }
+            }
+        } catch (Exception ignored) {}
+        node.put("sortKeys", sorts);
+
+        // filterConds
+        List<Map<String, Object>> filters = new ArrayList<>();
+        try {
+            Iterator<FilterConditionHandle> fit = th.filtersIterator();
+            while (fit != null && fit.hasNext()) {
+                FilterConditionHandle fc = fit.next();
+                Map<String, Object> fm = new LinkedHashMap<>();
+                fm.put("expr", fc.getExpr());
+                fm.put("operator", fc.getOperator());
+                fm.put("value1", fc.getValue1());
+                fm.put("value2", fc.getValue2());
+                filters.add(fm);
+            }
+        } catch (Exception ignored) {}
+        node.put("filterConds", filters);
+    }
+
+    static long createDataSource(ReportDesignHandle design, Map<String, Object> body) throws Exception {
+        String kind = str(body.get("kind"), "jdbc").toLowerCase(Locale.ROOT);
+        String name = str(body.get("name"), "");
+        if (name.isBlank()) {
+            throw new IllegalArgumentException("DataSource name is required.");
+        }
+
+        ElementFactory factory = design.getElementFactory();
+        CommandStack cs = design.getCommandStack();
+        cs.startTrans("Create Data Source");
+        try {
+            DataSourceHandle created;
+            if ("script".equals(kind)) {
+                created = factory.newScriptDataSource(name);
+            } else {
+                String extId = switch (kind) {
+                    case "jdbc" -> "org.eclipse.birt.report.data.oda.jdbc";
+                    case "flatfile" -> "org.eclipse.datatools.connectivity.oda.flatfile";
+                    case "xml" -> "org.eclipse.datatools.enablement.oda.xml";
+                    default -> throw new IllegalArgumentException("Unsupported DataSource kind: " + kind);
+                };
+                OdaDataSourceHandle oda = factory.newOdaDataSource(name, extId);
+                if (oda == null) {
+                    oda = factory.newOdaDataSource(name);
+                    oda.getElement().setProperty(OdaDataSourceHandle.EXTENSION_ID_PROP, extId);
+                }
+                if ("jdbc".equals(kind)) {
+                    setOdaPropertySafe(oda, "odaDriverClass", str(body.get("odaDriverClass"), null));
+                    setOdaPropertySafe(oda, "odaURL", str(body.get("odaURL"), null));
+                    setOdaPropertySafe(oda, "odaUser", str(body.get("odaUser"), null));
+                    setOdaPropertySafe(oda, "odaPassword", str(body.get("odaPassword"), null));
+                } else if ("flatfile".equals(kind)) {
+                    setOdaPropertySafe(oda, "HOME", str(body.get("homeFolder"), null));
+                } else if ("xml".equals(kind)) {
+                    String xmlPath = str(body.get("xmlFile"), null);
+                    if (xmlPath == null || xmlPath.isBlank()) {
+                        xmlPath = str(body.get("fileList"), null);
+                    }
+                    setOdaPropertySafe(oda, "FILELIST", xmlPath);
+                }
+                created = oda;
+            }
+            design.getDataSources().add(created);
+            cs.commit();
+            return created.getID();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    private static void setOdaPropertySafe(OdaDataSourceHandle ds, String propName, String value) throws Exception {
+        if (value == null || value.isBlank()) return;
+        if (ds.getPropertyDefn(propName) != null) {
+            ds.setProperty(propName, value);
+        } else {
+            ds.setPrivateDriverProperty(propName, value);
+        }
+    }
+
+    static long createDataSet(ReportDesignHandle design, Map<String, Object> body) throws Exception {
+        String kind = str(body.get("kind"), "oda").toLowerCase(Locale.ROOT);
+        String name = str(body.get("name"), "");
+        if (name.isBlank()) {
+            throw new IllegalArgumentException("DataSet name is required.");
+        }
+        String dataSourceName = str(body.get("dataSource"), null);
+        String queryText = str(body.get("queryText"), null);
+        String explicitExtId = str(body.get("extensionId"), null);
+        String openScript = str(body.get("openScript"), null);
+        String fetchScript = str(body.get("fetchScript"), null);
+        List<?> rawCols = body.get("columns") instanceof List<?> l ? l : Collections.emptyList();
+
+        ElementFactory factory = design.getElementFactory();
+        CommandStack cs = design.getCommandStack();
+        cs.startTrans("Create Data Set");
+        try {
+            DataSetHandle created;
+            if ("script".equals(kind)) {
+                ScriptDataSetHandle sds = factory.newScriptDataSet(name);
+                if (dataSourceName != null && !dataSourceName.isBlank()) {
+                    sds.setDataSource(dataSourceName);
+                }
+                if (openScript != null && !openScript.isBlank()) {
+                    sds.setOpen(openScript);
+                }
+                if (fetchScript != null && !fetchScript.isBlank()) {
+                    sds.setFetch(fetchScript);
+                }
+                created = sds;
+            } else if ("oda".equals(kind)) {
+                String extId = explicitExtId;
+                if (extId == null || extId.isBlank()) {
+                    extId = inferOdaDataSetExtensionId(design, dataSourceName);
+                }
+                OdaDataSetHandle ods = factory.newOdaDataSet(name, extId);
+                if (ods == null) {
+                    ods = factory.newOdaDataSet(name);
+                    ods.getElement().setProperty(OdaDataSetHandle.EXTENSION_ID_PROP, extId);
+                }
+                if (dataSourceName != null && !dataSourceName.isBlank()) {
+                    ods.setDataSource(dataSourceName);
+                }
+                if (queryText != null) {
+                    ods.setQueryText(queryText);
+                }
+                created = ods;
+            } else {
+                throw new IllegalArgumentException("Unsupported DataSet kind: " + kind);
+            }
+
+            if (!rawCols.isEmpty()) {
+                populateDataSetColumns(created, rawCols);
+            }
+
+            design.getDataSets().add(created);
+            cs.commit();
+            return created.getID();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    private static String inferOdaDataSetExtensionId(ReportDesignHandle design, String dataSourceName) {
+        if (dataSourceName != null && !dataSourceName.isBlank()) {
+            DataSourceHandle dsrc = design.findDataSource(dataSourceName);
+            if (dsrc instanceof OdaDataSourceHandle odsrc) {
+                String dsExt = odsrc.getExtensionID();
+                if ("org.eclipse.datatools.connectivity.oda.flatfile".equals(dsExt)) {
+                    return "org.eclipse.datatools.connectivity.oda.flatfile.dataSet";
+                }
+                if ("org.eclipse.datatools.enablement.oda.xml".equals(dsExt)) {
+                    return "org.eclipse.datatools.enablement.oda.xml.dataSet";
+                }
+            }
+        }
+        return "org.eclipse.birt.report.data.oda.jdbc.JdbcSelectDataSet";
+    }
+
+    private static void populateDataSetColumns(DataSetHandle dsh, List<?> rawCols) throws Exception {
+        CachedMetaData cmd = StructureFactory.createCachedMetaData();
+        CachedMetaDataHandle cmdh = dsh.setCachedMetaData(cmd);
+        MemberHandle cachedRs = cmdh.getResultSet();
+        PropertyHandle hintsProp = dsh.getPropertyHandle(DataSetHandle.RESULT_SET_HINTS_PROP);
+
+        int pos = 1;
+        for (Object item : rawCols) {
+            if (!(item instanceof Map<?, ?> m)) continue;
+            String colName = str(m.get("name"), "");
+            if (colName.isBlank()) continue;
+            String colType = normalizeDataType(str(m.get("dataType"), "string"));
+
+            ResultSetColumn c1 = StructureFactory.createResultSetColumn();
+            c1.setPosition(pos);
+            c1.setColumnName(colName);
+            c1.setDataType(colType);
+            cachedRs.addItem(c1);
+
+            if (hintsProp != null) {
+                ResultSetColumn c2 = StructureFactory.createResultSetColumn();
+                c2.setPosition(pos);
+                c2.setColumnName(colName);
+                c2.setDataType(colType);
+                hintsProp.addItem(c2);
+            }
+            pos++;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static PreviewResult previewDataSet(
+        IDesignEngine designEngine,
+        byte[] designXmlBytes,
+        String baseName,
+        long dataSetId,
+        String dataSetName,
+        boolean hasDdl,
+        List<Map<String, Object>> cachedColumns,
+        Map<String, Object> body
+    ) {
+        long t0 = System.currentTimeMillis();
+        String mode = str(body.get("mode"), "auto").toLowerCase(Locale.ROOT);
+        if (!mode.equals("auto") && !mode.equals("live") && !mode.equals("mock")) {
+            mode = "auto";
+        }
+        int maxRows = body.get("maxRows") instanceof Number n ? n.intValue() : 50;
+        maxRows = Math.max(1, Math.min(500, maxRows));
+        boolean allowDdl = Boolean.TRUE.equals(body.get("allowDdl"));
+        Map<String, Object> params = body.get("params") instanceof Map<?, ?> m
+            ? (Map<String, Object>) m : Collections.emptyMap();
+
+        List<String> warnings = new ArrayList<>();
+
+        // DDL Safety Guard
+        if (hasDdl && !allowDdl) {
+            if ("live".equals(mode)) {
+                Map<String, Object> err = new LinkedHashMap<>();
+                err.put("ok", false);
+                err.put("error", "DDL/write SQL blocked by DDL Safety Guard. Pass allowDdl=true or switch to mock mode.");
+                err.put("code", "DDL_BLOCKED");
+                return new PreviewResult(400, err);
+            }
+            if ("auto".equals(mode)) {
+                String reason = "DDL/write SQL blocked by DDL Safety Guard; switched to mock preview.";
+                warnings.add(reason);
+                return buildMockPreview(dataSetId, dataSetName, cachedColumns, maxRows, t0, reason, warnings);
+            }
+        }
+
+        if ("mock".equals(mode)) {
+            return buildMockPreview(dataSetId, dataSetName, cachedColumns, maxRows, t0, null, warnings);
+        }
+
+        // Try live execution via BIRT DataRequestSession
+        try {
+            PreviewResult live = runLivePreview(
+                designEngine, designXmlBytes, baseName, dataSetId, dataSetName,
+                cachedColumns, maxRows, params, t0, warnings
+            );
+            return live;
+        } catch (Exception e) {
+            String msg = rootErrorMessage(e);
+            if ("live".equals(mode)) {
+                Map<String, Object> err = new LinkedHashMap<>();
+                err.put("ok", false);
+                err.put("error", "Live preview failed: " + msg);
+                return new PreviewResult(400, err);
+            }
+            String reason = "Live preview unavailable (" + msg + "); using mock data.";
+            warnings.add(reason);
+            return buildMockPreview(dataSetId, dataSetName, cachedColumns, maxRows, t0, reason, warnings);
+        }
+    }
+
+    private static PreviewResult runLivePreview(
+        IDesignEngine designEngine,
+        byte[] designXmlBytes,
+        String baseName,
+        long dataSetId,
+        String dataSetName,
+        List<Map<String, Object>> cachedColumns,
+        int maxRows,
+        Map<String, Object> params,
+        long t0,
+        List<String> warnings
+    ) throws Exception {
+        SessionHandle tmpSession = designEngine.newSessionHandle(ULocale.ENGLISH);
+        ReportDesignHandle tmpDesign = tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
+        try {
+            DataSetHandle dsh = tmpDesign.findDataSet(dataSetName);
+            if (dsh == null) {
+                throw new IllegalArgumentException("DataSet not found in design: " + dataSetName);
+            }
+
+            DataSessionContext dsc = new DataSessionContext(DataSessionContext.MODE_DIRECT_PRESENTATION, tmpDesign);
+            if (params != null && !params.isEmpty()) {
+                Map<String, Object> appCtx = new HashMap<>();
+                if (dsc.getAppContext() != null) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> existing = (Map<String, Object>) dsc.getAppContext();
+                    appCtx.putAll(existing);
+                }
+                appCtx.putAll(params);
+                dsc.setAppContext(appCtx);
+            }
+
+            DataRequestSession drs = DataRequestSession.newSession(dsc);
+            try {
+                IModelAdapter adapter = drs.getModelAdaptor();
+                DataSourceHandle src = dsh.getDataSource();
+                if (src == null && dsh.getDataSourceName() != null) {
+                    src = tmpDesign.findDataSource(dsh.getDataSourceName());
+                }
+                if (src != null) {
+                    drs.defineDataSource(adapter.adaptDataSource(src));
+                }
+                drs.defineDataSet(adapter.adaptDataSet(dsh));
+
+                QueryDefinition qd = new QueryDefinition(true);
+                qd.setDataSetName(dsh.getName());
+                qd.setMaxRows(maxRows);
+
+                // Bind input parameters if provided
+                if (params != null && !params.isEmpty()) {
+                    Iterator<?> pit = dsh.parametersIterator();
+                    while (pit != null && pit.hasNext()) {
+                        Object pObj = pit.next();
+                        if (pObj instanceof DataSetParameterHandle pHandle && pHandle.isInput()) {
+                            String pName = pHandle.getName();
+                            if (pName != null && params.containsKey(pName)) {
+                                Object val = params.get(pName);
+                                String jsLiteral = toJsLiteral(val);
+                                qd.addInputParamBinding(
+                                    new InputParameterBinding(pName, new ScriptExpression(jsLiteral))
+                                );
+                            }
+                        }
+                    }
+                }
+
+                IPreparedQuery pq = drs.prepare(qd);
+                IQueryResults qr = pq.execute(dsc.getTopScope());
+                try {
+                    IResultIterator ri = qr.getResultIterator();
+                    try {
+                        IResultMetaData meta = ri.getResultMetaData();
+                        if (meta == null) meta = qr.getResultMetaData();
+
+                        Map<String, String> hintDisplayByName = new HashMap<>();
+                        for (Map<String, Object> c : cachedColumns) {
+                            String cn = str(c.get("name"), null);
+                            String dn = str(c.get("displayName"), null);
+                            if (cn != null && dn != null) hintDisplayByName.put(cn, dn);
+                        }
+
+                        List<Map<String, Object>> liveColumns = new ArrayList<>();
+                        List<String> colNames = new ArrayList<>();
+                        if (meta != null) {
+                            int count = meta.getColumnCount();
+                            for (int i = 1; i <= count; i++) {
+                                String colName = meta.getColumnName(i);
+                                if (colName == null || colName.isBlank()) {
+                                    colName = meta.getColumnAlias(i);
+                                }
+                                if (colName == null || colName.isBlank()) {
+                                    colName = "col_" + i;
+                                }
+                                String colType = birtDataTypeName(meta.getColumnType(i));
+                                String label = meta.getColumnLabel(i);
+                                if (label == null || label.isBlank()) {
+                                    label = hintDisplayByName.getOrDefault(colName, colName);
+                                }
+                                Map<String, Object> cm = new LinkedHashMap<>();
+                                cm.put("name", colName);
+                                cm.put("dataType", colType);
+                                cm.put("displayName", label);
+                                cm.put("isComputed", meta.isComputedColumn(i));
+                                cm.put("expression", null);
+                                liveColumns.add(cm);
+                                colNames.add(colName);
+                            }
+                        }
+
+                        List<Map<String, Object>> rows = new ArrayList<>();
+                        while (rows.size() < maxRows && ri.next()) {
+                            Map<String, Object> row = new LinkedHashMap<>();
+                            for (String cn : colNames) {
+                                Object val = ri.getValue(cn);
+                                row.put(cn, toJsonSafeValue(val));
+                            }
+                            rows.add(row);
+                        }
+
+                        long elapsedMs = System.currentTimeMillis() - t0;
+                        Map<String, Object> out = new LinkedHashMap<>();
+                        out.put("ok", true);
+                        out.put("mode", "live");
+                        out.put("dataSetId", dataSetId);
+                        out.put("dataSetName", dataSetName);
+                        out.put("columns", liveColumns);
+                        out.put("rows", rows);
+                        out.put("rowCount", rows.size());
+                        out.put("elapsedMs", elapsedMs);
+                        out.put("fallbackReason", null);
+                        out.put("warnings", warnings);
+                        return new PreviewResult(200, out);
+                    } finally {
+                        if (ri != null) {
+                            try { ri.close(); } catch (Exception ignored) {}
+                        }
+                    }
+                } finally {
+                    if (qr != null) {
+                        try { qr.close(); } catch (Exception ignored) {}
+                    }
+                }
+            } finally {
+                try { drs.shutdown(); } catch (Exception ignored) {}
+            }
+        } finally {
+            try { tmpDesign.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static PreviewResult buildMockPreview(
+        long dataSetId,
+        String dataSetName,
+        List<Map<String, Object>> cachedColumns,
+        int maxRows,
+        long t0,
+        String fallbackReason,
+        List<String> warnings
+    ) {
+        List<Map<String, Object>> cols = cachedColumns;
+        if (cols == null || cols.isEmpty()) {
+            cols = fallbackSampleColumns();
+            warnings.add("No column metadata cached; generated fallback sample columns.");
+        }
+
+        int count = Math.min(maxRows, 15);
+        List<Map<String, Object>> rows = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (Map<String, Object> c : cols) {
+                String colName = str(c.get("name"), "col");
+                String dataType = normalizeDataType(str(c.get("dataType"), "string"));
+                row.put(colName, generateMockValue(colName, dataType, i));
+            }
+            rows.add(row);
+        }
+
+        long elapsedMs = System.currentTimeMillis() - t0;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("mode", "mock");
+        out.put("dataSetId", dataSetId);
+        out.put("dataSetName", dataSetName);
+        out.put("columns", cols);
+        out.put("rows", rows);
+        out.put("rowCount", rows.size());
+        out.put("elapsedMs", elapsedMs);
+        out.put("fallbackReason", fallbackReason);
+        out.put("warnings", warnings);
+        return new PreviewResult(200, out);
+    }
+
+    private static List<Map<String, Object>> fallbackSampleColumns() {
+        List<Map<String, Object>> list = new ArrayList<>();
+        list.add(colMap("id", "integer", "ID"));
+        list.add(colMap("name", "string", "Name"));
+        list.add(colMap("amount", "decimal", "Amount"));
+        list.add(colMap("created_at", "date", "Created At"));
+        return list;
+    }
+
+    private static Map<String, Object> colMap(String name, String dataType, String displayName) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("name", name);
+        m.put("dataType", dataType);
+        m.put("displayName", displayName);
+        m.put("isComputed", false);
+        m.put("expression", null);
+        return m;
+    }
+
+    private static Object generateMockValue(String colName, String dataType, int i) {
+        return switch (dataType) {
+            case "integer" -> 1001 + i;
+            case "decimal", "float" -> Math.round(125.50 * (i + 1) * 100.0) / 100.0;
+            case "boolean" -> (i % 2 == 0);
+            case "date" -> String.format("2026-01-%02d", (i % 28) + 1);
+            case "date-time" -> String.format("2026-01-%02dT09:%02d:00Z", (i % 28) + 1, (i * 5) % 60);
+            case "time" -> String.format("09:%02d:00", (i * 5) % 60);
+            default -> generateSmartMockString(colName, i);
+        };
+    }
+
+    private static final List<String> SAMPLE_LINES = List.of("Classic Cars", "Motorcycles", "Planes", "Ships", "Trains");
+    private static final List<String> SAMPLE_COUNTRIES = List.of("USA", "France", "Germany", "Japan", "UK");
+    private static final List<String> SAMPLE_CITIES = List.of("San Francisco", "Paris", "Berlin", "Tokyo", "London");
+    private static final List<String> SAMPLE_STATUSES = List.of("Active", "Pending", "Completed");
+
+    private static String generateSmartMockString(String colName, int i) {
+        String lower = colName.toLowerCase(Locale.ROOT);
+        if (lower.contains("email")) return "user" + (i + 1) + "@example.com";
+        if (lower.contains("invoice") || lower.contains("inv")) return String.format("INV-2026-%03d", i + 1);
+        if (lower.contains("order")) return String.format("ORD-2026-%03d", i + 1);
+        if (lower.contains("customer") || lower.contains("client")) return "Customer " + (i + 1);
+        if (lower.contains("productline") || lower.contains("category")) return SAMPLE_LINES.get(i % SAMPLE_LINES.size());
+        if (lower.contains("product") || lower.contains("item")) return "Product " + (i + 1);
+        if (lower.contains("country")) return SAMPLE_COUNTRIES.get(i % SAMPLE_COUNTRIES.size());
+        if (lower.contains("city")) return SAMPLE_CITIES.get(i % SAMPLE_CITIES.size());
+        if (lower.contains("status") || lower.contains("state")) return SAMPLE_STATUSES.get(i % SAMPLE_STATUSES.size());
+        if (lower.contains("code") || lower.contains("sku")) return String.format("CODE-%04d", 100 + i);
+        return colName + " " + (i + 1);
+    }
+
+    static BindResult bindTableColumn(ReportDesignHandle design, long id, Map<String, Object> body) throws Exception {
+        Long targetCellId = parseOptionalLong(body.get("targetCellId"));
+        TableHandle table = findEnclosingTable(design, id, targetCellId);
+
+        String columnName = str(body.get("columnName"), "").trim();
+        String bindingName = str(body.get("bindingName"), "").trim();
+        if (bindingName.isBlank()) bindingName = columnName;
+        if (bindingName.isBlank()) {
+            throw new IllegalArgumentException("columnName or bindingName is required.");
+        }
+
+        String displayName = str(body.get("displayName"), null);
+        if (displayName != null && displayName.isBlank()) displayName = null;
+        String dataType = str(body.get("dataType"), null);
+        if (dataType != null && !dataType.isBlank()) {
+            dataType = normalizeDataType(dataType);
+        } else {
+            dataType = null;
+        }
+        String expression = str(body.get("expression"), null);
+        if (expression == null || expression.isBlank()) {
+            String refCol = !columnName.isBlank() ? columnName : bindingName;
+            expression = "dataSetRow[\"" + escapeJsString(refCol) + "\"]";
+        }
+        String aggregateFunction = str(body.get("aggregateFunction"), null);
+        if (aggregateFunction != null && aggregateFunction.isBlank()) aggregateFunction = null;
+        String aggregateOn = str(body.get("aggregateOn"), null);
+        if (aggregateOn != null && aggregateOn.isBlank()) aggregateOn = null;
+        String filterExpr = str(body.get("filterExpr"), null);
+        if (filterExpr != null && filterExpr.isBlank()) filterExpr = null;
+        String dataSetName = str(body.get("dataSetName"), null);
+        if (dataSetName != null && dataSetName.isBlank()) dataSetName = null;
+
+        boolean createHeaderLabel = body.containsKey("createHeaderLabel") && body.get("createHeaderLabel") != null
+            ? Boolean.TRUE.equals(body.get("createHeaderLabel"))
+            : (targetCellId != null);
+
+        ElementFactory factory = design.getElementFactory();
+        CommandStack cs = design.getCommandStack();
+        cs.startTrans("Bind column " + bindingName);
+        try {
+            if (dataSetName != null && table.getDataSet() == null) {
+                DataSetHandle dsh = design.findDataSet(dataSetName);
+                if (dsh != null) {
+                    table.setDataSet(dsh);
+                } else {
+                    table.setProperty("dataSet", dataSetName);
+                }
+            }
+
+            ComputedColumnHandle existing = table.findColumnBinding(bindingName);
+            if (existing != null) {
+                existing.setExpression(expression);
+                if (dataType != null) existing.setDataType(dataType);
+                if (displayName != null) existing.setDisplayName(displayName);
+                if (aggregateFunction != null) existing.setAggregateFunction(aggregateFunction);
+                if (aggregateOn != null) existing.setAggregateOn(aggregateOn);
+                if (filterExpr != null) existing.setFilterExpression(filterExpr);
+            } else {
+                ComputedColumn cc = StructureFactory.createComputedColumn();
+                cc.setName(bindingName);
+                cc.setExpression(expression);
+                if (dataType != null) cc.setDataType(dataType);
+                if (displayName != null) cc.setDisplayName(displayName);
+                if (aggregateFunction != null) cc.setAggregateFunction(aggregateFunction);
+                if (aggregateOn != null) cc.setAggregateOn(aggregateOn);
+                if (filterExpr != null) cc.setFilterExpression(filterExpr);
+                table.addColumnBinding(cc, false);
+            }
+
+            Long dataItemId = null;
+            Long headerLabelId = null;
+
+            if (targetCellId != null) {
+                DesignElementHandle cellObj = design.getElementByID(targetCellId);
+                if (!(cellObj instanceof CellHandle targetCell)) {
+                    throw new IllegalArgumentException("targetCellId #" + targetCellId + " is not a Cell.");
+                }
+                DataItemHandle dataItem = factory.newDataItem(null);
+                dataItem.setResultSetColumn(bindingName);
+                targetCell.getContent().add(dataItem);
+                dataItemId = dataItem.getID();
+
+                if (createHeaderLabel
+                    && targetCell.getContainer() instanceof RowHandle detailRow
+                    && detailRow.getContainer() != null
+                    && detailRow.getContainer().getID() == table.getID()
+                    && detailRow.getContainerSlotHandle() != null
+                    && detailRow.getContainerSlotHandle().getSlotID() == TableHandle.DETAIL_SLOT
+                    && table.getHeader() != null
+                    && table.getHeader().getCount() > 0) {
+                    int visualCol = getCellVisualCol(detailRow, targetCell);
+                    DesignElementHandle firstHeader = table.getHeader().get(0);
+                    if (firstHeader instanceof RowHandle headerRow) {
+                        CellHandle headerCell = findCellAtVisualCol(headerRow, visualCol);
+                        if (headerCell != null && headerCell.getContent().getCount() == 0) {
+                            LabelHandle lbl = factory.newLabel(null);
+                            String labelText = displayName != null
+                                ? displayName
+                                : (!columnName.isBlank() ? columnName : bindingName);
+                            lbl.setText(labelText);
+                            headerCell.getContent().add(lbl);
+                            headerLabelId = lbl.getID();
+                        }
+                    }
+                }
+            }
+
+            cs.commit();
+            return new BindResult(bindingName, dataItemId, headerLabelId);
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    static long mutateTableGroup(ReportDesignHandle design, long id, Map<String, Object> body) throws Exception {
+        TableHandle table = findEnclosingTable(design, id, null);
+        String action = str(body.get("action"), "").toLowerCase(Locale.ROOT);
+        Long groupId = parseOptionalLong(body.get("groupId"));
+        String name = str(body.get("name"), null);
+        String keyExpr = str(body.get("keyExpr"), null);
+        String sortDirection = str(body.get("sortDirection"), null);
+        String pageBreakBefore = str(body.get("pageBreakBefore"), null);
+        String pageBreakAfter = str(body.get("pageBreakAfter"), null);
+
+        ElementFactory factory = design.getElementFactory();
+        CommandStack cs = design.getCommandStack();
+
+        switch (action) {
+            case "add" -> {
+                boolean addHeaderRow = !Boolean.FALSE.equals(body.get("addHeaderRow"));
+                boolean addFooterRow = Boolean.TRUE.equals(body.get("addFooterRow"));
+                int cols = Math.max(1, table.getColumnCount());
+                cs.startTrans("Add table group");
+                try {
+                    TableGroupHandle grp = factory.newTableGroup();
+                    if (name != null && !name.isBlank()) grp.setName(name);
+                    if (keyExpr != null && !keyExpr.isBlank()) grp.setKeyExpr(keyExpr);
+                    if (sortDirection != null && !sortDirection.isBlank()) grp.setSortDirection(sortDirection);
+                    if (pageBreakBefore != null && !pageBreakBefore.isBlank()) grp.setPageBreakBefore(pageBreakBefore);
+                    if (pageBreakAfter != null && !pageBreakAfter.isBlank()) grp.setPageBreakAfter(pageBreakAfter);
+                    if (body.containsKey("repeatHeader") && body.get("repeatHeader") != null) {
+                        grp.setRepeatHeader(Boolean.TRUE.equals(body.get("repeatHeader")));
+                    }
+                    if (addHeaderRow) {
+                        grp.getHeader().add(factory.newTableRow(cols));
+                    }
+                    if (addFooterRow) {
+                        grp.getFooter().add(factory.newTableRow(cols));
+                    }
+                    table.getGroups().add(grp);
+                    cs.commit();
+                    return grp.getID();
+                } catch (Exception e) {
+                    cs.rollback();
+                    throw e;
+                }
+            }
+            case "update" -> {
+                TableGroupHandle grp = findTableGroup(design, table, groupId, name);
+                cs.startTrans("Update table group");
+                try {
+                    if (name != null && !name.isBlank() && !name.equals(grp.getName())) {
+                        grp.setName(name);
+                    }
+                    if (body.containsKey("keyExpr") && keyExpr != null) {
+                        if (keyExpr.isBlank()) grp.clearProperty("keyExpr");
+                        else grp.setKeyExpr(keyExpr);
+                    }
+                    if (sortDirection != null && !sortDirection.isBlank()) {
+                        grp.setSortDirection(sortDirection);
+                    }
+                    if (body.containsKey("pageBreakBefore") && pageBreakBefore != null) {
+                        if (pageBreakBefore.isBlank()) grp.clearProperty("pageBreakBefore");
+                        else grp.setPageBreakBefore(pageBreakBefore);
+                    }
+                    if (body.containsKey("pageBreakAfter") && pageBreakAfter != null) {
+                        if (pageBreakAfter.isBlank()) grp.clearProperty("pageBreakAfter");
+                        else grp.setPageBreakAfter(pageBreakAfter);
+                    }
+                    if (body.containsKey("repeatHeader") && body.get("repeatHeader") != null) {
+                        grp.setRepeatHeader(Boolean.TRUE.equals(body.get("repeatHeader")));
+                    }
+                    cs.commit();
+                    return grp.getID();
+                } catch (Exception e) {
+                    cs.rollback();
+                    throw e;
+                }
+            }
+            case "remove" -> {
+                TableGroupHandle grp = findTableGroup(design, table, groupId, name);
+                long removedId = grp.getID();
+                cs.startTrans("Remove table group");
+                try {
+                    grp.drop();
+                    cs.commit();
+                    return removedId;
+                } catch (Exception e) {
+                    cs.rollback();
+                    throw e;
+                }
+            }
+            default -> throw new IllegalArgumentException("Unsupported group action: " + action);
+        }
+    }
+
+    private static TableGroupHandle findTableGroup(
+        ReportDesignHandle design,
+        TableHandle table,
+        Long groupId,
+        String name
+    ) {
+        if (groupId != null) {
+            DesignElementHandle h = design.getElementByID(groupId);
+            if (h instanceof TableGroupHandle tgh) return tgh;
+        }
+        SlotHandle groups = table.getGroups();
+        if (groups != null) {
+            for (DesignElementHandle g : groups.getContents()) {
+                if (g instanceof TableGroupHandle tgh) {
+                    if (groupId != null && tgh.getID() == groupId) return tgh;
+                    if (name != null && !name.isBlank() && name.equals(tgh.getName())) return tgh;
+                }
+            }
+        }
+        throw new IllegalArgumentException("Table group not found (groupId=" + groupId + ", name=" + name + ").");
+    }
+
+    private static TableHandle findEnclosingTable(ReportDesignHandle design, long id, Long fallbackCellId) {
+        TableHandle th = walkToTable(design.getElementByID(id));
+        if (th != null) return th;
+        if (fallbackCellId != null) {
+            th = walkToTable(design.getElementByID(fallbackCellId));
+            if (th != null) return th;
+        }
+        throw new IllegalArgumentException("Element #" + id + " is not a Table or inside a Table.");
+    }
+
+    private static TableHandle walkToTable(DesignElementHandle h) {
+        DesignElementHandle cur = h;
+        while (cur != null) {
+            if (cur instanceof TableHandle th) return th;
+            cur = cur.getContainer();
+        }
+        return null;
+    }
+
+    private static int getCellVisualCol(RowHandle row, CellHandle target) {
+        int col = 0;
+        for (DesignElementHandle c : row.getCells().getContents()) {
+            if (c instanceof CellHandle ch) {
+                if (ch.getID() == target.getID()) return col;
+                col += Math.max(1, ch.getColumnSpan());
+            }
+        }
+        return col;
+    }
+
+    private static CellHandle findCellAtVisualCol(RowHandle row, int targetCol) {
+        int col = 0;
+        for (DesignElementHandle c : row.getCells().getContents()) {
+            if (c instanceof CellHandle ch) {
+                int span = Math.max(1, ch.getColumnSpan());
+                if (targetCol >= col && targetCol < col + span) return ch;
+                col += span;
+            }
+        }
+        return null;
+    }
+
+    static String normalizeDataType(String raw) {
+        if (raw == null || raw.isBlank()) return "string";
+        String lower = raw.trim().toLowerCase(Locale.ROOT);
+        return switch (lower) {
+            case "int", "integer", "long", "short" -> "integer";
+            case "decimal", "bigdecimal", "currency" -> "decimal";
+            case "float", "double", "number" -> "float";
+            case "bool", "boolean" -> "boolean";
+            case "datetime", "date-time", "timestamp" -> "date-time";
+            case "date" -> "date";
+            case "time" -> "time";
+            case "blob", "binary" -> "blob";
+            case "any" -> "any";
+            case "javaobject", "object" -> "javaObject";
+            default -> "string";
+        };
+    }
+
+    private static String birtDataTypeName(int code) {
+        return switch (code) {
+            case DataType.INTEGER_TYPE -> "integer";
+            case DataType.DECIMAL_TYPE -> "decimal";
+            case DataType.DOUBLE_TYPE -> "float";
+            case DataType.BOOLEAN_TYPE -> "boolean";
+            case DataType.DATE_TYPE -> "date-time";
+            case DataType.SQL_DATE_TYPE -> "date";
+            case DataType.SQL_TIME_TYPE -> "time";
+            case DataType.BLOB_TYPE, DataType.BINARY_TYPE -> "blob";
+            case DataType.JAVA_OBJECT_TYPE -> "javaObject";
+            default -> "string";
+        };
+    }
+
+    private static Object toJsonSafeValue(Object val) {
+        if (val == null) return null;
+        if (val instanceof Boolean || val instanceof Integer || val instanceof Long
+            || val instanceof Short || val instanceof Byte) {
+            return val;
+        }
+        if (val instanceof Double d) {
+            return Double.isFinite(d) ? d : null;
+        }
+        if (val instanceof Float f) {
+            return Float.isFinite(f) ? f : null;
+        }
+        if (val instanceof BigDecimal bd) {
+            return bd;
+        }
+        if (val instanceof java.sql.Date sd) {
+            return sd.toString();
+        }
+        if (val instanceof java.sql.Time st) {
+            return st.toString();
+        }
+        if (val instanceof Date d) {
+            return Instant.ofEpochMilli(d.getTime()).toString();
+        }
+        if (val instanceof byte[] bytes) {
+            return "[binary " + bytes.length + " bytes]";
+        }
+        return val.toString();
+    }
+
+    private static String toJsLiteral(Object val) {
+        if (val == null) return "null";
+        if (val instanceof Number || val instanceof Boolean) return val.toString();
+        return "\"" + escapeJsString(String.valueOf(val)) + "\"";
+    }
+
+    private static String escapeJsString(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
+    }
+
+    private static String str(Object obj, String def) {
+        return obj != null ? String.valueOf(obj) : def;
+    }
+
+    private static Long parseOptionalLong(Object obj) {
+        if (obj == null) return null;
+        if (obj instanceof Number n) return n.longValue();
+        String s = String.valueOf(obj).replaceAll("[^0-9]", "");
+        return s.isEmpty() ? null : Long.parseLong(s);
+    }
+
+    private static String rootErrorMessage(Throwable t) {
+        Throwable cur = t;
+        String lastMsg = t.getMessage();
+        while (cur.getCause() != null && cur.getCause() != cur) {
+            cur = cur.getCause();
+            if (cur.getMessage() != null && !cur.getMessage().isBlank()) {
+                lastMsg = cur.getMessage();
+            }
+        }
+        return (lastMsg != null && !lastMsg.isBlank()) ? lastMsg : t.getClass().getSimpleName();
+    }
+}
