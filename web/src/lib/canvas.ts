@@ -1,4 +1,5 @@
 // Pure helpers behind the visual canvas (tested in scripts/tests/01d-canvas.test.mjs).
+import type { CSSProperties } from 'react';
 
 export type TextSegment =
   | { kind: 'text'; value: string }
@@ -145,4 +146,51 @@ const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCas
 export function filterFiles<F extends { name: string; relPath: string }>(files: F[], query: string): F[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   return files.filter((f) => words.every((w) => fold(`${f.name} ${f.relPath}`).includes(w)));
+}
+
+/** BIRT style properties, as computed by the daemon, to CSS for the canvas. */
+export function birtToCss(s?: Record<string, string>): CSSProperties {
+  if (!s) return {};
+  const css: CSSProperties = {};
+  if (s.backgroundColor) css.backgroundColor = s.backgroundColor;
+  if (s.color) css.color = s.color;
+  if (s.fontFamily) css.fontFamily = s.fontFamily;
+  if (s.fontSize) css.fontSize = s.fontSize;
+  if (s.fontWeight) css.fontWeight = s.fontWeight as any;
+  if (s.fontStyle) css.fontStyle = s.fontStyle as any;
+  if (s.textAlign) css.textAlign = s.textAlign as any;
+  if (s.verticalAlign) css.verticalAlign = s.verticalAlign as any;
+  if (s.paddingTop) css.paddingTop = s.paddingTop;
+  if (s.paddingRight) css.paddingRight = s.paddingRight;
+  if (s.paddingBottom) css.paddingBottom = s.paddingBottom;
+  if (s.paddingLeft) css.paddingLeft = s.paddingLeft;
+  if (s.marginTop) css.marginTop = s.marginTop;
+  if (s.marginRight) css.marginRight = s.marginRight;
+  if (s.marginBottom) css.marginBottom = s.marginBottom;
+  if (s.marginLeft) css.marginLeft = s.marginLeft;
+  const lines = [
+    s.textUnderline === 'underline' && 'underline',
+    s.textOverline === 'overline' && 'overline',
+    s.textLineThrough === 'line-through' && 'line-through',
+  ].filter(Boolean);
+  if (lines.length) css.textDecoration = lines.join(' ');
+  if (s.textTransform) css.textTransform = s.textTransform as any;
+  if (s.letterSpacing) css.letterSpacing = s.letterSpacing;
+  if (s.wordSpacing) css.wordSpacing = s.wordSpacing;
+  if (s.lineHeight) css.lineHeight = s.lineHeight;
+  if (s.whiteSpace) css.whiteSpace = s.whiteSpace as any;
+  if (s.textIndent) css.textIndent = s.textIndent;
+  if (s.fontVariant) css.fontVariant = s.fontVariant as any;
+  if (s.bidiTextDirection) css.direction = s.bidiTextDirection as any;
+  if (s.height) css.height = s.height;
+  if (s.width) css.width = s.width;
+  if (s.borderTopStyle && s.borderTopStyle !== 'none')
+    css.borderTop = `${s.borderTopWidth || '1px'} ${s.borderTopStyle} ${s.borderTopColor || '#94a3b8'}`;
+  if (s.borderRightStyle && s.borderRightStyle !== 'none')
+    css.borderRight = `${s.borderRightWidth || '1px'} ${s.borderRightStyle} ${s.borderRightColor || '#94a3b8'}`;
+  if (s.borderBottomStyle && s.borderBottomStyle !== 'none')
+    css.borderBottom = `${s.borderBottomWidth || '1px'} ${s.borderBottomStyle} ${s.borderBottomColor || '#94a3b8'}`;
+  if (s.borderLeftStyle && s.borderLeftStyle !== 'none')
+    css.borderLeft = `${s.borderLeftWidth || '1px'} ${s.borderLeftStyle} ${s.borderLeftColor || '#94a3b8'}`;
+  return css;
 }

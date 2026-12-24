@@ -33,12 +33,18 @@ public final class BirtDaemon {
     private static final Deque<byte[]> XML_UNDO = new ArrayDeque<>();
     private static final Deque<byte[]> XML_REDO = new ArrayDeque<>();
     private static final int MAX_XML_UNDO = 20;
-    private static boolean xmlDirty = false;
+    /** Content at the last open or save. BIRT's own needsSave() is reset by every serialization. */
+    private static byte[] savedXml = new byte[0];
     private static final String DEFAULT_WORKSPACE_DIR = System.getProperty(
         "birt.workspace.dir",
         System.getenv().getOrDefault("BIRT_WORKSPACE_DIR", "/Users/Janvier/Work/50-59-tools/54-eclipse")
     );
 
+    /** Defaults that change nothing on screen: left out to keep large reports light. */
+    private static final Set<String> NEUTRAL_STYLES = Set.of(
+        "textOverline=none", "textTransform=none", "letterSpacing=normal", "wordSpacing=normal",
+        "lineHeight=normal", "whiteSpace=normal", "fontVariant=normal", "bidiTextDirection=ltr", "textIndent=0pt"
+    );
     private static final List<String> VISUAL_STYLE_PROPS = List.of(
         "backgroundColor", "color", "fontFamily", "fontSize", "fontWeight", "fontStyle",
         "textAlign", "verticalAlign", "textUnderline", "textLineThrough",
@@ -48,7 +54,9 @@ public final class BirtDaemon {
         "borderRightStyle", "borderRightWidth", "borderRightColor",
         "borderBottomStyle", "borderBottomWidth", "borderBottomColor",
         "borderLeftStyle", "borderLeftWidth", "borderLeftColor",
-        "width", "height", "display"
+        "width", "height", "display",
+        "textOverline", "textTransform", "letterSpacing", "wordSpacing", "lineHeight",
+        "whiteSpace", "fontVariant", "bidiTextDirection", "textIndent"
     );
 
     public static void main(String[] args) throws Exception {
@@ -392,7 +400,6 @@ public final class BirtDaemon {
                     } else if (!XML_UNDO.isEmpty()) {
                         XML_REDO.push(serializeDesignBytes());
                         reloadFromXmlBytes(XML_UNDO.pop());
-                        xmlDirty = true;
                     }
                     sendJson(ex, 200, buildReportSnapshot());
                 }
@@ -407,7 +414,6 @@ public final class BirtDaemon {
                     } else if (!XML_REDO.isEmpty()) {
                         XML_UNDO.push(serializeDesignBytes());
                         reloadFromXmlBytes(XML_REDO.pop());
-                        xmlDirty = true;
                     }
                     sendJson(ex, 200, buildReportSnapshot());
                 }
@@ -434,7 +440,7 @@ public final class BirtDaemon {
                     } else {
                         currentDesign.save();
                     }
-                    xmlDirty = false;
+                    savedXml = serializeDesignBytes();
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
                     out.put("path", currentPath);
@@ -483,7 +489,7 @@ public final class BirtDaemon {
         currentPath = p.toString();
         XML_UNDO.clear();
         XML_REDO.clear();
-        xmlDirty = false;
+        savedXml = serializeDesignBytes();
     }
 
     private static void reloadFromXmlBytes(byte[] bytes) throws Exception {
@@ -503,7 +509,6 @@ public final class BirtDaemon {
         XML_UNDO.push(prev);
         while (XML_UNDO.size() > MAX_XML_UNDO) XML_UNDO.removeLast();
         XML_REDO.clear();
-        xmlDirty = true;
     }
 
     private static byte[] serializeDesignBytes() throws IOException {
@@ -551,7 +556,8 @@ public final class BirtDaemon {
         out.put("title", safeStr(currentDesign.getStringProperty("title")));
         out.put("units", safeStr(currentDesign.getStringProperty("units")));
         CommandStack cs = currentDesign.getCommandStack();
-        out.put("needsSave", currentDesign.needsSave() || xmlDirty);
+        byte[] xml = serializeDesignBytes();
+        out.put("needsSave", !Arrays.equals(xml, savedXml));
         out.put("canUndo", cs.canUndo() || !XML_UNDO.isEmpty());
         out.put("canRedo", cs.canRedo() || !XML_REDO.isEmpty());
         out.put("undoLabel", cs.canUndo() ? cs.getUndoLabel() : (!XML_UNDO.isEmpty() ? "Apply XML" : null));
@@ -562,7 +568,7 @@ public final class BirtDaemon {
         out.put("dataSets", serializeSlot(currentDesign.getDataSets()));
         out.put("parameters", serializeSlot(currentDesign.getParameters()));
         out.put("styles", serializeSlot(currentDesign.getStyles()));
-        out.put("xml", new String(serializeDesignBytes(), StandardCharsets.UTF_8));
+        out.put("xml", new String(xml, StandardCharsets.UTF_8));
         return out;
     }
 
@@ -682,7 +688,7 @@ public final class BirtDaemon {
                 PropertyHandle ph = h.getPropertyHandle(p);
                 if (ph != null) {
                     String val = ph.getStringValue();
-                    if (val != null && !val.isEmpty()) {
+                    if (val != null && !val.isEmpty() && !NEUTRAL_STYLES.contains(p + "=" + val)) {
                         css.put(p, val);
                     }
                 }
@@ -1809,6 +1815,13 @@ public final class BirtDaemon {
                 opt.setEmbeddable(false);
                 opt.setEnableInlineStyle(true);
                 opt.setImageHandler(new HTMLCompleteImageHandler());
+                // Writes an `iid` on each item, so that the preview can tell which element was clicked
+                opt.setEnableMetadata(true);
+                opt.setMetadataFilter(element -> {
+                    HashMap<String, Object> wanted = new HashMap<>();
+                    wanted.put(IMetadataFilter.KEY_OUTPUT_IID, Boolean.TRUE);
+                    return wanted;
+                });
                 task.setRenderOption(opt);
             } else {
                 PDFRenderOption opt = new PDFRenderOption();

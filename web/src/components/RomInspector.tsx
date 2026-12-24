@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Link2, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
 import type { ElementInspector, RomProperty } from '../types';
 import type { Messages } from '../i18n';
 
@@ -13,6 +13,7 @@ interface Props {
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
   ) => Promise<void>;
+  onCopyReference: (id: number) => void;
 }
 
 const GROUP_ORDER = [
@@ -29,7 +30,7 @@ const GROUP_ORDER = [
   'Advanced',
 ];
 
-export function RomInspector({ inspector, t, onSetProperty, onMutateStructure }: Props) {
+export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, onCopyReference }: Props) {
   const [group, setGroup] = useState<string>('General');
   const [search, setSearch] = useState('');
   const [onlyLocal, setOnlyLocal] = useState(false);
@@ -104,6 +105,14 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure }:
           <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-blue-600/15 dark:bg-blue-600/25 text-blue-700 dark:text-blue-300 border border-blue-500/30">
             #{inspector.id}
           </span>
+          <button
+            onClick={() => onCopyReference(inspector.id)}
+            title={t.copyReferenceTitle}
+            aria-label={t.copyReference}
+            className="p-0.5 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-300"
+          >
+            <Link2 className="w-3 h-3" />
+          </button>
           <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
             {inspector.displayType || inspector.type}
             {(inspector.displayLabel || inspector.name) ? ` · ${inspector.displayLabel || inspector.name}` : ''}
@@ -198,6 +207,8 @@ function PropertyRow({
   const [draft, setDraft] = useState(strVal);
   const [lastPropVal, setLastPropVal] = useState(strVal);
 
+  const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
   if (strVal !== lastPropVal) {
     setLastPropVal(strVal);
     setDraft(strVal);
@@ -271,8 +282,11 @@ function PropertyRow({
               disabled={prop.isReadOnly || busy}
               value={/^#[0-9a-fA-F]{6}$/.test(draft) ? draft : '#000000'}
               onChange={(e) => {
-                setDraft(e.target.value);
-                onCommit(e.target.value);
+                const color = e.target.value;
+                setDraft(color);
+                // Dragging in the picker sends dozens of colours: keep one change, one undo step
+                clearTimeout(colorTimer.current);
+                colorTimer.current = setTimeout(() => onCommit(color), 350);
               }}
               className="w-6 h-6 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
             />

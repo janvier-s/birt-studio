@@ -30,6 +30,7 @@ import { filterFiles } from './lib/canvas';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
 import { VisualBuilder, type TableOpPayload } from './components/VisualBuilder';
 import { PreviewPanel } from './components/PreviewPanel';
+import { elementReference } from './lib/element-ref';
 import { AiChatPanel } from './components/AiChatPanel';
 
 const DEFAULT_DIR = '/Users/Janvier/Work/50-59-tools/54-eclipse';
@@ -128,6 +129,7 @@ export default function App() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [saveAsPath, setSaveAsPath] = useState('');
+  const [pendingOpen, setPendingOpen] = useState<string | null>(null);
   const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState(DEFAULT_DIR);
   const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_DIR);
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
@@ -227,14 +229,23 @@ export default function App() {
     [loadInspector, recordRecent, t.opening],
   );
 
+  // Opening another report drops the unsaved changes of the current one: ask first
+  const requestOpen = useCallback(
+    async (path: string) => {
+      if (isDirty) setPendingOpen(path);
+      else await openPath(path);
+    },
+    [isDirty, openPath],
+  );
+
   // One input for both cases: a report path opens it, anything else is scanned as a folder
   const submitPickerPath = useCallback(
     async (rawPath: string) => {
       const path = rawPath.trim().replace(/^['"]|['"]$/g, '');
-      if (REPORT_EXT_RE.test(path)) await openPath(path);
+      if (REPORT_EXT_RE.test(path)) await requestOpen(path);
       else await scanDirectory(path);
     },
-    [openPath, scanDirectory],
+    [requestOpen, scanDirectory],
   );
 
   const shownFiles = filterFiles(files, fileFilter);
@@ -542,8 +553,20 @@ export default function App() {
     if (selectedId != null) await loadInspector(selectedId);
   }
 
-  async function handleSave(targetPath?: string) {
-    if (!report) return;
+  async function handleCopyReference(id: number) {
+    const reference = report && elementReference(report, id);
+    if (!reference) return;
+    try {
+      await navigator.clipboard.writeText(reference);
+      setStatusMsg(`${t.referenceCopied} ${reference}`);
+    } catch {
+      // Clipboard refused by the browser: show it so that it can be copied by hand
+      window.prompt(t.copyReference, reference);
+    }
+  }
+
+  async function handleSave(targetPath?: string): Promise<boolean> {
+    if (!report) return false;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -551,7 +574,7 @@ export default function App() {
         const ok = await codePanelRef.current.flushPending();
         if (!ok) {
           setSaving(false);
-          return;
+          return false;
         }
       }
       const res = await api.save(targetPath);
@@ -560,8 +583,10 @@ export default function App() {
       recordRecent(res.path);
       setSaveAsOpen(false);
       setStatusMsg(`${t.saved} ${snap.fileName}`);
+      return true;
     } catch (e: any) {
       setErrorMsg(e.message);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -773,6 +798,7 @@ export default function App() {
                     onMoveElement={handleMoveElement}
                     onDuplicateElement={handleDuplicateElement}
                     onCopyElement={setClipboardId}
+                    onCopyReference={handleCopyReference}
                     onPasteElement={handlePasteElement}
                     onTableOp={handleTableOp}
                     onCreateDataSource={handleCreateDataSource}
@@ -790,6 +816,8 @@ export default function App() {
                   reportPath={report?.path}
                   reportName={report?.fileName}
                   parameters={report?.parameters || []}
+                  onSelect={handleSelect}
+                  onCopyReference={handleCopyReference}
                   t={t}
                 />
               )}
@@ -834,7 +862,7 @@ export default function App() {
                     {recentFiles.map((rp) => (
                       <button
                         key={rp}
-                        onClick={() => openPath(rp)}
+                        onClick={() => requestOpen(rp)}
                         title={rp}
                         className="px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-blue-500/60 text-slate-700 dark:text-slate-300 truncate max-w-[240px]"
                       >
@@ -904,7 +932,7 @@ export default function App() {
                   value={fileFilter}
                   onChange={(e) => setFileFilter(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && shownFiles.length === 1) openPath(shownFiles[0].path);
+                    if (e.key === 'Enter' && shownFiles.length === 1) requestOpen(shownFiles[0].path);
                   }}
                   placeholder={t.pickerFilterPlaceholder}
                   className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
@@ -924,7 +952,7 @@ export default function App() {
                   {shownFiles.map((f) => (
                     <button
                       key={f.path}
-                      onClick={() => openPath(f.path)}
+                      onClick={() => requestOpen(f.path)}
                       className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex flex-col"
                     >
                       <span className="text-xs font-medium text-slate-900 dark:text-slate-100">{f.name}</span>
@@ -938,6 +966,57 @@ export default function App() {
                   )}
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unsaved changes, before opening another report */}
+      {pendingOpen && report && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <div
+            role="alertdialog"
+            aria-label={t.unsavedChanges}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-md p-4 space-y-3"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setPendingOpen(null);
+            }}
+          >
+            <div className="text-sm font-semibold">{t.unsavedChanges}</div>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              {t.unsavedOpenPrompt
+                .replace('{current}', report.fileName)
+                .replace('{next}', pendingOpen.split('/').pop() || pendingOpen)}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setPendingOpen(null)}
+                className="px-3 py-1.5 text-xs rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                {t.cancel}
+              </button>
+              <button
+                onClick={() => {
+                  setPendingOpen(null);
+                  openPath(pendingOpen);
+                }}
+                className="px-3 py-1.5 text-xs rounded border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50"
+              >
+                {t.discardAndOpen}
+              </button>
+              <button
+                autoFocus
+                disabled={saving}
+                onClick={async () => {
+                  const next = pendingOpen;
+                  const ok = await handleSave();
+                  setPendingOpen(null);
+                  if (ok) await openPath(next);
+                }}
+                className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 text-white"
+              >
+                {saving ? t.saving : t.saveAndOpen}
+              </button>
             </div>
           </div>
         </div>

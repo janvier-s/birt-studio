@@ -77,10 +77,13 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
 
 ### Milestone 2B : BIRT Expression Builder & Styles/Inheritance Inspector *(Next)*
 
-- **BIRT Expression Builder**
+- **BIRT Expression Builder** (spec: [EXPRESSION_BUILDER.md](specs/EXPRESSION_BUILDER.md))
   - Modal editor (powered by Monaco) with autocomplete for `row["..."]`, `params["..."]`, `vars["..."]`, `reportContext`, `BirtMath`, `BirtDateTime`, and `BirtStr`.
   - Inline syntax check and quick-insert snippets for common formatting and conditional expressions.
+- **Visibility Rules**
+  - A simple "hide this element when..." form using the same editor (932 uses in the Axelor reports).
 - **Styles & Inheritance Inspector**
+  - Known gap: background images are not drawn on the canvas (unused in the Axelor reports).
   - Create, edit, and apply named Report Styles visually (typography, borders, alternating row shading).
   - Show exact inheritance chain in the ROM Inspector (e.g., *inherited from style `table-header` → overridden locally*).
 
@@ -106,9 +109,10 @@ Requested on 2026-12-24. Large task: write a spec before any code. References: O
   - **Visual + ROM:** an element on the canvas or in the outline, or a single ROM property.
   - **Preview:** an element or area of the rendered PDF / HTML.
   - **BIRT Studio's own UI (maybe):** any button or panel, in **Edit App** mode only.
+- **Already there:** "Copy link for AI" on any element (canvas, outline, inspector, HTML preview), and an element ID on every item of the HTML preview.
 - **To settle in the spec:**
   - One note format for all surfaces (target, text, screenshot, status).
-  - How to trace a spot in the PDF / HTML back to its report element. This is probably the hardest part.
+  - How to trace a spot in the PDF back to its report element (solved for HTML). This is probably the hardest part.
   - How to trace a UI element back to its React source file.
   - Where notes are stored, and what happens when their target is moved or deleted.
   - Which AI agents can receive a screenshot, and what to send to the others.

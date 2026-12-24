@@ -48,6 +48,7 @@ import {
   pageSizePx,
   parseTextContent,
   resizeWidth,
+  birtToCss,
 } from '../lib/canvas';
 import { RomInspector } from './RomInspector';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -94,6 +95,7 @@ interface Props {
   onCreateDataSet: (payload: CreateDataSetPayload) => Promise<void>;
   onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
   onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
+  onCopyReference: (id: number) => void;
 }
 
 interface ParentContext {
@@ -172,34 +174,6 @@ const DRAGGABLE_TYPES = new Set([
   'ExtendedItem',
   'List',
 ]);
-
-function birtToCss(s?: Record<string, string>): React.CSSProperties {
-  if (!s) return {};
-  const css: React.CSSProperties = {};
-  if (s.backgroundColor) css.backgroundColor = s.backgroundColor;
-  if (s.color) css.color = s.color;
-  if (s.fontFamily) css.fontFamily = s.fontFamily;
-  if (s.fontSize) css.fontSize = s.fontSize;
-  if (s.fontWeight) css.fontWeight = s.fontWeight as any;
-  if (s.fontStyle) css.fontStyle = s.fontStyle as any;
-  if (s.textAlign) css.textAlign = s.textAlign as any;
-  if (s.verticalAlign) css.verticalAlign = s.verticalAlign as any;
-  if (s.paddingTop) css.paddingTop = s.paddingTop;
-  if (s.paddingRight) css.paddingRight = s.paddingRight;
-  if (s.paddingBottom) css.paddingBottom = s.paddingBottom;
-  if (s.paddingLeft) css.paddingLeft = s.paddingLeft;
-  if (s.height) css.height = s.height;
-  if (s.width) css.width = s.width;
-  if (s.borderTopStyle && s.borderTopStyle !== 'none')
-    css.borderTop = `${s.borderTopWidth || '1px'} ${s.borderTopStyle} ${s.borderTopColor || '#94a3b8'}`;
-  if (s.borderRightStyle && s.borderRightStyle !== 'none')
-    css.borderRight = `${s.borderRightWidth || '1px'} ${s.borderRightStyle} ${s.borderRightColor || '#94a3b8'}`;
-  if (s.borderBottomStyle && s.borderBottomStyle !== 'none')
-    css.borderBottom = `${s.borderBottomWidth || '1px'} ${s.borderBottomStyle} ${s.borderBottomColor || '#94a3b8'}`;
-  if (s.borderLeftStyle && s.borderLeftStyle !== 'none')
-    css.borderLeft = `${s.borderLeftWidth || '1px'} ${s.borderLeftStyle} ${s.borderLeftColor || '#94a3b8'}`;
-  return css;
-}
 
 function getNodeLabel(node: ElementNode): { custom: string | null; fallback: string } {
   const custom = node.displayLabel || node.name || node.comments || null;
@@ -319,6 +293,7 @@ export function VisualBuilder({
   onCreateDataSet,
   onBindTableColumn,
   onManageTableGroup,
+  onCopyReference,
 }: Props) {
   const [showOutline, setShowOutline] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<'outline' | 'data'>('outline');
@@ -453,6 +428,7 @@ export function VisualBuilder({
       shortcut: 'F2',
       onClick: () => startRename(node),
     });
+    items.push({ label: t.copyReference, onClick: () => onCopyReference(node.id) });
 
     if (isDraggable) {
       items.push({
@@ -1431,6 +1407,7 @@ export function VisualBuilder({
           t={t}
           onSetProperty={onSetProperty}
           onMutateStructure={onMutateStructure}
+          onCopyReference={onCopyReference}
         />
       </div>
 
@@ -2051,7 +2028,8 @@ function CanvasNode({
           }}
           onContextMenu={(e) => onContextMenuNode(e, row)}
           style={birtToCss(row.style)}
-          className={selectedId === row.id ? 'outline outline-2 outline-blue-500' : ''}
+          title={row.hidden ? t.canvasAlwaysHidden : undefined}
+          className={`${selectedId === row.id ? 'outline outline-2 outline-blue-500' : ''} ${row.hidden ? 'opacity-40' : ''}`}
         >
           {cells.map((cell, cellIdx) => {
             const cellStartCol = visualCol;
@@ -2080,6 +2058,7 @@ function CanvasNode({
                 onContextMenu={(e) => onContextMenuNode(e, cell)}
                 title={[
                   cellTag,
+                  cell.hidden && t.canvasCellHidden,
                   cell.visibilitySummary && `${t.canvasHiddenWhen}\n${cell.visibilitySummary}`,
                   conditionalCol && `${t.canvasColumnHiddenWhen}\n${conditionalCol}`,
                 ]
@@ -2146,7 +2125,13 @@ function CanvasNode({
                     {bandLabel}
                   </span>
                 )}
-                <div className="space-y-0.5 min-h-[14px]">
+                {cell.hidden && (
+                  <EyeOff
+                    aria-label={t.canvasCellHidden}
+                    className="absolute top-0 left-0 w-2.5 h-2.5 p-px rounded-br bg-amber-100 text-amber-700 pointer-events-none"
+                  />
+                )}
+                <div className={`space-y-0.5 min-h-[14px] ${cell.hidden ? 'opacity-40' : ''}`}>
                   {(cell.slots?.[0]?.children || []).map((child, cIdx) => (
                     <CanvasNode
                       key={child.id}

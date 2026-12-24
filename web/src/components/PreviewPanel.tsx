@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Download, FileText, Globe, RefreshCw, Sliders } from 'lucide-react';
 import { api } from '../api';
+import { ContextMenu } from './ContextMenu';
+import { elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
 import { missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
@@ -10,10 +12,12 @@ interface Props {
   reportPath?: string;
   reportName?: string;
   parameters: ElementNode[];
+  onSelect: (id: number) => void;
+  onCopyReference: (id: number) => void;
   t: Messages;
 }
 
-export function PreviewPanel({ renderVersion, reportPath, reportName, parameters, t }: Props) {
+export function PreviewPanel({ renderVersion, reportPath, reportName, parameters, onSelect, onCopyReference, t }: Props) {
   const [format, setFormat] = useState<'PDF' | 'HTML'>('PDF');
   const [autoRender, setAutoRender] = useState(true);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
@@ -24,6 +28,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [html, setHtml] = useState<string | null>(null);
   const prevUrlRef = useRef<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
   const renderSeq = useRef(0);
   const shownReport = useRef(reportPath);
   // Read by the delayed render, which must not use the values of the previous report
@@ -106,6 +111,24 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
     return () => clearTimeout(tmr);
   }, [renderVersion, format, autoRender]);
 
+  // Right-click in the HTML preview: find the report element behind the clicked spot
+  function watchHtml(frame: HTMLIFrameElement) {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    doc.addEventListener('mousedown', () => setMenu(null));
+    doc.addEventListener('contextmenu', (e) => {
+      let hit = (e.target as Element | null)?.closest('[iid]') || null;
+      while (hit && elementIdFromInstance(hit.getAttribute('iid')) == null) {
+        hit = hit.parentElement?.closest('[iid]') || null;
+      }
+      const id = elementIdFromInstance(hit?.getAttribute('iid'));
+      if (id == null) return;
+      e.preventDefault();
+      const box = frame.getBoundingClientRect();
+      setMenu({ x: box.left + e.clientX, y: box.top + e.clientY, id });
+    });
+  }
+
   function handleDownload() {
     const base = (reportName || 'report').replace(/\.[^.]+$/, '');
     if (format === 'PDF' && pdfUrl) {
@@ -114,7 +137,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
       a.download = `${base}.pdf`;
       a.click();
     } else if (format === 'HTML' && html) {
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const blob = new Blob([stripInstanceIds(html)], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -141,6 +164,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
           </button>
           <button
             onClick={() => setFormat('HTML')}
+            title={t.previewHtmlTip}
             className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
               format === 'HTML'
                 ? 'bg-sky-600/15 dark:bg-sky-600/25 text-sky-700 dark:text-sky-300 font-medium'
@@ -247,7 +271,12 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
           <iframe src={pdfUrl} title="BIRT PDF Preview" className="w-full h-full border-0 bg-white" />
         )}
         {format === 'HTML' && html && (
-          <iframe srcDoc={html} title="BIRT HTML Preview" className="w-full h-full border-0 bg-white" />
+          <iframe
+            srcDoc={html}
+            title="BIRT HTML Preview"
+            onLoad={(e) => watchHtml(e.currentTarget)}
+            className="w-full h-full border-0 bg-white"
+          />
         )}
         {!pdfUrl && !html && !loading && !errors && (
           <div className="flex items-center justify-center h-full text-xs text-slate-500 p-4 text-center">
@@ -255,6 +284,19 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
           </div>
         )}
       </div>
+
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          title={`#${menu.id}`}
+          items={[
+            { label: t.copyReference, onClick: () => onCopyReference(menu.id) },
+            { label: t.selectInOutline, onClick: () => onSelect(menu.id) },
+          ]}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
   );
 }

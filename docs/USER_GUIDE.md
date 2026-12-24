@@ -55,6 +55,8 @@ Faites un clic droit sur n'importe quel élément, dans la **Structure du corps*
 - **Sur une table (`Table`) :** Ajouter une ligne d'en-tête, de détail ou de pied, ajouter une colonne.
 - **Redimensionnement à la souris :** survolez le bord droit d'une cellule pour ajuster la largeur de sa colonne (`ColumnHandle.width`), ou le bord inférieur d'une ligne pour ajuster sa hauteur (`RowHandle.height`).
 
+**Envoyer un élément à une IA :** clic droit, puis **Copier le lien pour l'IA**. Cela marche sur le canevas, dans la Structure et dans l'**Aperçu HTML** (pas dans le PDF, affiché par le navigateur). L'icône de lien de l'inspecteur fait la même chose. Collez ce lien dans n'importe quel chat IA, suivi de votre demande.
+
 ### 5. Éditer l'en-tête et le pied de page maître sans se battre avec la limite BIRT
 Les zones pointillées en haut et en bas de la feuille représentent l'**En-tête de page** et le **Pied de page** de votre `SimpleMasterPage` :
 - Cliquez directement sur **`+Label`** ou **`+N° Page`** (`AutoText` numéro de page), ou glissez un élément existant dans la zone.
@@ -72,6 +74,8 @@ Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérif
 - Si le rapport comporte des paramètres, cliquez sur **Paramètres** pour tester différentes valeurs en direct.
 - Vous travaillez sur un rapport relié à une requête SQL lente ? Décochez **Auto** pour mettre en pause le rendu automatique le temps d'enchaîner vos modifications, puis cliquez sur **Rendre**.
 - Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré.
+
+L'aperçu se met à jour après chaque modification validée, pas à chaque frappe : tout de suite pour une liste, une case ou une couleur, avec `Entrée` ou un clic ailleurs pour un champ texte, avec `Cmd+S` ou **Appliquer** pour le XML et les scripts.
 
 ### 8. Synchronisation Code + Visuel avec annulation du XML brut
 BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
