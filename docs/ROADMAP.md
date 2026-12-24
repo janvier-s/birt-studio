@@ -110,7 +110,7 @@ Spec: [DESIGN_FORK.md](specs/DESIGN_FORK.md). Oleafly's interface parts adapted 
 
 ### Annotations : Point at Anything and Tell the AI *(High priority, to be planned)*
 
-Requested on 2026-12-24. Large task: write a spec before any code. References: Orca browser Design Mode and ChatGPT annotations.
+Requested on 2026-12-24. Large task: write a spec before any code. Spec: [ANNOTATIONS.md](specs/ANNOTATIONS.md), waiting for approval. References: Orca browser Design Mode and ChatGPT annotations.
 
 - **Goal:** click any element, write a note on it, and send one or several notes to the AI with the exact context attached.
 - **Surfaces wanted:**
@@ -124,6 +124,15 @@ Requested on 2026-12-24. Large task: write a spec before any code. References: O
   - How to trace a UI element back to its React source file.
   - Where notes are stored, and what happens when their target is moved or deleted.
   - Which AI agents can receive a screenshot, and what to send to the others.
+
+### Slash Commands in the AI Chat *(Requested on 2026-12-24)*
+
+Spec: [SLASH_COMMANDS.md](specs/SLASH_COMMANDS.md), waiting for approval.
+
+### Code Editing Comfort *(Requested on 2026-12-24, to be planned)*
+
+- **Code to view:** clicking or selecting in the XML shows the element on the canvas and in the preview.
+- **Live XML editing:** valid XML applies by itself after a short pause, without "Appliquer XML".
 
 ---
 
