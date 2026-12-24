@@ -48,6 +48,7 @@ Résultat attendu : tous les tests passent (`0` échec), incluant l'ouverture, l
 | [x] | **1.11** | **Clic dans l'aperçu** | Ouvrez **Code**, **Visuel** et **Aperçu**. Dans le PDF, cliquez sur un titre, puis sur une ligne du tableau. Recommencez en **HTML**, y compris sur le graphique. Enfin, sélectionnez un élément dans la Structure. | L'élément cliqué est encadré en bleu dans l'aperçu et sélectionné partout ; sa ligne est colorée dans le XML. L'élément choisi dans la Structure apparaît dans l'aperçu, qui défile si besoin. |
 | [x] | **1.12** | **Lecture du PDF** | Glissez la souris sur un texte du PDF, zoomez, défilez jusqu'à la dernière page, puis modifiez un élément. | Le texte se sélectionne et peut être copié. Après la modification, le PDF se met à jour sans page blanche et reste au même endroit. |
 | [x] | **1.13** | **Réglages sans effet en PDF** | Sélectionnez une `Cell` et ouvrez **Espacement** dans l'inspecteur. | Les quatre marges portent l'étiquette **pas en PDF**, pas les espacements intérieurs. |
+| [ ] | **1.14** | **Valeurs libres dans l'inspecteur** | Sur un `Label`, dans **Police & Texte** : tapez `13pt` dans **Font size**, `Courier New` dans **Font family**, choisissez une couleur avec le sélecteur, puis une valeur proposée avec la flèche à droite du champ. Enregistrez. | Les valeurs libres sont acceptées et enregistrées dans le rapport. La flèche propose toutes les valeurs usuelles. Seuls les réglages à choix fermé (ex. **Font style**) restent des listes. |
 
 ---
 

@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { Link2, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Link2, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
-import type { ElementInspector, ExpressionEdit, RomProperty, RomStructMember } from '../types';
+import type { ElementInspector, ExpressionEdit, RomChoice, RomProperty, RomStructMember } from '../types';
 import type { Messages } from '../i18n';
 import { ExpressionField } from './ExpressionField';
 
@@ -196,6 +196,96 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
 const FIELD_CLASS =
   'px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-blue-500';
 
+/** The BIRT colour names, to show them in the picker. */
+const COLOR_NAMES: Record<string, string> = {
+  aqua: '#00ffff', black: '#000000', blue: '#0000ff', fuchsia: '#ff00ff', gray: '#808080', green: '#008000',
+  lime: '#00ff00', maroon: '#800000', navy: '#000080', olive: '#808000', orange: '#ffa500', purple: '#800080',
+  red: '#ff0000', silver: '#c0c0c0', teal: '#008080', white: '#ffffff', yellow: '#ffff00',
+};
+
+/** A field that takes any value and proposes the usual ones; colours also have their picker. */
+function SuggestField({
+  value,
+  choices,
+  isColor,
+  disabled,
+  placeholder,
+  inheritLabel,
+  t,
+  onChange,
+  onCommit,
+}: {
+  value: string;
+  choices: RomChoice[];
+  isColor: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  inheritLabel: string;
+  t: Messages;
+  onChange: (text: string) => void;
+  onCommit?: (text: string) => void;
+}) {
+  const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hex = /^#[0-9a-fA-F]{6}$/.test(value) ? value : (COLOR_NAMES[value.toLowerCase()] ?? '#000000');
+  const pick = (text: string) => {
+    onChange(text);
+    onCommit?.(text);
+  };
+
+  return (
+    <div className="flex items-center gap-1.5">
+      {isColor && (
+        <input
+          type="color"
+          disabled={disabled}
+          value={hex}
+          aria-label={t.pickColor}
+          onChange={(e) => {
+            const color = e.target.value;
+            onChange(color);
+            // Dragging in the picker sends dozens of colours: keep one change, one undo step
+            clearTimeout(colorTimer.current);
+            colorTimer.current = setTimeout(() => onCommit?.(color), 350);
+          }}
+          className="w-6 h-6 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
+        />
+      )}
+      <input
+        type="text"
+        disabled={disabled}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => onCommit?.(value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') onCommit?.(value);
+        }}
+        className={`flex-1 min-w-0 ${FIELD_CLASS}`}
+      />
+      {/* Not a datalist: it would only propose what matches the value already there */}
+      <span className="relative shrink-0 w-6 h-6 flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 text-slate-500 focus-within:border-blue-500">
+        <ChevronDown className="w-3 h-3" />
+        <select
+          disabled={disabled}
+          value="?"
+          onChange={(e) => pick(e.target.value)}
+          aria-label={t.suggestedValues}
+          title={t.suggestedValues}
+          className="absolute inset-0 w-full opacity-0 cursor-pointer text-slate-900 dark:text-slate-200 bg-white dark:bg-slate-900"
+        >
+          <option value="?" hidden />
+          <option value="">{inheritLabel}</option>
+          {choices.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.label === c.name ? c.name : `${c.label} (${c.name})`}
+            </option>
+          ))}
+        </select>
+      </span>
+    </div>
+  );
+}
+
 function PropertyRow({
   prop,
   elementId,
@@ -222,8 +312,6 @@ function PropertyRow({
   const [draft, setDraft] = useState(strVal);
   const [lastPropVal, setLastPropVal] = useState(strVal);
 
-  const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
   if (strVal !== lastPropVal) {
     setLastPropVal(strVal);
     setDraft(strVal);
@@ -234,6 +322,7 @@ function PropertyRow({
   }
 
   const isColor = prop.type === 'color';
+  const inheritLabel = prop.defaultValue ? `${t.inheritDefault}: ${prop.defaultValue}` : t.inheritDefault;
   const isBool = prop.type === 'boolean';
   const hasChoices = Array.isArray(prop.choices) && prop.choices.length > 0;
   const isMultiline = prop.name === 'content' || prop.name === 'text' || prop.name === 'queryText' || prop.type === 'html';
@@ -296,53 +385,34 @@ function PropertyRow({
             />
             <span className="text-[11px] text-slate-500 dark:text-slate-400">{strVal === 'true' ? 'true' : 'false'}</span>
           </label>
-        ) : hasChoices ? (
+        ) : prop.type === 'choice' && hasChoices ? (
           <select
             disabled={prop.isReadOnly || busy}
             value={strVal}
             onChange={(e) => onCommit(e.target.value, e.target.value === '')}
             className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 focus:outline-none focus:border-blue-500"
           >
-            <option value="">
-              {t.inheritDefault}
-              {prop.defaultValue ? `: ${prop.defaultValue}` : ''}
-            </option>
+            <option value="">{inheritLabel}</option>
             {prop.choices!.map((c) => (
               <option key={c.name} value={c.name}>
                 {c.label} ({c.name})
               </option>
             ))}
           </select>
-        ) : isColor ? (
-          <div className="flex items-center gap-1.5">
-            <input
-              type="color"
-              disabled={prop.isReadOnly || busy}
-              value={/^#[0-9a-fA-F]{6}$/.test(draft) ? draft : '#000000'}
-              onChange={(e) => {
-                const color = e.target.value;
-                setDraft(color);
-                // Dragging in the picker sends dozens of colours: keep one change, one undo step
-                clearTimeout(colorTimer.current);
-                colorTimer.current = setTimeout(() => onCommit(color), 350);
-              }}
-              className="w-6 h-6 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
-            />
-            <input
-              type="text"
-              disabled={prop.isReadOnly || busy}
-              value={draft}
-              placeholder={prop.defaultValue || '#RRGGBB'}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={() => {
-                if (draft !== strVal) onCommit(draft, draft === '');
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onCommit(draft, draft === '');
-              }}
-              className="flex-1 px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 focus:outline-none focus:border-blue-500"
-            />
-          </div>
+        ) : hasChoices || isColor ? (
+          <SuggestField
+            value={draft}
+            choices={prop.choices || []}
+            isColor={isColor}
+            disabled={prop.isReadOnly || busy}
+            placeholder={prop.defaultValue || (isColor ? '#RRGGBB' : '')}
+            inheritLabel={inheritLabel}
+            t={t}
+            onChange={setDraft}
+            onCommit={(text) => {
+              if (text !== strVal) onCommit(text, text === '');
+            }}
+          />
         ) : isMultiline ? (
           <div className="space-y-1">
             <textarea
@@ -495,7 +565,7 @@ function StructPropertyRow({
               <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={`${m.displayName} (${m.name})`}>
                 {m.displayName}
               </span>
-              {m.choices?.length ? (
+              {m.type === 'choice' && m.choices?.length ? (
                 <select
                   value={values[m.name] || ''}
                   onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
@@ -508,6 +578,16 @@ function StructPropertyRow({
                     </option>
                   ))}
                 </select>
+              ) : m.choices?.length || m.type === 'color' ? (
+                <SuggestField
+                  value={values[m.name] || ''}
+                  choices={(m.choices || []).map((c) => ({ name: c, label: c }))}
+                  isColor={m.type === 'color'}
+                  placeholder={m.name}
+                  inheritLabel={t.inheritDefault}
+                  t={t}
+                  onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
+                />
               ) : m.type === 'expression' ? (
                 <ExpressionField
                   value={values[m.name] || ''}

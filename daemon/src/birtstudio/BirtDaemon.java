@@ -1108,7 +1108,9 @@ public final class BirtDaemon {
                 if (value instanceof Number n) {
                     h.setProperty(propName, n.intValue());
                 } else {
-                    h.setProperty(propName, Integer.parseInt(String.valueOf(value).trim()));
+                    String text = String.valueOf(value).trim();
+                    // Keywords such as "inherit" are left to BIRT
+                    h.setProperty(propName, text.matches("-?\\d+") ? Integer.valueOf(text) : (Object) text);
                 }
                 return;
             }
