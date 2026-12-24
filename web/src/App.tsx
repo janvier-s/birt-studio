@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Clock,
   Code2,
   Eye,
+  FilePlus2,
   FolderOpen,
   Languages,
   LayoutPanelLeft,
@@ -16,7 +18,7 @@ import {
 import { api } from './api';
 import { getMessages, type Lang } from './i18n';
 import type { DesignFileEntry, ElementInspector, ReportSnapshot } from './types';
-import { CodePanel } from './components/CodePanel';
+import { CodePanel, type CodePanelHandle } from './components/CodePanel';
 import { VisualBuilder } from './components/VisualBuilder';
 import { PreviewPanel } from './components/PreviewPanel';
 import { AiChatPanel } from './components/AiChatPanel';
@@ -26,6 +28,58 @@ const DEFAULT_REPORT =
   '/Users/Janvier/Work/50-59-tools/54-eclipse/BIRT Sample Reports/Website Templates/ClassicModelsTopSellingProducts.rptdesign';
 
 type PanelKey = 'code' | 'visual' | 'preview' | 'ai';
+
+const DEFAULT_WEIGHTS: Record<PanelKey, number> = {
+  code: 0.95,
+  visual: 1.55,
+  preview: 1.1,
+  ai: 0.85,
+};
+
+function getInitialPanels(): Record<PanelKey, boolean> {
+  try {
+    const raw = localStorage.getItem('birt-studio-panels-v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && Object.values(parsed).some(Boolean)) {
+        return {
+          code: Boolean(parsed.code),
+          visual: Boolean(parsed.visual),
+          preview: Boolean(parsed.preview),
+          ai: Boolean(parsed.ai),
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { code: true, visual: true, preview: false, ai: false };
+}
+
+function getInitialWeights(): Record<PanelKey, number> {
+  try {
+    const raw = localStorage.getItem('birt-studio-panel-weights');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return { ...DEFAULT_WEIGHTS, ...parsed };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_WEIGHTS;
+}
+
+function getRecentFiles(): string[] {
+  try {
+    const raw = localStorage.getItem('birt-studio-recent');
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 function getInitialLang(): Lang {
   const saved = localStorage.getItem('birt-studio-lang');
@@ -51,18 +105,30 @@ export default function App() {
   const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [codeDirty, setCodeDirty] = useState(false);
+  const codePanelRef = useRef<CodePanelHandle>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
-  const [visible, setVisible] = useState<Record<PanelKey, boolean>>({
-    code: true,
-    visual: true,
-    preview: true,
-    ai: true,
-  });
+  const [visible, setVisible] = useState<Record<PanelKey, boolean>>(getInitialPanels);
+  const [panelWeights, setPanelWeights] = useState<Record<PanelKey, number>>(getInitialWeights);
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [saveAsPath, setSaveAsPath] = useState('');
   const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_DIR);
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
+  const [recentFiles, setRecentFiles] = useState<string[]>(getRecentFiles);
   const [customPath, setCustomPath] = useState('');
+
+  const isDirty = Boolean(report?.needsSave || codeDirty);
+
+  const recordRecent = useCallback((filePath: string) => {
+    setRecentFiles((prev) => {
+      const next = [filePath, ...prev.filter((p) => p !== filePath)].slice(0, 8);
+      localStorage.setItem('birt-studio-recent', JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   // Apply light/dark class on <html>
   useEffect(() => {
@@ -74,6 +140,16 @@ export default function App() {
     document.documentElement.lang = lang;
     localStorage.setItem('birt-studio-lang', lang);
   }, [lang]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
 
   const loadInspector = useCallback(async (id: number | null) => {
     if (id == null) {
@@ -110,12 +186,13 @@ export default function App() {
         api.setSelection(initialId);
         await loadInspector(initialId);
         setStatusMsg(`BIRT 4.26 · ${snap.fileName}`);
+        recordRecent(snap.path);
         setPickerOpen(false);
       } catch (e: any) {
         setErrorMsg(e.message || 'Failed to open report');
       }
     },
-    [loadInspector, t.opening],
+    [loadInspector, recordRecent, t.opening],
   );
 
   const refreshFromDaemon = useCallback(async () => {
@@ -135,12 +212,14 @@ export default function App() {
     (async () => {
       try {
         const h = await api.health();
+        if (h.defaultDir) setWorkspaceDir(h.defaultDir);
         if (h.openPath) {
           const snap = await api.getReport();
           setReport(snap);
           setRenderVersion((v) => v + 1);
           const initialId = snap.body[0]?.id ?? snap.id;
           handleSelect(initialId);
+          recordRecent(snap.path);
           setStatusMsg(`BIRT ${h.birtVersion} · ${snap.fileName}`);
         } else {
           await openPath(DEFAULT_REPORT);
@@ -216,9 +295,17 @@ export default function App() {
 
   async function handleAddElement(type: string) {
     if (!report) return;
-    const isContainer =
-      inspector && ['ReportDesign', 'Cell', 'Grid', 'Table', 'SimpleMasterPage'].includes(inspector.type);
-    const parentId = isContainer ? inspector.id : report.id;
+    let parentId = report.id;
+    if (type === 'Row') {
+      if (inspector && ['Grid', 'Table', 'Row'].includes(inspector.type)) {
+        parentId = inspector.id;
+      } else {
+        setErrorMsg('Select a Grid, Table, or Row to insert a Row.');
+        return;
+      }
+    } else if (inspector && ['ReportDesign', 'Cell', 'SimpleMasterPage'].includes(inspector.type)) {
+      parentId = inspector.id;
+    }
     try {
       const res = await api.addElement({ parentId, type });
       setReport(res.report);
@@ -264,12 +351,24 @@ export default function App() {
     if (selectedId != null) await loadInspector(selectedId);
   }
 
-  async function handleSave() {
+  async function handleSave(targetPath?: string) {
     if (!report) return;
     setSaving(true);
+    setErrorMsg(null);
     try {
-      await api.save();
-      setStatusMsg(`${t.saved} ${report.fileName}`);
+      if (codePanelRef.current) {
+        const ok = await codePanelRef.current.flushPending();
+        if (!ok) {
+          setSaving(false);
+          return;
+        }
+      }
+      const res = await api.save(targetPath);
+      const snap = await api.getReport();
+      setReport(snap);
+      recordRecent(res.path);
+      setSaveAsOpen(false);
+      setStatusMsg(`${t.saved} ${snap.fileName}`);
     } catch (e: any) {
       setErrorMsg(e.message);
     } finally {
@@ -277,12 +376,50 @@ export default function App() {
     }
   }
 
+  function openSaveAs() {
+    if (!report) return;
+    setSaveAsPath(report.path);
+    setSaveAsOpen(true);
+  }
+
   function togglePanel(key: PanelKey) {
     setVisible((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       if (!Object.values(next).some(Boolean)) return prev;
+      localStorage.setItem('birt-studio-panels-v1', JSON.stringify(next));
       return next;
     });
+  }
+
+  function startPanelResize(leftKey: PanelKey, rightKey: PanelKey, e: React.MouseEvent) {
+    e.preventDefault();
+    const container = mainRef.current;
+    if (!container) return;
+    const startX = e.clientX;
+    const totalPx = container.getBoundingClientRect().width;
+    const active = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
+    const totalWeight = active.reduce((acc, k) => acc + panelWeights[k], 0);
+    const startLeft = panelWeights[leftKey];
+    const startRight = panelWeights[rightKey];
+    const pairSum = startLeft + startRight;
+
+    const onMove = (ev: MouseEvent) => {
+      const deltaWeight = ((ev.clientX - startX) / Math.max(300, totalPx)) * totalWeight;
+      const minW = Math.max(0.35, totalWeight * 0.14);
+      const nextLeft = Math.max(minW, Math.min(pairSum - minW, startLeft + deltaWeight));
+      const nextRight = pairSum - nextLeft;
+      setPanelWeights((prev) => {
+        const next = { ...prev, [leftKey]: nextLeft, [rightKey]: nextRight };
+        localStorage.setItem('birt-studio-panel-weights', JSON.stringify(next));
+        return next;
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   }
 
   const activePanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
@@ -306,13 +443,23 @@ export default function App() {
           </button>
 
           <button
-            onClick={handleSave}
+            onClick={() => handleSave()}
             disabled={!report || saving}
             className="flex items-center gap-1 px-2 py-1 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 text-white"
-            title={`${t.save} (Cmd+S)`}
+            title={isDirty ? `${t.save} (Cmd+S) · ${t.unsavedChanges}` : `${t.save} (Cmd+S)`}
           >
             <Save className="w-3.5 h-3.5" />
             {saving ? t.saving : t.save}
+            {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-300 ml-0.5" />}
+          </button>
+
+          <button
+            onClick={openSaveAs}
+            disabled={!report || saving}
+            className="p-1.5 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:text-slate-300 dark:disabled:text-slate-600"
+            title={t.saveAs}
+          >
+            <FilePlus2 className="w-3.5 h-3.5" />
           </button>
 
           <div className="flex items-center gap-0.5 ml-1">
@@ -392,70 +539,69 @@ export default function App() {
         </div>
       )}
 
-      {/* 4-Panel Main Grid */}
-      <main
-        className="flex-1 min-h-0 grid select-text"
-        style={{
-          gridTemplateColumns: activePanels
-            .map((k) => {
-              if (k === 'visual') return 'minmax(440px, 1.55fr)';
-              if (k === 'preview') return 'minmax(290px, 1.1fr)';
-              if (k === 'code') return 'minmax(270px, 0.95fr)';
-              return 'minmax(260px, 0.85fr)';
-            })
-            .join(' '),
-        }}
-      >
-        {visible.code && (
-          <div className="min-w-0 min-h-0 overflow-hidden">
-            {report ? (
-              <CodePanel
-                xml={report.xml}
-                selectedId={selectedId}
-                inspector={inspector}
-                theme={theme}
-                t={t}
-                onApplyXml={handleApplyXml}
-                onUpdateProperty={(id, name, val) => handleSetProperty(id, name, val, false)}
+      {/* Resizable 4-Panel Main Workspace */}
+      <main ref={mainRef} className="flex-1 min-h-0 flex select-text overflow-hidden">
+        {activePanels.map((key, idx) => (
+          <Fragment key={key}>
+            <div
+              style={{ flex: `${panelWeights[key]} 1 0%` }}
+              className="min-w-[240px] min-h-0 overflow-hidden"
+            >
+              {key === 'code' &&
+                (report ? (
+                  <CodePanel
+                    ref={codePanelRef}
+                    xml={report.xml}
+                    selectedId={selectedId}
+                    inspector={inspector}
+                    theme={theme}
+                    t={t}
+                    onApplyXml={handleApplyXml}
+                    onUpdateProperty={(id, name, val) => handleSetProperty(id, name, val, false)}
+                    onDirtyChange={setCodeDirty}
+                  />
+                ) : (
+                  <EmptyState text={t.openXmlPrompt} />
+                ))}
+
+              {key === 'visual' &&
+                (report ? (
+                  <VisualBuilder
+                    report={report}
+                    selectedId={selectedId}
+                    inspector={inspector}
+                    t={t}
+                    onSelect={handleSelect}
+                    onRenameElement={handleRenameElement}
+                    onSetProperty={handleSetProperty}
+                    onMutateStructure={handleMutateStructure}
+                    onAddElement={handleAddElement}
+                    onDeleteElement={handleDeleteElement}
+                  />
+                ) : (
+                  <EmptyState text={t.loadingVisual} />
+                ))}
+
+              {key === 'preview' && (
+                <PreviewPanel
+                  renderVersion={renderVersion}
+                  reportName={report?.fileName}
+                  parameters={report?.parameters || []}
+                  t={t}
+                />
+              )}
+
+              {key === 'ai' && <AiChatPanel inspector={inspector} lang={lang} t={t} />}
+            </div>
+
+            {idx < activePanels.length - 1 && (
+              <div
+                onMouseDown={(e) => startPanelResize(key, activePanels[idx + 1], e)}
+                className="w-1 bg-slate-200 dark:bg-slate-800 hover:bg-blue-500/70 cursor-col-resize shrink-0 transition"
               />
-            ) : (
-              <EmptyState text={t.openXmlPrompt} />
             )}
-          </div>
-        )}
-
-        {visible.visual && (
-          <div className="min-w-0 min-h-0 overflow-hidden">
-            {report ? (
-              <VisualBuilder
-                report={report}
-                selectedId={selectedId}
-                inspector={inspector}
-                t={t}
-                onSelect={handleSelect}
-                onRenameElement={handleRenameElement}
-                onSetProperty={handleSetProperty}
-                onMutateStructure={handleMutateStructure}
-                onAddElement={handleAddElement}
-                onDeleteElement={handleDeleteElement}
-              />
-            ) : (
-              <EmptyState text={t.loadingVisual} />
-            )}
-          </div>
-        )}
-
-        {visible.preview && (
-          <div className="min-w-0 min-h-0 overflow-hidden">
-            <PreviewPanel renderVersion={renderVersion} parameters={report?.parameters || []} t={t} />
-          </div>
-        )}
-
-        {visible.ai && (
-          <div className="min-w-0 min-h-0 overflow-hidden">
-            <AiChatPanel inspector={inspector} lang={lang} t={t} />
-          </div>
-        )}
+          </Fragment>
+        ))}
       </main>
 
       {/* File Picker Modal */}
@@ -475,6 +621,27 @@ export default function App() {
               </button>
             </div>
             <div className="p-4 space-y-3">
+              {recentFiles.length > 0 && (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    <Clock className="w-3 h-3" />
+                    {t.recentFiles}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {recentFiles.map((rp) => (
+                      <button
+                        key={rp}
+                        onClick={() => openPath(rp)}
+                        title={rp}
+                        className="px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-blue-500/60 text-slate-700 dark:text-slate-300 truncate max-w-[240px]"
+                      >
+                        {rp.split('/').pop()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -523,6 +690,54 @@ export default function App() {
                   className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white"
                 >
                   {t.open}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Save As Modal */}
+      {saveAsOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setSaveAsOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+              <span className="text-sm font-semibold">{t.saveAsTitle}</span>
+              <button onClick={() => setSaveAsOpen(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <input
+                type="text"
+                autoFocus
+                value={saveAsPath}
+                onChange={(e) => setSaveAsPath(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && saveAsPath.trim()) handleSave(saveAsPath.trim());
+                }}
+                placeholder={t.saveAsPlaceholder}
+                className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setSaveAsOpen(false)}
+                  className="px-3 py-1.5 text-xs rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  disabled={!saveAsPath.trim() || saving}
+                  onClick={() => handleSave(saveAsPath.trim())}
+                  className="px-3 py-1.5 text-xs rounded bg-blue-600 hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white"
+                >
+                  {saving ? t.saving : t.save}
                 </button>
               </div>
             </div>

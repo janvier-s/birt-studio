@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
+import { Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
 import type { ElementInspector, RomProperty } from '../types';
 import type { Messages } from '../i18n';
 
@@ -106,7 +106,7 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure }:
           </span>
           <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
             {inspector.displayType || inspector.type}
-            {inspector.name ? ` · ${inspector.name}` : ''}
+            {(inspector.displayLabel || inspector.name) ? ` · ${inspector.displayLabel || inspector.name}` : ''}
           </span>
           <span className="text-[10px] text-slate-500 dark:text-slate-400">
             ({inspector.properties.length} {t.romFields})
@@ -352,9 +352,11 @@ function StructPropertyRow({
   ) => Promise<void>;
 }) {
   const items = Array.isArray(prop.value) ? (prop.value as Record<string, string>[]) : [];
-  const members = (prop.structMembers || []).slice(0, 6);
+  const members = prop.structMembers || [];
   const [adding, setAdding] = useState(false);
   const [newItem, setNewItem] = useState<Record<string, string>>({});
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editItem, setEditItem] = useState<Record<string, string>>({});
 
   async function handleAdd() {
     await onMutateStructure('add', { item: newItem });
@@ -362,57 +364,32 @@ function StructPropertyRow({
     setAdding(false);
   }
 
-  return (
-    <div className="px-3 py-2 text-xs bg-slate-50/70 dark:bg-slate-900/25">
-      <div className="flex items-center justify-between mb-1.5">
-        <div>
-          <span className="font-medium text-slate-900 dark:text-slate-200">{prop.displayName}</span>
-          <span className="ml-1.5 text-[10px] font-mono text-slate-500">
-            {prop.name} ({items.length})
-          </span>
-        </div>
-        <button
-          onClick={() => setAdding((v) => !v)}
-          className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
-        >
-          <Plus className="w-3 h-3" />
-          {t.add}
-        </button>
-      </div>
+  async function handleSaveEdit() {
+    if (editingIdx === null) return;
+    await onMutateStructure('update', { index: editingIdx, item: editItem });
+    setEditingIdx(null);
+    setEditItem({});
+  }
 
-      {items.length > 0 && (
-        <div className="space-y-1 mb-1.5">
-          {items.map((row, idx) => (
-            <div
-              key={idx}
-              className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px]"
-            >
-              <div className="truncate text-slate-700 dark:text-slate-300">
-                {Object.entries(row)
-                  .map(([k, v]) => `${k}=${v}`)
-                  .join(' · ')}
-              </div>
-              <button
-                onClick={() => onMutateStructure('remove', { index: idx })}
-                className="text-slate-400 hover:text-red-500 shrink-0"
-                title={t.removeEntry}
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {adding && (
-        <div className="p-2 rounded bg-white dark:bg-slate-900 border border-blue-500/40 space-y-1.5">
+  function renderMemberForm(
+    values: Record<string, string>,
+    setValues: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+    onSubmit: () => void,
+    onCancel: () => void,
+    submitLabel: string,
+  ) {
+    return (
+      <div className="p-2 rounded bg-white dark:bg-slate-900 border border-blue-500/40 space-y-1.5">
+        <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
           {members.map((m) => (
-            <div key={m.name} className="grid grid-cols-[110px_1fr] items-center gap-1.5">
-              <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate">{m.displayName}</span>
+            <div key={m.name} className="grid grid-cols-[120px_1fr] items-center gap-1.5">
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={`${m.displayName} (${m.name})`}>
+                {m.displayName}
+              </span>
               {m.choices?.length ? (
                 <select
-                  value={newItem[m.name] || ''}
-                  onChange={(e) => setNewItem((prev) => ({ ...prev, [m.name]: e.target.value }))}
+                  value={values[m.name] || ''}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
                   className="px-1.5 py-0.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
                 >
                   <option value="">--</option>
@@ -425,27 +402,107 @@ function StructPropertyRow({
               ) : (
                 <input
                   type="text"
-                  value={newItem[m.name] || ''}
-                  onChange={(e) => setNewItem((prev) => ({ ...prev, [m.name]: e.target.value }))}
+                  value={values[m.name] || ''}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
                   placeholder={m.name}
                   className="px-1.5 py-0.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
                 />
               )}
             </div>
           ))}
-          <div className="flex justify-end gap-1.5 pt-1">
-            <button onClick={() => setAdding(false)} className="px-2 py-0.5 text-[11px] text-slate-500">
-              {t.cancel}
-            </button>
-            <button
-              onClick={handleAdd}
-              className="px-2 py-0.5 text-[11px] rounded bg-blue-600 hover:bg-blue-500 text-white"
-            >
-              {t.addRule}
-            </button>
-          </div>
+        </div>
+        <div className="flex justify-end gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+          <button onClick={onCancel} className="px-2 py-0.5 text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+            {t.cancel}
+          </button>
+          <button
+            onClick={onSubmit}
+            className="px-2 py-0.5 text-[11px] rounded bg-blue-600 hover:bg-blue-500 text-white"
+          >
+            {submitLabel}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-3 py-2 text-xs bg-slate-50/70 dark:bg-slate-900/25">
+      <div className="flex items-center justify-between mb-1.5">
+        <div>
+          <span className="font-medium text-slate-900 dark:text-slate-200">{prop.displayName}</span>
+          <span className="ml-1.5 text-[10px] font-mono text-slate-500">
+            {prop.name} ({items.length})
+          </span>
+        </div>
+        <button
+          onClick={() => {
+            setEditingIdx(null);
+            setAdding((v) => !v);
+          }}
+          className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
+        >
+          <Plus className="w-3 h-3" />
+          {t.add}
+        </button>
+      </div>
+
+      {items.length > 0 && (
+        <div className="space-y-1 mb-1.5">
+          {items.map((row, idx) => (
+            <div key={idx} className="space-y-1">
+              <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px]">
+                <div className="truncate text-slate-700 dark:text-slate-300">
+                  {Object.entries(row)
+                    .map(([k, v]) => `${k}=${v}`)
+                    .join(' · ')}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => {
+                      setAdding(false);
+                      if (editingIdx === idx) {
+                        setEditingIdx(null);
+                      } else {
+                        setEditingIdx(idx);
+                        setEditItem({ ...row });
+                      }
+                    }}
+                    className="text-slate-400 hover:text-blue-500"
+                    title={t.editEntry}
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                  <button
+                    onClick={() => onMutateStructure('remove', { index: idx })}
+                    className="text-slate-400 hover:text-red-500"
+                    title={t.removeEntry}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+              {editingIdx === idx &&
+                renderMemberForm(
+                  editItem,
+                  setEditItem,
+                  handleSaveEdit,
+                  () => setEditingIdx(null),
+                  t.saveEntry,
+                )}
+            </div>
+          ))}
         </div>
       )}
+
+      {adding &&
+        renderMemberForm(
+          newItem,
+          setNewItem,
+          handleAdd,
+          () => setAdding(false),
+          t.addRule,
+        )}
     </div>
   );
 }

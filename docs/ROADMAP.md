@@ -1,0 +1,97 @@
+# BIRT Studio — Full Roadmap & Phase Plan
+
+BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rpttemplate`, `.rptlibrary`) backed by the real BIRT 4.26 `IDesignEngine` and `IReportEngine`, without needing the Eclipse desktop IDE.
+
+---
+
+## Phase 0 — Core Foundation & Working 4-Panel IDE *(Complete)*
+
+**Goal:** Prove the full architecture end-to-end — real BIRT `IDesignEngine` edits, full `rom.def` metadata coverage, sub-second warm rendering, live MCP/CLI AI integration, and a clean modern UI.
+
+- **Java BIRT 4.26 Daemon** (`daemon/src/birtstudio/BirtDaemon.java`)
+  - Wraps `IDesignEngine` + `CommandStack` (true undo/redo) + warm `IReportEngine` (~336 ms PDF, ~136 ms HTML).
+  - Full `rom.def` introspection: every property, display name, group, enum choices, allowed units, inherited/local state, scripts, and structure lists (`visibility`, `highlightRules`, `mapRules`, `boundDataColumns`, `filter`, `sort`, `paramBindings`).
+  - Universal element renaming (ROM `name` when supported, `groupName`/`bookmarkDisplayName`/`config-vars` fallback for `Row`, `Cell`, `Column`, `Group`) + atomic single-undo batch rename (`POST /api/elements/rename-batch`).
+  - Dirty state tracking (`needsSave`), `Save` / `Save As`, smart slot-aware element insertion, configurable `BIRT_WORKSPACE_DIR`.
+- **Node Bridge & MCP Server** (`server/index.mjs`, `server/mcp-stdio.mjs`)
+  - Live stdio MCP server (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_mutate_structure`, `birt_add_element`, `birt_delete_element`, `birt_render_preview`, `birt_undo`, `birt_save`).
+  - Supports 8 local subscription CLIs (`claude`, `codex`, `antigravity/agy`, `mistral/vibe`, `copilot`, `opencode`, `kilocode`, `freebuff`) with SSE live sync back to the UI.
+- **4-Panel React + TypeScript + Tailwind UI** (`web/`)
+  - **Code** + **Visual + ROM** open by default; **Preview** and **AI Chat** toggled on demand; resizable drag handles between all panels with persisted layout.
+  - Offline bundled Monaco editor (XML synced to selected `id="..."`, JS event scripts, Dataset SQL) with auto-flush on `Cmd+S`.
+  - Prominent searchable, renameable **Body Outline** (`F2` / double-click) + collapsible **Report Resources** drawer.
+  - Full `rom.def` Property Inspector with in-place structure rule editing (`add` / `update` / `remove`).
+  - Live PDF/HTML Preview with parameter overrides, render timing, auto-render pause toggle, and one-click download.
+  - AI Chat with per-provider **Model** and **Effort** selectors (including custom model override and live Antigravity model discovery), always-accessible **Auto-rename body** button, streaming stop/cancel, and clear chat.
+  - FR / EN i18n, Light / Dark mode, recent files, Save As modal, and unsaved-changes guard.
+
+---
+
+## Phase 1 — Rich Visual Editing & Direct Canvas Manipulation
+
+**Goal:** Make everyday layout editing fast and visual — eliminating the need to drop into XML for structural changes.
+
+- **Direct Canvas Editing**
+  - Double-click inline editing for `Label` and `Text` directly on the visual canvas.
+  - Drag-and-drop element reordering and reparenting across cells and body slots (via `IDesignEngine` `moveTo`, fully undoable).
+  - Column width & row height visual resize handles on Grids and Tables.
+- **Table & Grid Structure Tools**
+  - Insert/delete columns and rows targeting specific Table slots (`header`, `detail`, `footer`, `group header/footer`).
+  - Merge / split cells (`colSpan` / `rowSpan`) from a selection toolbar or right-click context menu.
+  - Duplicate (`Cmd+D`), Copy / Paste elements across cells or containers.
+- **WYSIWYG Fidelity**
+  - Master Page visual header/footer editing (margins, orientation, page number auto-text).
+  - Real `Image` rendering on canvas (embedded Base64 and workspace relative URIs) and styled `ExtendedItem`/Chart previews.
+  - Right-click context menus in both Body Outline and Visual Canvas.
+- **Undoable XML Sync**
+  - Preserve `CommandStack` history (or maintain an undo ring buffer) when applying raw XML edits from the Code panel.
+
+---
+
+## Phase 2 — Data Explorer, Expression Builder & Styling System
+
+**Goal:** Cover the data, logic, and styling workflows that make complex business reports (invoices, financial statements, dashboards) work end-to-end.
+
+- **Data Sources & Data Sets Workbench**
+  - Create/edit JDBC, Flat File, XML, and Scripted Data Sources & Data Sets.
+  - Test connection, inspect schema/columns, and run a **Live Data Preview** (first N rows) right inside Studio.
+- **Bindings, Grouping & Aggregations**
+  - Drag dataset columns onto Tables/Cells to auto-create bound `Data` elements + header labels.
+  - Visual builders for **Table Groups**, **Sorting**, **Filtering**, **Aggregations** (`SUM`, `COUNT`, `AVG`, `RUNNINGSUM`), and **Computed Columns**.
+- **BIRT Expression Builder**
+  - Modal editor (powered by Monaco) with autocomplete for `row["..."]`, `params["..."]`, `vars["..."]`, `reportContext`, `BirtMath`, `BirtDateTime`, and `BirtStr`.
+  - Inline syntax check and quick-insert snippets for common formatting/conditional expressions.
+- **Styles & Inheritance Inspector**
+  - Create, edit, and apply named Report Styles visually (typography, borders, alternating row shading).
+  - Show exact inheritance chain in the ROM Inspector (e.g., *inherited from style `table-header` → overridden locally*).
+
+---
+
+## Phase 3 — Libraries, Multi-Format Output & Agentic Workflows
+
+**Goal:** Turn BIRT Studio into a power tool for multi-report projects, automated QA, and AI-assisted report engineering.
+
+- **Libraries & Templates (`.rptlibrary` / `.rpttemplate`)**
+  - Browse linked `.rptlibrary` assets, drop library components into a report (`extends`), and clearly highlight local overrides vs library defaults.
+  - Create new reports from `.rpttemplate` starters (invoices, letters, tabular reports).
+- **Report Diagnostics & Validation**
+  - Surface `DesignEngine` validation (`checkReport()`) in a Diagnostics drawer: broken column bindings, missing fonts/images, invalid expressions, and layout overflows — clickable straight to the element.
+- **Multi-Format Export & Visual Regression Diff**
+  - Add XLSX, DOCX, PPTX, and PostScript export options via the warm `IReportEngine`.
+  - **Visual PDF Diff**: snapshot before/after renders side-by-side (or pixel overlay) so you can verify AI or manual layout edits at a glance.
+- **Structured AI Recipes & Verification Loops**
+  - One-click workflows in the AI panel: *Auto-rename body*, *Audit bindings & layout*, *Fix render errors* (edit → render PDF → verify zero errors), *Generate table from SQL query*, and *Translate labels (FR ↔ EN)*.
+  - Expose new MCP tools for Phase 1–2 capabilities (data preview, expressions, styles, table columns/groups, diagnostics).
+
+---
+
+## Phase 4 — Standalone Packaging & Multi-Report Workspace
+
+**Goal:** Zero-friction installation and team-ready ergonomics.
+
+- **Zero-Eclipse Packaging**
+  - Bundle the BIRT 4.26 runtime + minimal JRE (`jlink`) into a self-contained desktop app (Tauri/Electron) or single-command installer — no Eclipse IDE installation needed.
+- **Multi-Tab Workspace**
+  - Open multiple `.rptdesign` and `.rptlibrary` files in tabs simultaneously with cross-file jump-to-definition.
+- **Semantic Git Diff for `.rptdesign`**
+  - Compare two versions of a report by element/property changes rather than noisy raw XML diffs, making code review for BIRT reports readable.

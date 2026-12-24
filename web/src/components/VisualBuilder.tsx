@@ -14,6 +14,7 @@ import {
   Layers,
   Palette,
   Pencil,
+  Rows3,
   Search,
   Sliders,
   Table2,
@@ -196,6 +197,14 @@ export function VisualBuilder({
               <Icon className="w-3 h-3 text-blue-600 dark:text-blue-400" />+{type}
             </button>
           ))}
+          {inspector && ['Grid', 'Table', 'Row'].includes(inspector.type) && (
+            <button
+              onClick={() => onAddElement('Row')}
+              className="flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 shrink-0"
+            >
+              <Rows3 className="w-3 h-3" />+Row
+            </button>
+          )}
         </div>
 
         {selectedId && selectedId !== report.id && (

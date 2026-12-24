@@ -91,7 +91,7 @@ const TOOLS = [
   {
     name: 'birt_rename_element',
     description:
-      'Rename any element in the report outline (including Row, Cell, Column, Grid, Table, Label, Text, Data, Image). Uses ROM name when supported, or comments for unnamed structural elements.',
+      'Rename a single element in the report outline (including Row, Cell, Column, Grid, Table, Label, Text, Data, Image). Uses ROM name when supported, or BIRT metadata label for unnamed structural elements.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -99,6 +99,29 @@ const TOOLS = [
         name: { type: 'string', description: 'New display name (empty string clears it)' },
       },
       required: ['name'],
+    },
+  },
+  {
+    name: 'birt_batch_rename',
+    description:
+      'Rename multiple report elements in a single atomic CommandStack transaction (undoable with one Ctrl+Z). Always prefer this over repeated birt_rename_element calls when renaming several elements.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          description: 'List of { id, name } pairs to rename',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'number', description: 'Element numeric ID' },
+              name: { type: 'string', description: 'New display name (empty string clears it)' },
+            },
+            required: ['id', 'name'],
+          },
+        },
+      },
+      required: ['items'],
     },
   },
   {
@@ -251,6 +274,15 @@ async function runTool(name, args = {}) {
       });
       await notifyUi(`rename:${id}`);
       return { ok: true, id, name: args.name ?? '' };
+    }
+    case 'birt_batch_rename': {
+      const items = Array.isArray(args.items) ? args.items : [];
+      const res = await api(DAEMON, '/api/elements/rename-batch', {
+        method: 'POST',
+        body: { items },
+      });
+      await notifyUi(`rename-batch:${res.count}`);
+      return { ok: true, count: res.count };
     }
     case 'birt_set_property': {
       const id = args.id ?? (await getSelectedId());

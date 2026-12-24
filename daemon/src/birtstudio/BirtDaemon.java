@@ -27,6 +27,10 @@ public final class BirtDaemon {
     private static ReportDesignHandle currentDesign;
     private static String currentPath;
     private static final Object LOCK = new Object();
+    private static final String DEFAULT_WORKSPACE_DIR = System.getProperty(
+        "birt.workspace.dir",
+        System.getenv().getOrDefault("BIRT_WORKSPACE_DIR", "/Users/Janvier/Work/50-59-tools/54-eclipse")
+    );
 
     private static final List<String> VISUAL_STYLE_PROPS = List.of(
         "backgroundColor", "color", "fontFamily", "fontSize", "fontWeight", "fontStyle",
@@ -96,12 +100,13 @@ public final class BirtDaemon {
                 res.put("ok", true);
                 res.put("birtVersion", "4.26.0");
                 res.put("openPath", currentPath);
+                res.put("defaultDir", DEFAULT_WORKSPACE_DIR);
                 sendJson(ex, 200, res);
                 return;
             }
             if ("GET".equals(method) && "/api/files".equals(path)) {
                 Map<String, String> q = parseQuery(ex.getRequestURI().getRawQuery());
-                String dir = q.getOrDefault("dir", "/Users/Janvier/Work/50-59-tools/54-eclipse");
+                String dir = q.getOrDefault("dir", DEFAULT_WORKSPACE_DIR);
                 sendJson(ex, 200, listDesignFiles(dir));
                 return;
             }
@@ -147,6 +152,19 @@ public final class BirtDaemon {
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
                     out.put("element", buildElementInspector(id));
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && "/api/elements/rename-batch".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    int count = renameElementsBatch(body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("count", count);
                     out.put("report", buildReportSnapshot());
                     sendJson(ex, 200, out);
                 }
@@ -350,6 +368,7 @@ public final class BirtDaemon {
         out.put("title", safeStr(currentDesign.getStringProperty("title")));
         out.put("units", safeStr(currentDesign.getStringProperty("units")));
         CommandStack cs = currentDesign.getCommandStack();
+        out.put("needsSave", currentDesign.needsSave());
         out.put("canUndo", cs.canUndo());
         out.put("canRedo", cs.canRedo());
         out.put("undoLabel", cs.getUndoLabel());
@@ -475,6 +494,9 @@ public final class BirtDaemon {
         out.put("type", defn.getName());
         out.put("displayType", defn.getDisplayName());
         out.put("name", h.getName());
+        String displayLabel = readElementLabel(h);
+        if (displayLabel != null) out.put("displayLabel", displayLabel);
+        out.put("supportsRomName", defn.getNameOption() != MetaDataConstants.NO_NAME);
 
         List<Map<String, Object>> properties = new ArrayList<>();
         List<Map<String, Object>> scripts = new ArrayList<>();
@@ -665,6 +687,33 @@ public final class BirtDaemon {
         return null;
     }
 
+    private static int renameElementsBatch(Map<String, Object> body) throws Exception {
+        Object itemsObj = body.get("items");
+        if (!(itemsObj instanceof List<?> items) || items.isEmpty()) {
+            return 0;
+        }
+        CommandStack cs = currentDesign.getCommandStack();
+        cs.startTrans("Batch rename (" + items.size() + ")");
+        int count = 0;
+        try {
+            for (Object obj : items) {
+                if (!(obj instanceof Map<?, ?> m)) continue;
+                Object idVal = m.get("id");
+                if (idVal == null) continue;
+                long id = idVal instanceof Number n ? n.longValue() : parseId(String.valueOf(idVal));
+                String newName = m.get("name") != null ? String.valueOf(m.get("name")).trim() : "";
+                DesignElementHandle h = findElement(id);
+                renameElement(h, newName);
+                count++;
+            }
+            cs.commit();
+            return count;
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
     private static void renameElement(DesignElementHandle h, String newName) throws Exception {
         IElementDefn defn = h.getDefn();
         boolean clear = newName == null || newName.isEmpty();
@@ -826,12 +875,45 @@ public final class BirtDaemon {
 
     private static long addElement(Map<String, Object> body) throws Exception {
         long parentId = ((Number) body.getOrDefault("parentId", currentDesign.getID())).longValue();
-        int slotId = ((Number) body.getOrDefault("slotId", 0)).intValue();
+        boolean hasExplicitSlot = body.containsKey("slotId") && body.get("slotId") != null;
+        int slotId = hasExplicitSlot ? ((Number) body.get("slotId")).intValue() : 0;
+        String slotName = body.get("slotName") != null ? String.valueOf(body.get("slotName")).toLowerCase(Locale.ROOT) : null;
         String elemType = String.valueOf(body.getOrDefault("type", "Label"));
         String text = body.get("text") != null ? String.valueOf(body.get("text")) : null;
 
         DesignElementHandle parent = findElement(parentId);
         ElementFactory factory = currentDesign.getElementFactory();
+
+        SlotHandle targetSlot;
+        int defaultRowCols = 2;
+        if ("Row".equals(elemType)) {
+            if (parent instanceof GridHandle gh) {
+                targetSlot = gh.getRows();
+                defaultRowCols = Math.max(1, gh.getColumnCount());
+            } else if (parent instanceof TableHandle th) {
+                defaultRowCols = Math.max(1, th.getColumnCount());
+                if ("header".equals(slotName)) targetSlot = th.getHeader();
+                else if ("footer".equals(slotName)) targetSlot = th.getFooter();
+                else if (hasExplicitSlot) targetSlot = th.getSlot(slotId);
+                else targetSlot = th.getDetail();
+            } else if (parent instanceof RowHandle rh) {
+                targetSlot = rh.getContainerSlotHandle();
+                defaultRowCols = Math.max(1, rh.getCells().getCount());
+            } else {
+                throw new IllegalArgumentException("Select a Grid, Table, or Row to insert a Row.");
+            }
+        } else if (parent instanceof ReportDesignHandle rdh) {
+            targetSlot = rdh.getBody();
+        } else if (parent instanceof CellHandle ch) {
+            targetSlot = ch.getContent();
+        } else if (parent instanceof SimpleMasterPageHandle mph) {
+            targetSlot = hasExplicitSlot ? mph.getSlot(slotId) : mph.getPageHeader();
+        } else if (parent instanceof GridHandle || parent instanceof TableHandle || parent instanceof RowHandle) {
+            // Grids/Tables/Rows cannot directly host report items; add into Report Body
+            targetSlot = currentDesign.getBody();
+        } else {
+            targetSlot = parent.getSlot(slotId);
+        }
 
         DesignElementHandle created = switch (elemType) {
             case "Label" -> {
@@ -861,20 +943,12 @@ public final class BirtDaemon {
                 yield factory.newTableItem(null, cols, 1, 1, 1);
             }
             case "Row" -> {
-                int cols = body.get("cols") instanceof Number n ? n.intValue() : 2;
+                int cols = body.get("cols") instanceof Number n ? n.intValue() : defaultRowCols;
                 yield factory.newTableRow(cols);
             }
             default -> throw new IllegalArgumentException("Unsupported element type: " + elemType);
         };
 
-        SlotHandle targetSlot;
-        if (parent instanceof ReportDesignHandle rdh) {
-            targetSlot = rdh.getBody();
-        } else if (parent instanceof CellHandle ch) {
-            targetSlot = ch.getContent();
-        } else {
-            targetSlot = parent.getSlot(slotId);
-        }
         targetSlot.add(created);
         return created.getID();
     }

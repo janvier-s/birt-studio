@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, FileText, Globe, RefreshCw, Sliders } from 'lucide-react';
+import { AlertTriangle, Download, FileText, Globe, RefreshCw, Sliders } from 'lucide-react';
 import { api } from '../api';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
 
 interface Props {
   renderVersion: number;
+  reportName?: string;
   parameters: ElementNode[];
   t: Messages;
 }
 
-export function PreviewPanel({ renderVersion, parameters, t }: Props) {
+export function PreviewPanel({ renderVersion, reportName, parameters, t }: Props) {
   const [format, setFormat] = useState<'PDF' | 'HTML'>('PDF');
+  const [autoRender, setAutoRender] = useState(true);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -20,6 +22,15 @@ export function PreviewPanel({ renderVersion, parameters, t }: Props) {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [html, setHtml] = useState<string | null>(null);
   const prevUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (prevUrlRef.current) {
+        URL.revokeObjectURL(prevUrlRef.current);
+        prevUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const defaults: Record<string, string> = {};
@@ -53,12 +64,30 @@ export function PreviewPanel({ renderVersion, parameters, t }: Props) {
   }
 
   useEffect(() => {
-    if (renderVersion === 0) return;
+    if (renderVersion === 0 || !autoRender) return;
     const tmr = setTimeout(() => {
       runRender(format);
     }, 200);
     return () => clearTimeout(tmr);
-  }, [renderVersion, format]);
+  }, [renderVersion, format, autoRender]);
+
+  function handleDownload() {
+    const base = (reportName || 'report').replace(/\.[^.]+$/, '');
+    if (format === 'PDF' && pdfUrl) {
+      const a = document.createElement('a');
+      a.href = pdfUrl;
+      a.download = `${base}.pdf`;
+      a.click();
+    } else if (format === 'HTML' && html) {
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${base}.html`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 min-w-0">
@@ -88,12 +117,21 @@ export function PreviewPanel({ renderVersion, parameters, t }: Props) {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {renderMs !== null && (
             <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800/60 px-1.5 py-0.5 rounded">
               {renderMs} ms
             </span>
           )}
+          <label className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoRender}
+              onChange={(e) => setAutoRender(e.target.checked)}
+              className="accent-blue-600"
+            />
+            {t.autoRender}
+          </label>
           {parameters.length > 0 && (
             <button
               onClick={() => setShowParams((v) => !v)}
@@ -105,6 +143,15 @@ export function PreviewPanel({ renderVersion, parameters, t }: Props) {
             >
               <Sliders className="w-3 h-3" />
               {t.params} ({parameters.length})
+            </button>
+          )}
+          {((format === 'PDF' && pdfUrl) || (format === 'HTML' && html)) && (
+            <button
+              onClick={handleDownload}
+              className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
+              title={`${t.download} ${format}`}
+            >
+              <Download className="w-3.5 h-3.5" />
             </button>
           )}
           <button

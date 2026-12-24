@@ -50,6 +50,7 @@ export interface ReportSnapshot {
   id: number;
   title?: string | null;
   units?: string | null;
+  needsSave?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   undoLabel?: string | null;
@@ -120,6 +121,8 @@ export interface ChatProvider {
   label: string;
   available: boolean;
   bin: string | null;
+  models: string[];
+  efforts: string[];
 }
 
 export interface ChatMessage {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -39,15 +39,78 @@ function findBin(...names) {
 }
 
 const PROVIDERS = [
-  { id: 'claude', label: 'Claude Code', bin: findBin('claude') },
-  { id: 'codex', label: 'OpenAI Codex', bin: findBin('codex') },
-  { id: 'antigravity', label: 'Antigravity (agy)', bin: findBin('agy', 'antigravity') },
-  { id: 'mistral', label: 'Mistral Vibe', bin: findBin('vibe', 'mistral') },
-  { id: 'copilot', label: 'GitHub Copilot', bin: findBin('copilot') },
-  { id: 'opencode', label: 'OpenCode', bin: findBin('opencode') },
-  { id: 'kilocode', label: 'Kilo Code', bin: findBin('kilocode', 'kilo') },
-  { id: 'freebuff', label: 'Freebuff', bin: findBin('freebuff') },
+  {
+    id: 'claude',
+    label: 'Claude Code',
+    bin: findBin('claude'),
+    models: ['sonnet', 'opus', 'haiku'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    id: 'codex',
+    label: 'OpenAI Codex',
+    bin: findBin('codex'),
+    models: ['gpt-5.4', 'gpt-5.3-codex', 'gpt-5', 'o3', 'o4-mini'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    id: 'antigravity',
+    label: 'Antigravity (agy)',
+    bin: findBin('agy', 'antigravity'),
+    models: ['gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-helium-high', 'gemini-4-hydrogen-high'],
+    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral Vibe',
+    bin: findBin('vibe', 'mistral'),
+    models: ['devstral-2', 'devstral-small', 'mistral-large'],
+    efforts: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    id: 'copilot',
+    label: 'GitHub Copilot',
+    bin: findBin('copilot'),
+    models: ['auto', 'claude-sonnet-4.5', 'claude-opus-4.6', 'gpt-5', 'gemini-2.5-pro'],
+    efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    id: 'opencode',
+    label: 'OpenCode',
+    bin: findBin('opencode'),
+    models: [],
+    efforts: ['low', 'medium', 'high', 'max'],
+  },
+  {
+    id: 'kilocode',
+    label: 'Kilo Code',
+    bin: findBin('kilocode', 'kilo'),
+    models: [],
+    efforts: ['minimal', 'low', 'medium', 'high', 'max'],
+  },
+  {
+    id: 'freebuff',
+    label: 'Freebuff',
+    bin: findBin('freebuff'),
+    models: [],
+    efforts: [],
+  },
 ];
+
+// Best-effort async model discovery for Antigravity CLI without blocking startup
+{
+  const agy = PROVIDERS.find((p) => p.id === 'antigravity');
+  if (agy?.bin) {
+    execFile(agy.bin, ['models'], { timeout: 6000 }, (err, stdout) => {
+      if (err || !stdout) return;
+      const discovered = stdout
+        .split('\n')
+        .map((line) => line.trim().split(/\t+/)[0]?.trim())
+        .filter((id) => id && !id.includes(' '));
+      if (discovered.length > 0) agy.models = discovered;
+    });
+  }
+}
 
 function getProvider(id) {
   return PROVIDERS.find((p) => p.id === id) || null;
@@ -124,7 +187,16 @@ function sendJson(res, status, obj) {
 async function handleChat(req, res) {
   const raw = (await readBody(req)).toString('utf8');
   const body = raw ? JSON.parse(raw) : {};
-  const { provider: providerId = 'claude', message = '', history = [], lang = 'en' } = body;
+  const {
+    provider: providerId = 'claude',
+    model: rawModel = '',
+    effort: rawEffort = '',
+    message = '',
+    history = [],
+    lang = 'en',
+  } = body;
+  const model = typeof rawModel === 'string' ? rawModel.trim() : '';
+  const effort = typeof rawEffort === 'string' ? rawEffort.trim() : '';
 
   if (!message.trim()) {
     return sendJson(res, 400, { ok: false, error: 'Message is required' });
@@ -165,8 +237,8 @@ async function handleChat(req, res) {
   const langHint = lang === 'fr' ? 'Reply in French.' : 'Reply in English.';
   const fullPrompt = [
     `You are the built-in BIRT Studio AI assistant. ${langHint}`,
-    'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_set_property`, `birt_mutate_structure`, `birt_add_element`, `birt_delete_element`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately.',
-    `If MCP tools are unavailable in this CLI session, you may call the live BIRT Studio REST API directly with curl at http://127.0.0.1:${PORT}/api (e.g. GET /api/report, GET /api/element/{id}, POST /api/element/{id}/property, POST /api/element/{id}/rename, POST /api/notify).`,
+    'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_mutate_structure`, `birt_add_element`, `birt_delete_element`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.',
+    `If MCP tools are unavailable in this CLI session, you may call the live BIRT Studio REST API directly with curl at http://127.0.0.1:${PORT}/api (e.g. GET /api/report, GET /api/element/{id}, POST /api/element/{id}/property, POST /api/element/{id}/rename, POST /api/elements/rename-batch, POST /api/notify).`,
     'Keep replies concise and list exact element IDs and properties changed.',
     contextHeader,
     historyText ? `Recent conversation:\n${historyText}\n` : '',
@@ -194,99 +266,104 @@ async function handleChat(req, res) {
     NO_COLOR: '1',
   };
 
-  emit('status', { text: `Running ${prov.label}...` });
+  const runMeta = [model, effort].filter(Boolean).join(' · ');
+  emit('status', { text: `Running ${prov.label}${runMeta ? ` (${runMeta})` : ''}...` });
 
   let child;
   let pipePromptToStdin = false;
 
   switch (prov.id) {
-    case 'claude':
-      child = spawn(
-        prov.bin,
-        [
-          '-p',
-          fullPrompt,
-          '--mcp-config',
-          mcpJsonPath,
-          '--strict-mcp-config',
-          '--allowedTools',
-          'mcp__birt-studio__*',
-          '--output-format',
-          'text',
-        ],
-        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+    case 'claude': {
+      const args = [
+        '-p',
+        fullPrompt,
+        '--mcp-config',
+        mcpJsonPath,
+        '--strict-mcp-config',
+        '--allowedTools',
+        'mcp__birt-studio__*',
+        '--output-format',
+        'text',
+      ];
+      if (model) args.push('--model', model);
+      if (effort) args.push('--effort', effort);
+      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       break;
+    }
 
-    case 'codex':
-      child = spawn(
-        prov.bin,
-        [
-          'exec',
-          '--skip-git-repo-check',
-          '-c',
-          `mcp_servers.birt_studio.command="${process.execPath}"`,
-          '-c',
-          `mcp_servers.birt_studio.args=["${MCP_SCRIPT}"]`,
-          fullPrompt,
-        ],
-        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+    case 'codex': {
+      const args = [
+        'exec',
+        '--skip-git-repo-check',
+        '-c',
+        `mcp_servers.birt_studio.command="${process.execPath}"`,
+        '-c',
+        `mcp_servers.birt_studio.args=["${MCP_SCRIPT}"]`,
+      ];
+      if (model) args.push('--model', model);
+      if (effort) args.push('--effort', effort);
+      args.push(fullPrompt);
+      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       break;
+    }
 
-    case 'antigravity':
-      child = spawn(
-        prov.bin,
-        [
-          '-p',
-          fullPrompt,
-          '--output-format',
-          'text',
-          '--mode',
-          'accept-edits',
-          '--dangerously-skip-permissions',
-        ],
-        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+    case 'antigravity': {
+      const args = [
+        '-p',
+        fullPrompt,
+        '--output-format',
+        'text',
+        '--mode',
+        'accept-edits',
+        '--dangerously-skip-permissions',
+      ];
+      if (model) args.push('--model', model);
+      if (effort) args.push('--effort', effort);
+      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       break;
+    }
 
-    case 'mistral':
-      child = spawn(
-        prov.bin,
-        ['-p', fullPrompt, '--output', 'text', '--auto-approve', '--workdir', agentDir],
-        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+    case 'mistral': {
+      const args = ['-p', fullPrompt, '--output', 'text', '--auto-approve', '--workdir', agentDir];
+      if (model) args.push('--model', model);
+      if (effort) args.push('--thinking', effort);
+      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       break;
+    }
 
-    case 'copilot':
-      child = spawn(
-        prov.bin,
-        [
-          '-p',
-          fullPrompt,
-          '--additional-mcp-config',
-          JSON.stringify({ mcpServers: { 'birt-studio': mcpStdioEntry } }),
-          '--allow-all-tools',
-        ],
-        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+    case 'copilot': {
+      const args = [
+        '-p',
+        fullPrompt,
+        '--additional-mcp-config',
+        JSON.stringify({ mcpServers: { 'birt-studio': mcpStdioEntry } }),
+        '--allow-all-tools',
+      ];
+      if (model) args.push('--model', model);
+      if (effort) args.push('--reasoning-effort', effort);
+      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       break;
+    }
 
-    case 'opencode':
-      child = spawn(
-        prov.bin,
-        ['run', '--auto', fullPrompt],
-        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+    case 'opencode': {
+      const args = ['run', '--auto'];
+      if (model) {
+        const spec = effort && !model.includes('#') ? `${model}#${effort}` : model;
+        args.push('--model', spec);
+      }
+      args.push(fullPrompt);
+      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       break;
+    }
 
-    case 'kilocode':
-      child = spawn(
-        prov.bin,
-        ['run', fullPrompt],
-        { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+    case 'kilocode': {
+      const args = ['run'];
+      if (model) args.push('--model', model);
+      if (effort) args.push('--variant', effort);
+      args.push(fullPrompt);
+      child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       break;
+    }
 
     case 'freebuff':
       pipePromptToStdin = true;
@@ -400,6 +477,8 @@ const server = http.createServer(async (req, res) => {
         label: p.label,
         available: Boolean(p.bin),
         bin: p.bin,
+        models: p.models || [],
+        efforts: p.efforts || [],
       })),
       mcpCommand: `${process.execPath} ${MCP_SCRIPT}`,
     });

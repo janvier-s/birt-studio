@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Editor from '@monaco-editor/react';
 import { Check, Code2, Database, FileCode, AlertCircle } from 'lucide-react';
 import type { ElementInspector } from '../types';
 import type { Messages } from '../i18n';
+
+export interface CodePanelHandle {
+  flushPending: () => Promise<boolean>;
+}
 
 interface Props {
   xml: string;
@@ -12,14 +16,20 @@ interface Props {
   t: Messages;
   onApplyXml: (xml: string) => Promise<void>;
   onUpdateProperty: (id: number, name: string, value: unknown) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 type CodeTab = 'xml' | 'script' | 'sql';
 
-export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, onUpdateProperty }: Props) {
+export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
+  { xml, selectedId, inspector, theme, t, onApplyXml, onUpdateProperty, onDirtyChange },
+  ref,
+) {
   const [tab, setTab] = useState<CodeTab>('xml');
   const [draftXml, setDraftXml] = useState(xml);
   const [dirty, setDirty] = useState(false);
+  const [scriptDirty, setScriptDirty] = useState(false);
+  const [sqlDirty, setSqlDirty] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeScript, setActiveScript] = useState<string>('');
@@ -30,6 +40,10 @@ export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, on
   const sqlProp = inspector?.properties.find((p) => p.name === 'queryText');
   const scripts = inspector?.scripts || [];
   const monacoTheme = theme === 'dark' ? 'vs-dark' : 'vs';
+
+  useEffect(() => {
+    onDirtyChange?.(dirty || scriptDirty || sqlDirty);
+  }, [dirty, scriptDirty, sqlDirty, onDirtyChange]);
 
   useEffect(() => {
     setDraftXml(xml);
@@ -58,6 +72,7 @@ export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, on
       setActiveScript('');
       setScriptDraft('');
     }
+    setScriptDirty(false);
   }, [inspector?.id]);
 
   useEffect(() => {
@@ -66,46 +81,70 @@ export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, on
     } else if (tab === 'sql') {
       setTab('xml');
     }
+    setSqlDirty(false);
   }, [inspector?.id, sqlProp?.value]);
 
-  async function handleApplyXml() {
+  async function handleApplyXml(): Promise<boolean> {
     setApplying(true);
     setError(null);
     try {
       await onApplyXml(draftXml);
       setDirty(false);
+      return true;
     } catch (e: any) {
       setError(e.message || 'Invalid BIRT XML');
+      return false;
     } finally {
       setApplying(false);
     }
   }
 
-  async function handleApplyScript() {
-    if (!inspector || !activeScript) return;
+  async function handleApplyScript(): Promise<boolean> {
+    if (!inspector || !activeScript) return true;
     setApplying(true);
     setError(null);
     try {
       await onUpdateProperty(inspector.id, activeScript, scriptDraft);
+      setScriptDirty(false);
+      return true;
     } catch (e: any) {
       setError(e.message);
+      return false;
     } finally {
       setApplying(false);
     }
   }
 
-  async function handleApplySql() {
-    if (!inspector) return;
+  async function handleApplySql(): Promise<boolean> {
+    if (!inspector) return true;
     setApplying(true);
     setError(null);
     try {
       await onUpdateProperty(inspector.id, 'queryText', sqlDraft);
+      setSqlDirty(false);
+      return true;
     } catch (e: any) {
       setError(e.message);
+      return false;
     } finally {
       setApplying(false);
     }
   }
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      flushPending: async () => {
+        if (tab === 'xml' && dirty) return handleApplyXml();
+        if (tab === 'script' && scriptDirty) return handleApplyScript();
+        if (tab === 'sql' && sqlDirty) return handleApplySql();
+        if (dirty) return handleApplyXml();
+        if (scriptDirty) return handleApplyScript();
+        if (sqlDirty) return handleApplySql();
+        return true;
+      },
+    }),
+  );
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800">
@@ -199,6 +238,7 @@ export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, on
               onClick={() => {
                 setActiveScript(s.name);
                 setScriptDraft(String(s.value || ''));
+                setScriptDirty(false);
               }}
               className={`px-2 py-0.5 text-[11px] rounded border shrink-0 ${
                 activeScript === s.name
@@ -251,7 +291,10 @@ export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, on
             language="javascript"
             theme={monacoTheme}
             value={scriptDraft}
-            onChange={(val) => setScriptDraft(val ?? '')}
+            onChange={(val) => {
+              setScriptDraft(val ?? '');
+              setScriptDirty(true);
+            }}
             options={{
               minimap: { enabled: false },
               fontSize: 12,
@@ -266,7 +309,10 @@ export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, on
             language="sql"
             theme={monacoTheme}
             value={sqlDraft}
-            onChange={(val) => setSqlDraft(val ?? '')}
+            onChange={(val) => {
+              setSqlDraft(val ?? '');
+              setSqlDirty(true);
+            }}
             options={{
               minimap: { enabled: false },
               fontSize: 12,
@@ -278,4 +324,4 @@ export function CodePanel({ xml, selectedId, inspector, theme, t, onApplyXml, on
       </div>
     </div>
   );
-}
+});

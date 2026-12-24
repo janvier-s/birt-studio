@@ -13,7 +13,8 @@ async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null }>('/api/health'),
+  health: () =>
+    jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null; defaultDir?: string }>('/api/health'),
   listFiles: (dir: string) =>
     jsonReq<{ dir: string; files: DesignFileEntry[] }>(`/api/files?dir=${encodeURIComponent(dir)}`),
   openReport: (path: string) =>
@@ -30,6 +31,11 @@ export const api = {
       `/api/element/${id}/rename`,
       { method: 'POST', body: JSON.stringify({ name }) },
     ),
+  batchRename: (items: { id: number; name: string }[]) =>
+    jsonReq<{ ok: boolean; count: number; report: ReportSnapshot }>('/api/elements/rename-batch', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
   mutateStructure: (
     id: number,
     name: string,
@@ -43,6 +49,7 @@ export const api = {
   addElement: (payload: {
     parentId?: number;
     slotId?: number;
+    slotName?: string;
     type: string;
     text?: string;
     cols?: number;
