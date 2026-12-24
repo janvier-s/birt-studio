@@ -2056,7 +2056,9 @@ function CanvasNode({
             const span = Math.max(1, cell.colSpan || 1);
             // A column has no box of its own on the page: its cells show the selection
             const inSelectedColumn = columns.slice(cellStartCol, cellStartCol + span).some((c) => c.id === selectedId);
-            const colHandle = columns[cellStartCol + span - 1];
+            // Only a border that follows the pointer gets a handle: the table's outer edge stays put,
+            // and a merged cell's width is not the width of one column
+            const colHandle = span === 1 && cellStartCol < columns.length - 1 ? columns[cellStartCol] : undefined;
             const conditionalCol = columns[cellStartCol]?.visibilitySummary;
             const cellTag = `${bandLabel ? `${bandLabel} · ` : ''}${cell.displayLabel || `cell #${cell.id}`}${
               span > 1 || (cell.rowSpan || 1) > 1 ? ` (${span}×${cell.rowSpan || 1})` : ''
@@ -2200,12 +2202,14 @@ function CanvasNode({
                     className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-500/50 transition"
                   />
                 )}
-                {/* Row height resize handle */}
-                <div
-                  onMouseDown={(e) => startRowResize(row, e)}
-                  title={`Resize row #${row.id}${row.height ? ` (${row.height})` : ''}`}
-                  className="absolute left-0 right-1.5 bottom-0 h-1 cursor-row-resize hover:bg-blue-500/50 transition"
-                />
+                {/* Row height resize handle: the bottom of a cell spanning rows is not this row's border */}
+                {(cell.rowSpan || 1) === 1 && (
+                  <div
+                    onMouseDown={(e) => startRowResize(row, e)}
+                    title={`Resize row #${row.id}${row.height ? ` (${row.height})` : ''}`}
+                    className={`absolute left-0 bottom-0 h-1 cursor-row-resize hover:bg-blue-500/50 transition ${colHandle ? 'right-1.5' : 'right-0'}`}
+                  />
+                )}
               </td>
             );
           })}
