@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Download, FileText, Globe, RefreshCw, Sliders } from 'lucide-react';
+import { AlertTriangle, Download, ExternalLink, FileText, Globe, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { Field, Input } from './ui/field';
+import { IconButton } from './ui/icon-button';
+import { SegmentedControl } from './ui/segmented-control';
+import { Toolbar, type ToolbarItem } from './ui/toolbar';
 import { api } from '../api';
 import { ContextMenu } from './ContextMenu';
 import { PdfViewer } from './PdfViewer';
@@ -35,6 +41,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
   const prevUrlRef = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
   const renderSeq = useRef(0);
+  const [pages, setPages] = useState('');
   // The HTML page keeps its listeners while the app changes
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
@@ -52,6 +59,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
     if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
     prevUrlRef.current = url;
     setPdf(url ? { url, areas } : null);
+    if (!url) setPages('');
   }
 
   useEffect(() => {
@@ -133,7 +141,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
     );
     for (const el of found) {
       el.setAttribute('data-birt-studio-selected', '');
-      el.style.outline = '2px solid #3b82f6';
+      el.style.outline = `2px solid ${getComputedStyle(document.documentElement).getPropertyValue('--primary')}`;
     }
     return found;
   }
@@ -195,128 +203,122 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
     }
   }
 
-  return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 min-w-0">
-      <div className="flex items-center justify-between px-2.5 h-9 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 shrink-0 gap-2">
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setFormat('PDF')}
-            className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-              format === 'PDF'
-                ? 'bg-rose-600/15 dark:bg-rose-600/25 text-rose-700 dark:text-rose-300 font-medium'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            PDF
-          </button>
-          <button
-            onClick={() => setFormat('HTML')}
-            title={t.previewHtmlTip}
-            className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-              format === 'HTML'
-                ? 'bg-sky-600/15 dark:bg-sky-600/25 text-sky-700 dark:text-sky-300 font-medium'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            HTML
-          </button>
-        </div>
+  const output = format === 'PDF' ? pdfUrl : html;
+  const items: ToolbarItem[] = [];
+  if (parameters.length > 0) {
+    items.push({ id: 'params', label: `${t.params} (${parameters.length})`, icon: <SlidersHorizontal aria-hidden />, pressed: showParams, onSelect: () => setShowParams((v) => !v) });
+  }
+  if (format === 'PDF' && pdfUrl) {
+    items.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: () => window.open(pdfUrl, '_blank', 'noopener') });
+  }
+  if (output) {
+    items.push({ id: 'download', label: `${t.download} ${format}`, icon: <Download aria-hidden />, onSelect: handleDownload });
+  }
 
-        <div className="flex items-center gap-1.5">
-          {renderMs !== null && (
-            <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800/60 px-1.5 py-0.5 rounded">
-              {renderMs} ms
-            </span>
-          )}
-          <label className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={autoRender}
-              onChange={(e) => setAutoRender(e.target.checked)}
-              className="accent-blue-600"
+  const pageCount = format === 'PDF' && pdf && pages;
+  // In the bar when there is room, on a line of its own in a narrow panel
+  const status = (testId?: string) => (
+    <>
+      {renderMs !== null && (
+        <Badge tone="success" className="font-mono">
+          {renderMs} ms
+        </Badge>
+      )}
+      {pageCount && (
+        <span className="shrink-0 whitespace-nowrap font-mono text-detail text-muted-foreground" title={t.previewPage} data-testid={testId}>
+          {pages}
+        </span>
+      )}
+    </>
+  );
+
+  return (
+    <div className="flex flex-col h-full bg-background border-r border-border min-w-0 @container">
+      <Toolbar
+        label={t.previewBar}
+        moreLabel={t.moreActions}
+        start={
+          <>
+            <SegmentedControl
+              label={t.previewFormat}
+              value={format}
+              onValueChange={setFormat}
+              options={[
+                { value: 'PDF', label: 'PDF', icon: <FileText aria-hidden /> },
+                { value: 'HTML', label: 'HTML', icon: <Globe aria-hidden />, tooltip: t.previewHtmlTip },
+              ]}
             />
-            {t.autoRender}
-          </label>
-          {parameters.length > 0 && (
-            <button
-              onClick={() => setShowParams((v) => !v)}
-              className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded ${
-                showParams
-                  ? 'bg-purple-600/20 text-purple-700 dark:text-purple-200'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <Sliders className="w-3 h-3" />
-              {t.params} ({parameters.length})
-            </button>
-          )}
-          {((format === 'PDF' && pdfUrl) || (format === 'HTML' && html)) && (
-            <button
-              onClick={handleDownload}
-              className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
-              title={`${t.download} ${format}`}
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <button
-            onClick={() => runRender(format)}
-            disabled={loading}
-            className="flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
-          >
-            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-            {t.render}
-          </button>
-        </div>
-      </div>
+            <div className="hidden shrink-0 items-center gap-1.5 @min-[420px]:flex">{status('pdf-page-count')}</div>
+          </>
+        }
+        items={items}
+        menu={[{ id: 'auto', label: t.autoRender, checked: autoRender, onSelect: () => setAutoRender((v) => !v) }]}
+        end={
+          <IconButton label={t.render} variant="primary" onClick={() => runRender(format)} disabled={loading}>
+            <RefreshCw aria-hidden className={loading ? 'animate-spin' : ''} />
+          </IconButton>
+        }
+      />
+
+      {(renderMs !== null || pageCount) && (
+        <div className="flex h-6 shrink-0 items-center gap-2 border-b border-border px-2 @min-[420px]:hidden">{status()}</div>
+      )}
 
       {showParams && parameters.length > 0 && (
-        <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 space-y-1.5 shrink-0">
-          {parameters.map((p) => (
-            <div key={p.id} className="grid grid-cols-[120px_1fr] items-center gap-2 text-xs">
-              <span className="text-slate-700 dark:text-slate-300 truncate" title={p.promptText || p.name || ''}>
-                {p.name}
-                {p.isRequired ? ' *' : ''}
-              </span>
-              <input
-                type="text"
-                value={paramValues[p.name || ''] || ''}
-                onChange={(e) => updateParams({ ...paramsRef.current, [p.name || '']: e.target.value })}
-                placeholder={p.dataType || 'value'}
-                className={`px-2 py-0.5 text-xs font-mono bg-white dark:bg-slate-950 border rounded text-slate-900 dark:text-slate-200 ${
-                  missingParam === p.name ? 'border-amber-500 ring-1 ring-amber-500' : 'border-slate-300 dark:border-slate-700'
-                }`}
-              />
-            </div>
-          ))}
-          <div className="flex justify-end pt-1">
-            <button
-              onClick={() => runRender(format)}
-              className="px-2.5 py-0.5 text-xs rounded bg-purple-600 hover:bg-purple-500 text-white"
-            >
-              {t.applyAndRender}
-            </button>
+        <form
+          className="flex flex-col border-b border-border bg-background shrink-0 max-h-[60%]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            runRender(format);
+          }}
+        >
+          <div className="flex min-h-0 flex-col gap-1.5 overflow-auto p-3 pb-2">
+            {parameters.map((p) => (
+              <Field key={p.id} inline label={<span title={p.promptText || p.name || ''}>{p.name}{p.isRequired ? ' *' : ''}</span>}>
+                {(id) => (
+                  <Input
+                    id={id}
+                    className="font-mono"
+                    value={paramValues[p.name || ''] || ''}
+                    onChange={(e) => updateParams({ ...paramsRef.current, [p.name || '']: e.target.value })}
+                    placeholder={p.dataType || 'value'}
+                    aria-invalid={missingParam === p.name || undefined}
+                  />
+                )}
+              </Field>
+            ))}
           </div>
-        </div>
+          <div className="flex shrink-0 justify-end px-3 pb-2 pt-1">
+            <Button type="submit" variant="outline" size="sm">
+              {t.applyAndRender}
+            </Button>
+          </div>
+        </form>
       )}
 
       {errors && (
-        <div className="flex items-start gap-1.5 px-3 py-1.5 text-xs bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800 shrink-0">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span className="break-words">{missingParam ? t.previewMissingParam.replace('{name}', missingParam) : errors}</span>
+        <div role="alert" className="flex items-start gap-2 px-3 py-2 text-dense bg-warning/10 text-warning border-b border-border shrink-0">
+          <AlertTriangle aria-hidden className="size-4 shrink-0 mt-0.5" />
+          <span className="min-w-0 break-words">{missingParam ? t.previewMissingParam.replace('{name}', missingParam) : errors}</span>
         </div>
       )}
 
-      <div className="flex-1 min-h-0 bg-slate-200 dark:bg-slate-900 relative">
+      <div className="flex-1 min-h-0 bg-desk relative">
         {loading && (
-          <div className="absolute top-2 right-2 z-10 px-2 py-0.5 text-[11px] rounded bg-white/95 dark:bg-slate-950/90 border border-slate-300 dark:border-slate-700 text-blue-700 dark:text-blue-300 shadow">
+          <div role="status" className="absolute top-2 right-4 z-10 px-2.5 py-1 text-detail rounded-full bg-raised border border-border text-link shadow-float">
             {t.rendering}
           </div>
         )}
         {format === 'PDF' && pdf && (
-          <PdfViewer url={pdf.url} areas={pdf.areas} selectedId={selectedId} onSelect={onSelect} onMenu={setMenu} t={t} />
+          <PdfViewer
+            url={pdf.url}
+            areas={pdf.areas}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            onMenu={setMenu}
+            onPage={(current, total) => setPages(`${current} / ${total}`)}
+            t={t}
+          />
         )}
         {format === 'HTML' && html && (
           <iframe
@@ -324,12 +326,13 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
             srcDoc={html}
             title="BIRT HTML Preview"
             onLoad={(e) => watchHtml(e.currentTarget)}
-            className="w-full h-full border-0 bg-white"
+            className="w-full h-full border-0 bg-paper"
           />
         )}
         {!pdfUrl && !html && !loading && !errors && (
-          <div className="flex items-center justify-center h-full text-xs text-slate-500 p-4 text-center">
-            {t.renderEmptyHint}
+          <div className="flex flex-col items-center justify-center gap-3 h-full text-dense text-muted-foreground p-6 text-center">
+            <FileText aria-hidden className="size-8 opacity-50" />
+            <p className="max-w-64">{t.renderEmptyHint}</p>
           </div>
         )}
       </div>

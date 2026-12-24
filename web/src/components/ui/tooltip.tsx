@@ -1,0 +1,31 @@
+// Adapted from Oleafly (src/components/ui/tooltip.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
+import type { ReactElement, ReactNode } from 'react';
+import * as Primitive from '@radix-ui/react-tooltip';
+import { usePortalContainer } from './portal';
+
+interface Props {
+  label: ReactNode;
+  side?: 'top' | 'bottom' | 'left' | 'right';
+  children: ReactElement;
+}
+
+export function Tooltip({ label, side = 'bottom', children }: Props) {
+  const container = usePortalContainer();
+  return (
+    <Primitive.Provider delayDuration={400}>
+      <Primitive.Root>
+        <Primitive.Trigger asChild>{children}</Primitive.Trigger>
+        <Primitive.Portal container={container}>
+          <Primitive.Content
+            side={side}
+            sideOffset={6}
+            collisionPadding={8}
+            className="z-[60] max-w-64 rounded-control bg-foreground px-2 py-1 text-detail text-background shadow-float"
+          >
+            {label}
+          </Primitive.Content>
+        </Primitive.Portal>
+      </Primitive.Root>
+    </Primitive.Provider>
+  );
+}

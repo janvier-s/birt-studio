@@ -1,5 +1,5 @@
+import { ZoomBar } from './ui/zoom-bar';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ExternalLink, ZoomIn, ZoomOut } from 'lucide-react';
 // The legacy build also runs in browsers that are a few versions old
 import { getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/display/api';
@@ -33,10 +33,12 @@ interface Props {
   selectedId: number | null;
   onSelect: (id: number) => void;
   onMenu: (menu: { x: number; y: number; id: number } | null) => void;
+  /** The page in the middle of the view and the number of pages */
+  onPage: (current: number, total: number) => void;
   t: Messages;
 }
 
-export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, t }: Props) {
+export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -45,6 +47,10 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, t }: Props
   const [current, setCurrent] = useState(1);
   /** The last element clicked here: the PDF must not move under the pointer */
   const clicked = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (loaded) onPage(Math.min(current, loaded.doc.numPages), loaded.doc.numPages);
+  }, [current, loaded]);
 
   // The previous pages stay on screen until the new ones are ready
   useEffect(() => {
@@ -139,7 +145,6 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, t }: Props
     setCurrent(Number(page?.dataset.page) || 1);
   }
 
-  const button = 'p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800';
   return (
     <div className="absolute inset-0">
       <div
@@ -174,27 +179,15 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, t }: Props
         </div>
       </div>
       {failed && (
-        <div className="absolute inset-0 flex items-center justify-center p-4 text-xs text-slate-600 dark:text-slate-300">{t.pdfViewerFailed}</div>
+        <div className="absolute inset-0 flex items-center justify-center p-4 text-dense text-muted-foreground">{t.pdfViewerFailed}</div>
       )}
-      <div className="absolute bottom-2 right-4 flex items-center gap-0.5 px-1 py-0.5 text-[11px] rounded shadow bg-white/95 dark:bg-slate-950/90 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-        {loaded && (
-          <span className="px-1 font-mono" data-testid="pdf-page-count">
-            {Math.min(current, loaded.doc.numPages)} / {loaded.doc.numPages}
-          </span>
-        )}
-        <button className={button} onClick={() => step(-1)} title={t.pdfZoomOut} aria-label={t.pdfZoomOut}>
-          <ZoomOut className="w-3.5 h-3.5" />
-        </button>
-        <button className={`${button} font-mono`} onClick={() => setZoom('fit')} title={t.pdfZoomFit}>
-          {Math.round(percent * 100)}%
-        </button>
-        <button className={button} onClick={() => step(1)} title={t.pdfZoomIn} aria-label={t.pdfZoomIn}>
-          <ZoomIn className="w-3.5 h-3.5" />
-        </button>
-        <a className={button} href={url} target="_blank" rel="noopener" title={t.pdfOpenTab} aria-label={t.pdfOpenTab}>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </a>
-      </div>
+      <ZoomBar
+        className="absolute bottom-3 right-4"
+        value={percent}
+        onStep={step}
+        onReset={() => setZoom('fit')}
+        labels={{ bar: t.zoom, zoomOut: t.pdfZoomOut, zoomIn: t.pdfZoomIn, reset: t.pdfZoomFit }}
+      />
     </div>
   );
 }
@@ -298,7 +291,7 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
     <div
       ref={box}
       data-page={number}
-      className="relative shrink-0 bg-white shadow"
+      className="relative shrink-0 bg-paper shadow"
       style={{ width: size.width * scale, height: size.height * scale, ['--total-scale-factor' as string]: scale }}
       onMouseDown={(e) => {
         pressed.current = { x: e.clientX, y: e.clientY };
@@ -327,7 +320,7 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
           <div
             key={i}
             data-pdf-selected
-            className="absolute pointer-events-none rounded-[2px] outline-2 outline-blue-500 bg-blue-500/10"
+            className="absolute pointer-events-none rounded-[2px] outline-2 outline-primary bg-primary/10"
             style={{ left: x * scale, top: y * scale, width: w * scale, height: h * scale }}
           />
         ))}

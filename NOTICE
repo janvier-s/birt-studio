@@ -3,10 +3,18 @@ Copyright 2026 the BIRT Studio contributors
 
 Licensed under the GNU Affero General Public License, version 3 or later (see LICENSE).
 
+Parts of the interface are adapted from Oleafly (https://github.com/Oleafly/Oleafly,
+commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later.
+Each adapted file says so in its first lines, and was changed for BIRT Studio.
+Oleafly's name, logo and drawings are not used.
+
 Parts that keep their own licence:
 - DejaVu fonts (fonts/axelor-dejavu/LICENSE)
 - PostgreSQL JDBC driver (drivers/, BSD-2-Clause)
-- Geist fonts (docs/design/mockups/assets/GEIST-LICENSE.txt, SIL Open Font License 1.1)
+- Geist and Geist Mono fonts, Copyright 2024 The Geist Project Authors (web/src/assets/fonts/GEIST-LICENSE.txt,
+  SIL Open Font License 1.1)
 - Lucide icons (ISC)
+- Radix UI primitives (MIT)
+- class-variance-authority (Apache-2.0), clsx (MIT), tailwind-merge (MIT)
 
 Eclipse BIRT (EPL-2.0) is not included in this repository. It is installed separately and used by the Java service.

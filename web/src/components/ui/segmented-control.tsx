@@ -1,0 +1,68 @@
+// Adapted from Oleafly (src/components/ui/segmented-control.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Tooltip } from './tooltip';
+import { cn, FOCUS_RING } from '../../lib/cn';
+
+export interface SegmentedOption<Value extends string> {
+  value: Value;
+  label: string;
+  icon?: ReactNode;
+  tooltip?: string;
+}
+
+/** A choice between 2 to 6 options. Arrows, Home and End move the choice. */
+export function SegmentedControl<Value extends string>({ value, onValueChange, options, label, className }: {
+  value: Value;
+  onValueChange: (value: Value) => void;
+  options: readonly SegmentedOption<Value>[];
+  label: string;
+  className?: string;
+}) {
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  const chosen = options.findIndex((o) => o.value === value);
+
+  function onKeyDown(event: KeyboardEvent) {
+    const last = options.length - 1;
+    const to: Record<string, number> = {
+      ArrowRight: chosen >= last ? 0 : chosen + 1,
+      ArrowDown: chosen >= last ? 0 : chosen + 1,
+      ArrowLeft: chosen <= 0 ? last : chosen - 1,
+      ArrowUp: chosen <= 0 ? last : chosen - 1,
+      Home: 0,
+      End: last,
+    };
+    const next = to[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    onValueChange(options[next].value);
+    items.current[next]?.focus();
+  }
+
+  return (
+    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={cn('flex shrink-0 gap-0.5 rounded-full bg-fill p-0.5', className)}>
+      {options.map((option, i) => {
+        const checked = i === chosen;
+        const item = (
+          <button
+            key={option.value}
+            ref={(node) => { items.current[i] = node; }}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            tabIndex={i === Math.max(chosen, 0) ? 0 : -1}
+            onClick={() => onValueChange(option.value)}
+            className={cn(
+              'flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-dense font-medium transition-colors [&_svg]:size-3.5',
+              checked ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+              FOCUS_RING,
+            )}
+          >
+            {option.icon}
+            {option.label}
+          </button>
+        );
+        return option.tooltip ? <Tooltip key={option.value} label={option.tooltip}>{item}</Tooltip> : item;
+      })}
+    </div>
+  );
+}

@@ -1,5 +1,103 @@
+/* Theme. Colour and size roles adapted from Oleafly (src/styles/globals.css, commit a02c591),
+   Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio. */
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Geist";
+  src: url("./assets/fonts/geist-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("./assets/fonts/geist-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --raised: #ffffff;
+  --fill: #ececec;
+  --selected: #e8e8e8;
+  --muted-foreground: #646464;
+  --border: #d9d9d9;
+  --border-soft: #ebebeb;
+  --field: #ffffff;
+  --desk: #f5f5f5;
+  --paper: #ffffff;
+  --primary: #195be3;
+  --primary-foreground: #ffffff;
+  --link: #1650c8;
+  --ring: #195be3;
+  --success: #07703b;
+  --warning: #9a4807;
+  --destructive: #c5221f;
+  --destructive-foreground: #ffffff;
+  --overlay: rgb(0 0 0 / 0.4);
+  --scrollbar: rgb(128 128 128 / 0.35);
+  --float-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.3);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0d0d0d;
+  --foreground: #fafafa;
+  --raised: #121212;
+  --fill: #222222;
+  --selected: #2a2a2a;
+  --muted-foreground: #9b9b9b;
+  --border: #252525;
+  --border-soft: #1c1c1c;
+  --field: #121212;
+  --desk: #0d0d0d;
+  --link: #7ea6ff;
+  --ring: #5b8ef0;
+  --success: #3ecf8e;
+  --warning: #f5b352;
+  --destructive: #ff7b72;
+  --destructive-foreground: #0d0d0d;
+  --overlay: rgb(0 0 0 / 0.6);
+  --float-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.8);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-raised: var(--raised);
+  --color-fill: var(--fill);
+  --color-selected: var(--selected);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-soft: var(--border-soft);
+  --color-field: var(--field);
+  --color-desk: var(--desk);
+  --color-paper: var(--paper);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-link: var(--link);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-overlay: var(--overlay);
+  --shadow-float: var(--float-shadow);
+}
+
+@theme {
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-ui: 14px;
+  --text-dense: 13px;
+  --text-detail: 11.5px;
+  --radius-control: 7px;
+  --radius-card: 10px;
+  --radius-dialog: 16px;
+}
 
 * {
   box-sizing: border-box;
@@ -11,7 +109,7 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 
 /* Selectable text over the PDF pages (from pdf.js, web/pdf_viewer.css) */
@@ -48,10 +146,10 @@ body,
 
 /* Selected element in the XML */
 .xml-selected-line {
-  background: rgba(59, 130, 246, 0.16);
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
 }
 .xml-selected-mark {
-  background: #3b82f6;
+  background: var(--primary);
   width: 3px !important;
 }
 
@@ -63,9 +161,9 @@ body,
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: var(--scrollbar);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
+  background: var(--muted-foreground);
 }

@@ -1,0 +1,62 @@
+// Adapted from Oleafly (src/components/ui/dropdown-menu.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
+import type { ReactElement, ReactNode } from 'react';
+import * as Primitive from '@radix-ui/react-dropdown-menu';
+import { Check } from 'lucide-react';
+import { usePortalContainer } from './portal';
+import { cn, FROSTED } from '../../lib/cn';
+
+export interface MenuEntry {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  shortcut?: string;
+  /** Given for an entry that switches something on and off */
+  checked?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  dividerBefore?: boolean;
+  onSelect: () => void;
+}
+
+const ITEM =
+  'flex min-h-7 cursor-pointer select-none items-center gap-2 rounded-control px-2 py-1 text-dense text-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 data-[highlighted]:bg-selected data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0';
+
+/** `trigger` is one button, for example an IconButton. */
+export function Menu({ trigger, entries, align = 'end' }: { trigger: ReactElement; entries: readonly MenuEntry[]; align?: 'start' | 'end' }) {
+  const container = usePortalContainer();
+  return (
+    <Primitive.Root modal={false}>
+      <Primitive.Trigger asChild>{trigger}</Primitive.Trigger>
+      <Primitive.Portal container={container}>
+        <Primitive.Content align={align} sideOffset={4} collisionPadding={8} className={cn('z-[60] min-w-48 rounded-card p-1', FROSTED)}>
+          {entries.map((entry) => {
+            const body = (
+              <>
+                {entry.icon}
+                <span className="flex-1 truncate">{entry.label}</span>
+                {entry.shortcut && <span className="font-mono text-detail text-muted-foreground">{entry.shortcut}</span>}
+              </>
+            );
+            return (
+              <div key={entry.id} role="none">
+                {entry.dividerBefore && <Primitive.Separator className="my-1 h-px bg-border" />}
+                {entry.checked === undefined ? (
+                  <Primitive.Item disabled={entry.disabled} onSelect={entry.onSelect} className={cn(ITEM, entry.danger && 'text-destructive')}>
+                    {body}
+                  </Primitive.Item>
+                ) : (
+                  <Primitive.CheckboxItem checked={entry.checked} disabled={entry.disabled} onCheckedChange={entry.onSelect} className={ITEM}>
+                    {body}
+                    <span className="size-4">
+                      <Primitive.ItemIndicator><Check aria-hidden /></Primitive.ItemIndicator>
+                    </span>
+                  </Primitive.CheckboxItem>
+                )}
+              </div>
+            );
+          })}
+        </Primitive.Content>
+      </Primitive.Portal>
+    </Primitive.Root>
+  );
+}

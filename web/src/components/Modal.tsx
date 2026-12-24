@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { PortalContext } from './ui/portal';
 
 interface Props {
   label: string;
@@ -19,6 +20,7 @@ const stack: HTMLElement[] = [];
 /** While it is open, the keyboard belongs to the dialog: the focus stays inside and the shortcuts of the page wait. */
 export function Modal({ label, onClose, onKey, closeOnBackdrop = true, className = 'z-50', children }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const handlers = useRef({ onClose, onKey });
   handlers.current = { onClose, onKey };
 
@@ -37,6 +39,8 @@ export function Modal({ label, onClose, onKey, closeOnBackdrop = true, className
         root.focus();
         e.stopPropagation();
       }
+      // An open menu deals with its own keys: Escape closes the menu, not the dialog
+      if ((e.target as Element).closest?.('[role="menu"]')) return;
       if (handlers.current.onKey?.(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -73,7 +77,10 @@ export function Modal({ label, onClose, onKey, closeOnBackdrop = true, className
 
   return (
     <div
-      ref={rootRef}
+      ref={(node) => {
+        rootRef.current = node;
+        setRoot(node);
+      }}
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
@@ -81,9 +88,9 @@ export function Modal({ label, onClose, onKey, closeOnBackdrop = true, className
       onClick={(e) => {
         if (closeOnBackdrop && e.target === e.currentTarget) onClose();
       }}
-      className={`fixed inset-0 bg-black/50 flex items-center justify-center p-4 outline-none ${className}`}
+      className={`fixed inset-0 bg-overlay backdrop-blur-sm flex items-center justify-center p-4 outline-none ${className}`}
     >
-      {children}
+      <PortalContext.Provider value={root}>{children}</PortalContext.Provider>
     </div>
   );
 }
