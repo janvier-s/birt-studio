@@ -157,18 +157,63 @@ const TOOLS = [
   },
   {
     name: 'birt_add_element',
-    description: 'Insert a new BIRT element (Label, Text, Data, Image, Grid, Table, Row) into a container slot.',
+    description: 'Insert a new BIRT element (Label, Text, Data, Image, AutoText, Grid, Table, Row) into a container slot.',
     inputSchema: {
       type: 'object',
       properties: {
         parentId: { type: 'number', description: 'Parent container ID (omit for Report Body)' },
         slotId: { type: 'number', description: 'Slot ID (default 0)' },
-        type: { type: 'string', enum: ['Label', 'Text', 'Data', 'Image', 'Grid', 'Table', 'Row'] },
-        text: { type: 'string', description: 'Optional initial text/content/column name' },
+        slotName: { type: 'string', description: 'Optional slot name (header, detail, footer, pageHeader, pageFooter)' },
+        type: { type: 'string', enum: ['Label', 'Text', 'Data', 'Image', 'AutoText', 'Grid', 'Table', 'Row'] },
+        text: { type: 'string', description: 'Optional initial text/content/column name or AutoText type (page-number, total-page)' },
         cols: { type: 'number', description: 'Columns for Grid/Table/Row' },
         rows: { type: 'number', description: 'Rows for Grid' },
       },
       required: ['type'],
+    },
+  },
+  {
+    name: 'birt_move_element',
+    description: 'Move/reorder or reparent an element into another container slot (Cell, Report Body, Master Page header/footer) in one undoable operation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Element numeric ID to move' },
+        targetParentId: { type: 'number', description: 'Destination container ID (ReportDesign, Cell, SimpleMasterPage, etc.)' },
+        targetSlotName: { type: 'string', description: 'Optional slot name (body, content, pageHeader, pageFooter, header, detail, footer)' },
+        position: { type: 'number', description: '0-based index within the target slot (omit to append at end)' },
+      },
+      required: ['id', 'targetParentId'],
+    },
+  },
+  {
+    name: 'birt_duplicate_element',
+    description: 'Duplicate an element right after itself in its parent slot (or paste a clone into targetParentId).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Element numeric ID to duplicate' },
+        targetParentId: { type: 'number', description: 'Optional destination container ID (omit to duplicate in place)' },
+        position: { type: 'number', description: 'Optional 0-based position when pasting into targetParentId' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'birt_table_op',
+    description: 'Run an atomic structural operation on a Grid or Table: insertRow, deleteRow, insertColumn, deleteColumn, mergeCells, or splitCell.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'ID of the Grid, Table, Row, Column, or Cell to operate on' },
+        op: { type: 'string', enum: ['insertRow', 'deleteRow', 'insertColumn', 'deleteColumn', 'mergeCells', 'splitCell'] },
+        slotName: { type: 'string', description: 'For insertRow on Table: header, detail, or footer' },
+        direction: { type: 'string', description: 'above/below for insertRow, left/right for insertColumn, right/down for mergeCells' },
+        rowIndex: { type: 'number', description: 'Optional 0-based row index' },
+        colIndex: { type: 'number', description: 'Optional 0-based column index' },
+        cellId: { type: 'number', description: 'Optional Cell ID for mergeCells/splitCell' },
+      },
+      required: ['id', 'op'],
     },
   },
   {
@@ -308,6 +353,37 @@ async function runTool(name, args = {}) {
       const res = await api(DAEMON, '/api/element/add', { method: 'POST', body: args });
       await notifyUi(`add:${res.newId}`);
       return { ok: true, newId: res.newId };
+    }
+    case 'birt_move_element': {
+      await api(DAEMON, `/api/element/${args.id}/move`, {
+        method: 'POST',
+        body: {
+          targetParentId: args.targetParentId,
+          targetSlotName: args.targetSlotName,
+          position: args.position,
+        },
+      });
+      await notifyUi(`move:${args.id}`);
+      return { ok: true, id: args.id, targetParentId: args.targetParentId };
+    }
+    case 'birt_duplicate_element': {
+      const res =
+        args.targetParentId != null
+          ? await api(DAEMON, `/api/element/${args.id}/paste`, {
+              method: 'POST',
+              body: { targetParentId: args.targetParentId, position: args.position },
+            })
+          : await api(DAEMON, `/api/element/${args.id}/duplicate`, { method: 'POST', body: {} });
+      await notifyUi(`duplicate:${res.newId}`);
+      return { ok: true, newId: res.newId };
+    }
+    case 'birt_table_op': {
+      const res = await api(DAEMON, `/api/table/${args.id}/op`, {
+        method: 'POST',
+        body: args,
+      });
+      await notifyUi(`table-op:${args.op}:${args.id}`);
+      return { ok: true, op: args.op, focusId: res.focusId };
     }
     case 'birt_delete_element': {
       await api(DAEMON, `/api/element/${args.id}`, { method: 'DELETE' });

@@ -19,7 +19,7 @@ import { api } from './api';
 import { getMessages, type Lang } from './i18n';
 import type { DesignFileEntry, ElementInspector, ReportSnapshot } from './types';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
-import { VisualBuilder } from './components/VisualBuilder';
+import { VisualBuilder, type TableOpPayload } from './components/VisualBuilder';
 import { PreviewPanel } from './components/PreviewPanel';
 import { AiChatPanel } from './components/AiChatPanel';
 
@@ -100,6 +100,7 @@ export default function App() {
 
   const [report, setReport] = useState<ReportSnapshot | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [clipboardId, setClipboardId] = useState<number | null>(null);
   const [inspector, setInspector] = useState<ElementInspector | null>(null);
   const [renderVersion, setRenderVersion] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
@@ -240,18 +241,41 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const inEditable =
+        document.activeElement?.tagName === 'INPUT' ||
+        document.activeElement?.tagName === 'TEXTAREA' ||
+        (document.activeElement as HTMLElement)?.isContentEditable;
+
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !inEditable && selectedId && report && selectedId !== report.id) {
+        if (inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type)) {
+          e.preventDefault();
+          handleDeleteElement(selectedId);
+        }
+        return;
+      }
+
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key.toLowerCase() === 's') {
+      const k = e.key.toLowerCase();
+      if (k === 's') {
         e.preventDefault();
         handleSave();
-      } else if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+      } else if (k === 'z' && !e.shiftKey) {
+        if (inEditable) return;
         e.preventDefault();
         handleUndo();
-      } else if ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y') {
-        if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+      } else if ((k === 'z' && e.shiftKey) || k === 'y') {
+        if (inEditable) return;
         e.preventDefault();
         handleRedo();
+      } else if (k === 'd' && !inEditable && selectedId && report && selectedId !== report.id) {
+        e.preventDefault();
+        handleDuplicateElement(selectedId);
+      } else if (k === 'c' && !inEditable && !window.getSelection()?.toString() && selectedId && report && selectedId !== report.id) {
+        e.preventDefault();
+        setClipboardId(selectedId);
+      } else if (k === 'v' && !inEditable && clipboardId != null && report) {
+        e.preventDefault();
+        handlePasteElement(selectedId ?? report.id);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -293,24 +317,86 @@ export default function App() {
     setRenderVersion((v) => v + 1);
   }
 
-  async function handleAddElement(type: string) {
+  async function handleAddElement(
+    type: string,
+    opts?: { parentId?: number; slotName?: string; text?: string },
+  ) {
     if (!report) return;
-    let parentId = report.id;
-    if (type === 'Row') {
-      if (inspector && ['Grid', 'Table', 'Row'].includes(inspector.type)) {
+    let parentId = opts?.parentId ?? report.id;
+    if (opts?.parentId == null) {
+      if (type === 'Row') {
+        if (inspector && ['Grid', 'Table', 'Row'].includes(inspector.type)) {
+          parentId = inspector.id;
+        } else {
+          setErrorMsg('Select a Grid, Table, or Row to insert a Row.');
+          return;
+        }
+      } else if (inspector && ['ReportDesign', 'Cell', 'SimpleMasterPage'].includes(inspector.type)) {
         parentId = inspector.id;
-      } else {
-        setErrorMsg('Select a Grid, Table, or Row to insert a Row.');
-        return;
       }
-    } else if (inspector && ['ReportDesign', 'Cell', 'SimpleMasterPage'].includes(inspector.type)) {
-      parentId = inspector.id;
     }
     try {
-      const res = await api.addElement({ parentId, type });
+      const res = await api.addElement({
+        parentId,
+        type,
+        ...(opts?.slotName ? { slotName: opts.slotName } : {}),
+        ...(opts?.text ? { text: opts.text } : {}),
+      });
       setReport(res.report);
       setRenderVersion((v) => v + 1);
       handleSelect(res.newId);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
+  }
+
+  async function handleMoveElement(
+    id: number,
+    target: { targetParentId: number; targetSlotName?: string; position?: number },
+  ) {
+    try {
+      setErrorMsg(null);
+      const res = await api.moveElement(id, target);
+      setReport(res.report);
+      setRenderVersion((v) => v + 1);
+      handleSelect(id);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
+  }
+
+  async function handleDuplicateElement(id: number) {
+    try {
+      setErrorMsg(null);
+      const res = await api.duplicateElement(id);
+      setReport(res.report);
+      setRenderVersion((v) => v + 1);
+      handleSelect(res.newId);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
+  }
+
+  async function handlePasteElement(targetParentId: number, targetSlotName?: string) {
+    if (clipboardId == null) return;
+    try {
+      setErrorMsg(null);
+      const res = await api.pasteElement(clipboardId, { targetParentId, targetSlotName });
+      setReport(res.report);
+      setRenderVersion((v) => v + 1);
+      handleSelect(res.newId);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
+  }
+
+  async function handleTableOp(id: number, op: TableOpPayload) {
+    try {
+      setErrorMsg(null);
+      const res = await api.tableOp(id, op);
+      setReport(res.report);
+      setRenderVersion((v) => v + 1);
+      handleSelect(res.focusId);
     } catch (e: any) {
       setErrorMsg(e.message);
     }
@@ -570,6 +656,8 @@ export default function App() {
                     report={report}
                     selectedId={selectedId}
                     inspector={inspector}
+                    clipboardId={clipboardId}
+                    renderVersion={renderVersion}
                     t={t}
                     onSelect={handleSelect}
                     onRenameElement={handleRenameElement}
@@ -577,6 +665,11 @@ export default function App() {
                     onMutateStructure={handleMutateStructure}
                     onAddElement={handleAddElement}
                     onDeleteElement={handleDeleteElement}
+                    onMoveElement={handleMoveElement}
+                    onDuplicateElement={handleDuplicateElement}
+                    onCopyElement={setClipboardId}
+                    onPasteElement={handlePasteElement}
+                    onTableOp={handleTableOp}
                   />
                 ) : (
                   <EmptyState text={t.loadingVisual} />

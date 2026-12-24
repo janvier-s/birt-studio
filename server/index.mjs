@@ -38,40 +38,95 @@ function findBin(...names) {
   return null;
 }
 
+const EFFORT_ORDER = ['none', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
 const PROVIDERS = [
   {
     id: 'claude',
     label: 'Claude Code',
     bin: findBin('claude'),
-    models: ['sonnet', 'opus', 'haiku'],
+    models: [
+      { id: 'sonnet', label: 'Claude Sonnet (latest)' },
+      { id: 'opus', label: 'Claude Opus (latest)' },
+      { id: 'haiku', label: 'Claude Haiku (latest)' },
+    ],
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
     id: 'codex',
     label: 'OpenAI Codex',
     bin: findBin('codex'),
-    models: ['gpt-5.4', 'gpt-5.3-codex', 'gpt-5', 'o3', 'o4-mini'],
+    models: [
+      { id: 'gpt-5.4', label: 'GPT-5.4' },
+      { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
+      { id: 'gpt-5', label: 'GPT-5' },
+      { id: 'o3', label: 'o3' },
+      { id: 'o4-mini', label: 'o4-mini' },
+    ],
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
     id: 'antigravity',
     label: 'Antigravity (agy)',
     bin: findBin('agy', 'antigravity'),
-    models: ['gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-helium-high', 'gemini-4-hydrogen-high'],
-    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+    models: [
+      {
+        id: 'gemini-4-neon',
+        label: 'Gemini Neon',
+        efforts: ['low', 'medium', 'high', 'xhigh'],
+        variants: {
+          low: 'gemini-4-neon-low',
+          medium: 'gemini-4-neon-medium',
+          high: 'gemini-4-neon-high',
+          xhigh: 'gemini-4-neon-xhigh',
+        },
+      },
+      {
+        id: 'gemini-4-carbon',
+        label: 'Gemini Carbon',
+        efforts: ['low', 'medium', 'high'],
+        variants: {
+          low: 'gemini-4-carbon-low',
+          medium: 'gemini-4-carbon-medium',
+          high: 'gemini-4-carbon-high',
+        },
+      },
+      {
+        id: 'gemini-helium',
+        label: 'Gemini Helium',
+        efforts: ['low', 'medium', 'high', 'xhigh'],
+        variants: {
+          low: 'gemini-helium-low',
+          medium: 'gemini-helium-medium',
+          high: 'gemini-helium-high',
+          xhigh: 'gemini-helium-xhigh',
+        },
+      },
+    ],
+    efforts: ['low', 'medium', 'high', 'xhigh'],
   },
   {
     id: 'mistral',
     label: 'Mistral Vibe',
     bin: findBin('vibe', 'mistral'),
-    models: ['devstral-2', 'devstral-small', 'mistral-large'],
+    models: [
+      { id: 'devstral-2', label: 'Devstral 2' },
+      { id: 'devstral-small', label: 'Devstral Small' },
+      { id: 'mistral-large', label: 'Mistral Large' },
+    ],
     efforts: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
     id: 'copilot',
     label: 'GitHub Copilot',
     bin: findBin('copilot'),
-    models: ['auto', 'claude-sonnet-4.5', 'claude-opus-4.6', 'gpt-5', 'gemini-2.5-pro'],
+    models: [
+      { id: 'auto', label: 'Auto' },
+      { id: 'claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
+      { id: 'claude-opus-4.6', label: 'Claude Opus 4.6' },
+      { id: 'gpt-5', label: 'GPT-5' },
+      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+    ],
     efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
@@ -97,20 +152,190 @@ const PROVIDERS = [
   },
 ];
 
-// Best-effort async model discovery for Antigravity CLI without blocking startup
-{
-  const agy = PROVIDERS.find((p) => p.id === 'antigravity');
-  if (agy?.bin) {
-    execFile(agy.bin, ['models'], { timeout: 6000 }, (err, stdout) => {
-      if (err || !stdout) return;
-      const discovered = stdout
-        .split('\n')
-        .map((line) => line.trim().split(/\t+/)[0]?.trim())
-        .filter((id) => id && !id.includes(' '));
-      if (discovered.length > 0) agy.models = discovered;
+function stripAnsiCodes(s) {
+  return s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '\n');
+}
+
+function execModelsAsync(bin, args, timeout = 8000) {
+  return new Promise((resolve) => {
+    execFile(bin, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      if (err || !stdout) return resolve('');
+      resolve(stripAnsiCodes(stdout));
+    });
+  });
+}
+
+function parseAntigravityModels(raw) {
+  const byBase = new Map();
+  for (const rawLine of raw.split('\n')) {
+    const line = rawLine.trim();
+    if (!line || line.includes('Fetching available models')) continue;
+    const match = line.match(/^([A-Za-z0-9._-]+)\s+(.+)$/);
+    if (!match) continue;
+    const fullId = match[1].trim();
+    const fullLabel = match[2].trim();
+    const effortMatch = fullId.match(/^(.*)-(none|off|minimal|low|medium|high|xhigh|max)$/i);
+    if (effortMatch) {
+      const baseId = effortMatch[1];
+      const effortVal = effortMatch[2].toLowerCase();
+      const baseLabel = fullLabel.replace(/\s*\((None|Off|Minimal|Low|Medium|High|XHigh|Max)\)\s*$/i, '').trim() || baseId;
+      let entry = byBase.get(baseId);
+      if (!entry) {
+        entry = { id: baseId, label: baseLabel, efforts: [], variants: {} };
+        byBase.set(baseId, entry);
+      }
+      if (!entry.efforts.includes(effortVal)) entry.efforts.push(effortVal);
+      entry.variants[effortVal] = fullId;
+    } else {
+      if (!byBase.has(fullId)) {
+        byBase.set(fullId, { id: fullId, label: fullLabel, efforts: [] });
+      }
+    }
+  }
+  const result = [];
+  for (const entry of byBase.values()) {
+    if (entry.efforts.length > 0) {
+      entry.efforts.sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
+    }
+    result.push(entry);
+  }
+  return result;
+}
+
+function parseSlashModels(raw, isKilo = false) {
+  const byBase = new Map();
+  for (const rawLine of raw.split('\n')) {
+    const token = rawLine.trim().split(/\s+/)[0]?.trim();
+    if (!token || !token.includes('/') || token.startsWith('http')) continue;
+
+    // Split optional `#effort` or trailing `-low/-medium/-high/-xhigh/-max/-minimal` effort variant
+    let baseToken = token;
+    let effortVal = null;
+    const hashIdx = token.indexOf('#');
+    if (hashIdx > 0) {
+      baseToken = token.slice(0, hashIdx);
+      effortVal = token.slice(hashIdx + 1).toLowerCase();
+    } else {
+      const m = token.match(/^(.*)-(none|off|minimal|low|medium|high|xhigh)$/i);
+      if (m) {
+        baseToken = m[1];
+        effortVal = m[2].toLowerCase();
+      }
+    }
+
+    const parts = baseToken.split('/');
+    let group = parts[0];
+    let label = parts.slice(1).join('/');
+    if (isKilo && parts.length >= 3 && parts[0] === 'kilo') {
+      group = parts[1].replace(/^~/, '');
+      label = parts.slice(2).join('/');
+    } else if (!isKilo && parts.length >= 3 && parts[0] === 'openrouter') {
+      group = `openrouter / ${parts[1].replace(/^~/, '')}`;
+      label = parts.slice(2).join('/');
+    }
+
+    let entry = byBase.get(baseToken);
+    if (!entry) {
+      entry = { id: baseToken, label, group };
+      byBase.set(baseToken, entry);
+    }
+    if (effortVal) {
+      if (!entry.efforts) entry.efforts = [];
+      if (!entry.efforts.includes(effortVal)) entry.efforts.push(effortVal);
+      if (!entry.variants) entry.variants = {};
+      entry.variants[effortVal] = token;
+    }
+  }
+
+  const list = Array.from(byBase.values());
+  for (const entry of list) {
+    if (entry.efforts?.length) {
+      entry.efforts.sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
+    }
+  }
+
+  // Prioritize opencode-go models first, then deepseek, then alphabetical by group/label
+  if (!isKilo) {
+    const rankGroup = (g) => {
+      const gl = String(g || '').toLowerCase();
+      if (gl === 'opencode-go' || gl.startsWith('opencode-go')) return 0;
+      if (gl === 'opencode' || gl.startsWith('opencode')) return 1;
+      if (gl.includes('deepseek')) return 2;
+      if (gl === 'openai') return 3;
+      if (gl === 'mistral') return 4;
+      return 5;
+    };
+    list.sort((a, b) => {
+      const ra = rankGroup(a.group);
+      const rb = rankGroup(b.group);
+      if (ra !== rb) return ra - rb;
+      const gCmp = String(a.group || '').localeCompare(String(b.group || ''));
+      if (gCmp !== 0) return gCmp;
+      // Put deepseek-1214 models right at the top of their group
+      const a1214 = a.id.includes('1214') && !a.id.endsWith(':tee') ? 0 : 1;
+      const b1214 = b.id.includes('1214') && !b.id.endsWith(':tee') ? 0 : 1;
+      if (a1214 !== b1214) return a1214 - b1214;
+      return a.label.localeCompare(b.label);
     });
   }
+
+  return list;
 }
+
+function pickOpenCodeDefaultModel(models) {
+  if (!Array.isArray(models) || models.length === 0) return '';
+  return (
+    models.find((m) => m.id.toLowerCase().includes('opencode-go') && m.id.includes('1214') && !m.id.endsWith(':tee'))?.id ||
+    models.find((m) => m.id.toLowerCase().includes('deepseek') && m.id.includes('1214') && !m.id.endsWith(':tee'))?.id ||
+    models.find((m) => m.id.includes('1214'))?.id ||
+    ''
+  );
+}
+
+let discoveryPromise = null;
+function discoverCliModels(force = false) {
+  if (discoveryPromise && !force) return discoveryPromise;
+  const tasks = [];
+
+  const agy = PROVIDERS.find((p) => p.id === 'antigravity');
+  if (agy?.bin) {
+    tasks.push(
+      execModelsAsync(agy.bin, ['models']).then((out) => {
+        const parsed = parseAntigravityModels(out);
+        if (parsed.length > 0) agy.models = parsed;
+      }),
+    );
+  }
+
+  const oc = PROVIDERS.find((p) => p.id === 'opencode');
+  if (oc?.bin) {
+    tasks.push(
+      execModelsAsync(oc.bin, ['models']).then((out) => {
+        const parsed = parseSlashModels(out, false);
+        if (parsed.length > 0) {
+          oc.models = parsed;
+          oc.defaultModel = pickOpenCodeDefaultModel(parsed);
+        }
+      }),
+    );
+  }
+
+  const kilo = PROVIDERS.find((p) => p.id === 'kilocode');
+  if (kilo?.bin) {
+    tasks.push(
+      execModelsAsync(kilo.bin, ['models']).then((out) => {
+        const parsed = parseSlashModels(out, true);
+        if (parsed.length > 0) kilo.models = parsed;
+      }),
+    );
+  }
+
+  discoveryPromise = Promise.all(tasks);
+  return discoveryPromise;
+}
+
+// Warm up live model discovery on startup
+discoverCliModels();
 
 function getProvider(id) {
   return PROVIDERS.find((p) => p.id === id) || null;
@@ -237,7 +462,7 @@ async function handleChat(req, res) {
   const langHint = lang === 'fr' ? 'Reply in French.' : 'Reply in English.';
   const fullPrompt = [
     `You are the built-in BIRT Studio AI assistant. ${langHint}`,
-    'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_mutate_structure`, `birt_add_element`, `birt_delete_element`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.',
+    'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_mutate_structure`, `birt_add_element`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.',
     `If MCP tools are unavailable in this CLI session, you may call the live BIRT Studio REST API directly with curl at http://127.0.0.1:${PORT}/api (e.g. GET /api/report, GET /api/element/{id}, POST /api/element/{id}/property, POST /api/element/{id}/rename, POST /api/elements/rename-batch, POST /api/notify).`,
     'Keep replies concise and list exact element IDs and properties changed.',
     contextHeader,
@@ -317,8 +542,18 @@ async function handleChat(req, res) {
         'accept-edits',
         '--dangerously-skip-permissions',
       ];
-      if (model) args.push('--model', model);
-      if (effort) args.push('--effort', effort);
+      const modelEntry = (prov.models || []).find((m) => m.id === model);
+      if (modelEntry?.variants) {
+        const concrete =
+          (effort && modelEntry.variants[effort]) ||
+          modelEntry.variants.high ||
+          modelEntry.variants.medium ||
+          Object.values(modelEntry.variants)[0];
+        if (concrete) args.push('--model', concrete);
+      } else {
+        if (model) args.push('--model', model);
+        if (effort) args.push('--effort', effort);
+      }
       child = spawn(prov.bin, args, { cwd: agentDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       break;
     }
@@ -347,8 +582,15 @@ async function handleChat(req, res) {
 
     case 'opencode': {
       const args = ['run', '--auto'];
-      if (model) {
-        const spec = effort && !model.includes('#') ? `${model}#${effort}` : model;
+      const chosenModel = model || prov.defaultModel || '';
+      if (chosenModel) {
+        const modelEntry = (prov.models || []).find((m) => m.id === chosenModel);
+        let spec = chosenModel;
+        if (effort && modelEntry?.variants?.[effort]) {
+          spec = modelEntry.variants[effort];
+        } else if (effort && !chosenModel.includes('#')) {
+          spec = `${chosenModel}#${effort}`;
+        }
         args.push('--model', spec);
       }
       args.push(fullPrompt);
@@ -471,13 +713,24 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && pathname === '/api/chat/providers') {
+    const refresh = url.searchParams.get('refresh') === '1';
+    await Promise.race([
+      discoverCliModels(refresh),
+      new Promise((r) => setTimeout(r, 3000)),
+    ]);
     return sendJson(res, 200, {
       providers: PROVIDERS.map((p) => ({
         id: p.id,
         label: p.label,
         available: Boolean(p.bin),
         bin: p.bin,
-        models: p.models || [],
+        defaultModel: p.defaultModel || '',
+        models: (p.models || []).map((m) => ({
+          id: m.id,
+          label: m.label,
+          ...(m.group ? { group: m.group } : {}),
+          ...(m.efforts ? { efforts: m.efforts } : {}),
+        })),
         efforts: p.efforts || [],
       })),
       mcpCommand: `${process.execPath} ${MCP_SCRIPT}`,

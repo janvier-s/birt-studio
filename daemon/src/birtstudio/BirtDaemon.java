@@ -7,7 +7,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.eclipse.birt.core.framework.Platform;
 import org.eclipse.birt.report.engine.api.*;
 import org.eclipse.birt.report.model.api.*;
-import org.eclipse.birt.report.model.api.core.IStructure;
+import org.eclipse.birt.report.model.api.core.*;
 import org.eclipse.birt.report.model.api.elements.structures.*;
 import org.eclipse.birt.report.model.api.metadata.*;
 
@@ -27,6 +27,10 @@ public final class BirtDaemon {
     private static ReportDesignHandle currentDesign;
     private static String currentPath;
     private static final Object LOCK = new Object();
+    private static final Deque<byte[]> XML_UNDO = new ArrayDeque<>();
+    private static final Deque<byte[]> XML_REDO = new ArrayDeque<>();
+    private static final int MAX_XML_UNDO = 20;
+    private static boolean xmlDirty = false;
     private static final String DEFAULT_WORKSPACE_DIR = System.getProperty(
         "birt.workspace.dir",
         System.getenv().getOrDefault("BIRT_WORKSPACE_DIR", "/Users/Janvier/Work/50-59-tools/54-eclipse")
@@ -202,6 +206,69 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("GET".equals(method) && path.startsWith("/api/image/")) {
+                long id = parseId(path.substring("/api/image/".length()));
+                serveElementImage(ex, id);
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/move")) {
+                String mid = path.substring("/api/element/".length(), path.length() - "/move".length());
+                long id = parseId(mid);
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    moveElement(id, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/duplicate")) {
+                String mid = path.substring("/api/element/".length(), path.length() - "/duplicate".length());
+                long id = parseId(mid);
+                synchronized (LOCK) {
+                    requireOpen();
+                    long newId = duplicateElement(id);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("newId", newId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/paste")) {
+                String mid = path.substring("/api/element/".length(), path.length() - "/paste".length());
+                long id = parseId(mid);
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    long newId = pasteElement(id, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("newId", newId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/table/") && path.endsWith("/op")) {
+                String mid = path.substring("/api/table/".length(), path.length() - "/op".length());
+                long id = parseId(mid);
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    long focusId = executeTableOp(id, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("focusId", focusId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
             if ("POST".equals(method) && "/api/element/add".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
@@ -232,7 +299,13 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     CommandStack cs = currentDesign.getCommandStack();
-                    if (cs.canUndo()) cs.undo();
+                    if (cs.canUndo()) {
+                        cs.undo();
+                    } else if (!XML_UNDO.isEmpty()) {
+                        XML_REDO.push(serializeDesignBytes());
+                        reloadFromXmlBytes(XML_UNDO.pop());
+                        xmlDirty = true;
+                    }
                     sendJson(ex, 200, buildReportSnapshot());
                 }
                 return;
@@ -241,7 +314,13 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     CommandStack cs = currentDesign.getCommandStack();
-                    if (cs.canRedo()) cs.redo();
+                    if (cs.canRedo()) {
+                        cs.redo();
+                    } else if (!XML_REDO.isEmpty()) {
+                        XML_UNDO.push(serializeDesignBytes());
+                        reloadFromXmlBytes(XML_REDO.pop());
+                        xmlDirty = true;
+                    }
                     sendJson(ex, 200, buildReportSnapshot());
                 }
                 return;
@@ -267,6 +346,7 @@ public final class BirtDaemon {
                     } else {
                         currentDesign.save();
                     }
+                    xmlDirty = false;
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
                     out.put("path", currentPath);
@@ -313,14 +393,29 @@ public final class BirtDaemon {
         }
         currentDesign = session.openDesign(p.toString());
         currentPath = p.toString();
+        XML_UNDO.clear();
+        XML_REDO.clear();
+        xmlDirty = false;
     }
 
-    private static void applyRawXml(String xml) throws Exception {
-        ByteArrayInputStream bais = new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
-        ReportDesignHandle reloaded = session.openDesign(currentPath, bais);
+    private static void reloadFromXmlBytes(byte[] bytes) throws Exception {
+        ReportDesignHandle reloaded = session.openDesign(currentPath, new ByteArrayInputStream(bytes));
         reloaded.setFileName(currentPath);
         if (currentDesign != null) currentDesign.close();
         currentDesign = reloaded;
+    }
+
+    private static void applyRawXml(String xml) throws Exception {
+        byte[] prev = serializeDesignBytes();
+        byte[] next = xml.getBytes(StandardCharsets.UTF_8);
+        ReportDesignHandle reloaded = session.openDesign(currentPath, new ByteArrayInputStream(next));
+        reloaded.setFileName(currentPath);
+        if (currentDesign != null) currentDesign.close();
+        currentDesign = reloaded;
+        XML_UNDO.push(prev);
+        while (XML_UNDO.size() > MAX_XML_UNDO) XML_UNDO.removeLast();
+        XML_REDO.clear();
+        xmlDirty = true;
     }
 
     private static byte[] serializeDesignBytes() throws IOException {
@@ -368,11 +463,11 @@ public final class BirtDaemon {
         out.put("title", safeStr(currentDesign.getStringProperty("title")));
         out.put("units", safeStr(currentDesign.getStringProperty("units")));
         CommandStack cs = currentDesign.getCommandStack();
-        out.put("needsSave", currentDesign.needsSave());
-        out.put("canUndo", cs.canUndo());
-        out.put("canRedo", cs.canRedo());
-        out.put("undoLabel", cs.getUndoLabel());
-        out.put("redoLabel", cs.getRedoLabel());
+        out.put("needsSave", currentDesign.needsSave() || xmlDirty);
+        out.put("canUndo", cs.canUndo() || !XML_UNDO.isEmpty());
+        out.put("canRedo", cs.canRedo() || !XML_REDO.isEmpty());
+        out.put("undoLabel", cs.canUndo() ? cs.getUndoLabel() : (!XML_UNDO.isEmpty() ? "Apply XML" : null));
+        out.put("redoLabel", cs.canRedo() ? cs.getRedoLabel() : (!XML_REDO.isEmpty() ? "Apply XML" : null));
         out.put("masterPages", serializeSlot(currentDesign.getMasterPages()));
         out.put("body", serializeSlot(currentDesign.getBody()));
         out.put("dataSources", serializeSlot(currentDesign.getDataSources()));
@@ -418,6 +513,13 @@ public final class BirtDaemon {
             node.put("imageName", ih.getImageName());
             node.put("uri", ih.getURI());
             node.put("source", ih.getSource());
+            String src = ih.getSource();
+            boolean hasPreview = "embed".equalsIgnoreCase(src)
+                || "file".equalsIgnoreCase(src)
+                || ("url".equalsIgnoreCase(src) && ih.getURI() != null && ih.getURI().startsWith("http"));
+            node.put("hasPreviewImage", hasPreview);
+        } else if (h instanceof AutoTextHandle ath) {
+            node.put("autoTextType", ath.getAutoTextType());
         } else if (h instanceof CellHandle ch) {
             node.put("colSpan", ch.getColumnSpan());
             node.put("rowSpan", ch.getRowSpan());
@@ -907,7 +1009,9 @@ public final class BirtDaemon {
         } else if (parent instanceof CellHandle ch) {
             targetSlot = ch.getContent();
         } else if (parent instanceof SimpleMasterPageHandle mph) {
-            targetSlot = hasExplicitSlot ? mph.getSlot(slotId) : mph.getPageHeader();
+            if ("pagefooter".equals(slotName)) targetSlot = mph.getPageFooter();
+            else if ("pageheader".equals(slotName)) targetSlot = mph.getPageHeader();
+            else targetSlot = hasExplicitSlot ? mph.getSlot(slotId) : mph.getPageHeader();
         } else if (parent instanceof GridHandle || parent instanceof TableHandle || parent instanceof RowHandle) {
             // Grids/Tables/Rows cannot directly host report items; add into Report Body
             targetSlot = currentDesign.getBody();
@@ -933,6 +1037,11 @@ public final class BirtDaemon {
                 yield dh;
             }
             case "Image" -> factory.newImage(null);
+            case "AutoText" -> {
+                AutoTextHandle ath = factory.newAutoText(null);
+                ath.setAutoTextType(text != null && !text.isBlank() ? text : "page-number");
+                yield ath;
+            }
             case "Grid" -> {
                 int cols = body.get("cols") instanceof Number n ? n.intValue() : 2;
                 int rows = body.get("rows") instanceof Number n ? n.intValue() : 2;
@@ -949,8 +1058,544 @@ public final class BirtDaemon {
             default -> throw new IllegalArgumentException("Unsupported element type: " + elemType);
         };
 
+        if (parent instanceof SimpleMasterPageHandle && targetSlot.getCount() >= 1) {
+            // SimpleMasterPage header/footer slots have cardinality 1 in BIRT ROM.
+            // If already occupied, append inside an existing Grid's cell or auto-wrap into a 1x2 Grid.
+            CommandStack cs = currentDesign.getCommandStack();
+            cs.startTrans("Add to master page");
+            try {
+                DesignElementHandle existing = targetSlot.get(0);
+                if (existing instanceof GridHandle gh && gh.getRows().getCount() > 0) {
+                    RowHandle r = (RowHandle) gh.getRows().get(0);
+                    SlotHandle cells = r.getCells();
+                    CellHandle targetCell = cells.getCount() > 0
+                        ? (CellHandle) cells.get(cells.getCount() - 1)
+                        : null;
+                    if (targetCell == null) {
+                        targetCell = factory.newCell();
+                        cells.add(targetCell);
+                    }
+                    targetCell.getContent().add(created);
+                } else {
+                    GridHandle wrapper = factory.newGridItem(null, 2, 1);
+                    RowHandle r = (RowHandle) wrapper.getRows().get(0);
+                    CellHandle c0 = (CellHandle) r.getCells().get(0);
+                    CellHandle c1 = (CellHandle) r.getCells().get(1);
+                    existing.moveTo(c0, CellHandle.CONTENT_SLOT);
+                    c1.getContent().add(created);
+                    targetSlot.add(wrapper);
+                }
+                cs.commit();
+                return created.getID();
+            } catch (Exception e) {
+                cs.rollback();
+                throw e;
+            }
+        }
+
         targetSlot.add(created);
         return created.getID();
+    }
+
+    private static SlotHandle resolveTargetSlot(DesignElementHandle targetParent, String slotName, Integer slotId) {
+        String sn = slotName != null ? slotName.toLowerCase(Locale.ROOT) : null;
+        if (targetParent instanceof ReportDesignHandle rdh) {
+            return rdh.getBody();
+        }
+        if (targetParent instanceof CellHandle ch) {
+            return ch.getContent();
+        }
+        if (targetParent instanceof SimpleMasterPageHandle mph) {
+            if ("pagefooter".equals(sn) || (slotId != null && slotId == SimpleMasterPageHandle.PAGE_FOOTER_SLOT)) {
+                return mph.getPageFooter();
+            }
+            return mph.getPageHeader();
+        }
+        if (targetParent instanceof TableHandle th) {
+            if ("header".equals(sn)) return th.getHeader();
+            if ("footer".equals(sn)) return th.getFooter();
+            if ("detail".equals(sn)) return th.getDetail();
+            if (slotId != null) return th.getSlot(slotId);
+            return th.getDetail();
+        }
+        if (targetParent instanceof GridHandle gh) {
+            return gh.getRows();
+        }
+        return targetParent.getSlot(slotId != null ? slotId : 0);
+    }
+
+    private static boolean isSameOrDescendant(DesignElementHandle candidate, DesignElementHandle ancestor) {
+        DesignElementHandle cur = candidate;
+        while (cur != null) {
+            if (cur.getID() == ancestor.getID()) return true;
+            cur = cur.getContainer();
+        }
+        return false;
+    }
+
+    private static void moveElement(long id, Map<String, Object> body) throws Exception {
+        DesignElementHandle el = findElement(id);
+        SlotHandle sourceSlot = el.getContainerSlotHandle();
+        if (sourceSlot == null) throw new IllegalArgumentException("Element cannot be moved: #" + id);
+
+        long targetParentId = body.get("targetParentId") instanceof Number n
+            ? n.longValue() : el.getContainer().getID();
+        String slotName = body.get("targetSlotName") != null ? String.valueOf(body.get("targetSlotName")) : null;
+        Integer slotId = body.get("targetSlotId") instanceof Number n ? n.intValue() : null;
+        DesignElementHandle targetParent = findElement(targetParentId);
+
+        if (isSameOrDescendant(targetParent, el)) {
+            throw new IllegalArgumentException("Cannot move an element inside itself or its descendant.");
+        }
+
+        SlotHandle targetSlot = resolveTargetSlot(targetParent, slotName, slotId);
+        if (targetSlot == null) throw new IllegalArgumentException("Invalid target slot on #" + targetParentId);
+
+        boolean sameSlot = targetParent.getID() == el.getContainer().getID()
+            && targetSlot.getSlotID() == sourceSlot.getSlotID();
+        int count = targetSlot.getCount();
+        int requested = body.get("position") instanceof Number n ? n.intValue() : count;
+
+        if (sameSlot) {
+            int curPos = sourceSlot.findPosn(el);
+            int dest = requested;
+            if (dest > curPos) dest = Math.min(count - 1, dest - 1);
+            dest = Math.max(0, Math.min(count - 1, dest));
+            if (dest != curPos) {
+                sourceSlot.shift(el, dest);
+            }
+        } else {
+            int dest = Math.max(0, Math.min(count, requested));
+            sourceSlot.move(el, targetParent, targetSlot.getSlotID(), dest);
+        }
+    }
+
+    private static long duplicateElement(long id) throws Exception {
+        DesignElementHandle h = findElement(id);
+        SlotHandle slot = h.getContainerSlotHandle();
+        if (slot == null) throw new IllegalArgumentException("Cannot duplicate root element.");
+        int insertPos = slot.findPosn(h) + 1;
+        IDesignElement copy = h.copy();
+        slot.paste(copy, insertPos);
+        DesignElementHandle pasted = slot.get(insertPos);
+        return pasted != null ? pasted.getID() : id;
+    }
+
+    private static long pasteElement(long sourceId, Map<String, Object> body) throws Exception {
+        DesignElementHandle src = findElement(sourceId);
+        long targetParentId = body.get("targetParentId") instanceof Number n
+            ? n.longValue() : currentDesign.getID();
+        String slotName = body.get("targetSlotName") != null ? String.valueOf(body.get("targetSlotName")) : null;
+        Integer slotId = body.get("targetSlotId") instanceof Number n ? n.intValue() : null;
+        DesignElementHandle targetParent = findElement(targetParentId);
+
+        // If pasting onto a non-container sibling, paste right after it in its container slot
+        SlotHandle targetSlot;
+        int insertPos;
+        if (targetParent instanceof ReportDesignHandle || targetParent instanceof CellHandle
+            || targetParent instanceof SimpleMasterPageHandle) {
+            targetSlot = resolveTargetSlot(targetParent, slotName, slotId);
+            insertPos = body.get("position") instanceof Number n
+                ? Math.max(0, Math.min(targetSlot.getCount(), n.intValue()))
+                : targetSlot.getCount();
+        } else if (targetParent.getContainerSlotHandle() != null) {
+            targetSlot = targetParent.getContainerSlotHandle();
+            insertPos = targetSlot.findPosn(targetParent) + 1;
+        } else {
+            targetSlot = currentDesign.getBody();
+            insertPos = targetSlot.getCount();
+        }
+
+        IDesignElement copy = src.copy();
+        targetSlot.paste(copy, insertPos);
+        DesignElementHandle pasted = targetSlot.get(insertPos);
+        return pasted != null ? pasted.getID() : targetParentId;
+    }
+
+    private static DesignElementHandle findEnclosingGridOrTable(DesignElementHandle h) {
+        DesignElementHandle cur = h;
+        while (cur != null) {
+            if (cur instanceof TableHandle || cur instanceof GridHandle) return cur;
+            cur = cur.getContainer();
+        }
+        throw new IllegalArgumentException("Element #" + h.getID() + " is not inside a Grid or Table.");
+    }
+
+    private static List<RowHandle> collectAllRows(DesignElementHandle container) {
+        List<RowHandle> rows = new ArrayList<>();
+        if (container instanceof GridHandle gh) {
+            for (DesignElementHandle r : gh.getRows().getContents()) {
+                if (r instanceof RowHandle rh) rows.add(rh);
+            }
+        } else if (container instanceof TableHandle th) {
+            for (SlotHandle s : List.of(th.getHeader(), th.getDetail(), th.getFooter())) {
+                if (s == null) continue;
+                for (DesignElementHandle r : s.getContents()) {
+                    if (r instanceof RowHandle rh) rows.add(rh);
+                }
+            }
+            SlotHandle groups = th.getGroups();
+            if (groups != null) {
+                for (DesignElementHandle g : groups.getContents()) {
+                    if (g instanceof TableGroupHandle tgh) {
+                        for (SlotHandle gs : List.of(tgh.getHeader(), tgh.getFooter())) {
+                            if (gs == null) continue;
+                            for (DesignElementHandle r : gs.getContents()) {
+                                if (r instanceof RowHandle rh) rows.add(rh);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static int getCellVisualCol(RowHandle row, CellHandle target) {
+        int col = 0;
+        for (DesignElementHandle c : row.getCells().getContents()) {
+            if (c instanceof CellHandle ch) {
+                if (ch.getID() == target.getID()) return col;
+                col += Math.max(1, ch.getColumnSpan());
+            }
+        }
+        return col;
+    }
+
+    private static CellHandle findCellAtVisualCol(RowHandle row, int targetCol) {
+        int col = 0;
+        for (DesignElementHandle c : row.getCells().getContents()) {
+            if (c instanceof CellHandle ch) {
+                int span = Math.max(1, ch.getColumnSpan());
+                if (targetCol >= col && targetCol < col + span) return ch;
+                col += span;
+            }
+        }
+        return null;
+    }
+
+    private static long executeTableOp(long id, Map<String, Object> body) throws Exception {
+        DesignElementHandle anchor = findElement(id);
+        String op = String.valueOf(body.getOrDefault("op", ""));
+        DesignElementHandle container = findEnclosingGridOrTable(anchor);
+        ElementFactory factory = currentDesign.getElementFactory();
+        CommandStack cs = currentDesign.getCommandStack();
+
+        switch (op) {
+            case "insertRow" -> {
+                String slotName = body.get("slotName") != null ? String.valueOf(body.get("slotName")).toLowerCase(Locale.ROOT) : null;
+                boolean above = "above".equalsIgnoreCase(String.valueOf(body.getOrDefault("direction", "below")));
+                RowHandle refRow = anchor instanceof RowHandle rh ? rh
+                    : (anchor instanceof CellHandle ch && ch.getContainer() instanceof RowHandle rh ? rh : null);
+
+                SlotHandle rowSlot;
+                int insertIdx;
+                if (refRow != null && slotName == null) {
+                    rowSlot = refRow.getContainerSlotHandle();
+                    int pos = rowSlot.findPosn(refRow);
+                    insertIdx = above ? pos : pos + 1;
+                } else if (container instanceof TableHandle th) {
+                    if ("header".equals(slotName)) rowSlot = th.getHeader();
+                    else if ("footer".equals(slotName)) rowSlot = th.getFooter();
+                    else rowSlot = th.getDetail();
+                    insertIdx = body.get("rowIndex") instanceof Number n ? n.intValue() : rowSlot.getCount();
+                } else {
+                    rowSlot = ((GridHandle) container).getRows();
+                    insertIdx = body.get("rowIndex") instanceof Number n ? n.intValue() : rowSlot.getCount();
+                }
+
+                int cols = container instanceof TableHandle th ? Math.max(1, th.getColumnCount())
+                    : Math.max(1, ((GridHandle) container).getColumnCount());
+                int clamped = Math.max(0, Math.min(rowSlot.getCount(), insertIdx));
+                cs.startTrans("Insert row");
+                try {
+                    RowHandle newRow = factory.newTableRow(cols);
+                    rowSlot.add(newRow, clamped);
+                    cs.commit();
+                    return newRow.getID();
+                } catch (Exception e) {
+                    cs.rollback();
+                    throw e;
+                }
+            }
+
+            case "deleteRow" -> {
+                RowHandle targetRow = anchor instanceof RowHandle rh ? rh
+                    : (anchor instanceof CellHandle ch && ch.getContainer() instanceof RowHandle rh ? rh : null);
+                if (targetRow == null) throw new IllegalArgumentException("Select a Row or Cell to delete its row.");
+                targetRow.drop();
+                return container.getID();
+            }
+
+            case "insertColumn" -> {
+                boolean left = "left".equalsIgnoreCase(String.valueOf(body.getOrDefault("direction", "right")));
+                int colIdx;
+                if (body.get("colIndex") instanceof Number n) {
+                    colIdx = n.intValue();
+                } else if (anchor instanceof CellHandle ch && ch.getContainer() instanceof RowHandle rh) {
+                    int base = getCellVisualCol(rh, ch);
+                    colIdx = left ? base : base + Math.max(1, ch.getColumnSpan());
+                } else if (anchor instanceof ColumnHandle colh) {
+                    int pos = colh.getContainerSlotHandle().findPosn(colh);
+                    colIdx = left ? pos : pos + 1;
+                } else {
+                    colIdx = container instanceof TableHandle th ? th.getColumnCount() : ((GridHandle) container).getColumnCount();
+                }
+
+                SlotHandle colSlot = container instanceof TableHandle th ? th.getColumns() : ((GridHandle) container).getColumns();
+                cs.startTrans("Insert column");
+                try {
+                    ColumnHandle newCol = factory.newTableColumn();
+                    int colInsertPos = Math.max(0, Math.min(colSlot.getCount(), colIdx));
+                    colSlot.add(newCol, colInsertPos);
+                    for (RowHandle rh : collectAllRows(container)) {
+                        SlotHandle cells = rh.getCells();
+                        int cellInsertPos = cells.getCount();
+                        int curCol = 0;
+                        int i = 0;
+                        for (DesignElementHandle c : cells.getContents()) {
+                            if (curCol >= colIdx) {
+                                cellInsertPos = i;
+                                break;
+                            }
+                            int span = c instanceof CellHandle ch ? Math.max(1, ch.getColumnSpan()) : 1;
+                            if (curCol + span > colIdx && c instanceof CellHandle ch) {
+                                // Inserting inside a horizontally merged cell expands its colSpan
+                                ch.setColumnSpan(span + 1);
+                                cellInsertPos = -1;
+                                break;
+                            }
+                            curCol += span;
+                            i++;
+                        }
+                        if (cellInsertPos >= 0) {
+                            cells.add(factory.newCell(), cellInsertPos);
+                        }
+                    }
+                    cs.commit();
+                    return newCol.getID();
+                } catch (Exception e) {
+                    cs.rollback();
+                    throw e;
+                }
+            }
+
+            case "deleteColumn" -> {
+                int totalCols = container instanceof TableHandle th ? th.getColumnCount() : ((GridHandle) container).getColumnCount();
+                if (totalCols <= 1) throw new IllegalArgumentException("Cannot delete the last remaining column.");
+
+                int colIdx;
+                if (body.get("colIndex") instanceof Number n) {
+                    colIdx = n.intValue();
+                } else if (anchor instanceof CellHandle ch && ch.getContainer() instanceof RowHandle rh) {
+                    colIdx = getCellVisualCol(rh, ch);
+                } else if (anchor instanceof ColumnHandle colh) {
+                    colIdx = colh.getContainerSlotHandle().findPosn(colh);
+                } else {
+                    colIdx = totalCols - 1;
+                }
+
+                SlotHandle colSlot = container instanceof TableHandle th ? th.getColumns() : ((GridHandle) container).getColumns();
+                cs.startTrans("Delete column");
+                try {
+                    // Find and drop/decrement the matching ColumnHandle
+                    int cPos = 0;
+                    for (DesignElementHandle c : new ArrayList<>(colSlot.getContents())) {
+                        if (c instanceof ColumnHandle colh) {
+                            int rep = Math.max(1, colh.getRepeatCount());
+                            if (colIdx >= cPos && colIdx < cPos + rep) {
+                                if (rep > 1) colh.setRepeatCount(rep - 1);
+                                else colh.drop();
+                                break;
+                            }
+                            cPos += rep;
+                        }
+                    }
+                    // Drop or shrink matching cells in every row
+                    for (RowHandle rh : collectAllRows(container)) {
+                        CellHandle hit = findCellAtVisualCol(rh, colIdx);
+                        if (hit != null) {
+                            int span = Math.max(1, hit.getColumnSpan());
+                            if (span > 1) hit.setColumnSpan(span - 1);
+                            else hit.drop();
+                        }
+                    }
+                    cs.commit();
+                    return container.getID();
+                } catch (Exception e) {
+                    cs.rollback();
+                    throw e;
+                }
+            }
+
+            case "mergeCells" -> {
+                long cellId = body.get("cellId") instanceof Number n ? n.longValue() : id;
+                DesignElementHandle chObj = findElement(cellId);
+                if (!(chObj instanceof CellHandle cell)) {
+                    throw new IllegalArgumentException("Select a Cell to merge.");
+                }
+                RowHandle row = (RowHandle) cell.getContainer();
+                String dir = String.valueOf(body.getOrDefault("direction", "right")).toLowerCase(Locale.ROOT);
+
+                if ("right".equals(dir)) {
+                    SlotHandle cells = row.getCells();
+                    int pos = cells.findPosn(cell);
+                    if (pos < 0 || pos + 1 >= cells.getCount()) {
+                        throw new IllegalArgumentException("No adjacent cell to the right to merge.");
+                    }
+                    CellHandle right = (CellHandle) cells.get(pos + 1);
+                    if (Math.max(1, cell.getRowSpan()) != Math.max(1, right.getRowSpan())) {
+                        throw new IllegalArgumentException("Cannot merge cells with different row spans.");
+                    }
+                    cs.startTrans("Merge cells right");
+                    try {
+                        for (DesignElementHandle child : new ArrayList<>(right.getContent().getContents())) {
+                            child.moveTo(cell, CellHandle.CONTENT_SLOT);
+                        }
+                        int nextSpan = Math.max(1, cell.getColumnSpan()) + Math.max(1, right.getColumnSpan());
+                        right.drop();
+                        cell.setColumnSpan(nextSpan);
+                        cs.commit();
+                        return cell.getID();
+                    } catch (Exception e) {
+                        cs.rollback();
+                        throw e;
+                    }
+                } else if ("down".equals(dir)) {
+                    SlotHandle rowSlot = row.getContainerSlotHandle();
+                    int rowPos = rowSlot.findPosn(row);
+                    int nextRowPos = rowPos + Math.max(1, cell.getRowSpan());
+                    if (nextRowPos >= rowSlot.getCount()) {
+                        throw new IllegalArgumentException("No adjacent row below in the same section to merge.");
+                    }
+                    RowHandle nextRow = (RowHandle) rowSlot.get(nextRowPos);
+                    int vCol = getCellVisualCol(row, cell);
+                    CellHandle below = findCellAtVisualCol(nextRow, vCol);
+                    if (below == null || Math.max(1, below.getColumnSpan()) != Math.max(1, cell.getColumnSpan())) {
+                        throw new IllegalArgumentException("Cannot merge down: adjacent cell below does not match column span.");
+                    }
+                    cs.startTrans("Merge cells down");
+                    try {
+                        for (DesignElementHandle child : new ArrayList<>(below.getContent().getContents())) {
+                            child.moveTo(cell, CellHandle.CONTENT_SLOT);
+                        }
+                        int nextRowSpan = Math.max(1, cell.getRowSpan()) + Math.max(1, below.getRowSpan());
+                        below.drop();
+                        cell.setRowSpan(nextRowSpan);
+                        cs.commit();
+                        return cell.getID();
+                    } catch (Exception e) {
+                        cs.rollback();
+                        throw e;
+                    }
+                }
+                throw new IllegalArgumentException("Unsupported merge direction: " + dir);
+            }
+
+            case "splitCell" -> {
+                long cellId = body.get("cellId") instanceof Number n ? n.longValue() : id;
+                DesignElementHandle chObj = findElement(cellId);
+                if (!(chObj instanceof CellHandle cell)) {
+                    throw new IllegalArgumentException("Select a Cell to split.");
+                }
+                int cSpan = Math.max(1, cell.getColumnSpan());
+                int rSpan = Math.max(1, cell.getRowSpan());
+                if (cSpan == 1 && rSpan == 1) return cell.getID();
+
+                RowHandle row = (RowHandle) cell.getContainer();
+                SlotHandle rowSlot = row.getContainerSlotHandle();
+                int rowPos = rowSlot.findPosn(row);
+                int vCol = getCellVisualCol(row, cell);
+                int cellPos = row.getCells().findPosn(cell);
+
+                cs.startTrans("Split cell");
+                try {
+                    cell.setColumnSpan(1);
+                    cell.setRowSpan(1);
+                    for (int i = 1; i < cSpan; i++) {
+                        row.getCells().add(factory.newCell(), cellPos + i);
+                    }
+                    for (int r = 1; r < rSpan && (rowPos + r) < rowSlot.getCount(); r++) {
+                        RowHandle belowRow = (RowHandle) rowSlot.get(rowPos + r);
+                        int insertIdx = Math.min(belowRow.getCells().getCount(), vCol);
+                        for (int c = 0; c < cSpan; c++) {
+                            belowRow.getCells().add(factory.newCell(), Math.min(belowRow.getCells().getCount(), insertIdx + c));
+                        }
+                    }
+                    cs.commit();
+                    return cell.getID();
+                } catch (Exception e) {
+                    cs.rollback();
+                    throw e;
+                }
+            }
+
+            default -> throw new IllegalArgumentException("Unsupported table op: " + op);
+        }
+    }
+
+    private static void serveElementImage(HttpExchange ex, long id) throws IOException {
+        byte[] data = null;
+        String mime = "image/png";
+        synchronized (LOCK) {
+            requireOpen();
+            DesignElementHandle h = findElement(id);
+            if (!(h instanceof ImageHandle ih)) {
+                sendError(ex, 404, "Element #" + id + " is not an Image.");
+                return;
+            }
+            String src = ih.getSource();
+            if ("embed".equalsIgnoreCase(src)) {
+                EmbeddedImageHandle eih = ih.getEmbeddedImage();
+                if (eih != null && eih.getData() != null) {
+                    data = eih.getData();
+                    if (eih.getType() != null && !eih.getType().isBlank()) mime = eih.getType();
+                }
+            } else if ("file".equalsIgnoreCase(src)) {
+                String rel = ih.getFile();
+                if (rel == null || rel.isBlank()) rel = ih.getURI();
+                if (rel != null && !rel.isBlank()) {
+                    // Strip surrounding quotes if stored as BIRT string expression
+                    rel = rel.trim();
+                    if ((rel.startsWith("\"") && rel.endsWith("\"")) || (rel.startsWith("'") && rel.endsWith("'"))) {
+                        rel = rel.substring(1, rel.length() - 1);
+                    }
+                    Path reportDir = Path.of(currentPath).toAbsolutePath().normalize().getParent();
+                    Path workspaceRoot = Path.of(DEFAULT_WORKSPACE_DIR).toAbsolutePath().normalize();
+                    Path candidate = Path.of(rel).isAbsolute()
+                        ? Path.of(rel).toAbsolutePath().normalize()
+                        : reportDir.resolve(rel).toAbsolutePath().normalize();
+                    if (!Files.isRegularFile(candidate) && !Path.of(rel).isAbsolute()) {
+                        candidate = workspaceRoot.resolve(rel).toAbsolutePath().normalize();
+                    }
+                    boolean allowed = candidate.startsWith(reportDir) || candidate.startsWith(workspaceRoot);
+                    if (allowed && Files.isRegularFile(candidate)) {
+                        data = Files.readAllBytes(candidate);
+                        mime = guessImageMime(candidate.getFileName().toString());
+                    }
+                }
+            }
+        }
+        if (data == null) {
+            sendError(ex, 404, "Image preview not available for #" + id);
+            return;
+        }
+        ex.getResponseHeaders().set("Content-Type", mime);
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.sendResponseHeaders(200, data.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(data);
+        }
+    }
+
+    private static String guessImageMime(String fileName) {
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".bmp")) return "image/bmp";
+        return "image/png";
     }
 
     private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params) throws Exception {

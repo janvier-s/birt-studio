@@ -1,12 +1,14 @@
-# BIRT Studio — Full Roadmap & Phase Plan
+# BIRT Studio : Full Roadmap & Phase Plan
 
 BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rpttemplate`, `.rptlibrary`) backed by the real BIRT 4.26 `IDesignEngine` and `IReportEngine`, without needing the Eclipse desktop IDE.
 
+> **Continuous Documentation Rule:** Update [docs/USER_GUIDE.md](USER_GUIDE.md) (in French, tailored for Eclipse BIRT users, no em dashes) at the end of every phase so the guide evolves continuously alongside the app, culminating in a dedicated high-quality interactive web documentation site in Phase 4.
+
 ---
 
-## Phase 0 — Core Foundation & Working 4-Panel IDE *(Complete)*
+## Phase 0 : Core Foundation & Working 4-Panel IDE *(Complete)*
 
-**Goal:** Prove the full architecture end-to-end — real BIRT `IDesignEngine` edits, full `rom.def` metadata coverage, sub-second warm rendering, live MCP/CLI AI integration, and a clean modern UI.
+**Goal:** Prove the full architecture end-to-end: real BIRT `IDesignEngine` edits, full `rom.def` metadata coverage, sub-second warm rendering, live MCP/CLI AI integration, and a clean modern UI.
 
 - **Java BIRT 4.26 Daemon** (`daemon/src/birtstudio/BirtDaemon.java`)
   - Wraps `IDesignEngine` + `CommandStack` (true undo/redo) + warm `IReportEngine` (~336 ms PDF, ~136 ms HTML).
@@ -27,28 +29,29 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
 
 ---
 
-## Phase 1 — Rich Visual Editing & Direct Canvas Manipulation
+## Phase 1 : Rich Visual Editing & Direct Canvas Manipulation *(Complete)*
 
-**Goal:** Make everyday layout editing fast and visual — eliminating the need to drop into XML for structural changes.
+**Goal:** Make everyday layout editing fast and visual, eliminating the need to drop into XML for structural changes.
 
 - **Direct Canvas Editing**
   - Double-click inline editing for `Label` and `Text` directly on the visual canvas.
-  - Drag-and-drop element reordering and reparenting across cells and body slots (via `IDesignEngine` `moveTo`, fully undoable).
-  - Column width & row height visual resize handles on Grids and Tables.
+  - Drag-and-drop element reordering and reparenting across cells, body, and master page slots (via `IDesignEngine` `SlotHandle.shift` / `SlotHandle.move`, fully undoable).
+  - Column width & row height visual resize handles on Grids and Tables (`<colgroup>` synced to `ColumnHandle.width`).
 - **Table & Grid Structure Tools**
-  - Insert/delete columns and rows targeting specific Table slots (`header`, `detail`, `footer`, `group header/footer`).
-  - Merge / split cells (`colSpan` / `rowSpan`) from a selection toolbar or right-click context menu.
-  - Duplicate (`Cmd+D`), Copy / Paste elements across cells or containers.
+  - Insert/delete columns and rows targeting specific Table slots (`header`, `detail`, `footer`) and Grids (`POST /api/table/{id}/op`).
+  - Merge (`right` / `down`) and split cells (`colSpan` / `rowSpan`) from the contextual toolbar or right-click menu in atomic `CommandStack` transactions.
+  - Duplicate (`Cmd+D`), Copy / Paste (`Cmd+C` / `Cmd+V`), and Delete (`Backspace` / `Delete`) shortcuts across cells and containers.
 - **WYSIWYG Fidelity**
-  - Master Page visual header/footer editing (margins, orientation, page number auto-text).
-  - Real `Image` rendering on canvas (embedded Base64 and workspace relative URIs) and styled `ExtendedItem`/Chart previews.
+  - Master Page visual header/footer editing on the paper canvas with automatic 1×2 Grid wrapping for BIRT's single-slot cardinality + `+AutoText` (`page-number`).
+  - Real `Image` rendering on canvas via `GET /api/image/{id}` (embedded Base64 + workspace-scoped local files + `http(s)` URIs).
   - Right-click context menus in both Body Outline and Visual Canvas.
-- **Undoable XML Sync**
-  - Preserve `CommandStack` history (or maintain an undo ring buffer) when applying raw XML edits from the Code panel.
+- **Undoable XML Sync & MCP Parity**
+  - Unified `CommandStack` + XML snapshot undo/redo ring buffer (`Cmd+Z` / `Cmd+Shift+Z` works seamlessly across raw XML Apply).
+  - MCP tools (`birt_move_element`, `birt_duplicate_element`, `birt_table_op`) + deduplicated Agent / Model / Effort selector with live `agy`, `opencode`, and `kilocode` model discovery.
 
 ---
 
-## Phase 2 — Data Explorer, Expression Builder & Styling System
+## Phase 2 : Data Explorer, Expression Builder & Styling System
 
 **Goal:** Cover the data, logic, and styling workflows that make complex business reports (invoices, financial statements, dashboards) work end-to-end.
 
@@ -67,7 +70,7 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
 
 ---
 
-## Phase 3 — Libraries, Multi-Format Output & Agentic Workflows
+## Phase 3 : Libraries, Multi-Format Output & Agentic Workflows
 
 **Goal:** Turn BIRT Studio into a power tool for multi-report projects, automated QA, and AI-assisted report engineering.
 
@@ -75,7 +78,7 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
   - Browse linked `.rptlibrary` assets, drop library components into a report (`extends`), and clearly highlight local overrides vs library defaults.
   - Create new reports from `.rpttemplate` starters (invoices, letters, tabular reports).
 - **Report Diagnostics & Validation**
-  - Surface `DesignEngine` validation (`checkReport()`) in a Diagnostics drawer: broken column bindings, missing fonts/images, invalid expressions, and layout overflows — clickable straight to the element.
+  - Surface `DesignEngine` validation (`checkReport()`) in a Diagnostics drawer: broken column bindings, missing fonts/images, invalid expressions, and layout overflows, clickable straight to the element.
 - **Multi-Format Export & Visual Regression Diff**
   - Add XLSX, DOCX, PPTX, and PostScript export options via the warm `IReportEngine`.
   - **Visual PDF Diff**: snapshot before/after renders side-by-side (or pixel overlay) so you can verify AI or manual layout edits at a glance.
@@ -85,13 +88,15 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
 
 ---
 
-## Phase 4 — Standalone Packaging & Multi-Report Workspace
+## Phase 4 : Standalone Packaging, Multi-Report Workspace & Docs Web Site
 
-**Goal:** Zero-friction installation and team-ready ergonomics.
+**Goal:** Zero-friction installation, team-ready ergonomics, and a polished user-facing documentation site.
 
 - **Zero-Eclipse Packaging**
-  - Bundle the BIRT 4.26 runtime + minimal JRE (`jlink`) into a self-contained desktop app (Tauri/Electron) or single-command installer — no Eclipse IDE installation needed.
+  - Bundle the BIRT 4.26 runtime + minimal JRE (`jlink`) into a self-contained desktop app (Tauri/Electron) or single-command installer, with no Eclipse IDE installation needed.
 - **Multi-Tab Workspace**
   - Open multiple `.rptdesign` and `.rptlibrary` files in tabs simultaneously with cross-file jump-to-definition.
 - **Semantic Git Diff for `.rptdesign`**
   - Compare two versions of a report by element/property changes rather than noisy raw XML diffs, making code review for BIRT reports readable.
+- **Dedicated High-Quality Documentation Web Page**
+  - Evolve [docs/USER_GUIDE.md](USER_GUIDE.md) into a polished, standalone French web documentation page (searchable, with annotated screenshots, interactive Eclipse-to-Studio comparisons, and a direct Help link from the BIRT Studio header).

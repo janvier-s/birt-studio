@@ -19,6 +19,8 @@ export interface ElementNode {
   imageName?: string | null;
   uri?: string | null;
   source?: string | null;
+  hasPreviewImage?: boolean;
+  autoTextType?: string | null;
   colSpan?: number;
   rowSpan?: number;
   column?: number;
@@ -116,12 +118,20 @@ export interface DesignFileEntry {
   relPath: string;
 }
 
+export interface ChatModelOption {
+  id: string;
+  label: string;
+  group?: string;
+  efforts?: string[];
+}
+
 export interface ChatProvider {
   id: string;
   label: string;
   available: boolean;
   bin: string | null;
-  models: string[];
+  defaultModel?: string;
+  models: ChatModelOption[];
   efforts: string[];
 }
 

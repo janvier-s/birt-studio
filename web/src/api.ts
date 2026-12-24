@@ -61,6 +61,47 @@ export const api = {
     }),
   deleteElement: (id: number) =>
     jsonReq<{ ok: boolean; report: ReportSnapshot }>(`/api/element/${id}`, { method: 'DELETE' }),
+  moveElement: (
+    id: number,
+    payload: {
+      targetParentId: number;
+      targetSlotId?: number;
+      targetSlotName?: string;
+      position?: number;
+    },
+  ) =>
+    jsonReq<{ ok: boolean; report: ReportSnapshot }>(`/api/element/${id}/move`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  duplicateElement: (id: number) =>
+    jsonReq<{ ok: boolean; newId: number; report: ReportSnapshot }>(`/api/element/${id}/duplicate`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  pasteElement: (
+    sourceId: number,
+    payload: { targetParentId: number; targetSlotName?: string; position?: number },
+  ) =>
+    jsonReq<{ ok: boolean; newId: number; report: ReportSnapshot }>(`/api/element/${sourceId}/paste`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  tableOp: (
+    id: number,
+    payload: {
+      op: 'insertRow' | 'deleteRow' | 'insertColumn' | 'deleteColumn' | 'mergeCells' | 'splitCell';
+      slotName?: string;
+      direction?: string;
+      rowIndex?: number;
+      colIndex?: number;
+      cellId?: number;
+    },
+  ) =>
+    jsonReq<{ ok: boolean; focusId: number; report: ReportSnapshot }>(`/api/table/${id}/op`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   undo: () => jsonReq<ReportSnapshot>('/api/undo', { method: 'POST', body: '{}' }),
   redo: () => jsonReq<ReportSnapshot>('/api/redo', { method: 'POST', body: '{}' }),
   applyXml: (xml: string) =>
@@ -76,8 +117,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ selectedElementId }),
     }).catch(() => {}),
-  chatProviders: () =>
-    jsonReq<{ providers: ChatProvider[]; mcpCommand: string }>('/api/chat/providers'),
+  chatProviders: (refresh = false) =>
+    jsonReq<{ providers: ChatProvider[]; mcpCommand: string }>(
+      refresh ? '/api/chat/providers?refresh=1' : '/api/chat/providers',
+    ),
   render: async (format: 'PDF' | 'HTML', params: Record<string, string>) => {
     const res = await fetch('/api/render', {
       method: 'POST',
