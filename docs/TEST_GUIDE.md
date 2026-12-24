@@ -1,0 +1,176 @@
+# Guide de test & recette QA : BIRT Studio (Phases 0, 1 et 2A)
+
+Ce guide permet de tester méthodiquement l'ensemble des fonctionnalités livrées dans **BIRT Studio** depuis le début du projet (Phases 0, 1 et 2A), afin de valider la qualité fonctionnelle, la réversibilité (`Cmd+Z`) et la compatibilité avec des rapports réels comme `ClassicModelsTopSellingProducts.rptdesign` et `Invoice.rptdesign` (Axelor).
+
+**Suivi :** remplacez `[ ]` par `[x]` pour chaque test réussi. En cas de problème, mettez `[!]` et notez ce que vous avez vu à la fin de la ligne.
+
+---
+
+## Prérequis et lancement
+
+### 1. Lancer la suite de tests automatisés (TDD / API / Rendu)
+Avant ou après vos tests manuels, lancez la suite de tests automatisés de bout en bout (elle démarre des instances isolées du daemon Java et du pont Node sur des ports dédiés) :
+
+```bash
+node --test scripts/tests/*.test.mjs
+```
+
+Résultat attendu : tous les tests passent (`0` échec), incluant l'ouverture, la création de Data Sources/Data Sets, la Garde DDL, l'aperçu Mock/Auto, le binding avec `Cmd+Z` atomique, les groupes de tableau et le rendu PDF préchauffé.
+
+### 2. Lancer BIRT Studio en local
+- **Mode développement (recommandé pour le rechargement à chaud de l'interface et le mode IA *Éditer l'app*) :**
+  ```bash
+  ./scripts/dev.sh
+  # Ouvrir http://localhost:4172
+  ```
+- **Mode production (bundle compilé sur un seul port) :**
+  ```bash
+  ./scripts/start.sh
+  # Ouvrir http://127.0.0.1:4171
+  ```
+
+---
+
+## Partie 1 : Socle IDE & Inspection (Phase 0)
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **1.1** | **Ouverture, Récents et Enregistrer sous** | Ouvrez `ClassicModelsTopSellingProducts.rptdesign`. Modifiez une propriété, vérifiez l'apparition du point orange sur **Enregistrer**, puis cliquez sur **Enregistrer sous** (`Save As`) pour enregistrer une copie de test. Fermez/rouvrez le menu **Ouvrir** et vérifiez la liste **Récents**. | Le rapport s'ouvre instantanément, la copie est créée sans écraser l'original et l'historique **Récents** se met à jour. |
+| [ ] | **1.2** | **Disposition des 4 panneaux** | Vérifiez qu'à l'ouverture **Code + Visuel + ROM** sont actifs par défaut. Activez **Aperçu** et **Chat IA** dans la barre supérieure, puis glissez les poignées de séparation entre panneaux. Rechargez la page. | Les 4 panneaux se redimensionnent fluidement et vos largeurs / panneaux actifs sont mémorisés. |
+| [ ] | **1.3** | **Éditeur Monaco (XML, Scripts JS, SQL) & `Cmd+S`** | Cliquez sur un élément sur le canevas (Monaco défile sur son `id="..."`). Ouvrez l'onglet **Scripts** sur un élément scripté, puis l'onglet **SQL** après avoir sélectionné un jeu de données. Faites une petite édition et appuyez sur `Cmd+S`. | La synchronisation sur `id="..."` est immédiate ; `Cmd+S` applique automatiquement les modifications Code en attente avant d'enregistrer sur disque. |
+| [ ] | **1.4** | **Structure du corps & renommage universel (`F2`)** | Dans l'onglet **Structure**, filtrez par mot-clé. Sélectionnez un `Row`, un `Cell` ou un `Column`, appuyez sur `F2` (ou double-cliquez) et donnez un nom explicite (ex. `Ligne en-tête tableau`). Ouvrez et repliez le tiroir **Ressources du rapport**. | Même les éléments structurels anonymes dans Eclipse BIRT acceptent un nom clair, conservé proprement dans les métadonnées BIRT standard. |
+| [ ] | **1.5** | **Inspecteur ROM complet (`rom.def`)** | Sélectionnez un élément, tapez `border` ou `padding` dans **Filtrer les champs**, cochez **Modifiés uniquement**, modifiez une valeur puis cliquez sur `↺` pour la réinitialiser. Ajoutez puis supprimez une règle structurée (`visibility`, `highlightRules` ou `mapRules`). | Toutes les propriétés `rom.def` sont accessibles instantanément ; le point bleu signale une surcharge locale et `↺` revient à la valeur héritée/par défaut. |
+| [ ] | **1.6** | **Aperçu PDF / HTML préchauffé** | Ouvrez **Aperçu**, basculez entre **PDF** et **HTML**, vérifiez le temps affiché (~336 ms PDF / ~136 ms HTML). Testez **Paramètres**, décochez **Auto** (vérifiez que le rendu se met en pause puis relancez avec **Rendre**) et cliquez sur **Télécharger**. | Le PDF et le HTML se génèrent depuis le modèle en mémoire sans enregistrer ; le téléchargement renvoie un fichier valide. |
+| [ ] | **1.7** | **Langue FR/EN & Thème Clair/Sombre** | Cliquez sur les boutons **FR / EN** et **Clair / Sombre** en haut à droite. | Toute l'interface (dont les onglets et menus) bascule proprement sans perte de contexte. |
+
+---
+
+## Partie 2 : Édition visuelle directe (Phase 1)
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **2.1** | **Édition directe de texte au double-clic** | Double-cliquez sur un `Label` sur le canevas, modifiez le texte, appuyez sur `Entrée`. Double-cliquez sur un bloc `Text`, modifiez, testez `Échap` (annulation) puis `Cmd+Entrée` (validation). | Le texte est mis à jour sur le canevas, dans la Structure, dans le XML et dans l'Aperçu. |
+| [ ] | **2.2** | **Glisser-déposer (Structure et Canevas)** | Saisissez un élément (`Label`, `Data`, `Text`) et glissez-le avant/après un voisin (repère bleu horizontal) ou dans une autre `Cell` (encadré bleu), d'abord depuis la **Structure** puis directement sur le **Canevas**. | L'élément est déplacé proprement via `SlotHandle.shift` / `SlotHandle.move`, annulable avec `Cmd+Z`. |
+| [ ] | **2.3** | **Redimensionnement visuel colonnes / lignes** | Survolez le bord droit d'une cellule de Table/Grille et glissez pour élargir la colonne ; glissez le bord inférieur d'une ligne pour changer sa hauteur. | `ColumnHandle.width` et `RowHandle.height` se mettent à jour en direct et restent annulables. |
+| [ ] | **2.4** | **Outils Table & Grille** | Utilisez la barre contextuelle ou le clic droit sur une cellule/table : insérer une ligne (`header`, `detail`, `footer`), insérer une colonne, **Fusionner à droite**, **Fusionner vers le bas**, **Scinder la cellule**, puis supprimer ligne/colonne. | Les fusions transfèrent le contenu des cellules absorbées sans perte ; chaque opération est atomique. |
+| [ ] | **2.5** | **En-tête / Pied de page maître & `AutoText`** | Dans la zone pointillée en haut ou en bas de la feuille, cliquez sur **`+Label`** puis **`+N° Page`** (`AutoText`). | Si la zone maître contient déjà un élément, BIRT Studio encapsule automatiquement l'existant et le nouvel élément dans une grille 1×2 en une seule transaction annulable. |
+| [ ] | **2.6** | **Rendu réel des images** | Sur `ClassicModelsTopSellingProducts.rptdesign`, vérifiez l'affichage de l'image directement sur le canevas visuel. | L'image réelle s'affiche via `/api/image/{id}` (au lieu d'un simple cadre vide). |
+| [ ] | **2.7** | **Menus contextuels & raccourcis clavier** | Testez le clic droit dans la Structure et sur le Canevas, ainsi que `Cmd+D` (dupliquer), `Cmd+C` / `Cmd+V` (copier/coller) et `Suppr` / `Retour arrière` (supprimer). | Toutes les actions répondent immédiatement et s'affichent dans le panneau visuel et le XML. |
+| [ ] | **2.8** | **Annulation unifiée (`Cmd+Z` / `Cmd+Shift+Z`) y compris après XML** | Modifiez un texte directement dans le panneau **Code (XML)**, cliquez sur **Appliquer XML**, puis appuyez sur `Cmd+Z` puis `Cmd+Shift+Z`. | Même `Appliquer XML` est annulable et rétablissable sans casser la synchronisation entre les panneaux. |
+
+---
+
+## Partie 3 : Données, Aperçu Live/Mock & Atelier Tableaux (Phase 2A)
+
+### 3.1 Explorateur de Données (`Structure | Données`) et création
+1. [ ] Dans la barre latérale gauche du panneau central, basculez de **Structure** vers l'onglet **Données** (`Outline | Data` en anglais).
+2. [ ] Vérifiez l'affichage des **Sources de données** (avec leur type d'extension) et des **Jeux de données** (déployables pour voir chaque colonne avec son type BIRT).
+3. [ ] Cliquez sur **`+ Source`** :
+   - Créez une source **Scripted** (ex. `TestScriptDS`) puis une source **JDBC** (ex. `TestJdbcDS` avec `org.postgresql.Driver` et URL `jdbc:postgresql://localhost:5432/demo`), ou testez **Flat File** / **XML**.
+   - Appuyez sur **`Cmd+Z`** : la dernière source créée disparaît immédiatement, la précédente reste intacte.
+4. [ ] Cliquez sur **`+ Jeu de données`** :
+   - Créez un jeu **Scripted** (ex. `MockOrdersDS` rattaché à `TestScriptDS`) avec 3 colonnes (`order_id: integer`, `customer_name: string`, `total_amount: decimal`) et/ou un jeu **ODA** SQL.
+   - Vérifiez que les colonnes apparaissent bien sous le jeu de données et que `Cmd+Z` annule proprement.
+
+### 3.2 Aperçu des données (`Auto | Live | Mock`)
+1. [ ] Sur `ClassicModelsTopSellingProducts.rptdesign`, cliquez sur le bouton **Aperçu** du jeu de données principal :
+   - En mode **Auto** ou **Live** : les vraies lignes ClassicModels s'affichent dans la table d'aperçu avec leurs colonnes typées.
+   - Basculez sur le mode **Mock** : des lignes synthétiques typées sont générées instantanément sans interroger la source de données.
+2. [ ] Sur votre jeu `MockOrdersDS` (Scripted sans base), cliquez sur **Aperçu** en mode **Mock** : vérifiez que `order_id` est numérique, `customer_name` est une chaîne et `total_amount` est décimal.
+
+### 3.3 Glisser-déposer une colonne sur une cellule de Tableau
+1. [ ] Déployez les colonnes du jeu de données principal dans l'onglet **Données**.
+2. [ ] Saisissez une colonne (ex. `PRODUCTNAME`) et **glissez-déposez-la directement sur une cellule de détail** du Tableau sur le canevas.
+3. [ ] Vérifiez les 3 créations automatiques en une seule étape :
+   - La liaison `ComputedColumn` est ajoutée sur le Tableau.
+   - Un élément `Data` relié à la colonne apparaît dans la cellule cible.
+   - Un `Label` d'en-tête correspondant est inséré dans la cellule d'en-tête de la même colonne.
+4. [ ] Appuyez sur **un seul `Cmd+Z`** : la liaison, le `Data` et le `Label` d'en-tête sont tous annulés d'un coup.
+
+### 3.4 Pas à pas détaillé : l'Atelier `Données & Groupes` (Table Data Workbench)
+
+**Comment ouvrir l'Atelier `Données & Groupes` (3 accès au choix) :**
+1. **Depuis le canevas :** cliquez directement sur le badge **`Données & Groupes`** affiché sur l'en-tête du Tableau sur la feuille visuelle.
+2. **Depuis la barre d'outils du canevas :** sélectionnez le Tableau (ou une cellule à l'intérieur) puis cliquez sur **`Données & Groupes`** dans la barre d'outils contextuelle au-dessus du canevas.
+3. **Depuis le menu contextuel :** faites un **clic droit** sur le Tableau (dans la Structure ou sur le canevas) puis choisissez **`Données & Groupes`**.
+
+**Quoi tester dans chacun des 4 onglets de l'Atelier :**
+
+1. [ ] **Onglet 1 : `Liaisons & Agrégations`**
+   - Consultez la liste des colonnes liées (`boundDataColumns`) du Tableau.
+   - Cliquez sur **Ajouter une liaison / agrégation** :
+     - Nom : `total_qty_sum`
+     - Expression : `dataSetRow["QUANTITYORDERED"]`
+     - Fonction d'agrégation : **`SUM`** (vous pouvez aussi tester `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`)
+     - Portée (optionnelle) : tableau entier ou nom d'un groupe ; filtre d'agrégation (optionnel).
+   - Validez : la liaison `total_qty_sum` avec badge `SUM` apparaît immédiatement dans la liste et peut être utilisée dans un élément `Data` (ex. dans le pied de tableau).
+   - Vérifiez que `Cmd+Z` retire proprement l'agrégation.
+
+2. [ ] **Onglet 2 : `Groupes`**
+   - Cliquez sur **Ajouter un groupe** :
+     - Nom du groupe : `ByProductLine`
+     - Expression clé : `row["PRODUCTLINE"]`
+     - Sens de tri : `asc` (croissant)
+     - Cochez **Ligne d'en-tête de groupe**, **Ligne de pied de groupe** et **`Répéter l'en-tête`** (`repeatHeader`).
+     - Optionnel : testez les sauts de page avant/après (`pageBreakBefore` / `pageBreakAfter`).
+   - Validez : le groupe apparaît dans la liste et ses nouvelles lignes d'en-tête/pied s'affichent immédiatement dans le Tableau sur le canevas.
+   - Modifiez le groupe pour passer le tri en `desc` (décroissant), vérifiez la prise en compte, puis supprimez le groupe (ou annulez avec `Cmd+Z`).
+
+3. [ ] **Onglet 3 : `Tri`**
+   - Ajoutez une règle de tri sur le Tableau (ex. `row["QUANTITYORDERED"]`, direction `desc`).
+   - Vérifiez dans le panneau **Aperçu** que l'ordre des lignes du Tableau reflète le nouveau tri.
+
+4. [ ] **Onglet 4 : `Filtres`**
+   - Ajoutez un filtre (ex. `row["QUANTITYORDERED"] > 500`), vérifiez son effet dans l'**Aperçu**, puis supprimez le filtre pour retrouver toutes les lignes.
+
+### 3.5 Test grandeur nature sur `Invoice.rptdesign` d'Axelor (~1 Mo)
+1. [ ] **Ouvrir le dossier Axelor :** cliquez sur le nom du rapport en haut à gauche. À l'**étape 1**, cliquez sur **Factures Axelor** (ou collez le chemin d'un dossier, puis `Entrée`). À l'**étape 2**, tapez `invoice` dans le filtre : le bandeau bleu indique `3 rapport(s) sur 35`. Cliquez sur **`Invoice.rptdesign`** pour l'ouvrir.
+2. [ ] **Vérifier la fluidité :** parcourez la Structure du corps et le XML (plus de 14 000 lignes) et vérifiez que la sélection et la recherche restent réactives.
+3. [ ] **Repérer les badges de sécurité dans l'onglet `Données` :**
+   - Repérez les jeux de données portant le badge **`DDL`** (ceux qui contiennent des instructions `DROP FUNCTION` / `CREATE OR REPLACE FUNCTION`).
+   - Repérez les jeux de données portant le badge **`beforeOpen`** (ceux dont le SQL est réécrit dynamiquement au runtime).
+4. [ ] **Tester la Garde DDL puis le mode Mock :**
+   - Ouvrez l'**Aperçu** d'un jeu de données marqué **`DDL`**.
+   - Lancez en mode **Live** sans cocher l'autorisation DDL : vérifiez que la **Garde DDL** bloque l'exécution avec un message d'alerte clair (aucune écriture ni exécution en base).
+   - Basculez ensuite sur le mode **Mock** : les lignes synthétiques typées s'affichent immédiatement hors ligne.
+
+### 3.6 Lisibilité du canevas sur `InvoiceLineTable1`
+Avec `Invoice.rptdesign` ouvert, faites défiler le canevas jusqu'à **`Table · InvoiceLineTable1`** (14 colonnes).
+
+| Fait | # | Action | Résultat attendu |
+|:---:|---|---|---|
+| [ ] | **3.6.1** | Regardez le tableau. | Aucun texte ne déborde sur la colonne voisine. La colonne `description` est nettement plus large que les autres, comme dans Eclipse. |
+| [ ] | **3.6.2** | Lisez les en-têtes. | Ils affichent la clé de traduction (`description`, `tax`, `qtyUnit`, `unitPrice`...) et non `row["translation"]`. |
+| [ ] | **3.6.3** | Survolez une pastille violette, par exemple `fmt(...)`. | L'infobulle affiche l'expression complète. |
+| [ ] | **3.6.4** | Survolez un élément qui porte l'icône ambre (oeil barré), puis une cellule sous un trait ambre. | L'infobulle indique **Masqué si** ou **Colonne masquée si**, suivi de la condition. |
+| [ ] | **3.6.5** | Cliquez sur une cellule. | Son identifiant apparaît dans une étiquette bleue en haut à droite, sans déplacer le contenu. |
+| [ ] | **3.6.6** | En bas à droite du canevas, essayez **Ajuster**, **75%**, **100%**, **125%**. | La page garde son format réel (A4 ici). Le choix est conservé après rechargement. |
+| [ ] | **3.6.7** | Glissez le bord droit de la colonne `description`, puis `Cmd+Z`. | La largeur change et reste exprimée en pouces (`in`), puis revient à `2in`. |
+
+---
+
+## Partie 4 : Assistant IA (Chat, Q&R, Renommage auto, Mode Éditer l'app)
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **4.1** | **Sélecteurs Agent / Modèle / Effort** | Ouvrez le panneau **Chat IA** et déroulez la liste **Agent**. | **Antigravity** s'affiche proprement (sans `(agy)`). Sélectionnez **OpenCode** : une liste propose **OpenCode Go**, **OpenCode gratuit** et **OpenCode API (autres fournisseurs)**. Dans **OpenCode Go**, **DeepSeek V4.1 Flash 1214** est sélectionné par défaut, **Kimi K3.2 Flash** juste en dessous, puis les autres par score décroissant. La liste **Effort** ne propose que les niveaux acceptés par ce modèle (`low`, `high`, `max`). |
+| [ ] | **4.2** | **Bouton `Renommer le corps`** | Ouvrez un rapport contenant des `Row`/`Cell` anonymes et cliquez sur **Renommer le corps**. | L'IA appelle `birt_batch_rename`, met à jour toute la Structure en direct, et un seul `Cmd+Z` rétablit tous les anciens noms. |
+| [ ] | **4.3** | **Mode `Rapport` (édition MCP + question directe)** | 1) Demandez : *« Ajoute un groupe `ByProductLine` sur `row["PRODUCTLINE"]` avec en-tête et pied, puis crée une agrégation `SUM` sur `QUANTITYORDERED`. »*<br>2) Posez ensuite une simple question d'usage : *« Comment activer le mode Mock sur un jeu de données ? »* | 1) L'IA utilise les outils MCP (`birt_manage_table_group`, `birt_bind_column`) et le canevas se met à jour en direct via SSE (`Cmd+Z` annule).<br>2) Sur la question d'usage, l'IA répond clairement en français sans modifier le rapport. |
+| [ ] | **4.4** | **Mode `Aide` (Q&R lecture seule)** | Basculez le sélecteur de mode sur **Aide** et demandez : *« Comment ajouter une agrégation SUM sur un tableau ? »* puis *« Comment éviter qu'une requête DROP s'exécute sur ma base ? »*. | L'assistant répond par étapes précises (accès à `Données & Groupes`, Garde DDL, mode Mock) sans jamais modifier le rapport ni aucun fichier source. |
+| [ ] | **4.5** | **Mode `Éditer l'app` (auto-édition de BIRT Studio)** | En mode `./scripts/dev.sh`, choisissez **Éditer l'app** et demandez une petite retouche (ex. *« Change l'infobulle du bouton Tester »*). Vérifiez la carte de fin, puis cliquez sur **Annuler ces modifications**. | La carte liste les fichiers modifiés avec `+` / `-` et indique s'il faut redémarrer. L'annulation remet les fichiers dans l'état exact d'avant la demande, travail non commité compris. Un fichier que vous avez retouché entre-temps est laissé tel quel et signalé. N'utilisez pas `git checkout` pour annuler : il effacerait aussi votre travail non commité. |
+| [ ] | **4.6** | **Bouton `Tester`** | Sélectionnez **OpenCode**, puis cliquez sur **Tester**. | Bandeau vert : `Connecté : DeepSeek V4.1 Flash 1214 a répondu en ... s`. En cas d'échec, un bandeau ambre explique quoi faire. |
+| [ ] | **4.7** | **Modèle indisponible** | Dans la liste **Modèle**, choisissez **Modèle personnalisé**, saisissez `opencode-go/inexistant` et envoyez un message. | Une erreur claire s'affiche et vous invite à actualiser la liste. L'application ne reste pas bloquée. |
+| [ ] | **4.8** | **Bouton `Arrêter`** | Demandez une tâche longue, puis cliquez sur **Arrêter**. | La réponse s'interrompt aussitôt et l'agent cesse réellement de travailler. |
+| [ ] | **4.9** | **Nom sur les réponses** | Posez une question, changez de modèle, puis posez-en une autre. | Chaque réponse garde le nom du modèle qui l'a écrite. |
+| [ ] | **4.10** | **OpenCode API** | Choisissez la source **OpenCode API (autres fournisseurs)**, puis tapez `mistral large` dans **Filtrer**. | La liste se réduit. **Tester** et l'envoi restent désactivés tant qu'aucun modèle n'est choisi. |
+| [ ] | **4.11** | **Freebuff** | Choisissez l'agent **Freebuff**, cliquez sur **Ouvrir Freebuff dans le terminal**, puis demandez-lui le chemin du rapport ouvert. | Le terminal s'ouvre et Freebuff donne le bon chemin. |
+
+---
+
+## Références associées
+
+- **Guide utilisateur complet (FR) :** [USER_GUIDE.md](USER_GUIDE.md)
+- **Feuille de route & jalons :** [ROADMAP.md](ROADMAP.md)
+- **Synthèse direction & valeur ajoutée :** [EXECUTIVE_OVERVIEW.md](EXECUTIVE_OVERVIEW.md)
+- **Spécification Axelor & Oleafly UX :** [OLEAFLY_AXELOR_SPEC.md](OLEAFLY_AXELOR_SPEC.md)
+- **Adaptation sur site / production :** [ON_SITE_HANDOFF.md](ON_SITE_HANDOFF.md)

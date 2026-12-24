@@ -2,7 +2,7 @@
 
 BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rpttemplate`, `.rptlibrary`) backed by the real BIRT 4.26 `IDesignEngine` and `IReportEngine`, without needing the Eclipse desktop IDE.
 
-> **Continuous Documentation Rule:** Update [docs/USER_GUIDE.md](USER_GUIDE.md) (in French, tailored for Eclipse BIRT users, no em dashes) at the end of every phase so the guide evolves continuously alongside the app, culminating in a dedicated high-quality interactive web documentation site in Phase 4.
+> **Continuous Documentation Rule:** Update [docs/USER_GUIDE.md](USER_GUIDE.md) and [docs/TEST_GUIDE.md](TEST_GUIDE.md) (in French, tailored for Eclipse BIRT users, no em dashes) at the end of every phase so user guidance and QA walkthroughs evolve continuously alongside the app, culminating in a dedicated high-quality interactive web documentation site in Phase 4. See also [EXECUTIVE_OVERVIEW.md](EXECUTIVE_OVERVIEW.md), [OLEAFLY_AXELOR_SPEC.md](OLEAFLY_AXELOR_SPEC.md), and [ON_SITE_HANDOFF.md](ON_SITE_HANDOFF.md).
 
 ---
 
@@ -51,22 +51,67 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
 
 ---
 
-## Phase 2 : Data Explorer, Expression Builder & Styling System
+## Phase 2 : Data Explorer, Expression Builder, Styling & Axelor Core
 
-**Goal:** Cover the data, logic, and styling workflows that make complex business reports (invoices, financial statements, dashboards) work end-to-end.
+**Goal:** Cover the data, logic, styling, and Axelor compatibility workflows that make complex business reports (invoices, financial statements, dashboards) work end-to-end.
 
-- **Data Sources & Data Sets Workbench**
-  - Create/edit JDBC, Flat File, XML, and Scripted Data Sources & Data Sets.
-  - Test connection, inspect schema/columns, and run a **Live Data Preview** (first N rows) right inside Studio.
-- **Bindings, Grouping & Aggregations**
-  - Drag dataset columns onto Tables/Cells to auto-create bound `Data` elements + header labels.
-  - Visual builders for **Table Groups**, **Sorting**, **Filtering**, **Aggregations** (`SUM`, `COUNT`, `AVG`, `RUNNINGSUM`), and **Computed Columns**.
+### Milestone 2A : Data Explorer, Live/Mock Data Preview, DDL Guard, Drag-to-Bind & Table Data Workbench *(Complete)*
+
+- **Data Sources & Data Sets Workbench (`Outline | Data` sidebar)**
+  - Create JDBC, Flat File, XML, and Scripted Data Sources & Data Sets (`POST /api/data/source`, `POST /api/data/dataset`) with full `CommandStack` undo support.
+  - Enriched `ReportSnapshot` exposing DataSource `extensionId`, typed DataSet columns, `hasBeforeOpenScript`, and `hasDdlStatements` safety badges.
+- **Data Preview with Offline Mock Mode & DDL Safety Guard**
+  - Preview rows directly inside Studio (`POST /api/data/dataset/{id}/preview`) in `live`, offline `mock` (type-accurate synthetic rows without a DB), or `auto` (live with mock fallback) mode.
+  - Built-in **DDL Safety Guard** blocking `DROP`/`CREATE`/`UPDATE`/`DELETE` in live mode unless explicitly opted in (`allowDdl: true`).
+- **Drag-to-Bind Columns & Table Data Workbench**
+  - Drag dataset columns onto Table cells (`POST /api/table/{id}/bind-column`) to auto-create the `ComputedColumn`, bound `Data` item, and matching header `Label` in a single `Cmd+Z` undo transaction.
+  - Unified Table **Bindings & Aggregations** (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), **Groups** (`POST /api/table/{id}/group`: add/update/remove with key expression, sort direction, header/footer rows, page breaks), **Sorting**, and **Filtering**.
+- **MCP Parity & Automated TDD Suite**
+  - 5 new MCP tools in `server/mcp-stdio.mjs`: `birt_create_data_source`, `birt_create_data_set`, `birt_preview_data`, `birt_bind_column`, and `birt_manage_table_group`.
+  - Automated end-to-end test suite (`node --test scripts/tests/*.test.mjs`) validating API contracts, undo atomicity, DDL guard, and warm PDF rendering.
+
+### Milestone 2A.1 : Canvas Readability, Open Dialog & AI v2 *(Complete)*
+- **Canvas:** real column widths, true page size and margins, zoom, group rows in print order, short labels for expressions and translation keys, visibility markers.
+- **Open dialog:** two numbered steps, name filter, report count, one input for folders and files.
+- **AI:** model list taken only from the CLI, three OpenCode sources (Go, free, API), answers labelled with the model that wrote them, Freebuff opened in the terminal on the open report, **Test** button, Help mode grounded in the guides with a read-only MCP server, Edit App change card with rollback to the exact pre-turn state.
+
+### Milestone 2B : BIRT Expression Builder & Styles/Inheritance Inspector *(Next)*
+
 - **BIRT Expression Builder**
   - Modal editor (powered by Monaco) with autocomplete for `row["..."]`, `params["..."]`, `vars["..."]`, `reportContext`, `BirtMath`, `BirtDateTime`, and `BirtStr`.
-  - Inline syntax check and quick-insert snippets for common formatting/conditional expressions.
+  - Inline syntax check and quick-insert snippets for common formatting and conditional expressions.
 - **Styles & Inheritance Inspector**
   - Create, edit, and apply named Report Styles visually (typography, borders, alternating row shading).
   - Show exact inheritance chain in the ROM Inspector (e.g., *inherited from style `table-header` → overridden locally*).
+
+### Milestone 2C : Axelor Compatibility Core & Oleafly Wave A UX *(Planned)*
+
+Full technical specification in [OLEAFLY_AXELOR_SPEC.md](OLEAFLY_AXELOR_SPEC.md) (with on-site deployment guidance in [ON_SITE_HANDOFF.md](ON_SITE_HANDOFF.md) and executive value tracking in [EXECUTIVE_OVERVIEW.md](EXECUTIVE_OVERVIEW.md)):
+
+- **Axelor Compatibility Core**
+  - Preserve original `<report version="...">` schema version on Save (never silently upgrading Axelor `3.2.27` / `3.2.23` reports to `3.2.28`).
+  - PostgreSQL JDBC driver + `PASS_IN_CONNECTION` read-only Axelor Connection Profiles, `ImageTool` / `I18n` shims, `PDF_WORDBREAK` + Locale/Timezone parity, DejaVu font pack, and Axelor CI credential hygiene (`CheckCredentialsInRptdesign`).
+- **Oleafly Wave A UX Polish**
+  - Resilient Preview (`Logs | Preview` tabs, keep Last Good PDF on render error with stale banner, one-click *Ask AI to fix*).
+  - Settings panel: AI model order (by ranking, the current default, or by name) and favourite models. Scores live in `server/model-ranking.mjs`.
+  - Layout Presets, draggable panes, `⌘K` Command Palette, `⌘/` shortcut sheet, single-row overflow toolbars, quick Report Settings popover, and AI context chips with pre-turn undo.
+
+### Annotations : Point at Anything and Tell the AI *(High priority, to be planned)*
+
+Requested on 2026-12-24. Large task: write a spec before any code. References: Orca browser Design Mode and ChatGPT annotations.
+
+- **Goal:** click any element, write a note on it, and send one or several notes to the AI with the exact context attached.
+- **Surfaces wanted:**
+  - **Code:** a line or selection in the XML, script and SQL editors.
+  - **Visual + ROM:** an element on the canvas or in the outline, or a single ROM property.
+  - **Preview:** an element or area of the rendered PDF / HTML.
+  - **BIRT Studio's own UI (maybe):** any button or panel, in **Edit App** mode only.
+- **To settle in the spec:**
+  - One note format for all surfaces (target, text, screenshot, status).
+  - How to trace a spot in the PDF / HTML back to its report element. This is probably the hardest part.
+  - How to trace a UI element back to its React source file.
+  - Where notes are stored, and what happens when their target is moved or deleted.
+  - Which AI agents can receive a screenshot, and what to send to the others.
 
 ---
 

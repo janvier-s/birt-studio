@@ -19,7 +19,11 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 | **Trouver une propriété BIRT** | Cliquer un par un sur une vingtaine d'onglets verticaux | **Inspecteur ROM complet** (`rom.def`) avec recherche instantanée sur toutes les propriétés (~100 champs), filtre **Modifiés uniquement**, réinitialisation en un clic et édition sur place des règles (Visibilité, Mise en forme, Map, Filtres, Tris) |
 | **Éditer le XML, les scripts JS et le SQL** | Basculer d'un onglet à l'autre (`Layout` / `Script` / `XML Source`) en perdant le contexte | **Code + Visuel côte à côte par défaut** : un clic dans le visuel fait défiler Monaco directement sur `id="..."`. Onglets dédiés **Scripts** et **SQL**. `Cmd+S` applique automatiquement vos modifications en cours, et **même Appliquer XML est annulable avec `Cmd+Z`** |
 | **Prévisualiser en PDF / HTML** | Run → View Report → As PDF (nouvelle JVM à chaque fois, 5 à 15 s) | Moteur `IReportEngine` préchauffé (**~336 ms en PDF / ~136 ms en HTML**), gestion des paramètres, case **Auto** pour mettre en pause le rendu automatique et bouton **Télécharger** |
-| **Refactorisations et mises en page répétitives** | Clics répétitifs sur des dizaines de cellules | **Agents IA intégrés** reliés en direct à `IDesignEngine` via MCP : chaque modification apparaît immédiatement dans les 4 panneaux et s'annule avec `Cmd+Z` |
+| **Explorer et créer des Sources / Jeux de données** | Vue *Data Explorer* séparée et assistants multi-étapes | Onglet **Données** (`Structure \| Données`) dans la barre latérale : création rapide JDBC, Flat File, XML et Scripté, liste des colonnes typées et badges de sécurité **`beforeOpen`** et **`DDL`** |
+| **Prévisualiser un jeu de données** | Boîte *Preview Results* qui échoue sans base accessible et sans garde-fou SQL | **Aperçu des données** intégré : mode **Live**, mode **Mock hors ligne** (lignes synthétiques typées sans base de données) et **garde DDL** qui bloque `DROP`/`CREATE`/`UPDATE`/`DELETE` par défaut |
+| **Lier une colonne à un tableau** | Glisser depuis *Data Explorer* puis ajuster manuellement les liaisons et libellés | **Glisser-déposer une colonne** sur une cellule de Tableau : crée automatiquement le `ComputedColumn`, l'élément `Data` lié et le `Label` d'en-tête correspondant en **un seul `Cmd+Z`** |
+| **Groupes, agrégations, tris et filtres d'un tableau** | Onglets *Binding*, *Groups*, *Sorting*, *Filters* dispersés dans le Property Editor | **Atelier Données & Groupes** unifié sur le Tableau sélectionné : agrégations (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), groupes (en-tête/pied, tri, sauts de page), tris et filtres au même endroit |
+| **Refactorisations et mises en page répétitives** | Clics répétitifs sur des dizaines de cellules | **Agents IA intégrés** reliés en direct à `IDesignEngine` via MCP (y compris sources, jeux de données, aperçus, liaisons et groupes) : chaque modification apparaît immédiatement dans les 4 panneaux et s'annule avec `Cmd+Z` |
 
 ---
 
@@ -79,7 +83,15 @@ BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
 
 ### 9. Des agents IA qui manipulent le vrai modèle BIRT (pas du texte fragile)
 Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI d'abonnement local (**Claude Code**, **OpenAI Codex**, **Antigravity**, **Mistral Vibe**, **GitHub Copilot**, **OpenCode**, **Kilo Code** ou **Freebuff**) :
-- Choisissez votre **Agent**, votre **Modèle** et votre niveau d'**Effort** directement dans la barre du panneau (vos préférences sont mémorisées par agent).
+- Choisissez votre **Agent**, votre **Modèle**, votre niveau d'**Effort** et votre **Mode** (**Rapport** pour éditer le `.rptdesign` via MCP, **Aide** pour poser des questions d'usage en lecture seule, ou **Éditer l'app** pour modifier directement l'interface BIRT Studio en mode `./scripts/dev.sh`). Vos préférences sont mémorisées par agent.
+- Cliquez sur **Tester** pour vérifier la connexion. En cas d'échec, le bandeau explique quoi faire et propose si besoin **Se connecter**, qui ouvre la connexion de l'agent dans le terminal.
+- **OpenCode** a trois sources, à choisir dans la liste située à côté de l'agent :
+  - **OpenCode Go** : les modèles de votre abonnement.
+  - **OpenCode gratuit** : utilisable sans abonnement ni connexion. Certains modèles gratuits recueillent des retours pour s'améliorer : évitez-les avec des données clients. S'ils sont bloqués, retirez la règle `provider.use` / `opencode` / `deny` de `~/.config/opencode/opencode.jsonc`, puis cliquez sur **Actualiser les modèles**.
+  - **OpenCode API (autres fournisseurs)** : OpenAI, OpenRouter, Mistral, etc., facturés ou décomptés par chaque fournisseur. Aucun modèle n'y est choisi à votre place : utilisez le champ **Filtrer**, puis choisissez-en un.
+- **Freebuff** ne fonctionne que dans un terminal. Cliquez sur **Ouvrir Freebuff dans le terminal** : il démarre relié au rapport ouvert et ses modifications apparaissent dans BIRT Studio. Pour rester dans le panneau, cliquez sur **Répondre ici avec...**.
+- Chaque réponse garde le nom de l'agent et du modèle qui l'a écrite, même si vous changez ensuite de modèle.
+- En mode **Éditer l'app**, une carte liste les fichiers modifiés à la fin de chaque demande. **Annuler ces modifications** les remet dans l'état exact d'avant la demande.
 - Contrairement à un copier-coller XML dans un chat classique, l'agent appelle des **outils MCP** en direct sur `IDesignEngine` : il peut inspecter les propriétés, renommer toute la structure, styler des éléments, déplacer ou dupliquer des blocs, modifier les colonnes/cellules d'une table et lancer un rendu PDF pour vérifier qu'il n'y a aucune erreur.
 - Un résultat ne vous convient pas ? Cliquez sur **Arrêter** pendant la génération ou appuyez sur **`Cmd+Z`** pour tout annuler proprement.
 
@@ -88,34 +100,75 @@ Vous pouvez aussi connecter un client MCP externe (Claude Code, Codex, Cursor, O
 
 ---
 
-## 3. Organisation de l'espace de travail
+## 3. Explorateur de Données, Aperçu sécurisé et Atelier Tableaux
+
+La **Phase 2A** apporte une prise en charge complète du cycle de travail autour des données, conçue pour être plus rapide et plus sûre que la vue *Data Explorer* et le *Property Editor* d'Eclipse BIRT.
+
+### Explorateur de Données (`Structure | Données`)
+Dans la barre latérale gauche du panneau central, basculez sur l'onglet **Données** (`Outline | Data` en anglais) :
+- **Inventaire clair :** consultez toutes les **Sources de données** (avec leur type d'extension) et tous les **Jeux de données** avec leurs colonnes et leurs types BIRT (`string`, `integer`, `decimal`, `date`...).
+- **Création rapide :** créez directement des Sources de données (**JDBC**, **Flat File**, **XML**, **Scripté**) et des Jeux de données (**ODA SQL/Flat File/XML** ou **Scripté** avec scripts `open`/`fetch` et définition de colonnes), sans enchaîner les assistants modaux d'Eclipse.
+- **Badges de vigilance intégrés :**
+  - Badge **`beforeOpen`** : signale immédiatement qu'un jeu de données possède un script `beforeOpen` susceptible de réécrire `this.queryText` à l'exécution (fréquent sur les rapports Axelor). Vous savez ainsi d'un coup d'œil que le SQL statique diffère de la requête finale.
+  - Badge **`DDL`** : signale que la requête SQL contient des instructions potentiellement destructrices ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), protégées automatiquement par la garde DDL.
+
+### Aperçu des données : Live, Mock hors ligne et garde DDL
+Ouvrez l'**Aperçu des données** sur n'importe quel jeu de données pour inspecter les premières lignes sans quitter le studio :
+- **Mode Auto / Live :** exécute la requête sur votre source de données connectée (avec bascule automatique vers le mode Mock en mode `Auto` si la base n'est pas joignable).
+- **Mode Mock hors ligne :** génère instantanément des lignes de données synthétiques cohérentes avec les types de colonnes déclarés (`integer`, `decimal`, `string`, `date`...). Contrairement à la boîte *Preview Results* d'Eclipse BIRT qui échoue dès qu'une base de données ou un service Tomcat/Axelor n'est pas disponible, vous pouvez vérifier la structure et travailler la mise en page **100 % hors ligne**.
+- **Garde DDL (DDL Safety Guard) :** en mode Live, si un jeu de données contient une instruction DDL ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), BIRT Studio **bloque l'exécution par défaut** tant que vous ne confirmez pas explicitement l'autorisation. Vos bases de pré-production et de test restent protégées.
+
+### Glisser-déposer une colonne directement sur un Tableau
+Pour afficher un champ dans un tableau sans jongler entre trois onglets :
+1. Ouvrez l'onglet **Données** et déployez les colonnes de votre jeu de données.
+2. **Glissez une colonne** et déposez-la directement sur une cellule de détail d'un **Tableau** sur le canevas.
+3. En une seule opération atomique, BIRT Studio crée :
+   - le `ComputedColumn` (liaison de données) sur le Tableau,
+   - l'élément `Data` relié à cette colonne dans la cellule cible,
+   - le `Label` d'en-tête correspondant dans la ligne d'en-tête du Tableau.
+4. Envie de revenir en arrière ? Un **seul `Cmd+Z`** annule l'ensemble proprement (liaison, `Data` et `Label` d'en-tête).
+
+### Atelier Données & Groupes sur les Tableaux
+Dès que vous sélectionnez un élément **Table** (ou une cellule à l'intérieur), l'**Atelier Données & Groupes** regroupe au même endroit les réglages autrefois dispersés dans Eclipse :
+- **Bindings & Agrégations :** consultez et ajoutez des liaisons de colonnes ainsi que des agrégations (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), avec expression BIRT, portée d'agrégation (tableau entier ou groupe donné) et filtre conditionnel.
+- **Groupes (`TableGroup`) :** ajoutez, modifiez ou supprimez des ruptures de groupe en définissant le nom du groupe, la clé (`row["..."]`), le sens de tri (`asc` / `desc`), l'ajout automatique de lignes d'en-tête et de pied de groupe, ainsi que les sauts de page avant/après.
+- **Tri (`Sort`) :** configurez les critères de tri du tableau (`asc` / `desc`).
+- **Filtres (`Filter`) :** ajoutez et modifiez les conditions de filtrage appliquées aux lignes du tableau.
+
+---
+
+## 4. Organisation de l'espace de travail
 
 - **4 panneaux activables à la demande :** `Code` · `Visuel + ROM` · `Aperçu` · `Chat IA` dans la barre supérieure. L'affichage par défaut ouvre **Code + Visuel + ROM** pour garder un espace lisible.
+- **Ouvrir un rapport en 2 étapes :** cliquez sur le nom du rapport en haut à gauche, choisissez ou collez un dossier (**1**), puis filtrez par nom et cliquez sur le rapport (**2**). Coller directement le chemin d'un fichier `.rptdesign` l'ouvre aussitôt.
+- **Lire le canevas :** les pastilles **vertes** sont des colonnes de données et les **violettes** des expressions (`fmt(prix)` = valeur formatée, `a | b` = l'une ou l'autre selon une condition). Survolez-les pour voir l'expression complète. L'icône ambre (oeil barré) et le trait ambre au-dessus d'une colonne signalent une règle de visibilité.
+- **Zoom du canevas :** **Ajuster**, **75%**, **100%** ou **125%** en bas à droite. La page respecte le format et les marges de la page maître.
 - **Tout est redimensionnable :** glissez les séparateurs entre les panneaux principaux, entre la Structure du corps et le Canevas, ainsi qu'au-dessus de l'inspecteur ROM. Vos largeurs et panneaux actifs sont conservés automatiquement.
 - **Français / Anglais et thème Clair / Sombre :** boutons dédiés en haut à droite.
 - **Enregistrement sécurisé :** un point orange sur le bouton **Enregistrer** signale des modifications non sauvegardées (avec alerte avant fermeture de l'onglet). Utilisez l'icône **Enregistrer sous** juste à côté pour dupliquer un rapport sans écraser l'original.
 
 ---
 
-## 4. Raccourcis clavier et gestes souris
+## 5. Raccourcis clavier et gestes souris
 
 | Raccourci / Geste | Action |
 |---|---|
 | `Cmd+S` / `Ctrl+S` | Appliquer les modifications Code en attente et enregistrer le `.rptdesign` |
-| `Cmd+Z` / `Ctrl+Z` | Annuler (éditions visuelles, actions IA, renommage par lot et Appliquer XML) |
+| `Cmd+Z` / `Ctrl+Z` | Annuler (éditions visuelles, actions IA, renommage par lot, liaison par glisser-déposer et Appliquer XML) |
 | `Cmd+Shift+Z` / `Ctrl+Y` | Rétablir |
 | `F2` | Renommer l'élément sélectionné dans la Structure du corps (tout type d'élément) |
 | `Double-clic` (Structure) | Renommage rapide |
 | `Double-clic` (Canevas Label/Text) | Édition directe du texte (`Entrée` / `Cmd+Entrée` valide, `Échap` annule) |
 | `Clic droit` (Structure ou Canevas) | Menu contextuel (dupliquer, déplacer, fusionner/scinder, lignes/colonnes, supprimer) |
 | `Glisser-déposer` (Structure ou Canevas) | Réordonner ou déplacer dans une cellule, le corps ou une page maître |
+| `Glisser-déposer` (Données → Tableau) | Lier une colonne (`ComputedColumn` + `Data` + `Label` d'en-tête) en une transaction annulable |
 | `Cmd+D` / `Ctrl+D` | Dupliquer l'élément sélectionné |
 | `Cmd+C` / `Cmd+V` | Copier et coller l'élément dans un conteneur ou après un voisin |
 | `Retour arrière` / `Suppr` | Supprimer l'élément sélectionné (hors saisie texte) |
 
 ---
 
-## 5. Exemples de prompts efficaces pour le Chat IA
+## 6. Exemples de prompts efficaces pour le Chat IA
 
 Sélectionnez d'abord un élément (son identifiant et ses propriétés locales sont transmis automatiquement en contexte), puis essayez par exemple :
 
@@ -123,6 +176,10 @@ Sélectionnez d'abord un élément (son identifiant et ses propriétés locales 
   > *« Renomme clairement tous les éléments du corps selon leur contenu pour que la structure soit lisible. »* *(ou cliquez simplement sur **Renommer le corps**)*
 - **Harmoniser une charte graphique :**
   > *« Mets tous les libellés d'en-tête du tableau en gras, police 10pt, texte blanc sur fond `#1e3a8a` avec 6pt de marge interne. »*
+- **Grouper et agréger un tableau :**
+  > *« Ajoute un groupe `ByProductLine` sur `row["PRODUCTLINE"]` avec en-tête et pied, puis crée une agrégation `SUM` sur `QUANTITYORDERED`. »*
+- **Tester un jeu de données hors ligne :**
+  > *« Affiche un aperçu Mock de 5 lignes du jeu de données principal et vérifie s'il contient des instructions DDL. »*
 - **Ajuster une mise en page :**
   > *« Ajoute une ligne de pied au tableau principal, fusionne les deux premières cellules et ajoute un libellé "Total" aligné à droite. »*
 - **Mise en forme conditionnelle :**
@@ -134,10 +191,14 @@ Sélectionnez d'abord un élément (son identifiant et ses propriétés locales 
 
 ---
 
-## 6. La suite de la feuille de route
+## 7. La suite de la feuille de route et guide de recette
+
+Pour dérouler un scénario de test complet de bout en bout (Phases 0, 1 et 2A, incluant `ClassicModels` et `Invoice.rptdesign` d'Axelor), consultez le **[Guide de test & recette QA](TEST_GUIDE.md)**.
 
 BIRT Studio évolue par phases successives (voir le détail dans [ROADMAP.md](ROADMAP.md)) :
 - **Phases 0 et 1 (terminées) :** IDE 4 panneaux, inspecteur `rom.def` complet, aperçu préchauffé, 8 CLI IA + MCP, édition directe sur canevas, glisser-déposer, outils Table/Grille, pages maîtres, aperçu des images et annulation du XML.
-- **Phase 2 (prochaine étape) :** explorateur de Sources et Jeux de données avec **aperçu en direct des résultats**, glisser-déposer de colonnes liées, constructeurs visuels de groupes/tris/filtres/agrégations, **éditeur d'expressions BIRT** dans Monaco et vue d'héritage des styles.
-- **Phase 3 :** gestion des bibliothèques `.rptlibrary` et modèles `.rpttemplate`, panneau de diagnostics (`checkReport()`), exports XLSX/DOCX/PPTX, comparaison visuelle PDF avant/après et scénarios IA en un clic.
-- **Phase 4 :** application autonome sans installation d'Eclipse, espace multi-onglets et diff Git sémantique pour les `.rptdesign`.
+- **Phase 2A (terminée) :** **Explorateur de Données** (`Structure | Données`), création JDBC/Flat File/XML/Scripté, badges `beforeOpen`/`DDL`, **Aperçu des données Live + Mock hors ligne + garde DDL**, **glisser-déposer de colonnes sur Tableau**, **Atelier Données & Groupes** (`Bindings`, agrégations `SUM`/`COUNT`/`AVG`/`MIN`/`MAX`/`RUNNINGSUM`, `Groupes`, `Tri`, `Filtres`) et 5 nouveaux outils MCP.
+- **Phase 2B (prochaine étape) :** **éditeur d'expressions BIRT** dans Monaco avec autocomplétion (`row[...]`, `params[...]`, `BirtMath`, `BirtDateTime`, `BirtStr`) et vue d'héritage des styles.
+- **Phase 2C :** cœur de compatibilité **Axelor** (épinglage de version de schéma, profils de connexion lecture seule, shims `ImageTool`/`I18n`, polices DejaVu, contrôles CI) et ergonomie avancée inspirée d'Oleafly (palette `⌘K`, aperçu résilient avec dernier PDF valide, presets de mise en page).
+- **Phase 3 :** gestion des bibliothèques `.rptlibrary` et modèles `.rpttemplate`, panneau de diagnostics (`checkReport()`) et Preflight, points de contrôle automatiques, exports XLSX/DOCX/PPTX et comparaison visuelle PDF avant/après.
+- **Phase 4 :** application autonome sans installation d'Eclipse, espace multi-onglets, diff Git sémantique pour les `.rptdesign` et site web de documentation dédié.
