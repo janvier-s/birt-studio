@@ -90,6 +90,20 @@ export function expandColumns<T extends { repeat?: number }>(columns: T[]): T[] 
   return columns.flatMap((c) => Array<T>(Math.max(1, c.repeat || 1)).fill(c));
 }
 
+/** First column of each cell, row by row: a cell spanning rows also takes its columns in the rows below. */
+export function cellStartColumns(rows: { colSpan?: number; rowSpan?: number }[][]): number[][] {
+  const takenUntil: number[] = [];
+  return rows.map((cells, r) => {
+    let col = 0;
+    return cells.map((cell) => {
+      while ((takenUntil[col] ?? 0) > r) col++;
+      const start = col;
+      for (let i = Math.max(1, cell.colSpan || 1); i > 0; i--) takenUntil[col++] = r + Math.max(1, cell.rowSpan || 1);
+      return start;
+    });
+  });
+}
+
 /** New declared width after a drag from `startPx` to `endPx` on screen. */
 export function resizeWidth(declared: string | null | undefined, startPx: number, endPx: number, zoom: number): string {
   const len = parseLength(declared);

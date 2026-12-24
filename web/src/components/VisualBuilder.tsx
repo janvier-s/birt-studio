@@ -49,6 +49,7 @@ import {
   parseTextContent,
   resizeWidth,
   birtToCss,
+  cellStartColumns,
 } from '../lib/canvas';
 import { RomInspector } from './RomInspector';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -1120,7 +1121,7 @@ export function VisualBuilder({
         <div
           ref={canvasRef}
           data-testid="visual-canvas"
-          className="absolute inset-0 overflow-auto bg-slate-200/70 dark:bg-slate-900/70 p-4"
+          className="absolute inset-0 overflow-auto [scrollbar-gutter:stable] bg-slate-200/70 dark:bg-slate-900/70 p-4"
           onClick={() => onSelect(report.id)}
         >
           <div
@@ -2035,8 +2036,7 @@ function CanvasNode({
       window.addEventListener('mouseup', onUp);
     }
 
-    const renderRow = (row: ElementNode, bandLabel: string | null) => {
-      let visualCol = 0;
+    const renderRow = (row: ElementNode, bandLabel: string | null, starts: number[]) => {
       const cells = row.slots?.[0]?.children || [];
       const isEmptyRow = cells.every((cell) => !cell.slots?.[0]?.children.length);
       return (
@@ -2052,9 +2052,10 @@ function CanvasNode({
           className={`${selectedId === row.id ? 'outline outline-2 outline-blue-500' : ''} ${row.hidden ? 'opacity-40' : ''}`}
         >
           {cells.map((cell, cellIdx) => {
-            const cellStartCol = visualCol;
+            const cellStartCol = starts[cellIdx];
             const span = Math.max(1, cell.colSpan || 1);
-            visualCol += span;
+            // A column has no box of its own on the page: its cells show the selection
+            const inSelectedColumn = columns.slice(cellStartCol, cellStartCol + span).some((c) => c.id === selectedId);
             const colHandle = columns[cellStartCol + span - 1];
             const conditionalCol = columns[cellStartCol]?.visibilitySummary;
             const cellTag = `${bandLabel ? `${bandLabel} · ` : ''}${cell.displayLabel || `cell #${cell.id}`}${
@@ -2128,6 +2129,8 @@ function CanvasNode({
                       ? 'bg-blue-100/70 outline outline-2 outline-blue-500'
                       : selectedId === cell.id
                         ? 'outline outline-2 outline-blue-600'
+                        : inSelectedColumn
+                          ? 'outline outline-2 -outline-offset-2 outline-blue-500 bg-blue-100/60'
                         : 'hover:bg-blue-50/40'
                 }`}
               >
@@ -2292,7 +2295,9 @@ function CanvasNode({
           <tbody>
             {bands.map((b, i) => (
               <Fragment key={`${b.band}-${i}`}>
-                {b.rows.map((row) => renderRow(row, b.band === 'rows' ? null : b.band))}
+                {((starts) => b.rows.map((row, r) => renderRow(row, b.band === 'rows' ? null : b.band, starts[r])))(
+                  cellStartColumns(b.rows.map((row) => row.slots?.[0]?.children || [])),
+                )}
               </Fragment>
             ))}
           </tbody>

@@ -15,6 +15,10 @@ import org.eclipse.birt.report.model.api.core.*;
 import org.eclipse.birt.report.model.api.elements.structures.*;
 import org.eclipse.birt.report.model.api.metadata.*;
 import org.eclipse.birt.report.model.core.Structure;
+import org.eclipse.birt.report.model.core.DesignElement;
+import org.eclipse.birt.report.model.core.Module;
+import org.eclipse.birt.report.model.elements.GroupElement;
+import org.eclipse.birt.report.model.util.ContentIterator;
 
 import java.io.*;
 import java.net.InetSocketAddress;
@@ -1426,6 +1430,7 @@ public final class BirtDaemon {
         if (slot == null) throw new IllegalArgumentException("Cannot duplicate root element.");
         int insertPos = slot.findPosn(h) + 1;
         IDesignElement copy = h.copy();
+        giveFreeNames(copy);
         slot.paste(copy, insertPos);
         DesignElementHandle pasted = slot.get(insertPos);
         return pasted != null ? pasted.getID() : id;
@@ -1457,9 +1462,46 @@ public final class BirtDaemon {
         }
 
         IDesignElement copy = src.copy();
+        giveFreeNames(copy);
         targetSlot.paste(copy, insertPos);
         DesignElementHandle pasted = targetSlot.get(insertPos);
         return pasted != null ? pasted.getID() : targetParentId;
+    }
+
+    /**
+     * BIRT refuses to paste a name that is taken: rename the copy and what it holds, "Logo" to "Logo_1".
+     * Group names only need to be free within their table, where bindings refer to them: only a
+     * group copied by itself gets a new one.
+     */
+    private static void giveFreeNames(IDesignElement copy) {
+        DesignElement root = (DesignElement) copy;
+        Module module = currentDesign.getModule();
+        Set<String> taken = new HashSet<>();
+        new ContentIterator(module, module).forEachRemaining(element -> {
+            String name = element instanceof GroupElement
+                ? element.getStringProperty(module, "groupName") : element.getName();
+            if (name != null) taken.add(name);
+        });
+        if (root instanceof GroupElement group) {
+            String name = group.getStringProperty(module, "groupName");
+            if (name != null && taken.contains(name)) group.setName(freeName(name, taken));
+            return;
+        }
+        List<DesignElement> elements = new ArrayList<>(List.of(root));
+        new ContentIterator(module, root).forEachRemaining(elements::add);
+        for (DesignElement element : elements) {
+            String name = element.getName();
+            // getName() is null for groups: a copied table keeps its group names
+            if (name == null || name.isEmpty() || taken.add(name)) continue;
+            element.setName(freeName(name, taken));
+        }
+    }
+
+    private static String freeName(String name, Set<String> taken) {
+        String base = name.replaceFirst("_\\d+$", "");
+        int n = 1;
+        while (!taken.add(base + "_" + n)) n++;
+        return base + "_" + n;
     }
 
     private static DesignElementHandle findEnclosingGridOrTable(DesignElementHandle h) {
