@@ -32,6 +32,9 @@ interface Props {
   inspector: ElementInspector | null;
   lang: Lang;
   t: Messages;
+  /** Text to add to the message box; `id` tells two identical requests apart */
+  insert: { id: number; text: string } | null;
+  onInserted: () => void;
 }
 
 type AiChatMode = 'report' | 'help' | 'app';
@@ -54,6 +57,8 @@ const STATUS_BUTTON =
   'flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-400 dark:border-amber-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-violet-500';
 
 const MESSAGES_KEY = 'birt-studio-ai-messages';
+// The unsent message survives closing the panel
+const INPUT_KEY = 'birt-studio-ai-input';
 
 // Editing BIRT Studio itself can reload the page, so the conversation survives a reload
 function getInitialMessages(): ChatMessage[] {
@@ -65,7 +70,7 @@ function getInitialMessages(): ChatMessage[] {
   }
 }
 
-export function AiChatPanel({ inspector, lang, t }: Props) {
+export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
   const [mode, setMode] = useState<AiChatMode>(getInitialAiMode);
   const [providers, setProviders] = useState<ChatProvider[]>([]);
   const [provider, setProvider] = useState<string>('claude');
@@ -78,7 +83,9 @@ export function AiChatPanel({ inspector, lang, t }: Props) {
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [mcpCmd, setMcpCmd] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>(getInitialMessages);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => sessionStorage.getItem(INPUT_KEY) || '');
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const insertedRef = useRef(0);
   const [streaming, setStreaming] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const turnIdRef = useRef<string | null>(null);
@@ -166,6 +173,23 @@ export function AiChatPanel({ inspector, lang, t }: Props) {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
     sessionStorage.setItem(MESSAGES_KEY, JSON.stringify(messages.slice(-40)));
   }, [messages]);
+
+  useEffect(() => {
+    sessionStorage.setItem(INPUT_KEY, input);
+  }, [input]);
+
+  useEffect(() => {
+    if (!insert || insertedRef.current === insert.id) return;
+    insertedRef.current = insert.id;
+    setInput((typed) => `${typed}${typed && !/\s$/.test(typed) ? ' ' : ''}${insert.text} `);
+    onInserted();
+    // Once the new text is in the box, so that typing goes on after it
+    requestAnimationFrame(() => {
+      const box = inputRef.current;
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    });
+  }, [insert, onInserted]);
 
   function patchMessage(id: string, patch: (m: ChatMessage) => Partial<ChatMessage>) {
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch(m) } : m)));
@@ -739,6 +763,7 @@ export function AiChatPanel({ inspector, lang, t }: Props) {
       <div className="p-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 shrink-0">
         <div className="flex items-end gap-1.5">
           <textarea
+            ref={inputRef}
             rows={2}
             value={input}
             onChange={(e) => setInput(e.target.value)}

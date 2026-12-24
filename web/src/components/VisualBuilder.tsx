@@ -97,6 +97,7 @@ interface Props {
   onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
   onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
   onCopyReference: (id: number) => void;
+  onSendReference: (id: number) => void;
 }
 
 interface ParentContext {
@@ -295,6 +296,7 @@ export function VisualBuilder({
   onBindTableColumn,
   onManageTableGroup,
   onCopyReference,
+  onSendReference,
 }: Props) {
   const [showOutline, setShowOutline] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<'outline' | 'data'>('outline');
@@ -444,6 +446,7 @@ export function VisualBuilder({
       onClick: () => startRename(node),
     });
     items.push({ label: t.copyReference, onClick: () => onCopyReference(node.id) });
+    items.push({ label: t.sendToAi, onClick: () => onSendReference(node.id) });
 
     if (isDraggable) {
       items.push({
@@ -1423,6 +1426,7 @@ export function VisualBuilder({
           onSetProperty={onSetProperty}
           onMutateStructure={onMutateStructure}
           onCopyReference={onCopyReference}
+          onSendReference={onSendReference}
         />
       </div>
 

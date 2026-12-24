@@ -616,6 +616,16 @@ export default function App() {
     }
   }
 
+  // Waits here until the chat panel, opened if needed, has put it in its message box
+  const [aiInsert, setAiInsert] = useState<{ id: number; text: string } | null>(null);
+
+  function handleSendReference(id: number) {
+    const reference = report && elementReference(report, id);
+    if (!reference) return;
+    if (!visible.ai) togglePanel('ai');
+    setAiInsert({ id: Date.now(), text: reference });
+  }
+
   async function handleSave(targetPath?: string): Promise<boolean> {
     if (!report) return false;
     setSaving(true);
@@ -874,6 +884,7 @@ export default function App() {
                     onDuplicateElement={handleDuplicateElement}
                     onCopyElement={setClipboardId}
                     onCopyReference={handleCopyReference}
+                    onSendReference={handleSendReference}
                     onPasteElement={handlePasteElement}
                     onTableOp={handleTableOp}
                     onCreateDataSource={handleCreateDataSource}
@@ -894,11 +905,12 @@ export default function App() {
                   selectedId={selectedId}
                   onSelect={handleSelect}
                   onCopyReference={handleCopyReference}
+                  onSendReference={handleSendReference}
                   t={t}
                 />
               )}
 
-              {key === 'ai' && <AiChatPanel inspector={inspector} lang={lang} t={t} />}
+              {key === 'ai' && <AiChatPanel inspector={inspector} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
             </div>
 
             {idx < activePanels.length - 1 && (

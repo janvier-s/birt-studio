@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { ChevronDown, Link2, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Link2, MessageSquarePlus, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
 import type { ElementInspector, ExpressionEdit, RomChoice, RomProperty, RomStructMember } from '../types';
 import type { Messages } from '../i18n';
 import { ExpressionField } from './ExpressionField';
+import { IconButton } from './ui/icon-button';
 
 interface Props {
   inspector: ElementInspector | null;
@@ -17,6 +18,7 @@ interface Props {
     opts: { index?: number; item?: Record<string, unknown> },
   ) => Promise<void>;
   onCopyReference: (id: number) => void;
+  onSendReference: (id: number) => void;
 }
 
 const GROUP_ORDER = [
@@ -33,7 +35,7 @@ const GROUP_ORDER = [
   'Advanced',
 ];
 
-export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, onCopyReference }: Props) {
+export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, onCopyReference, onSendReference }: Props) {
   const [group, setGroup] = useState<string>('General');
   const [search, setSearch] = useState('');
   const [onlyLocal, setOnlyLocal] = useState(false);
@@ -116,6 +118,9 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
           >
             <Link2 className="w-3 h-3" />
           </button>
+          <IconButton label={t.sendToAi} onClick={() => onSendReference(inspector.id)} className="h-4 w-4 shrink-0">
+            <MessageSquarePlus className="w-3 h-3" />
+          </IconButton>
           <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
             {inspector.displayType || inspector.type}
             {(inspector.displayLabel || inspector.name) ? ` · ${inspector.displayLabel || inspector.name}` : ''}

@@ -23,10 +23,11 @@ interface Props {
   selectedId: number | null;
   onSelect: (id: number) => void;
   onCopyReference: (id: number) => void;
+  onSendReference: (id: number) => void;
   t: Messages;
 }
 
-export function PreviewPanel({ renderVersion, reportPath, reportName, parameters, selectedId, onSelect, onCopyReference, t }: Props) {
+export function PreviewPanel({ renderVersion, reportPath, reportName, parameters, selectedId, onSelect, onCopyReference, onSendReference, t }: Props) {
   const [format, setFormat] = useState<'PDF' | 'HTML'>('PDF');
   const [autoRender, setAutoRender] = useState(true);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
@@ -344,6 +345,7 @@ export function PreviewPanel({ renderVersion, reportPath, reportName, parameters
           title={`#${menu.id}`}
           items={[
             { label: t.copyReference, onClick: () => onCopyReference(menu.id) },
+            { label: t.sendToAi, onClick: () => onSendReference(menu.id) },
             { label: t.selectInOutline, onClick: () => onSelect(menu.id) },
           ]}
           onClose={() => setMenu(null)}
