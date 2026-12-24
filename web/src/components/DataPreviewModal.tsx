@@ -12,6 +12,7 @@ import {
 import { api } from '../api';
 import type { Messages } from '../i18n';
 import type { DataPreviewResult, ElementNode } from '../types';
+import { Modal } from './Modal';
 
 interface Props {
   dataSet: ElementNode;
@@ -74,14 +75,6 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
     runPreview(mode, maxRows, false);
   }, [mode, maxRows, runPreview]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const columns = result?.columns ?? [];
   const allRows = result?.rows ?? [];
 
@@ -113,13 +106,9 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
   }, [result]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-      onClick={onClose}
-    >
+    <Modal label={t.previewTitle} onClose={onClose}>
       <div
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-5xl max-h-[86vh] flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900 shrink-0 gap-3">
@@ -392,6 +381,6 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

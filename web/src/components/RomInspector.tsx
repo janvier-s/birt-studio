@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link2, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
+import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
-import type { ElementInspector, RomProperty } from '../types';
+import type { ElementInspector, ExpressionEdit, RomProperty, RomStructMember } from '../types';
 import type { Messages } from '../i18n';
+import { ExpressionField } from './ExpressionField';
 
 interface Props {
   inspector: ElementInspector | null;
@@ -172,12 +174,14 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
       <div className="flex-1 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800/70">
         {filtered.map((prop) => (
           <PropertyRow
-            key={prop.name}
+            key={`${inspector.id}.${prop.name}`}
             prop={prop}
+            elementId={inspector.id}
             elementType={inspector.type}
             busy={busyProp === prop.name}
             t={t}
             onCommit={(val, clear) => commit(prop.name, val, clear)}
+            onApply={(edit) => onSetProperty(inspector.id, prop.name, edit)}
             onMutateStructure={(action, opts) => onMutateStructure(inspector.id, prop.name, action, opts)}
           />
         ))}
@@ -189,19 +193,26 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
   );
 }
 
+const FIELD_CLASS =
+  'px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-blue-500';
+
 function PropertyRow({
   prop,
+  elementId,
   elementType,
   busy,
   t,
   onCommit,
+  onApply,
   onMutateStructure,
 }: {
   prop: RomProperty;
+  elementId: number;
   elementType: string;
   busy: boolean;
   t: Messages;
   onCommit: (val: unknown, clear?: boolean) => Promise<void>;
+  onApply: (edit: ExpressionEdit) => Promise<void>;
   onMutateStructure: (
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
@@ -219,7 +230,7 @@ function PropertyRow({
   }
 
   if (prop.type === 'struct') {
-    return <StructPropertyRow prop={prop} t={t} onMutateStructure={onMutateStructure} />;
+    return <StructPropertyRow prop={prop} elementId={elementId} t={t} onMutateStructure={onMutateStructure} />;
   }
 
   const isColor = prop.type === 'color';
@@ -259,7 +270,22 @@ function PropertyRow({
       </div>
 
       <div className="min-w-0">
-        {isBool ? (
+        {prop.type === 'expression' ? (
+          <ExpressionField
+            value={draft}
+            place={{ elementId, property: prop.name }}
+            label={prop.displayName}
+            t={t}
+            disabled={prop.isReadOnly}
+            placeholder={prop.defaultValue || ''}
+            onChange={setDraft}
+            onCommit={() => {
+              if (draft !== strVal && !busy) onCommit(draft, draft === '');
+            }}
+            onApply={onApply}
+            className={FIELD_CLASS}
+          />
+        ) : isBool ? (
           <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -318,16 +344,36 @@ function PropertyRow({
             />
           </div>
         ) : isMultiline ? (
-          <textarea
-            rows={2}
-            disabled={prop.isReadOnly || busy}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => {
-              if (draft !== strVal) onCommit(draft, draft === '');
-            }}
-            className="w-full px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200 focus:outline-none focus:border-blue-500"
-          />
+          <div className="space-y-1">
+            <textarea
+              rows={2}
+              disabled={prop.isReadOnly || busy}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={() => {
+                if (draft !== strVal) onCommit(draft, draft === '');
+              }}
+              className={`w-full ${FIELD_CLASS}`}
+            />
+            {prop.name === 'content' &&
+              listValueOf(draft).map((part, i) => (
+                <ExpressionField
+                  key={i}
+                  value={part.expression}
+                  place={{ elementId, property: prop.name }}
+                  label={`${t.exprValuePart} ${i + 1}`}
+                  t={t}
+                  javascriptOnly
+                  disabled={prop.isReadOnly}
+                  onChange={(text) => setDraft(replaceValueOf(draft, i, text))}
+                  onCommit={() => {
+                    if (draft !== strVal && !busy) onCommit(draft);
+                  }}
+                  onApply={(edit) => onApply({ ...edit, value: replaceValueOf(draft, i, edit.value) })}
+                  className={FIELD_CLASS}
+                />
+              ))}
+          </div>
         ) : (
           <input
             type="text"
@@ -365,12 +411,23 @@ function PropertyRow({
   );
 }
 
+/** The fields of a list entry. A field that holds several expressions has one "name.part" key for each. */
+function entryFields(members: RomStructMember[], entry: Record<string, string>): RomStructMember[] {
+  return members.flatMap((m) => {
+    const parts = Object.keys(entry).filter((key) => key.startsWith(`${m.name}.`));
+    if (parts.length === 0) return m.type === 'struct' ? [] : [m];
+    return parts.map((key) => ({ name: key, displayName: `${m.displayName} ${key.slice(m.name.length + 1)}`, type: 'expression' }));
+  });
+}
+
 function StructPropertyRow({
   prop,
+  elementId,
   t,
   onMutateStructure,
 }: {
   prop: RomProperty;
+  elementId: number;
   t: Messages;
   onMutateStructure: (
     action: 'add' | 'update' | 'remove',
@@ -383,6 +440,18 @@ function StructPropertyRow({
   const [newItem, setNewItem] = useState<Record<string, string>>({});
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editItem, setEditItem] = useState<Record<string, string>>({});
+  // The entry as the report has it, to tell what the form changed
+  const [editBase, setEditBase] = useState<Record<string, string>>({});
+
+  const current = editingIdx === null ? undefined : items[editingIdx];
+  if (current && JSON.stringify(current) !== JSON.stringify(editBase)) {
+    // Changed elsewhere (builder, undo): follow it, except for the text being typed
+    setEditBase(current);
+    setEditItem((prev) => ({
+      ...current,
+      ...Object.fromEntries(Object.entries(prev).filter(([key, val]) => val !== (editBase[key] ?? ''))),
+    }));
+  }
 
   async function handleAdd() {
     await onMutateStructure('add', { item: newItem });
@@ -392,9 +461,22 @@ function StructPropertyRow({
 
   async function handleSaveEdit() {
     if (editingIdx === null) return;
-    await onMutateStructure('update', { index: editingIdx, item: editItem });
+    // Only what changed: rewriting the other fields could alter them
+    const changed = Object.fromEntries(Object.entries(editItem).filter(([key, val]) => val !== (editBase[key] ?? '')));
+    if (Object.keys(changed).length > 0) await onMutateStructure('update', { index: editingIdx, item: changed });
     setEditingIdx(null);
     setEditItem({});
+  }
+
+  /** The builder writes its field at once in an existing entry, and fills the form of a new one. */
+  async function applyExpression(member: string, edit: ExpressionEdit, index: number | null) {
+    const setForm = index === null ? setNewItem : setEditItem;
+    // Emptying one value of a list moves the next ones: leave it to the form, which saves them together
+    const isListValue = /\.\d+$/.test(member);
+    if (index !== null && !(isListValue && edit.value === '')) {
+      await onMutateStructure('update', { index, item: { [member]: edit } });
+    }
+    setForm((prev) => ({ ...prev, [member]: edit.value }));
   }
 
   function renderMemberForm(
@@ -403,11 +485,12 @@ function StructPropertyRow({
     onSubmit: () => void,
     onCancel: () => void,
     submitLabel: string,
+    index: number | null,
   ) {
     return (
       <div className="p-2 rounded bg-white dark:bg-slate-900 border border-blue-500/40 space-y-1.5">
         <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
-          {members.map((m) => (
+          {entryFields(members, values).map((m) => (
             <div key={m.name} className="grid grid-cols-[120px_1fr] items-center gap-1.5">
               <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={`${m.displayName} (${m.name})`}>
                 {m.displayName}
@@ -425,6 +508,18 @@ function StructPropertyRow({
                     </option>
                   ))}
                 </select>
+              ) : m.type === 'expression' ? (
+                <ExpressionField
+                  value={values[m.name] || ''}
+                  place={{ elementId, property: prop.name, member: m.name, index: index ?? undefined }}
+                  label={`${prop.displayName} · ${m.displayName}`}
+                  t={t}
+                  javascriptOnly={index === null}
+                  placeholder={m.name}
+                  onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
+                  onApply={(edit) => applyExpression(m.name, edit, index)}
+                  className="px-1.5 py-0.5 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
+                />
               ) : (
                 <input
                   type="text"
@@ -493,7 +588,8 @@ function StructPropertyRow({
                         setEditingIdx(null);
                       } else {
                         setEditingIdx(idx);
-                        setEditItem({ ...row });
+                        setEditItem(row);
+                        setEditBase(row);
                       }
                     }}
                     className="text-slate-400 hover:text-blue-500"
@@ -517,6 +613,7 @@ function StructPropertyRow({
                   handleSaveEdit,
                   () => setEditingIdx(null),
                   t.saveEntry,
+                  idx,
                 )}
             </div>
           ))}
@@ -530,6 +627,7 @@ function StructPropertyRow({
           handleAdd,
           () => setAdding(false),
           t.addRule,
+          null,
         )}
     </div>
   );

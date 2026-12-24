@@ -7,7 +7,8 @@ ECLIPSE_PLUGINS="/Applications/Eclipse Java.app/Contents/Eclipse/plugins"
 ECLIPSE_JAVA=$(find "$ECLIPSE_PLUGINS" -maxdepth 4 -path "*justj*/jre/bin/java" -type f 2>/dev/null | head -n 1 || true)
 PORT="${BIRT_DAEMON_PORT:-4170}"
 
-if [[ ! -d "$ROOT/daemon/build/birtstudio" ]]; then
+BUILD_DIR="${BIRT_DAEMON_BUILD:-$ROOT/daemon/build}"
+if [[ ! -d "$BUILD_DIR/birtstudio" ]]; then
   "$ROOT/scripts/build-daemon.sh"
 fi
 
@@ -25,5 +26,5 @@ exec "$ECLIPSE_JAVA" \
   -Dorg.eclipse.datatools_workspacepath="$TMPDIR_BIRT/workspace_dtp" \
   -Dbirt.daemon.port="$PORT" \
   ${BIRT_HOME_ARG[@]+"${BIRT_HOME_ARG[@]}"} \
-  -cp "$ROOT/daemon/build:$BIRT_ENGINE/lib/*" \
+  -cp "$BUILD_DIR:$BIRT_ENGINE/lib/*" \
   birtstudio.BirtDaemon

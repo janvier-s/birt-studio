@@ -11,6 +11,8 @@ export interface BoundColumnInfo {
   displayName?: string | null;
   dataType?: string | null;
   expression?: string | null;
+  /** Field of the binding that holds `expression`: its argument for an aggregation */
+  expressionField?: string;
   aggregateFunction?: string | null;
   aggregateOn?: string | null;
   filterExpr?: string | null;
@@ -55,6 +57,8 @@ export interface DataPreviewResult {
   rows: (Record<string, unknown> | unknown[])[];
   rowCount?: number;
   elapsedMs?: number;
+  /** Result of `expression` on the first row, when one was sent */
+  value?: unknown;
 }
 
 export interface CreateDataSourcePayload {
@@ -81,6 +85,9 @@ export interface PreviewDataSetPayload {
   maxRows?: number;
   allowDdl?: boolean;
   params?: Record<string, string>;
+  expression?: string;
+  elementId?: number;
+  property?: string;
 }
 
 export interface BindTableColumnPayload {
@@ -101,7 +108,7 @@ export interface ManageTableGroupPayload {
   action: 'add' | 'update' | 'remove';
   groupId?: number;
   name?: string;
-  keyExpr?: string;
+  keyExpr?: string | ExpressionEdit;
   sortDirection?: 'asc' | 'desc';
   addHeaderRow?: boolean;
   addFooterRow?: boolean;
@@ -246,6 +253,65 @@ export interface ElementInspector {
   properties: RomProperty[];
   scripts: RomProperty[];
   slots: { slotId: number; name: string; displayName: string }[];
+}
+
+export type ExpressionType = 'javascript' | 'constant';
+
+/** One thing the expression can use: `insert` is the code to write. */
+export interface ExpressionItem {
+  name: string;
+  displayName?: string | null;
+  dataType?: string | null;
+  insert: string;
+}
+
+export interface ExpressionFunction {
+  group: string;
+  name: string;
+  signature: string;
+  description: string;
+  insert: string;
+  /** Provided by Axelor: the preview may not have it */
+  axelorOnly?: boolean;
+}
+
+/** What BIRT accepts at one place of the report */
+export interface ExpressionContext {
+  type: ExpressionType;
+  value: string | null;
+  prefix: string | null;
+  /** Data set whose preview gives the value on the first row */
+  dataSetId: number | null;
+  columns: (ExpressionItem & { origin: string })[];
+  parameters: ExpressionItem[];
+  variables: ExpressionItem[];
+  functions: ExpressionFunction[];
+}
+
+export interface ExpressionCheck {
+  valid: boolean;
+  line?: number;
+  column?: number;
+  message?: string;
+}
+
+/** Where an expression is stored */
+export interface ExpressionPlace {
+  elementId: number;
+  property: string;
+  /** For an entry of a list: its field and its position */
+  member?: string;
+  index?: number;
+}
+
+/** Plain text keeps the stored type; the object form changes it */
+/** An edit made in the builder. The daemon refuses it when the text is no longer `was`, or another report is open. */
+export interface ExpressionEdit {
+  value: string;
+  /** Only when the user changed it */
+  type?: ExpressionType;
+  was?: string;
+  report?: string;
 }
 
 export interface DesignFileEntry {

@@ -44,12 +44,12 @@ So the most common case must take one click, and the rare long script needs a re
 
 ## Done when
 
-- [ ] In `Invoice.rptdesign`, every expression field opens the builder with the right columns.
-- [ ] Replacing one column by another takes two clicks after opening the dialog.
-- [ ] A missing parenthesis is reported with its line.
-- [ ] One `Cmd+Z` reverts one Apply, and saving keeps the constant or JavaScript type.
-- [ ] Opening then cancelling leaves the file identical, byte for byte.
-- [ ] Tests cover the context endpoint, the parser and the insertion helpers. The French guides are updated.
+- [x] In `Invoice.rptdesign`, every expression field opens the builder with the right columns.
+- [x] Replacing one column by another takes two clicks after opening the dialog.
+- [x] A missing parenthesis is reported with its line.
+- [x] One `Cmd+Z` reverts one Apply, and saving keeps the constant or JavaScript type.
+- [x] Opening then cancelling leaves the file identical, byte for byte.
+- [x] Tests cover the context endpoint, the parser and the insertion helpers. The French guides are updated.
 
 ## Not included
 

@@ -22,7 +22,7 @@ import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from '
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const MCP_SCRIPT = path.join(__dirname, 'mcp-stdio.mjs');
-const DIST_DIR = path.join(ROOT, 'web', 'dist');
+const DIST_DIR = process.env.BIRT_WEB_DIST || path.join(ROOT, 'web', 'dist');
 // Repository edited by the AI "Edit App" mode
 const APP_ROOT = process.env.BIRT_APP_ROOT || ROOT;
 

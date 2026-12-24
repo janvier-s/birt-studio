@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
   Code2,
@@ -15,7 +15,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { api } from './api';
+import { api, type ApiError } from './api';
 import { getMessages, type Lang } from './i18n';
 import type {
   BindTableColumnPayload,
@@ -27,6 +27,9 @@ import type {
   ReportSnapshot,
 } from './types';
 import { filterFiles } from './lib/canvas';
+import { discardDraft, elementSpot, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from './lib/code-drafts';
+import { ExpressionBuilder } from './components/ExpressionBuilder';
+import { Modal } from './components/Modal';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
 import { VisualBuilder, type TableOpPayload } from './components/VisualBuilder';
 import { PreviewPanel } from './components/PreviewPanel';
@@ -120,6 +123,13 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [codeDirty, setCodeDirty] = useState(false);
+  const [codeDrafts, setCodeDrafts] = useState<CodeDrafts>([]);
+  // A save lasts several requests: it reads the drafts as they are now, not as they were when it started
+  const draftsRef = useRef(codeDrafts);
+  const changeDrafts = useCallback((change: (drafts: CodeDrafts) => CodeDrafts) => {
+    draftsRef.current = change(draftsRef.current);
+    setCodeDrafts(draftsRef.current);
+  }, []);
   const codePanelRef = useRef<CodePanelHandle>(null);
   const mainRef = useRef<HTMLElement>(null);
 
@@ -137,7 +147,16 @@ export default function App() {
   const [fileFilter, setFileFilter] = useState('');
   const [recentFiles, setRecentFiles] = useState<string[]>(getRecentFiles);
 
-  const isDirty = Boolean(report?.needsSave || codeDirty);
+  const isDirty = Boolean(report?.needsSave || codeDirty || codeDrafts.length > 0);
+
+  useEffect(() => {
+    if (report) changeDrafts((drafts) => trackElements(drafts, report.path, report.xml));
+  }, [report, changeDrafts]);
+
+  const lostDrafts = useMemo(
+    () => codeDrafts.filter((d) => report && (d.report !== report.path || elementSpot(report.xml, d.id) === null)),
+    [codeDrafts, report],
+  );
 
   const recordRecent = useCallback((filePath: string) => {
     setRecentFiles((prev) => {
@@ -214,6 +233,7 @@ export default function App() {
       try {
         const snap = await api.openReport(path);
         setReport(snap);
+        changeDrafts(() => []);
         setRenderVersion((v) => v + 1);
         const initialId = snap.body[0]?.id ?? snap.id;
         setSelectedId(initialId);
@@ -226,7 +246,7 @@ export default function App() {
         setErrorMsg(String(e?.message || 'Failed to open report'));
       }
     },
-    [loadInspector, recordRecent, t.opening],
+    [changeDrafts, loadInspector, recordRecent, t.opening],
   );
 
   // Opening another report drops the unsaved changes of the current one: ask first
@@ -351,7 +371,10 @@ export default function App() {
   }
 
   async function handleSetProperty(id: number, name: string, value: unknown, clear = false) {
-    const res = await api.setProperty(id, name, value, clear);
+    await showEdit(id, await api.setProperty(id, name, value, clear));
+  }
+
+  async function showEdit(id: number, res: { report: ReportSnapshot; element: ElementInspector }) {
     setReport(res.report);
     if (selectedId === id) {
       setInspector(res.element);
@@ -530,8 +553,36 @@ export default function App() {
     }
   }
 
+  async function applyDraft(draft: CodeDraft) {
+    try {
+      const { id, name, text, base, report: path } = draft;
+      const res = await api.setProperty(id, name, { value: text, was: base, report: path });
+      changeDrafts((drafts) => settleDraft(drafts, draft));
+      await showEdit(id, res);
+    } catch (e) {
+      // Changed by another client: show what the report has now
+      if ((e as ApiError).code) await refreshFromDaemon();
+      throw e;
+    }
+  }
+
+  /** Applies the drafts that overwrite nothing unseen, and returns the others. */
+  async function applyDrafts(): Promise<CodeDraft[]> {
+    const left: CodeDraft[] = [];
+    for (const draft of draftsRef.current) {
+      const snap = await api.getReport();
+      const element = draft.report === snap.path && elementSpot(snap.xml, draft.id) !== null ? await api.getElement(draft.id) : null;
+      const saved = [...(element?.scripts ?? []), ...(element?.properties ?? [])].find((p) => p.name === draft.name)?.value;
+      if (!element || isOutdated(draft, element.type, String(saved ?? ''))) left.push(draft);
+      else await applyDraft(draft);
+    }
+    return left;
+  }
+
   async function handleApplyXml(xml: string) {
+    const before = report?.xml ?? '';
     const snap = await api.applyXml(xml);
+    changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before));
     setReport(snap);
     setRenderVersion((v) => v + 1);
     if (selectedId != null) await loadInspector(selectedId);
@@ -577,13 +628,21 @@ export default function App() {
           return false;
         }
       }
+      const left = await applyDrafts();
       const res = await api.save(targetPath);
+      if (report) changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path));
       const snap = await api.getReport();
       setReport(snap);
       recordRecent(res.path);
       setSaveAsOpen(false);
       setStatusMsg(`${t.saved} ${snap.fileName}`);
-      return true;
+      if (left.length > 0) {
+        // Show what changed, for the choice. The texts without an element have their own message.
+        await refreshFromDaemon();
+        const toChoose = left.filter((d) => d.report === snap.path && elementSpot(snap.xml, d.id) !== null);
+        if (toChoose.length > 0) setErrorMsg(t.draftsNotSaved.replace('{list}', describeDrafts(toChoose)));
+      }
+      return left.length === 0;
     } catch (e: any) {
       setErrorMsg(e.message);
       return false;
@@ -641,6 +700,7 @@ export default function App() {
   const activePanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
 
   return (
+    <ExpressionBuilder report={report?.path ?? ''} t={t}>
     <div className="flex flex-col h-screen w-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 select-none">
       {/* Top IDE Bar */}
       <header className="flex items-center justify-between px-3 h-11 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 gap-3">
@@ -756,6 +816,18 @@ export default function App() {
       )}
 
       {/* Resizable 4-Panel Main Workspace */}
+      {lostDrafts.length > 0 && (
+        <div role="alert" className="flex items-center gap-2 px-3 py-1.5 text-xs bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800 shrink-0">
+          <span className="flex-1">{t.draftLost.replace('{list}', describeDrafts(lostDrafts))}</span>
+          <button onClick={() => navigator.clipboard.writeText(lostDrafts.map((d) => d.text).join('\n\n'))} className="underline shrink-0">
+            {t.draftCopy}
+          </button>
+          <button onClick={() => changeDrafts((drafts) => lostDrafts.reduce(discardDraft, drafts))} className="underline shrink-0">
+            {t.draftDrop}
+          </button>
+        </div>
+      )}
+
       <main ref={mainRef} className="flex-1 min-h-0 flex select-text overflow-hidden">
         {activePanels.map((key, idx) => (
           <Fragment key={key}>
@@ -767,13 +839,16 @@ export default function App() {
                 (report ? (
                   <CodePanel
                     ref={codePanelRef}
+                    report={report.path}
                     xml={report.xml}
                     selectedId={selectedId}
                     inspector={inspector}
                     theme={theme}
                     t={t}
                     onApplyXml={handleApplyXml}
-                    onUpdateProperty={(id, name, val) => handleSetProperty(id, name, val, false)}
+                    drafts={codeDrafts}
+                    onDraftsChange={changeDrafts}
+                    onApplyDraft={applyDraft}
                     onDirtyChange={setCodeDirty}
                   />
                 ) : (
@@ -838,13 +913,9 @@ export default function App() {
 
       {/* File Picker Modal */}
       {pickerOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-          onClick={() => setPickerOpen(false)}
-        >
+        <Modal label={t.modalOpenTitle} onClose={() => setPickerOpen(false)}>
           <div
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
               <span className="text-sm font-semibold">{t.modalOpenTitle}</span>
@@ -969,20 +1040,13 @@ export default function App() {
               </div>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Unsaved changes, before opening another report */}
       {pendingOpen && report && (
-        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
-          <div
-            role="alertdialog"
-            aria-label={t.unsavedChanges}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-md p-4 space-y-3"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setPendingOpen(null);
-            }}
-          >
+        <Modal label={t.unsavedChanges} onClose={() => setPendingOpen(null)} closeOnBackdrop={false} className="z-[60]">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-md p-4 space-y-3">
             <div className="text-sm font-semibold">{t.unsavedChanges}</div>
             <p className="text-xs text-slate-600 dark:text-slate-300">
               {t.unsavedOpenPrompt
@@ -1020,18 +1084,14 @@ export default function App() {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Save As Modal */}
       {saveAsOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-          onClick={() => setSaveAsOpen(false)}
-        >
+        <Modal label={t.saveAsTitle} onClose={() => setSaveAsOpen(false)}>
           <div
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
               <span className="text-sm font-semibold">{t.saveAsTitle}</span>
@@ -1068,11 +1128,14 @@ export default function App() {
               </div>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
+    </ExpressionBuilder>
   );
 }
+
+const describeDrafts = (drafts: CodeDraft[]) => drafts.map((d) => `#${d.id} ${d.name}`).join(', ');
 
 function EmptyState({ text }: { text: string }) {
   return <div className="flex items-center justify-center h-full text-xs text-slate-500">{text}</div>;

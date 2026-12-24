@@ -143,6 +143,34 @@ const TOOLS = [
     },
   },
   {
+    name: 'birt_get_expression_context',
+    description:
+      'List what a BIRT expression may use at one place: columns with the right prefix (row, row._outer or dataSetRow), report parameters, variables and functions, plus the stored expression and its type. Call it before writing an expression.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Element numeric ID (defaults to currently selected element)' },
+        property: {
+          type: 'string',
+          description: 'Property that holds the expression (e.g. visibility, boundDataColumns, filter, keyExpr, or content for the <VALUE-OF> parts of a Text)',
+        },
+        member: { type: 'string', description: 'For a list property: field of the entry (e.g. valueExpr, expression, arguments.Expression)' },
+        index: { type: 'number', description: 'For a list property: 0-based index of an existing entry' },
+      },
+      required: ['property'],
+    },
+  },
+  {
+    name: 'birt_check_expression',
+    description:
+      'Check the syntax of a BIRT JavaScript expression with the engine parser, without running it. Returns valid, or the first error with its line.',
+    inputSchema: {
+      type: 'object',
+      properties: { expression: { type: 'string', description: 'JavaScript expression or script to check' } },
+      required: ['expression'],
+    },
+  },
+  {
     name: 'birt_mutate_structure',
     description:
       'Add, update, or remove an entry in a BIRT structure list property (visibility, highlightRules, mapRules, boundDataColumns, filter, sort, paramBindings).',
@@ -516,6 +544,24 @@ async function runTool(name, args = {}) {
         || (res.element?.scripts || []).find((s) => s.name === args.name);
       return { ok: true, id, property: args.name, value: updated?.value ?? null, isLocal: updated?.isLocal ?? false };
     }
+    case 'birt_get_expression_context': {
+      const id = args.id ?? (await getSelectedId());
+      if (id == null) throw new Error('No element id provided and nothing is currently selected.');
+      const query = new URLSearchParams({ property: args.property });
+      if (args.member) query.set('member', args.member);
+      if (args.index != null) query.set('index', args.index);
+      const ctx = await api(DAEMON, `/api/element/${id}/expression-context?${query}`);
+      const line = (item) => `${item.insert}${item.dataType ? ` : ${item.dataType}` : ''}`;
+      return {
+        ...ctx,
+        columns: ctx.columns.map((c) => `${line(c)} (${c.origin})`),
+        parameters: ctx.parameters.map(line),
+        variables: ctx.variables.map(line),
+        functions: ctx.functions.map((f) => `${f.insert.replace(/[^.]+$/, '')}${f.signature}${f.axelorOnly ? ' (Axelor only)' : ''}`),
+      };
+    }
+    case 'birt_check_expression':
+      return await api(DAEMON, '/api/expression/check', { method: 'POST', body: { expression: args.expression } });
     case 'birt_mutate_structure': {
       await api(DAEMON, `/api/element/${args.id}/structure`, {
         method: 'POST',

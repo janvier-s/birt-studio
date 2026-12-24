@@ -45,7 +45,7 @@ Dans un contexte ERP Axelor, les éditions BIRT (factures clients, devis, bons d
 ### Sécurité, confidentialité & souveraineté
 * **100 % local :** aucune donnée ni aucun fichier `.rptdesign` ne transite par un service cloud tiers pour fonctionner.
 * **IA strictement optionnelle et maîtrisée :** BIRT Studio fonctionne intégralement hors ligne sans IA ; lorsque l'IA est utilisée, elle peut s'appuyer sur les outils approuvés par l'entreprise (ou un modèle local) et sur des jeux de données anonymisés/fictifs.
-* **Coût de licence nul :** basé uniquement sur des composants open source standards (Eclipse BIRT, React, Monaco, Node.js).
+* **Coût de licence nul :** basé uniquement sur des composants open source standards (Eclipse BIRT, React, Monaco, Node.js). BIRT Studio est lui-même sous licence AGPL-3.0, comme Axelor Open Suite : son code source doit rester accessible à ses utilisateurs.
 
 ---
 

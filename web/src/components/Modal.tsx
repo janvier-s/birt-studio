@@ -1,0 +1,89 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+
+interface Props {
+  label: string;
+  onClose: () => void;
+  /** Keys of this dialog. Return true for a key that is dealt with: Escape then does not close. */
+  onKey?: (e: KeyboardEvent) => boolean;
+  /** Off when a click outside could lose typed text */
+  closeOnBackdrop?: boolean;
+  className?: string;
+  children: ReactNode;
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
+
+/** Open dialogs, the last one on top */
+const stack: HTMLElement[] = [];
+
+/** While it is open, the keyboard belongs to the dialog: the focus stays inside and the shortcuts of the page wait. */
+export function Modal({ label, onClose, onKey, closeOnBackdrop = true, className = 'z-50', children }: Props) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const handlers = useRef({ onClose, onKey });
+  handlers.current = { onClose, onKey };
+
+  useEffect(() => {
+    const root = rootRef.current!;
+    const previous = document.activeElement;
+    const isTop = () => stack.at(-1) === root;
+    stack.push(root);
+    if (!root.contains(previous)) root.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!isTop()) return;
+      const outside = !root.contains(e.target as Node);
+      if (outside) {
+        // The focused button was disabled or removed, and the browser gave the focus to the page
+        root.focus();
+        e.stopPropagation();
+      }
+      if (handlers.current.onKey?.(e)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        handlers.current.onClose();
+      } else if (e.key === 'Tab') {
+        const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+        const from = outside || document.activeElement === root ? null : document.activeElement;
+        if (from && from !== (e.shiftKey ? items[0] : items.at(-1))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        (e.shiftKey ? items.at(-1) : items[0])?.focus();
+      }
+    };
+    // Reached after React's own handlers, and before the shortcuts of the page on `window`
+    const holdKeys = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') e.preventDefault();
+      e.stopPropagation();
+    };
+    const holdFocus = (e: FocusEvent) => {
+      if (isTop() && !root.contains(e.target as Node)) root.focus();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keydown', holdKeys);
+    document.addEventListener('focusin', holdFocus);
+    return () => {
+      stack.splice(stack.indexOf(root), 1);
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keydown', holdKeys);
+      document.removeEventListener('focusin', holdFocus);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+
+  return (
+    <div
+      ref={rootRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      onClick={(e) => {
+        if (closeOnBackdrop && e.target === e.currentTarget) onClose();
+      }}
+      className={`fixed inset-0 bg-black/50 flex items-center justify-center p-4 outline-none ${className}`}
+    >
+      {children}
+    </div>
+  );
+}

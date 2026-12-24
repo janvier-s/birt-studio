@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowDownAZ,
   ArrowUpAZ,
@@ -19,12 +19,15 @@ import type {
   BindTableColumnPayload,
   BoundColumnInfo,
   ElementNode,
+  ExpressionEdit,
   FilterCondInfo,
   ManageTableGroupPayload,
   ReportSnapshot,
   SortKeyInfo,
   TableGroupInfo,
 } from '../types';
+import { ExpressionButton, ExpressionField } from './ExpressionField';
+import { Modal } from './Modal';
 
 interface Props {
   table: ElementNode;
@@ -80,14 +83,6 @@ export function TableDataWorkbench({
   const [tab, setTab] = useState<TabKey>('bindings');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const boundColumns: BoundColumnInfo[] = table.boundDataColumns || [];
   const tableGroups: TableGroupInfo[] = table.tableGroups || [];
@@ -215,18 +210,36 @@ export function TableDataWorkbench({
     });
   }
 
-  async function handleSaveEditGroup(g: TableGroupInfo) {
-    await runAction(async () => {
-      await onManageTableGroup(table.id, {
-        action: 'update',
-        groupId: g.id,
-        name: g.name,
-        keyExpr: editGrpKeyExpr.trim() || g.keyExpr || '',
-        sortDirection: editGrpSortDir,
-      });
-      setEditingGroupId(null);
+  async function saveGroup(g: TableGroupInfo, keyExpr: string | ExpressionEdit) {
+    await onManageTableGroup(table.id, {
+      action: 'update',
+      groupId: g.id,
+      name: g.name,
+      keyExpr,
+      ...(editingGroupId === g.id ? { sortDirection: editGrpSortDir } : {}),
     });
+    setEditingGroupId(null);
   }
+
+  /** The builder's button for one field of an entry already in the report */
+  const entryButton = (property: string, member: string, index: number, value: string | null | undefined, label: string) => (
+    <ExpressionButton
+      value={value || ''}
+      place={{ elementId: table.id, property, member, index }}
+      label={label}
+      t={t}
+      onApply={(edit) => onMutateStructure(table.id, property, 'update', { index, item: { [member]: edit } })}
+    />
+  );
+
+  /** The builder for one field of an entry being added */
+  const newEntry = (property: string, member: string, label: string) => ({
+    place: { elementId: table.id, property, member },
+    label,
+    t,
+    javascriptOnly: true,
+    className: 'px-2.5 py-1.5 font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100',
+  });
 
   async function handleAddSort(e: React.FormEvent) {
     e.preventDefault();
@@ -268,12 +281,8 @@ export function TableDataWorkbench({
   }, [boundColumns, dataSetCols]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-      onClick={onClose}
-    >
+    <Modal label={t.workbenchTitle} onClose={onClose}>
       <div
-        onClick={(e) => e.stopPropagation()}
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-3xl max-h-[86vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
@@ -383,6 +392,10 @@ export function TableDataWorkbench({
                             {bc.expression || `dataSetRow["${bc.name}"]`}
                             {bc.filterExpr ? ` | filter: ${bc.filterExpr}` : ''}
                           </div>
+                        </div>
+                        <div className="ml-auto flex items-center gap-1 shrink-0">
+                          {entryButton('boundDataColumns', bc.expressionField || 'expression', idx, bc.expression, `${bc.name} · ${t.workbenchExpression}`)}
+                          {bc.filterExpr && entryButton('boundDataColumns', 'filterExpr', idx, bc.filterExpr, `${bc.name} · ${t.workbenchFilterExpr}`)}
                         </div>
                         <button
                           disabled={busy}
@@ -559,12 +572,12 @@ export function TableDataWorkbench({
                     <label className="block font-medium text-slate-700 dark:text-slate-300">
                       {t.workbenchExpression}
                     </label>
-                    <input
-                      type="text"
+                    <ExpressionField
+                      {...newEntry('boundDataColumns', 'expression', t.workbenchExpression)}
                       value={expression}
-                      onChange={(e) => setExpression(e.target.value)}
+                      onChange={setExpression}
+                      onApply={(edit) => setExpression(edit.value)}
                       placeholder='dataSetRow["QUANTITYORDERED"]'
-                      className="w-full px-2.5 py-1.5 font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     />
                   </div>
 
@@ -573,12 +586,12 @@ export function TableDataWorkbench({
                       <label className="block font-medium text-slate-700 dark:text-slate-300">
                         {t.workbenchFilterExpr}
                       </label>
-                      <input
-                        type="text"
+                      <ExpressionField
+                        {...newEntry('boundDataColumns', 'filterExpr', t.workbenchFilterExpr)}
                         value={aggFilterExpr}
-                        onChange={(e) => setAggFilterExpr(e.target.value)}
+                        onChange={setAggFilterExpr}
+                        onApply={(edit) => setAggFilterExpr(edit.value)}
                         placeholder='row["STATUS"] == "Shipped"'
-                        className="w-full px-2.5 py-1.5 font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                       />
                     </div>
                   )}
@@ -688,12 +701,17 @@ export function TableDataWorkbench({
 
                         {isEditing ? (
                           <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200 dark:border-slate-800">
-                            <input
-                              type="text"
-                              value={editGrpKeyExpr}
-                              onChange={(e) => setEditGrpKeyExpr(e.target.value)}
-                              className="flex-1 min-w-[180px] px-2 py-1 font-mono rounded bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
-                            />
+                            <div className="flex-1 min-w-[180px]">
+                              <ExpressionField
+                                value={editGrpKeyExpr}
+                                place={{ elementId: g.id, property: 'keyExpr' }}
+                                label={`${g.name} · ${t.workbenchKeyExpr}`}
+                                t={t}
+                                onChange={setEditGrpKeyExpr}
+                                onApply={(edit) => saveGroup(g, edit)}
+                                className="px-2 py-1 font-mono rounded bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                              />
+                            </div>
                             <select
                               value={editGrpSortDir}
                               onChange={(e) => setEditGrpSortDir(e.target.value as 'asc' | 'desc')}
@@ -704,7 +722,7 @@ export function TableDataWorkbench({
                             </select>
                             <button
                               disabled={busy}
-                              onClick={() => handleSaveEditGroup(g)}
+                              onClick={() => runAction(() => saveGroup(g, editGrpKeyExpr.trim() || g.keyExpr || ''))}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white"
                             >
                               <Check className="w-3 h-3" />
@@ -718,8 +736,15 @@ export function TableDataWorkbench({
                             </button>
                           </div>
                         ) : (
-                          <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                            {g.keyExpr || '(no keyExpr)'}
+                          <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                            <span className="min-w-0 break-words">{g.keyExpr || '(no keyExpr)'}</span>
+                            <ExpressionButton
+                              value={g.keyExpr || ''}
+                              place={{ elementId: g.id, property: 'keyExpr' }}
+                              label={`${g.name} · ${t.workbenchKeyExpr}`}
+                              t={t}
+                              onApply={(edit) => saveGroup(g, edit)}
+                            />
                           </div>
                         )}
                       </div>
@@ -775,13 +800,14 @@ export function TableDataWorkbench({
                     <label className="block font-medium text-slate-700 dark:text-slate-300">
                       {t.workbenchKeyExpr} *
                     </label>
-                    <input
+                    {/* The group does not exist yet: a sort key of the table reads the same rows */}
+                    <ExpressionField
+                      {...newEntry('sort', 'key', t.workbenchKeyExpr)}
                       required
-                      type="text"
                       value={grpKeyExpr}
-                      onChange={(e) => setGrpKeyExpr(e.target.value)}
+                      onChange={setGrpKeyExpr}
+                      onApply={(edit) => setGrpKeyExpr(edit.value)}
                       placeholder='row["PRODUCTLINE"]'
-                      className="w-full px-2.5 py-1.5 font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
@@ -892,7 +918,7 @@ export function TableDataWorkbench({
                       const isDesc = (sk.direction || 'asc').toLowerCase() === 'desc';
                       return (
                         <div
-                          key={`${sk.key}-${idx}`}
+                          key={idx}
                           className="flex items-center justify-between gap-2 px-3 py-2 bg-white dark:bg-slate-900/60"
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -909,6 +935,7 @@ export function TableDataWorkbench({
                               {sk.direction || 'asc'}
                             </span>
                           </div>
+                          <div className="ml-auto shrink-0">{entryButton('sort', 'key', idx, sk.key, t.workbenchSortExpr)}</div>
                           <button
                             disabled={busy}
                             onClick={() =>
@@ -959,13 +986,13 @@ export function TableDataWorkbench({
                     <label className="block font-medium text-slate-700 dark:text-slate-300">
                       {t.workbenchSortExpr} *
                     </label>
-                    <input
+                    <ExpressionField
+                      {...newEntry('sort', 'key', t.workbenchSortExpr)}
                       required
-                      type="text"
                       value={sortKey}
-                      onChange={(e) => setSortKey(e.target.value)}
+                      onChange={setSortKey}
+                      onApply={(edit) => setSortKey(edit.value)}
                       placeholder='row["TOTAL_SALES"]'
-                      className="w-full px-2.5 py-1.5 font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div className="w-40 space-y-1">
@@ -1006,21 +1033,27 @@ export function TableDataWorkbench({
                   <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden divide-y divide-slate-200/80 dark:divide-slate-800/80">
                     {filterConds.map((fc, idx) => (
                       <div
-                        key={`${fc.expr}-${idx}`}
+                        key={idx}
                         className="flex items-center justify-between gap-2 px-3 py-2 bg-white dark:bg-slate-900/60"
                       >
                         <div className="flex items-center gap-2 flex-wrap min-w-0 font-mono">
                           <span className="text-slate-900 dark:text-slate-100">{fc.expr}</span>
+                          {entryButton('filter', 'expr', idx, fc.expr, t.workbenchFilterTarget)}
                           <span className="px-1.5 py-0.2 text-[10px] font-semibold rounded bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300">
                             {fc.operator}
                           </span>
                           {fc.value1 != null && fc.value1 !== '' && (
-                            <span className="text-blue-700 dark:text-blue-300">{fc.value1}</span>
+                            <>
+                              <span className="text-blue-700 dark:text-blue-300">{fc.value1}</span>
+                              {/* The first value: IN can hold several */}
+                              {entryButton('filter', 'value1.0', idx, fc.value1, t.workbenchFilterVal1)}
+                            </>
                           )}
                           {fc.value2 != null && fc.value2 !== '' && (
-                            <span className="text-slate-500 dark:text-slate-400">
-                              .. {fc.value2}
-                            </span>
+                            <>
+                              <span className="text-slate-500 dark:text-slate-400">.. {fc.value2}</span>
+                              {entryButton('filter', 'value2', idx, fc.value2, t.workbenchFilterVal2)}
+                            </>
                           )}
                         </div>
                         <button
@@ -1072,13 +1105,13 @@ export function TableDataWorkbench({
                     <label className="block font-medium text-slate-700 dark:text-slate-300">
                       {t.workbenchFilterTarget} *
                     </label>
-                    <input
+                    <ExpressionField
+                      {...newEntry('filter', 'expr', t.workbenchFilterTarget)}
                       required
-                      type="text"
                       value={filterExpr}
-                      onChange={(e) => setFilterExpr(e.target.value)}
+                      onChange={setFilterExpr}
+                      onApply={(edit) => setFilterExpr(edit.value)}
                       placeholder='row["COUNTRY"]'
-                      className="w-full px-2.5 py-1.5 font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1105,12 +1138,12 @@ export function TableDataWorkbench({
                       <label className="block font-medium text-slate-700 dark:text-slate-300">
                         {t.workbenchFilterVal1}
                       </label>
-                      <input
-                        type="text"
+                      <ExpressionField
+                        {...newEntry('filter', 'value1', t.workbenchFilterVal1)}
                         value={filterVal1}
-                        onChange={(e) => setFilterVal1(e.target.value)}
+                        onChange={setFilterVal1}
+                        onApply={(edit) => setFilterVal1(edit.value)}
                         placeholder='"USA"'
-                        className="w-full px-2.5 py-1.5 font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                       />
                     </div>
                     {RANGE_OPS.has(filterOp) && (
@@ -1118,12 +1151,12 @@ export function TableDataWorkbench({
                         <label className="block font-medium text-slate-700 dark:text-slate-300">
                           {t.workbenchFilterVal2}
                         </label>
-                        <input
-                          type="text"
+                        <ExpressionField
+                          {...newEntry('filter', 'value2', t.workbenchFilterVal2)}
                           value={filterVal2}
-                          onChange={(e) => setFilterVal2(e.target.value)}
+                          onChange={setFilterVal2}
+                          onApply={(edit) => setFilterVal2(edit.value)}
                           placeholder="1000"
-                          className="w-full px-2.5 py-1.5 font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                         />
                       </div>
                     )}
@@ -1145,6 +1178,6 @@ export function TableDataWorkbench({
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

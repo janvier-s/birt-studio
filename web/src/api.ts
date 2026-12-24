@@ -9,10 +9,27 @@ import type {
   DataPreviewResult,
   DesignFileEntry,
   ElementInspector,
+  ExpressionCheck,
+  ExpressionContext,
+  ExpressionPlace,
   ManageTableGroupPayload,
   PreviewDataSetPayload,
   ReportSnapshot,
 } from './types';
+
+/** `code` names the errors that the page explains itself */
+export type ApiError = Error & { code?: string };
+
+const apiError = (message: string, code?: string): ApiError => Object.assign(new Error(message), { code });
+
+/** The latest edit of an element: reading an expression waits for it */
+let lastEdit: Promise<unknown> = Promise.resolve();
+
+function editReq<T>(url: string, body: unknown): Promise<T> {
+  const edit = jsonReq<T>(url, { method: 'POST', body: JSON.stringify(body) });
+  lastEdit = edit.catch(() => {});
+  return edit;
+}
 
 async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -21,7 +38,7 @@ async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || `HTTP ${res.status}`);
+    throw apiError(data.error || `HTTP ${res.status}`, data.code);
   }
   return data as T;
 }
@@ -36,10 +53,16 @@ export const api = {
   getReport: () => jsonReq<ReportSnapshot>('/api/report'),
   getElement: (id: number) => jsonReq<ElementInspector>(`/api/element/${id}`),
   setProperty: (id: number, name: string, value: unknown, clear = false) =>
-    jsonReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(
-      `/api/element/${id}/property`,
-      { method: 'POST', body: JSON.stringify({ name, value, clear }) },
-    ),
+    editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/property`, { name, value, clear }),
+  expressionContext: async ({ elementId, property, member, index }: ExpressionPlace, report: string) => {
+    await lastEdit;
+    const query = new URLSearchParams({ property, report });
+    if (member) query.set('member', member);
+    if (index != null) query.set('index', String(index));
+    return jsonReq<ExpressionContext>(`/api/element/${elementId}/expression-context?${query}`);
+  },
+  checkExpression: (expression: string) =>
+    jsonReq<ExpressionCheck>('/api/expression/check', { method: 'POST', body: JSON.stringify({ expression }) }),
   renameElement: (id: number, name: string) =>
     jsonReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(
       `/api/element/${id}/rename`,
@@ -56,10 +79,7 @@ export const api = {
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
   ) =>
-    jsonReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(
-      `/api/element/${id}/structure`,
-      { method: 'POST', body: JSON.stringify({ name, action, ...opts }) },
-    ),
+    editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/structure`, { name, action, ...opts }),
   addElement: (payload: {
     parentId?: number;
     slotId?: number;
@@ -149,7 +169,7 @@ export const api = {
           rows: [],
         };
       }
-      throw new Error(errText || `HTTP ${res.status}`);
+      throw apiError(errText || `HTTP ${res.status}`, data.code);
     }
     if (isDdlBlocked && !data.ok) {
       return {

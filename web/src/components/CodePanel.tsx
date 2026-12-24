@@ -1,52 +1,69 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Editor from '@monaco-editor/react';
-import { Check, Code2, Database, FileCode, AlertCircle } from 'lucide-react';
+import { Check, Code2, Database, FileCode, AlertCircle, RotateCcw } from 'lucide-react';
+import { discardDraft, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import type { ElementInspector } from '../types';
 import type { Messages } from '../i18n';
+import { CodeDiff } from './CodeDiff';
 
 export interface CodePanelHandle {
+  /** Applies the XML typed in the panel */
   flushPending: () => Promise<boolean>;
 }
 
 interface Props {
+  /** Path of the report */
+  report: string;
   xml: string;
   selectedId: number | null;
   inspector: ElementInspector | null;
   theme: 'light' | 'dark';
   t: Messages;
   onApplyXml: (xml: string) => Promise<void>;
-  onUpdateProperty: (id: number, name: string, value: unknown) => Promise<void>;
+  /** Script and SQL text typed but not applied: it is kept when another element is selected */
+  drafts: CodeDrafts;
+  onDraftsChange: (change: (drafts: CodeDrafts) => CodeDrafts) => void;
+  onApplyDraft: (draft: CodeDraft) => Promise<void>;
+  /** XML typed but not applied */
   onDirtyChange?: (dirty: boolean) => void;
 }
 
 type CodeTab = 'xml' | 'script' | 'sql';
 
+const UnsavedMark = ({ title }: { title: string }) => (
+  <span title={title} className="font-bold text-red-600 dark:text-red-400">
+    *
+  </span>
+);
+
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { xml, selectedId, inspector, theme, t, onApplyXml, onUpdateProperty, onDirtyChange },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
   const [draftXml, setDraftXml] = useState(xml);
   const [dirty, setDirty] = useState(false);
-  const [scriptDirty, setScriptDirty] = useState(false);
-  const [sqlDirty, setSqlDirty] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeScript, setActiveScript] = useState<string>('');
-  const [scriptDraft, setScriptDraft] = useState<string>('');
-  const [sqlDraft, setSqlDraft] = useState<string>('');
   const editorRef = useRef<any>(null);
   const markRef = useRef<{ clear: () => void } | null>(null);
 
   const sqlProp = inspector?.properties.find((p) => p.name === 'queryText');
   const scripts = inspector?.scripts || [];
-  const savedScript = String(scripts.find((s) => s.name === activeScript)?.value || '');
-  const savedSql = String(sqlProp?.value || '');
+  // The script or SQL shown in the editor
+  const codeName = tab === 'sql' ? 'queryText' : activeScript;
+  const codeKey = `${inspector?.id}/${codeName}`;
+  const place = { report, id: inspector?.id ?? 0, type: inspector?.type ?? '', name: codeName };
+  const savedCode = String((tab === 'sql' ? sqlProp : scripts.find((s) => s.name === activeScript))?.value || '');
+  const codeDraft = findDraft(drafts, place);
+  const outdated = codeDraft !== undefined && isOutdated(codeDraft, place.type, savedCode);
+  const hasDraft = (name: string) => findDraft(drafts, { ...place, name }) !== undefined;
   const monacoTheme = theme === 'dark' ? 'vs-dark' : 'vs';
 
   useEffect(() => {
-    onDirtyChange?.(dirty || scriptDirty || sqlDirty);
-  }, [dirty, scriptDirty, sqlDirty, onDirtyChange]);
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     setDraftXml(xml);
@@ -74,30 +91,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   }, [selectedId, tab, xml]);
 
   useEffect(() => {
-    if (scripts.length) {
-      const firstSet = scripts.find((s) => s.isLocal) || scripts[0];
-      setActiveScript(firstSet.name);
-      setScriptDraft(String(firstSet.value || ''));
-    } else {
-      setActiveScript('');
-      setScriptDraft('');
-    }
-    setScriptDirty(false);
+    const first = scripts.find((s) => hasDraft(s.name)) || scripts.find((s) => s.isLocal) || scripts[0];
+    setActiveScript(first?.name || '');
+    if ((tab === 'script' && !first) || (tab === 'sql' && !sqlProp)) setTab('xml');
   }, [inspector?.id]);
-
-  // Follow undo/redo and AI edits, unless the user is typing
-  useEffect(() => {
-    if (!scriptDirty) setScriptDraft(savedScript);
-  }, [savedScript]);
-
-  useEffect(() => {
-    if (sqlProp) {
-      setSqlDraft(String(sqlProp.value || ''));
-    } else if (tab === 'sql') {
-      setTab('xml');
-    }
-    setSqlDirty(false);
-  }, [inspector?.id, sqlProp?.value]);
 
   async function handleApplyXml(): Promise<boolean> {
     setApplying(true);
@@ -114,52 +111,26 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     }
   }
 
-  async function handleApplyScript(): Promise<boolean> {
-    if (!inspector || !activeScript) return true;
+  async function handleApplyCode() {
+    if (!codeDraft) return;
     setApplying(true);
     setError(null);
     try {
-      await onUpdateProperty(inspector.id, activeScript, scriptDraft);
-      setScriptDirty(false);
-      return true;
+      await onApplyDraft(codeDraft);
     } catch (e: any) {
       setError(e.message);
-      return false;
     } finally {
       setApplying(false);
     }
   }
 
-  async function handleApplySql(): Promise<boolean> {
-    if (!inspector) return true;
-    setApplying(true);
-    setError(null);
-    try {
-      await onUpdateProperty(inspector.id, 'queryText', sqlDraft);
-      setSqlDirty(false);
-      return true;
-    } catch (e: any) {
-      setError(e.message);
-      return false;
-    } finally {
-      setApplying(false);
-    }
+  function handleCodeChange(val: string | undefined) {
+    onDraftsChange((prev) => keepDraft(prev, place, val ?? '', savedCode));
   }
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      flushPending: async () => {
-        if (tab === 'xml' && dirty) return handleApplyXml();
-        if (tab === 'script' && scriptDirty) return handleApplyScript();
-        if (tab === 'sql' && sqlDirty) return handleApplySql();
-        if (dirty) return handleApplyXml();
-        if (scriptDirty) return handleApplyScript();
-        if (sqlDirty) return handleApplySql();
-        return true;
-      },
-    }),
-  );
+  useImperativeHandle(ref, () => ({
+    flushPending: async () => (dirty ? handleApplyXml() : true),
+  }));
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800">
@@ -187,6 +158,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             >
               <FileCode className="w-3.5 h-3.5" />
               {t.scripts} ({scripts.filter((s) => s.isLocal).length}/{scripts.length})
+              {scripts.some((s) => hasDraft(s.name)) && <UnsavedMark title={t.unsavedDraft} />}
             </button>
           )}
           {sqlProp && (
@@ -200,6 +172,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             >
               <Database className="w-3.5 h-3.5" />
               SQL
+              {hasDraft('queryText') && <UnsavedMark title={t.unsavedDraft} />}
             </button>
           )}
         </div>
@@ -219,12 +192,23 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
               {applying ? t.applying : t.applyXml}
             </button>
           )}
+          {tab !== 'xml' && codeDraft && !outdated && (
+            <button
+              disabled={applying}
+              onClick={() => onDraftsChange((prev) => discardDraft(prev, place))}
+              title={t.discardDraft}
+              aria-label={t.discardDraft}
+              className="p-1 rounded text-slate-500 hover:text-amber-600"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+          )}
           {tab === 'script' && (
             <button
-              disabled={!scriptDirty || applying}
-              onClick={handleApplyScript}
+              disabled={!codeDraft || outdated || applying}
+              onClick={handleApplyCode}
               className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded transition ${
-                scriptDirty
+                codeDraft && !outdated
                   ? 'bg-amber-600 hover:bg-amber-500 text-white'
                   : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default'
               }`}
@@ -235,10 +219,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
           )}
           {tab === 'sql' && (
             <button
-              disabled={!sqlDirty || applying}
-              onClick={handleApplySql}
+              disabled={!codeDraft || outdated || applying}
+              onClick={handleApplyCode}
               className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded transition ${
-                sqlDirty
+                codeDraft && !outdated
                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default'
               }`}
@@ -258,11 +242,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
           {scripts.map((s) => (
             <button
               key={s.name}
-              onClick={() => {
-                setActiveScript(s.name);
-                setScriptDraft(String(s.value || ''));
-                setScriptDirty(false);
-              }}
+              onClick={() => setActiveScript(s.name)}
               className={`px-2 py-0.5 text-[11px] rounded border shrink-0 ${
                 activeScript === s.name
                   ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-200'
@@ -271,6 +251,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             >
               {s.name}
               {s.isLocal && <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-amber-500" />}
+              {hasDraft(s.name) && <UnsavedMark title={t.unsavedDraft} />}
             </button>
           ))}
         </div>
@@ -309,34 +290,35 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             }}
           />
         )}
-        {tab === 'script' && (
-          <Editor
-            height="100%"
-            language="javascript"
-            theme={monacoTheme}
-            value={scriptDraft}
-            onChange={(val) => {
-              setScriptDraft(val ?? '');
-              setScriptDirty((val ?? '') !== savedScript);
-            }}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 12,
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-            }}
-          />
+        {tab !== 'xml' && inspector && outdated && codeDraft && (
+          <div className="flex flex-col h-full">
+            <div role="alert" className="flex items-center gap-2 px-3 py-1.5 text-xs bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800 shrink-0">
+              <span className="flex-1">{t.draftOutdated}</span>
+              <button
+                onClick={() => onDraftsChange((prev) => rebaseDraft(prev, place, savedCode))}
+                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white shrink-0"
+              >
+                {t.draftKeepMine}
+              </button>
+              <button
+                onClick={() => onDraftsChange((prev) => discardDraft(prev, place))}
+                className="px-2 py-0.5 rounded border border-red-400 dark:border-red-700 text-red-700 dark:text-red-300 shrink-0"
+              >
+                {t.draftTakeReport}
+              </button>
+            </div>
+            <CodeDiff original={savedCode} modified={codeDraft.text} language={tab === 'sql' ? 'sql' : 'javascript'} theme={monacoTheme} />
+          </div>
         )}
-        {tab === 'sql' && (
+        {tab !== 'xml' && inspector && !outdated && (
           <Editor
+            // One editor per script: Cmd+Z never brings back the text of another one
+            key={codeKey}
             height="100%"
-            language="sql"
+            language={tab === 'sql' ? 'sql' : 'javascript'}
             theme={monacoTheme}
-            value={sqlDraft}
-            onChange={(val) => {
-              setSqlDraft(val ?? '');
-              setSqlDirty((val ?? '') !== savedSql);
-            }}
+            value={codeDraft?.text ?? savedCode}
+            onChange={handleCodeChange}
             options={{
               minimap: { enabled: false },
               fontSize: 12,

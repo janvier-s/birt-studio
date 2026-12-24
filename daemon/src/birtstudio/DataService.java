@@ -2,13 +2,17 @@ package birtstudio;
 
 import com.ibm.icu.util.ULocale;
 import org.eclipse.birt.core.data.DataType;
+import org.eclipse.birt.core.data.ExpressionUtil;
+import org.eclipse.birt.core.data.IColumnBinding;
 import org.eclipse.birt.data.engine.api.IPreparedQuery;
 import org.eclipse.birt.data.engine.api.IQueryResults;
 import org.eclipse.birt.data.engine.api.IResultIterator;
 import org.eclipse.birt.data.engine.api.IResultMetaData;
+import org.eclipse.birt.data.engine.api.querydefn.Binding;
 import org.eclipse.birt.data.engine.api.querydefn.InputParameterBinding;
 import org.eclipse.birt.data.engine.api.querydefn.QueryDefinition;
 import org.eclipse.birt.data.engine.api.querydefn.ScriptExpression;
+import org.eclipse.birt.report.data.adapter.api.DataAdapterUtil;
 import org.eclipse.birt.report.data.adapter.api.DataRequestSession;
 import org.eclipse.birt.report.data.adapter.api.DataSessionContext;
 import org.eclipse.birt.report.data.adapter.api.IModelAdapter;
@@ -21,6 +25,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 
 final class DataService {
@@ -177,6 +182,7 @@ final class DataService {
                     m.put("displayName", cch.getDisplayName());
                     m.put("dataType", cch.getDataType());
                     String expr = cch.getExpression();
+                    String field = "expression";
                     if (expr == null) {
                         Iterator<?> ait = cch.argumentsIterator();
                         while (ait != null && ait.hasNext()) {
@@ -184,11 +190,13 @@ final class DataService {
                             if (aObj instanceof AggregationArgumentHandle aah
                                 && "Expression".equalsIgnoreCase(aah.getName())) {
                                 expr = aah.getValue();
+                                field = "arguments." + aah.getName();
                                 break;
                             }
                         }
                     }
                     m.put("expression", expr);
+                    m.put("expressionField", field);
                     m.put("aggregateFunction", cch.getAggregateFunction());
                     m.put("aggregateOn", cch.getAggregateOn());
                     m.put("filterExpr", cch.getFilterExpression());
@@ -471,17 +479,19 @@ final class DataService {
 
         // Try live execution via BIRT DataRequestSession
         try {
-            PreviewResult live = runLivePreview(
+            int rows = maxRows;
+            Callable<PreviewResult> live = () -> runLivePreview(
                 designEngine, designXmlBytes, baseName, dataSetId, dataSetName,
-                cachedColumns, maxRows, params, t0, warnings
+                cachedColumns, rows, params, t0, warnings, body
             );
-            return live;
+            return body.get("expression") == null ? live.call() : ComputeRunner.run(live);
         } catch (Exception e) {
             String msg = rootErrorMessage(e);
             if ("live".equals(mode)) {
                 Map<String, Object> err = new LinkedHashMap<>();
                 err.put("ok", false);
                 err.put("error", "Live preview failed: " + msg);
+                if (e instanceof ComputeRunner.GaveUp gaveUp) err.put("code", gaveUp.code);
                 return new PreviewResult(400, err);
             }
             String reason = "Live preview unavailable (" + msg + "); using mock data.";
@@ -500,7 +510,8 @@ final class DataService {
         int maxRows,
         Map<String, Object> params,
         long t0,
-        List<String> warnings
+        List<String> warnings,
+        Map<String, Object> body
     ) throws Exception {
         SessionHandle tmpSession = designEngine.newSessionHandle(ULocale.ENGLISH);
         ReportDesignHandle tmpDesign = tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
@@ -556,11 +567,22 @@ final class DataService {
                     }
                 }
 
+                String expression = str(body.get("expression"), null);
+                if (expression != null) bindExpression(tmpDesign, qd, expression, body);
+
                 IPreparedQuery pq = drs.prepare(qd);
                 IQueryResults qr = pq.execute(dsc.getTopScope());
                 try {
                     IResultIterator ri = qr.getResultIterator();
                     try {
+                        if (expression != null) {
+                            Map<String, Object> out = new LinkedHashMap<>();
+                            out.put("ok", true);
+                            out.put("mode", "live");
+                            out.put("rowCount", ri.next() ? 1 : 0);
+                            out.put("value", ri.getRowIndex() < 0 ? null : toJsonSafeValue(ri.getValue(VALUE_BINDING)));
+                            return new PreviewResult(200, out);
+                        }
                         IResultMetaData meta = ri.getResultMetaData();
                         if (meta == null) meta = qr.getResultMetaData();
 
@@ -637,6 +659,48 @@ final class DataService {
             }
         } finally {
             try { tmpDesign.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static final String VALUE_BINDING = "__birtStudioValue";
+
+    /** Adds the expression to the query, with the bindings it reads: the others may not work outside their table. */
+    private static void bindExpression(
+        ReportDesignHandle design, QueryDefinition query, String expression, Map<String, Object> body
+    ) throws Exception {
+        Long elementId = parseOptionalLong(body.get("elementId"));
+        DesignElementHandle element = elementId == null ? null : design.getElementByID(elementId);
+        ReportItemHandle item = element == null ? null
+            : ExpressionService.scopeOf(element, str(body.get("property"), "")).item();
+        Map<String, ComputedColumnHandle> known = item == null ? Map.of() : ExpressionService.bindingsOf(item);
+        query.addBinding(new Binding(VALUE_BINDING, new ScriptExpression(expression)));
+        Deque<String> toRead = new ArrayDeque<>(List.of(expression));
+        Set<String> added = new HashSet<>();
+        while (!toRead.isEmpty()) {
+            for (Object o : ExpressionUtil.extractColumnExpressions(toRead.pop(), ExpressionUtil.ROW_INDICATOR)) {
+                IColumnBinding used = (IColumnBinding) o;
+                String name = used.getResultSetColumnName();
+                if (used.getOuterLevel() > 0 || !added.add(name)) continue;
+                ComputedColumnHandle c = known.get(name);
+                if (c == null) {
+                    // Inside a data set, `row` reads the columns directly
+                    query.addBinding(new Binding(name, new ScriptExpression("dataSetRow[\"" + escapeJsString(name) + "\"]")));
+                    continue;
+                }
+                // An aggregation is computed over the whole preview: its group does not exist here
+                Binding binding = new Binding(name, c.getExpression() == null ? null : new ScriptExpression(c.getExpression()));
+                if (c.getAggregateFunction() != null) binding.setAggrFunction(DataAdapterUtil.adaptModelAggregationType(c.getAggregateFunction()));
+                if (c.getFilterExpression() != null) binding.setFilter(new ScriptExpression(c.getFilterExpression()));
+                if (c.getExpression() != null) toRead.push(c.getExpression());
+                if (c.getFilterExpression() != null) toRead.push(c.getFilterExpression());
+                for (Iterator<?> it = c.argumentsIterator(); it.hasNext();) {
+                    if (it.next() instanceof AggregationArgumentHandle arg && arg.getValue() != null) {
+                        binding.addArgument(arg.getName(), new ScriptExpression(arg.getValue()));
+                        toRead.push(arg.getValue());
+                    }
+                }
+                query.addBinding(binding);
+            }
         }
     }
 
@@ -785,12 +849,13 @@ final class DataService {
 
             ComputedColumnHandle existing = table.findColumnBinding(bindingName);
             if (existing != null) {
-                existing.setExpression(expression);
+                ExpressionService.Place aggregated = ExpressionService.find(existing, "arguments.Expression");
+                ExpressionService.write(aggregated != null ? aggregated : ExpressionService.find(existing, "expression"), expression);
                 if (dataType != null) existing.setDataType(dataType);
                 if (displayName != null) existing.setDisplayName(displayName);
                 if (aggregateFunction != null) existing.setAggregateFunction(aggregateFunction);
                 if (aggregateOn != null) existing.setAggregateOn(aggregateOn);
-                if (filterExpr != null) existing.setFilterExpression(filterExpr);
+                if (filterExpr != null) ExpressionService.write(ExpressionService.find(existing, "filterExpr"), filterExpr);
             } else {
                 ComputedColumn cc = StructureFactory.createComputedColumn();
                 cc.setName(bindingName);
@@ -900,8 +965,7 @@ final class DataService {
                         grp.setName(name);
                     }
                     if (body.containsKey("keyExpr") && keyExpr != null) {
-                        if (keyExpr.isBlank()) grp.clearProperty("keyExpr");
-                        else grp.setKeyExpr(keyExpr);
+                        ExpressionService.write(ExpressionService.find(grp, "keyExpr"), body.get("keyExpr"));
                     }
                     if (sortDirection != null && !sortDirection.isBlank()) {
                         grp.setSortDirection(sortDirection);
@@ -1074,7 +1138,7 @@ final class DataService {
         return "\"" + escapeJsString(String.valueOf(val)) + "\"";
     }
 
-    private static String escapeJsString(String s) {
+    static String escapeJsString(String s) {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
     }
 

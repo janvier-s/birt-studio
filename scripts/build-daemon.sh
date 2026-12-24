@@ -13,8 +13,9 @@ if [[ -z "$ECLIPSE_JAVA" || -z "$ECJ_JAR" ]]; then
   exit 1
 fi
 
-OUT_DIR="$ROOT/daemon/build"
-rm -rf "$OUT_DIR"
+# Another folder keeps a running app safe while developing
+OUT_DIR="${BIRT_DAEMON_BUILD:-$ROOT/daemon/build}"
+rm -rf "$OUT_DIR/birtstudio" "$OUT_DIR/META-INF" "$OUT_DIR/plugin.xml"
 mkdir -p "$OUT_DIR"
 
 CP=$(printf '%s:' "$BIRT_ENGINE"/lib/*.jar)
@@ -27,6 +28,8 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   -d "$OUT_DIR" \
   "$ROOT/daemon/src/birtstudio/Json.java" \
   "$ROOT/daemon/src/birtstudio/DataService.java" \
+  "$ROOT/daemon/src/birtstudio/ExpressionService.java" \
+  "$ROOT/daemon/src/birtstudio/ComputeRunner.java" \
   "$ROOT/daemon/src/birtstudio/MappedPdfEmitter.java" \
   "$ROOT/daemon/src/birtstudio/BirtDaemon.java"
 

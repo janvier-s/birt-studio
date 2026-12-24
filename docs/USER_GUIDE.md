@@ -85,6 +85,8 @@ BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
 - Un clic sur un élément dans la Structure ou sur le Canevas fait défiler Monaco directement sur son `id="..."`.
 - Sélectionnez un élément ayant des scripts (`onCreate`, `onRender`, `beforeFactory`, `onFetch`) puis ouvrez l'onglet **Scripts** pour éditer en JavaScript avec coloration syntaxique.
 - Sélectionnez un jeu de données (dans **Ressources du rapport**) puis ouvrez l'onglet **SQL** pour modifier sa requête `queryText`.
+- Vous pouvez passer à un autre script ou à un autre élément sans perdre votre texte : un astérisque rouge signale ce qui n'est pas encore appliqué, et la flèche à côté du bouton d'enregistrement l'abandonne.
+- Si le rapport a changé au même endroit pendant votre frappe (par l'IA, par exemple), `Cmd+S` n'écrase rien. Une barre montre les deux versions : **Garder mon texte** ou **Prendre le rapport**. Si l'élément a été supprimé, une barre en haut permet de copier votre texte.
 - Appuyez sur **`Cmd+S`** à tout moment : les modifications XML, Script ou SQL en attente sont appliquées automatiquement avant l'enregistrement sur disque.
 - Erreur après avoir cliqué sur **Appliquer XML** ? Un simple **`Cmd+Z`** revient à l'état précédent grâce à l'historique XML intégré (20 niveaux) unifié avec le `CommandStack`.
 
@@ -142,6 +144,16 @@ Dès que vous sélectionnez un élément **Table** (ou une cellule à l'intérie
 - **Tri (`Sort`) :** configurez les critères de tri du tableau (`asc` / `desc`).
 - **Filtres (`Filter`) :** ajoutez et modifiez les conditions de filtrage appliquées aux lignes du tableau.
 
+### Éditeur d'expression (bouton `fx`)
+Chaque champ qui contient une expression BIRT a un bouton **`fx`** : dans l'inspecteur ROM (visibilité, mise en forme conditionnelle, filtres, tris, paramètres, table des matières, variables de page...), dans l'atelier **Données & Groupes**, et sous le champ **Content** des textes, avec un bouton par partie dynamique (`<VALUE-OF>`).
+- **À gauche :** les colonnes disponibles à cet endroit, les paramètres, les variables et les fonctions. Un clic insère au curseur. Les colonnes portent déjà le bon préfixe (`row`, `row._outer` ou `dataSetRow`). Les groupes marqués **Axelor seulement** (`I18n`, `ImageTool`) peuvent manquer dans l'aperçu.
+- **Remplacer une colonne par une autre :** ouvrez `fx`, cliquez sur la nouvelle colonne, puis sur **Appliquer**. Plus rapide : un double-clic sur la colonne remplace toute l'expression et applique.
+- **Au centre :** l'éditeur, avec autocomplétion des colonnes et des fonctions.
+- **En bas :** l'erreur de syntaxe avec sa ligne. C'est un avertissement : vous pouvez quand même appliquer. Rien n'est exécuté pendant la frappe. Le bouton **Calculer sur la première ligne** lance le jeu de données et montre la valeur obtenue. Sans réponse après 6 secondes, le calcul est abandonné et le message le dit.
+- **JavaScript ou Constante :** le type d'origine est gardé. Il ne change que si vous le changez dans la liste en haut à droite.
+- **`Cmd+Entrée`** applique, **`Échap`** annule. Une fois les fenêtres fermées, un seul `Cmd+Z` annule une application.
+- **Rapport modifié entre-temps :** si le texte d'origine a changé pendant que l'éditeur était ouvert, **Appliquer** refuse et votre texte reste affiché. Copiez-le, puis rouvrez `fx`.
+
 ---
 
 ## 4. Organisation de l'espace de travail
@@ -157,6 +169,8 @@ Dès que vous sélectionnez un élément **Table** (ou une cellule à l'intérie
 ---
 
 ## 5. Raccourcis clavier et gestes souris
+
+Tant qu'une fenêtre est ouverte (`fx`, **Données & Groupes**, aperçu des données...), les raccourcis de la page sont inactifs. `Échap` ferme la fenêtre.
 
 | Raccourci / Geste | Action |
 |---|---|
@@ -205,7 +219,7 @@ Pour dérouler un scénario de test complet de bout en bout (Phases 0, 1 et 2A, 
 BIRT Studio évolue par phases successives (voir le détail dans [ROADMAP.md](ROADMAP.md)) :
 - **Phases 0 et 1 (terminées) :** IDE 4 panneaux, inspecteur `rom.def` complet, aperçu préchauffé, 8 CLI IA + MCP, édition directe sur canevas, glisser-déposer, outils Table/Grille, pages maîtres, aperçu des images et annulation du XML.
 - **Phase 2A (terminée) :** **Explorateur de Données** (`Structure | Données`), création JDBC/Flat File/XML/Scripté, badges `beforeOpen`/`DDL`, **Aperçu des données Live + Mock hors ligne + garde DDL**, **glisser-déposer de colonnes sur Tableau**, **Atelier Données & Groupes** (`Bindings`, agrégations `SUM`/`COUNT`/`AVG`/`MIN`/`MAX`/`RUNNINGSUM`, `Groupes`, `Tri`, `Filtres`) et 5 nouveaux outils MCP.
-- **Phase 2B (prochaine étape) :** **éditeur d'expressions BIRT** dans Monaco avec autocomplétion (`row[...]`, `params[...]`, `BirtMath`, `BirtDateTime`, `BirtStr`) et vue d'héritage des styles.
+- **Phase 2B (en cours) :** **éditeur d'expression** (bouton `fx`) construit et relu, à tester. Ensuite : formulaire de visibilité et vue d'héritage des styles.
 - **Phase 2C :** cœur de compatibilité **Axelor** (épinglage de version de schéma, profils de connexion lecture seule, shims `ImageTool`/`I18n`, polices DejaVu, contrôles CI) et ergonomie avancée inspirée d'Oleafly (palette `⌘K`, aperçu résilient avec dernier PDF valide, presets de mise en page).
 - **Phase 3 :** gestion des bibliothèques `.rptlibrary` et modèles `.rpttemplate`, panneau de diagnostics (`checkReport()`) et Preflight, points de contrôle automatiques, exports XLSX/DOCX/PPTX et comparaison visuelle PDF avant/après.
 - **Phase 4 :** application autonome sans installation d'Eclipse, espace multi-onglets, diff Git sémantique pour les `.rptdesign` et site web de documentation dédié.

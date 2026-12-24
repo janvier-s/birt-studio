@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -23,6 +23,7 @@ import type {
   ElementNode,
   ReportSnapshot,
 } from '../types';
+import { Modal } from './Modal';
 
 interface Props {
   report: ReportSnapshot;
@@ -488,14 +489,6 @@ function CreateDataSourceModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
@@ -524,13 +517,9 @@ function CreateDataSourceModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-      onClick={onClose}
-    >
+    <Modal label={t.newDataSource} onClose={onClose}>
       <form
         onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
@@ -720,7 +709,7 @@ function CreateDataSourceModal({
           </div>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 
@@ -745,14 +734,6 @@ function CreateDataSetModal({
   ]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -782,13 +763,9 @@ function CreateDataSetModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-      onClick={onClose}
-    >
+    <Modal label={t.newDataSet} onClose={onClose}>
       <form
         onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
@@ -972,6 +949,6 @@ function CreateDataSetModal({
           </div>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

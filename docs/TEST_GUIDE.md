@@ -42,12 +42,12 @@ Résultat attendu : tous les tests passent (`0` échec), incluant l'ouverture, l
 | [x] | **1.5** | **Inspecteur ROM complet (`rom.def`)** | Sélectionnez un élément, tapez `border` ou `padding` dans **Filtrer les champs**, cochez **Modifiés uniquement**, modifiez une valeur puis cliquez sur `↺` pour la réinitialiser. Ajoutez puis supprimez une règle structurée (`visibility`, `highlightRules` ou `mapRules`). | Toutes les propriétés `rom.def` sont accessibles instantanément ; le point bleu signale une surcharge locale et `↺` revient à la valeur héritée/par défaut. |
 | [x] | **1.6** | **Aperçu PDF / HTML préchauffé** | Ouvrez **Aperçu**, basculez entre **PDF** et **HTML**, vérifiez le temps affiché (~336 ms PDF / ~136 ms HTML). Testez **Paramètres**, décochez **Auto** (vérifiez que le rendu se met en pause puis relancez avec **Rendre**) et cliquez sur **Télécharger**. | Le PDF et le HTML se génèrent depuis le modèle en mémoire sans enregistrer ; le téléchargement renvoie un fichier valide. |
 | [x] | **1.7** | **Langue FR/EN & Thème Clair/Sombre** | Cliquez sur les boutons **FR / EN** et **Clair / Sombre** en haut à droite. | Toute l'interface (dont les onglets et menus) bascule proprement sans perte de contexte. |
-| [ ] | **1.8** | **Lien vers un élément pour l'IA** | Faites un clic droit sur un élément (canevas, Structure, ou **Aperçu**), puis **Copier le lien pour l'IA**. Collez-le dans un chat IA avec une demande. | Le lien contient le type, l'identifiant, les parents et le chemin du fichier. L'IA modifie le bon élément. |
-| [ ] | **1.9** | **Modifications non enregistrées** | Modifiez une propriété, regardez l'**Aperçu**, puis ouvrez un autre rapport. | Le point orange reste visible après l'aperçu. Une fenêtre propose **Enregistrer et ouvrir**, **Ne pas enregistrer** ou **Annuler**. |
-| [ ] | **1.10** | **Éléments masqués** | Dans **Visibilité**, mettez **Display** sur **No Display** pour un `Label`, puis pour la `Row #25` de `ClassicModelsTopSellingProducts`. | L'élément est estompé avec un oeil barré sur le canevas et disparaît du PDF. Pour la `Row #25`, la barre bleue disparaît. |
-| [ ] | **1.11** | **Clic dans l'aperçu** | Ouvrez **Code**, **Visuel** et **Aperçu**. Dans le PDF, cliquez sur un titre, puis sur une ligne du tableau. Recommencez en **HTML**, y compris sur le graphique. Enfin, sélectionnez un élément dans la Structure. | L'élément cliqué est encadré en bleu dans l'aperçu et sélectionné partout ; sa ligne est colorée dans le XML. L'élément choisi dans la Structure apparaît dans l'aperçu, qui défile si besoin. |
-| [ ] | **1.12** | **Lecture du PDF** | Glissez la souris sur un texte du PDF, zoomez, défilez jusqu'à la dernière page, puis modifiez un élément. | Le texte se sélectionne et peut être copié. Après la modification, le PDF se met à jour sans page blanche et reste au même endroit. |
-| [ ] | **1.13** | **Réglages sans effet en PDF** | Sélectionnez une `Cell` et ouvrez **Espacement** dans l'inspecteur. | Les quatre marges portent l'étiquette **pas en PDF**, pas les espacements intérieurs. |
+| [x] | **1.8** | **Lien vers un élément pour l'IA** | Faites un clic droit sur un élément (canevas, Structure, ou **Aperçu**), puis **Copier le lien pour l'IA**. Collez-le dans un chat IA avec une demande. | Le lien contient le type, l'identifiant, les parents et le chemin du fichier. L'IA modifie le bon élément. |
+| [x] | **1.9** | **Modifications non enregistrées** | Modifiez une propriété, regardez l'**Aperçu**, puis ouvrez un autre rapport. | Le point orange reste visible après l'aperçu. Une fenêtre propose **Enregistrer et ouvrir**, **Ne pas enregistrer** ou **Annuler**. |
+| [x] | **1.10** | **Éléments masqués** | Dans **Visibilité**, mettez **Display** sur **No Display** pour un `Label`, puis pour la `Row #25` de `ClassicModelsTopSellingProducts`. | L'élément est estompé avec un oeil barré sur le canevas et disparaît du PDF. Pour la `Row #25`, la barre bleue disparaît. |
+| [x] | **1.11** | **Clic dans l'aperçu** | Ouvrez **Code**, **Visuel** et **Aperçu**. Dans le PDF, cliquez sur un titre, puis sur une ligne du tableau. Recommencez en **HTML**, y compris sur le graphique. Enfin, sélectionnez un élément dans la Structure. | L'élément cliqué est encadré en bleu dans l'aperçu et sélectionné partout ; sa ligne est colorée dans le XML. L'élément choisi dans la Structure apparaît dans l'aperçu, qui défile si besoin. |
+| [x] | **1.12** | **Lecture du PDF** | Glissez la souris sur un texte du PDF, zoomez, défilez jusqu'à la dernière page, puis modifiez un élément. | Le texte se sélectionne et peut être copié. Après la modification, le PDF se met à jour sans page blanche et reste au même endroit. |
+| [x] | **1.13** | **Réglages sans effet en PDF** | Sélectionnez une `Cell` et ouvrez **Espacement** dans l'inspecteur. | Les quatre marges portent l'étiquette **pas en PDF**, pas les espacements intérieurs. |
 
 ---
 
@@ -152,6 +152,27 @@ Avec `Invoice.rptdesign` ouvert, faites défiler le canevas jusqu'à **`Table ·
 | [ ] | **3.6.5** | Cliquez sur une cellule. | Son identifiant apparaît dans une étiquette bleue en haut à droite, sans déplacer le contenu. |
 | [ ] | **3.6.6** | En bas à droite du canevas, essayez **Ajuster**, **75%**, **100%**, **125%**. | La page garde son format réel (A4 ici). Le choix est conservé après rechargement. |
 | [ ] | **3.6.7** | Glissez le bord droit de la colonne `description`, puis `Cmd+Z`. | La largeur change et reste exprimée en pouces (`in`), puis revient à `2in`. |
+
+### 3.7 Éditeur d'expression (bouton `fx`)
+Travaillez sur une **copie** de `Invoice.rptdesign`.
+
+| Fait | # | Action | Résultat attendu |
+|:---:|---|---|---|
+| [ ] | **3.7.1** | Sélectionnez un texte violet d'`InvoiceLineTable1`. Dans l'inspecteur, cliquez sur le bouton `fx` sous le champ **Content**. | L'éditeur s'ouvre. À gauche : les colonnes du texte (`row`), puis celles du tableau (`row._outer`). |
+| [ ] | **3.7.2** | Appuyez sur `Échap`. | L'éditeur se ferme. Aucun point n'apparaît sur **Enregistrer** : rien n'a changé. |
+| [ ] | **3.7.3** | Ouvrez **Données & Groupes** sur le tableau, onglet **Tri**, puis `fx` sur la première ligne. Cliquez sur une autre colonne, puis sur **Appliquer**. | La colonne est remplacée en deux clics. L'atelier reste ouvert. |
+| [ ] | **3.7.4** | Fermez l'atelier, puis appuyez une fois sur `Cmd+Z`. | L'ancienne colonne revient. |
+| [ ] | **3.7.5** | Rouvrez l'atelier et `fx`, puis double-cliquez sur une colonne. | L'expression est remplacée et appliquée d'un coup. |
+| [ ] | **3.7.6** | Collez une expression sur plusieurs lignes où il manque une parenthèse. | Un avertissement donne le numéro de la ligne. **Appliquer** reste possible. |
+| [ ] | **3.7.7** | Tapez `row.pro`, puis `BirtMath.ro`. | L'autocomplétion propose les colonnes, puis `round`, `roundUp`, `roundDown`. |
+| [ ] | **3.7.8** | Dans la recherche de gauche, tapez `I18n`. | Les fonctions s'affichent avec l'étiquette **Axelor seulement**. |
+| [ ] | **3.7.9** | Onglet **Données** : sélectionnez le paramètre `InvoiceId`, puis `fx` sur **Default value**. Écrivez `42`, appliquez, enregistrez et regardez le XML. | Le type affiché est **Constante** et le XML garde `<value type="constant">42</value>`. |
+| [ ] | **3.7.10** | Avec un rapport `ClassicModels` et sa base, ouvrez `fx` sur un tri du tableau, choisissez une colonne, puis **Calculer sur la première ligne**. | La valeur de la première ligne s'affiche en bas. |
+| [ ] | **3.7.11** | Panneau **Code**, onglet **Scripts** : tapez du texte dans `onCreate`, passez à `onRender`, sélectionnez un autre élément, puis revenez. | Le texte est toujours là, signalé par un astérisque rouge. `Cmd+S` l'applique et l'enregistre. |
+| [ ] | **3.7.12** | Sélectionnez un élément, ouvrez `fx`, cliquez dans le vide de la fenêtre, puis appuyez sur `Retour arrière` et plusieurs fois sur `Tab`. | L'élément n'est pas supprimé et le curseur reste dans la fenêtre. `Échap` la ferme. |
+| [ ] | **3.7.13** | Avec le rapport de 3.7.10, écrivez `var i = 0; while (true) i++; i`, puis **Calculer sur la première ligne**. Ensuite, calculez `1 + 1`. | Après 6 secondes, un message dit que le script a été arrêté. Le calcul suivant donne `2`. |
+| [ ] | **3.7.14** | Tapez du texte dans le script `onCreate` d'un élément sans l'appliquer. Demandez à l'IA de changer ce même script, puis faites `Cmd+S`. | Le texte de l'IA n'est pas écrasé. Une barre montre les deux versions et vous laisse choisir. |
+| [ ] | **3.7.15** | Sélectionnez un groupe de tableau et changez **TOC** avec `fx`. | La nouvelle expression est dans le XML. |
 
 ---
 

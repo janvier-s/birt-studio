@@ -10,9 +10,11 @@ import com.sun.net.httpserver.HttpServer;
 import org.eclipse.birt.core.framework.Platform;
 import org.eclipse.birt.report.engine.api.*;
 import org.eclipse.birt.report.model.api.*;
+import org.eclipse.birt.report.model.api.elements.structures.TOC;
 import org.eclipse.birt.report.model.api.core.*;
 import org.eclipse.birt.report.model.api.elements.structures.*;
 import org.eclipse.birt.report.model.api.metadata.*;
+import org.eclipse.birt.report.model.core.Structure;
 
 import java.io.*;
 import java.net.InetSocketAddress;
@@ -28,7 +30,7 @@ public final class BirtDaemon {
     private static SessionHandle session;
     private static IReportEngine reportEngine;
     private static ReportDesignHandle currentDesign;
-    private static String currentPath;
+    static String currentPath;
     private static final Object LOCK = new Object();
     private static final Deque<byte[]> XML_UNDO = new ArrayDeque<>();
     private static final Deque<byte[]> XML_REDO = new ArrayDeque<>();
@@ -141,6 +143,22 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("GET".equals(method) && path.startsWith("/api/element/") && path.endsWith("/expression-context")) {
+                long id = parseId(path.substring("/api/element/".length(), path.length() - "/expression-context".length()));
+                Map<String, String> q = parseQuery(ex.getRequestURI().getRawQuery());
+                synchronized (LOCK) {
+                    requireOpen();
+                    ExpressionService.requireUnchanged(q, null);
+                    sendJson(ex, 200, ExpressionService.context(designEngine, currentDesign, findElement(id),
+                        q.getOrDefault("property", ""), q.get("member"), Integer.parseInt(q.getOrDefault("index", "-1"))));
+                }
+                return;
+            }
+            if ("POST".equals(method) && "/api/expression/check".equals(path)) {
+                Object expression = readJsonBody(ex).get("expression");
+                sendJson(ex, 200, ExpressionService.check(expression == null ? null : String.valueOf(expression)));
+                return;
+            }
             if ("GET".equals(method) && path.startsWith("/api/element/")) {
                 long id = parseId(path.substring("/api/element/".length()));
                 synchronized (LOCK) {
@@ -159,8 +177,10 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     DesignElementHandle h = findElement(id);
-                    if (clear) {
+                    if (clear && !propName.contains(".")) {
                         h.clearProperty(propName);
+                    } else if (clear) {
+                        setSmartProperty(h, propName, null);
                     } else {
                         setSmartProperty(h, propName, value);
                     }
@@ -469,6 +489,8 @@ public final class BirtDaemon {
                 return;
             }
             sendError(ex, 404, "Not found: " + method + " " + path);
+        } catch (ExpressionService.Conflict e) {
+            sendJson(ex, 409, Map.of("error", e.getMessage(), "code", e.code));
         } catch (Exception e) {
             e.printStackTrace();
             sendError(ex, 400, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
@@ -784,7 +806,7 @@ public final class BirtDaemon {
             Map<String, Object> pMap = new LinkedHashMap<>();
             pMap.put("name", pd.getName());
             pMap.put("displayName", pd.getDisplayName() != null ? pd.getDisplayName() : pd.getName());
-            String typeName = typeCodeName(pd.getTypeCode());
+            String typeName = ExpressionService.isExpression(pd) ? "expression" : typeCodeName(pd.getTypeCode());
             pMap.put("type", typeName);
             pMap.put("typeCode", pd.getTypeCode());
             pMap.put("isStyle", pd.isStyleProperty());
@@ -820,6 +842,19 @@ public final class BirtDaemon {
                 pMap.put("units", uList);
             }
 
+            if (ExpressionService.TOC_ENTRY.equals(pd.getName())) {
+                // One entry with one expression: shown as a plain field
+                ExpressionService.Place toc = ExpressionService.find(h, pd.getName() + "." + TOC.TOC_EXPRESSION);
+                properties.add(expressionField(pMap, TOC.TOC_EXPRESSION, null, toc));
+                continue;
+            }
+            if (ExpressionService.PAGE_VARIABLES.equals(pd.getName())) {
+                for (VariableElementHandle v : ExpressionService.pageVariables(h)) {
+                    properties.add(expressionField(pMap, v.getName(), v.getName(), ExpressionService.find(h, pd.getName() + "." + v.getName())));
+                }
+                continue;
+            }
+
             // Structure list vs scalar value
             if (pd.getTypeCode() == IPropertyType.STRUCT_TYPE) {
                 IStructureDefn sd = pd.getStructDefn();
@@ -831,7 +866,7 @@ public final class BirtDaemon {
                         Map<String, Object> mm = new LinkedHashMap<>();
                         mm.put("name", mpd.getName());
                         mm.put("displayName", mpd.getDisplayName() != null ? mpd.getDisplayName() : mpd.getName());
-                        mm.put("type", typeCodeName(mpd.getTypeCode()));
+                        mm.put("type", ExpressionService.isExpression(mpd) ? "expression" : typeCodeName(mpd.getTypeCode()));
                         IChoiceSet mcs = mpd.getAllowedChoices() != null ? mpd.getAllowedChoices() : mpd.getChoices();
                         if (mcs != null && mcs.getChoices() != null) {
                             List<String> ch = new ArrayList<>();
@@ -847,18 +882,7 @@ public final class BirtDaemon {
                 Iterator<?> it = ph.iterator();
                 while (it != null && it.hasNext()) {
                     Object item = it.next();
-                    if (item instanceof StructureHandle sh) {
-                        Map<String, Object> row = new LinkedHashMap<>();
-                        Iterator<?> mit = sh.iterator();
-                        while (mit != null && mit.hasNext()) {
-                            Object mhObj = mit.next();
-                            if (mhObj instanceof MemberHandle mh) {
-                                String sv = mh.getStringValue();
-                                if (sv != null) row.put(mh.getDefn().getName(), sv);
-                            }
-                        }
-                        items.add(row);
-                    }
+                    if (item instanceof StructureHandle sh) items.add(ExpressionService.describeEntry(sh));
                 }
                 pMap.put("value", items);
             } else if (pd.isList()) {
@@ -880,6 +904,17 @@ public final class BirtDaemon {
 
             if (pd.getTypeCode() == IPropertyType.SCRIPT_TYPE || pd.getMethodInfo() != null) {
                 scripts.add(pMap);
+            } else if (ExpressionService.isExpressionList(pd) && ph.getListValue() != null && ph.getListValue().size() > 1) {
+                // One field per value, so that editing one keeps the others
+                List<?> values = ph.getListValue();
+                for (int i = 0; i < values.size(); i++) {
+                    Map<String, Object> one = new LinkedHashMap<>(pMap);
+                    one.put("name", pd.getName() + "." + i);
+                    one.put("displayName", pMap.get("displayName") + " " + (i + 1));
+                    one.put("value", String.valueOf(values.get(i)));
+                    if (ph.isLocal()) one.put("localValue", one.get("value"));
+                    properties.add(one);
+                }
             } else {
                 properties.add(pMap);
             }
@@ -900,6 +935,20 @@ public final class BirtDaemon {
         out.put("scripts", scripts);
         out.put("slots", slots);
         return out;
+    }
+
+    private static Map<String, Object> expressionField(
+        Map<String, Object> property, String part, String label, ExpressionService.Place place
+    ) {
+        Map<String, Object> one = new LinkedHashMap<>(property);
+        String text = place == null ? null : place.text();
+        one.put("name", property.get("name") + "." + part);
+        if (label != null) one.put("displayName", property.get("displayName") + " · " + label);
+        one.put("type", "expression");
+        one.put("isLocal", text != null);
+        one.put("value", text);
+        one.put("localValue", text);
+        return one;
     }
 
     private static String classifyGroup(IElementPropertyDefn pd) {
@@ -1027,6 +1076,19 @@ public final class BirtDaemon {
     }
 
     private static void setSmartProperty(DesignElementHandle h, String propName, Object value) throws Exception {
+        ExpressionService.Place expression = ExpressionService.find(h, propName);
+        if (expression != null) {
+            ExpressionService.write(expression, value);
+            return;
+        }
+        if ((ExpressionService.TOC_ENTRY + "." + TOC.TOC_EXPRESSION).equals(propName)) {
+            ExpressionService.addToc(h, value);
+            return;
+        }
+        if (value instanceof Map<?, ?> edit && edit.containsKey("was")) {
+            ExpressionService.requireUnchanged(edit, h.getStringProperty(propName));
+            value = edit.get("value");
+        }
         IElementPropertyDefn pd = h.getPropertyDefn(propName);
         if (value == null || (value instanceof String s && s.isEmpty())) {
             h.clearProperty(propName);
@@ -1084,29 +1146,37 @@ public final class BirtDaemon {
             ? (Map<String, Object>) m : Collections.emptyMap();
 
         if ("add".equals(action)) {
-            IStructure struct = createStructure(ph.getDefn().getStructDefn().getName());
-            StructureHandle sh = ph.addItem(struct);
+            Structure struct = (Structure) createStructure(ph.getDefn().getStructDefn().getName());
+            // Set before adding: BIRT refuses a filter without its expression or a sort without its key
             for (Map.Entry<String, Object> e : fields.entrySet()) {
-                MemberHandle mh = sh.getMember(e.getKey());
-                if (mh != null && e.getValue() != null && !String.valueOf(e.getValue()).isEmpty()) {
-                    mh.setValue(e.getValue());
-                }
+                if (struct.getMemberDefn(e.getKey()) == null || isBlank(e.getValue())) continue;
+                struct.setProperty(e.getKey(), ExpressionService.newValue(struct.getMemberDefn(e.getKey()), e.getValue()));
             }
+            ph.addItem(struct);
         } else if ("update".equals(action)) {
             int idx = ((Number) body.get("index")).intValue();
             StructureHandle sh = ph.getAt(idx);
-            if (sh == null) throw new IllegalArgumentException("Invalid structure index: " + idx);
-            for (Map.Entry<String, Object> e : fields.entrySet()) {
+            if (sh == null) throw new ExpressionService.Conflict("CHANGED", "Invalid structure index: " + idx);
+            // The last value of a list first: clearing one moves the next ones
+            List<Map.Entry<String, Object>> edits = new ArrayList<>(fields.entrySet());
+            edits.sort(Comparator.comparingInt(e -> -positionIn(e.getKey())));
+            for (Map.Entry<String, Object> e : edits) {
+                ExpressionService.Place expression = ExpressionService.find(sh, e.getKey());
                 MemberHandle mh = sh.getMember(e.getKey());
-                if (mh != null) {
-                    if (e.getValue() == null || String.valueOf(e.getValue()).isEmpty()) {
-                        mh.setValue(null);
-                    } else {
-                        mh.setValue(e.getValue());
-                    }
-                }
+                if (expression != null) ExpressionService.write(expression, e.getValue());
+                else if (mh != null) mh.setValue(isBlank(e.getValue()) ? null : e.getValue());
             }
         }
+    }
+
+    /** 2 for "value1.2" */
+    private static int positionIn(String field) {
+        String last = field.substring(field.lastIndexOf('.') + 1);
+        return last.matches("\\d+") ? Integer.parseInt(last) : -1;
+    }
+
+    private static boolean isBlank(Object value) {
+        return value == null || String.valueOf(value).isEmpty();
     }
 
     private static IStructure createStructure(String structName) {

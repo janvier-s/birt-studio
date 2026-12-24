@@ -77,10 +77,13 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
 
 ### Milestone 2B : BIRT Expression Builder & Styles/Inheritance Inspector *(Next)*
 
-- **BIRT Expression Builder** (spec: [EXPRESSION_BUILDER.md](specs/EXPRESSION_BUILDER.md))
-  - Modal editor (powered by Monaco) with autocomplete for `row["..."]`, `params["..."]`, `vars["..."]`, `reportContext`, `BirtMath`, `BirtDateTime`, and `BirtStr`.
+- **BIRT Expression Builder** *(built and reviewed, awaiting the user's test)* (spec: [EXPRESSION_BUILDER.md](specs/EXPRESSION_BUILDER.md))
+  - `fx` button next to every expression field, opening a modal editor (powered by Monaco) with autocomplete for `row["..."]`, `params["..."]`, `vars["..."]`, `reportContext`, `BirtMath`, `BirtDateTime`, and `BirtStr`.
   - Later, in the script editor: help for `reportContext.openDataSet()` (BIRT 4.25+), which reads a data set from a script.
-  - Inline syntax check and quick-insert snippets for common formatting and conditional expressions.
+  - Syntax check by BIRT's own parser, insertable columns, parameters, variables and functions, and the value on the first row on demand.
+  - Known gap: about 8 sort and filter expressions on crosstab levels have no `fx` button (BIRT gives these elements no ID).
+  - 2 new MCP tools: `birt_get_expression_context` and `birt_check_expression`.
+  - Script and SQL text typed but not applied is kept when another script or element is selected.
 - **Visibility Rules**
   - A simple "hide this element when..." form using the same editor (932 uses in the Axelor reports).
 - **Styles & Inheritance Inspector**
@@ -100,6 +103,10 @@ Full technical specification in [OLEAFLY_AXELOR_SPEC.md](OLEAFLY_AXELOR_SPEC.md)
   - Resilient Preview (`Logs | Preview` tabs, keep Last Good PDF on render error with stale banner, one-click *Ask AI to fix*).
   - Settings panel: AI model order (by ranking, the current default, or by name) and favourite models. Scores live in `server/model-ranking.mjs`.
   - Layout Presets, draggable panes, `⌘K` Command Palette, `⌘/` shortcut sheet, single-row overflow toolbars, quick Report Settings popover, and AI context chips with pre-turn undo.
+
+### Milestone 2B.1 : Oleafly Look *(Next, once the expression builder is tested)*
+
+Spec: [DESIGN_FORK.md](specs/DESIGN_FORK.md). Oleafly's interface parts adapted to BIRT (BIRT Studio is now AGPL-3.0-or-later), then its toolbars, then a settings window, then extras such as hover to locate and a before / after slider. The `Cmd+K` menu is very low priority.
 
 ### Annotations : Point at Anything and Tell the AI *(High priority, to be planned)*
 
