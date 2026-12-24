@@ -1929,12 +1929,16 @@ function CanvasNode({
   const ring = `${
     isSelected ? 'ring-2 ring-inset ring-blue-600 relative' : 'hover:ring-1 hover:ring-inset hover:ring-blue-400/70 relative'
   } ${isDropBefore ? 'border-t-2 border-t-blue-600' : ''} ${isDropAfter ? 'border-b-2 border-b-blue-600' : ''} ${
-    dragId === node.id ? 'opacity-40' : ''
+    dragId === node.id || node.hidden ? 'opacity-40' : ''
   }`;
 
   // Conditionally hidden items (visibility rules) carry an amber marker, rule on hover
-  const visibilityNote = node.visibilitySummary ? `${t.canvasHiddenWhen}\n${node.visibilitySummary}` : '';
-  const visibilityMark = node.hasVisibility ? (
+  const visibilityNote = node.hidden
+    ? t.canvasAlwaysHidden
+    : node.visibilitySummary
+      ? `${t.canvasHiddenWhen}\n${node.visibilitySummary}`
+      : '';
+  const visibilityMark = visibilityNote ? (
     <EyeOff
       aria-label={visibilityNote}
       className="absolute top-0 right-0 w-2.5 h-2.5 p-px rounded-bl bg-amber-100 text-amber-700 pointer-events-none"

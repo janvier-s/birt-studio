@@ -39,6 +39,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
   const sqlProp = inspector?.properties.find((p) => p.name === 'queryText');
   const scripts = inspector?.scripts || [];
+  const savedScript = String(scripts.find((s) => s.name === activeScript)?.value || '');
+  const savedSql = String(sqlProp?.value || '');
   const monacoTheme = theme === 'dark' ? 'vs-dark' : 'vs';
 
   useEffect(() => {
@@ -74,6 +76,11 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     }
     setScriptDirty(false);
   }, [inspector?.id]);
+
+  // Follow undo/redo and AI edits, unless the user is typing
+  useEffect(() => {
+    if (!scriptDirty) setScriptDraft(savedScript);
+  }, [savedScript]);
 
   useEffect(() => {
     if (sqlProp) {
@@ -206,9 +213,13 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
           )}
           {tab === 'script' && (
             <button
-              disabled={applying}
+              disabled={!scriptDirty || applying}
               onClick={handleApplyScript}
-              className="flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-amber-600 hover:bg-amber-500 text-white"
+              className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded transition ${
+                scriptDirty
+                  ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default'
+              }`}
             >
               <Check className="w-3 h-3" />
               {t.saveScript}
@@ -216,9 +227,13 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
           )}
           {tab === 'sql' && (
             <button
-              disabled={applying}
+              disabled={!sqlDirty || applying}
               onClick={handleApplySql}
-              className="flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-emerald-600 hover:bg-emerald-500 text-white"
+              className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded transition ${
+                sqlDirty
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default'
+              }`}
             >
               <Check className="w-3 h-3" />
               {t.saveSql}
@@ -293,7 +308,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             value={scriptDraft}
             onChange={(val) => {
               setScriptDraft(val ?? '');
-              setScriptDirty(true);
+              setScriptDirty((val ?? '') !== savedScript);
             }}
             options={{
               minimap: { enabled: false },
@@ -311,7 +326,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             value={sqlDraft}
             onChange={(val) => {
               setSqlDraft(val ?? '');
-              setSqlDirty(true);
+              setSqlDirty((val ?? '') !== savedSql);
             }}
             options={{
               minimap: { enabled: false },

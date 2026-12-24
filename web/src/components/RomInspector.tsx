@@ -438,6 +438,8 @@ function StructPropertyRow({
         <button
           onClick={() => {
             setEditingIdx(null);
+            // Without an expression, BIRT ignores the rule: start from one that hides everywhere
+            if (!adding && prop.structName === 'HideRule') setNewItem({ format: 'all', valueExpr: 'true' });
             setAdding((v) => !v);
           }}
           className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"

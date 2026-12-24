@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Download, FileText, Globe, RefreshCw, Sliders } from 'lucide-react';
 import { api } from '../api';
+import { missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
 
 interface Props {
   renderVersion: number;
+  reportPath?: string;
   reportName?: string;
   parameters: ElementNode[];
   t: Messages;
 }
 
-export function PreviewPanel({ renderVersion, reportName, parameters, t }: Props) {
+export function PreviewPanel({ renderVersion, reportPath, reportName, parameters, t }: Props) {
   const [format, setFormat] = useState<'PDF' | 'HTML'>('PDF');
   const [autoRender, setAutoRender] = useState(true);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
@@ -22,6 +24,22 @@ export function PreviewPanel({ renderVersion, reportName, parameters, t }: Props
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [html, setHtml] = useState<string | null>(null);
   const prevUrlRef = useRef<string | null>(null);
+  const renderSeq = useRef(0);
+  const shownReport = useRef(reportPath);
+  // Read by the delayed render, which must not use the values of the previous report
+  const paramsRef = useRef<Record<string, string>>({});
+  const missingParam = missingParameter(errors);
+
+  function updateParams(next: Record<string, string>) {
+    paramsRef.current = next;
+    setParamValues(next);
+  }
+
+  function showPdf(url: string | null) {
+    if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
+    prevUrlRef.current = url;
+    setPdfUrl(url);
+  }
 
   useEffect(() => {
     return () => {
@@ -33,33 +51,50 @@ export function PreviewPanel({ renderVersion, reportName, parameters, t }: Props
   }, []);
 
   useEffect(() => {
-    const defaults: Record<string, string> = {};
-    for (const p of parameters) {
-      if (p.name && p.defaultValue) defaults[p.name] = p.defaultValue;
-    }
-    setParamValues((prev) => ({ ...defaults, ...prev }));
-  }, [parameters]);
+    const sameReport = shownReport.current === reportPath;
+    updateParams(startingParams(parameters, paramsRef.current, sameReport));
+    if (sameReport) return;
+    // Never leave the pages of another report on screen
+    shownReport.current = reportPath;
+    renderSeq.current++;
+    showPdf(null);
+    setHtml(null);
+    setErrors('');
+    setRenderMs(null);
+    setLoading(false);
+  }, [parameters, reportPath]);
 
   async function runRender(targetFormat = format) {
+    const seq = ++renderSeq.current;
     setLoading(true);
     setErrors('');
     try {
-      const res = await api.render(targetFormat, paramValues);
+      const res = await api.render(targetFormat, paramsRef.current);
+      // A newer render has started: ignore this late answer
+      if (seq !== renderSeq.current) {
+        if (res.pdfUrl) URL.revokeObjectURL(res.pdfUrl);
+        return;
+      }
       setRenderMs(res.renderMs);
       setErrors(res.errors);
       if (targetFormat === 'PDF') {
-        if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
-        prevUrlRef.current = res.pdfUrl;
-        setPdfUrl(res.pdfUrl);
+        showPdf(res.pdfUrl);
         setHtml(null);
       } else {
         setHtml(res.html);
-        setPdfUrl(null);
+        showPdf(null);
       }
     } catch (e: any) {
-      setErrors(e.message || 'Render failed');
+      if (seq !== renderSeq.current) return;
+      const message = e.message || 'Render failed';
+      setErrors(message);
+      // The pages on screen no longer match the report
+      showPdf(null);
+      setHtml(null);
+      setRenderMs(null);
+      if (missingParameter(message)) setShowParams(true);
     } finally {
-      setLoading(false);
+      if (seq === renderSeq.current) setLoading(false);
     }
   }
 
@@ -176,9 +211,11 @@ export function PreviewPanel({ renderVersion, reportName, parameters, t }: Props
               <input
                 type="text"
                 value={paramValues[p.name || ''] || ''}
-                onChange={(e) => setParamValues((prev) => ({ ...prev, [p.name || '']: e.target.value }))}
+                onChange={(e) => updateParams({ ...paramsRef.current, [p.name || '']: e.target.value })}
                 placeholder={p.dataType || 'value'}
-                className="px-2 py-0.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-200"
+                className={`px-2 py-0.5 text-xs font-mono bg-white dark:bg-slate-950 border rounded text-slate-900 dark:text-slate-200 ${
+                  missingParam === p.name ? 'border-amber-500 ring-1 ring-amber-500' : 'border-slate-300 dark:border-slate-700'
+                }`}
               />
             </div>
           ))}
@@ -196,7 +233,7 @@ export function PreviewPanel({ renderVersion, reportName, parameters, t }: Props
       {errors && (
         <div className="flex items-start gap-1.5 px-3 py-1.5 text-xs bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800 shrink-0">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span className="break-words">{errors}</span>
+          <span className="break-words">{missingParam ? t.previewMissingParam.replace('{name}', missingParam) : errors}</span>
         </div>
       )}
 
@@ -212,7 +249,7 @@ export function PreviewPanel({ renderVersion, reportName, parameters, t }: Props
         {format === 'HTML' && html && (
           <iframe srcDoc={html} title="BIRT HTML Preview" className="w-full h-full border-0 bg-white" />
         )}
-        {!pdfUrl && !html && !loading && (
+        {!pdfUrl && !html && !loading && !errors && (
           <div className="flex items-center justify-center h-full text-xs text-slate-500 p-4 text-center">
             {t.renderEmptyHint}
           </div>

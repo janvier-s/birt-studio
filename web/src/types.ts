@@ -173,6 +173,8 @@ export interface ElementNode {
   extensionName?: string | null;
   hasVisibility?: boolean;
   visibilitySummary?: string;
+  /** Never shown: "No Display", or a rule that is always true */
+  hidden?: boolean;
   bindingHint?: string;
   dataSet?: string | null;
   styleName?: string | null;

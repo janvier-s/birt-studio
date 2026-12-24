@@ -787,6 +787,7 @@ export default function App() {
               {key === 'preview' && (
                 <PreviewPanel
                   renderVersion={renderVersion}
+                  reportPath={report?.path}
                   reportName={report?.fileName}
                   parameters={report?.parameters || []}
                   t={t}

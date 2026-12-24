@@ -1,5 +1,8 @@
 package birtstudio;
 
+import org.eclipse.birt.report.model.api.elements.DesignChoiceConstants;
+import org.eclipse.birt.core.exception.BirtException;
+import org.eclipse.birt.core.data.DataTypeUtil;
 import com.ibm.icu.util.ULocale;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -665,6 +668,10 @@ public final class BirtDaemon {
             node.put("hasVisibility", true);
             node.put("visibilitySummary", visibility);
         }
+        if ("none".equals(h.getStringProperty("display"))
+            || (visibility != null && visibility.lines().anyMatch(ALWAYS_HIDDEN_RULE))) {
+            node.put("hidden", true);
+        }
         String bindingHint = readLiteralParamBinding(h);
         if (bindingHint != null) node.put("bindingHint", bindingHint);
 
@@ -702,6 +709,9 @@ public final class BirtDaemon {
         return node;
     }
 
+    private static final java.util.function.Predicate<String> ALWAYS_HIDDEN_RULE =
+        java.util.regex.Pattern.compile("all: true\\s*;?").asMatchPredicate();
+
     /** One "format: hide expression" line per visibility rule, or null when the element is always shown. */
     private static String summarizeVisibility(DesignElementHandle h) {
         PropertyHandle ph = h.getPropertyHandle("visibility");
@@ -710,7 +720,8 @@ public final class BirtDaemon {
         for (Iterator<?> it = ph.iterator(); it.hasNext();) {
             if (it.next() instanceof HideRuleHandle rule) {
                 String expr = rule.getExpression();
-                rules.add(rule.getFormat() + ": " + (expr == null || expr.isBlank() ? "true" : expr.strip()));
+                // BIRT ignores a rule that has no expression
+                if (expr != null && !expr.isBlank()) rules.add(rule.getFormat() + ": " + expr.strip());
             }
         }
         return rules.isEmpty() ? null : String.join("\n", rules);
@@ -1034,7 +1045,20 @@ public final class BirtDaemon {
     }
 
     @SuppressWarnings("unchecked")
+    /** One transaction, so that a single undo reverts the entry with all its fields. */
     private static void mutateStructureList(long id, Map<String, Object> body) throws Exception {
+        CommandStack cs = currentDesign.getCommandStack();
+        cs.startTrans("Edit " + body.get("name"));
+        try {
+            applyStructureChange(id, body);
+            cs.commit();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    private static void applyStructureChange(long id, Map<String, Object> body) throws Exception {
         DesignElementHandle h = findElement(id);
         String propName = String.valueOf(body.get("name"));
         String action = String.valueOf(body.getOrDefault("action", "add"));
@@ -1742,6 +1766,29 @@ public final class BirtDaemon {
         return "image/png";
     }
 
+    /** The preview form sends text, but BIRT refuses a string for a typed parameter such as an integer. */
+    private static Object toParameterType(IReportRunnable runnable, String name, Object value) {
+        if (!(value instanceof String text)) return value;
+        if (!(runnable.getDesignHandle() instanceof ReportDesignHandle design)) return value;
+        if (!(design.findParameter(name) instanceof ScalarParameterHandle param)) return value;
+        String raw = text.trim();
+        String type = String.valueOf(param.getDataType());
+        try {
+            return switch (type) {
+                case DesignChoiceConstants.PARAM_TYPE_INTEGER -> DataTypeUtil.toInteger(raw);
+                case DesignChoiceConstants.PARAM_TYPE_FLOAT -> DataTypeUtil.toDouble(raw);
+                case DesignChoiceConstants.PARAM_TYPE_DECIMAL -> DataTypeUtil.toBigDecimal(raw);
+                case DesignChoiceConstants.PARAM_TYPE_BOOLEAN -> DataTypeUtil.toBoolean(raw);
+                case DesignChoiceConstants.PARAM_TYPE_DATE -> DataTypeUtil.toSqlDate(raw);
+                case DesignChoiceConstants.PARAM_TYPE_TIME -> DataTypeUtil.toSqlTime(raw);
+                case DesignChoiceConstants.PARAM_TYPE_DATETIME -> DataTypeUtil.toDate(raw);
+                default -> value;
+            };
+        } catch (BirtException e) {
+            throw new IllegalArgumentException("Parameter " + name + " (" + type + "): invalid value \"" + text + "\"");
+        }
+    }
+
     private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params) throws Exception {
         long t0 = System.currentTimeMillis();
         IReportRunnable runnable = reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes));
@@ -1750,7 +1797,7 @@ public final class BirtDaemon {
             if (!params.isEmpty()) {
                 for (Map.Entry<String, Object> e : params.entrySet()) {
                     if (e.getValue() != null && !String.valueOf(e.getValue()).isEmpty()) {
-                        task.setParameterValue(e.getKey(), e.getValue());
+                        task.setParameterValue(e.getKey(), toParameterType(runnable, e.getKey(), e.getValue()));
                     }
                 }
             }
