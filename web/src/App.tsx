@@ -10,7 +10,7 @@ import {
   FilePlus2,
   FileText,
   FolderOpen,
-  Languages,
+  LayoutPanelLeft,
   LayoutPanelTop,
   Moon,
   MoreHorizontal,
@@ -59,6 +59,11 @@ const DEFAULT_REPORT =
 const REPORT_EXT_RE = /\.(rptdesign|rpttemplate|rptlibrary)$/i;
 
 type PanelKey = 'code' | 'visual' | 'preview' | 'ai';
+
+/** Under this window width, the sidebar stays closed until asked for, then lies over the panels */
+const NARROW_WINDOW = '(max-width: 1099px)';
+/** The panel sets of the layout menu */
+const PRESETS: PanelKey[][] = [['code', 'visual'], ['visual', 'preview'], ['code', 'preview'], ['code', 'preview', 'ai'], ['code', 'visual', 'preview', 'ai']];
 
 const DEFAULT_WEIGHTS: Record<PanelKey, number> = {
   code: 0.95,
@@ -153,6 +158,17 @@ export default function App() {
   const codePanelRef = useRef<CodePanelHandle>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [openedWhenNarrow, setOpenedWhenNarrow] = useState(false);
+  const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia(NARROW_WINDOW).matches);
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_WINDOW);
+    const update = () => setNarrowWindow(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const sidebarShown = narrowWindow ? openedWhenNarrow : sidebarOpen;
+  const showSidebar = (open: boolean) => (narrowWindow ? setOpenedWhenNarrow : setSidebarOpen)(open);
 
   const [visible, setVisible] = useState<Record<PanelKey, boolean>>(getInitialPanels);
   const [panelWeights, setPanelWeights] = useState<Record<PanelKey, number>>(getInitialWeights);
@@ -706,6 +722,12 @@ export default function App() {
     });
   }
 
+  function applyPreset(keys: PanelKey[]) {
+    const next = { code: keys.includes('code'), visual: keys.includes('visual'), preview: keys.includes('preview'), ai: keys.includes('ai') };
+    localStorage.setItem('birt-studio-panels-v1', JSON.stringify(next));
+    setVisible(next);
+  }
+
   function startPanelResize(leftKey: PanelKey, rightKey: PanelKey, e: React.MouseEvent) {
     e.preventDefault();
     const container = mainRef.current;
@@ -762,6 +784,16 @@ export default function App() {
   };
   // Undo and redo are in the Code and Visual toolbars; the top bar has them only when both are closed
   const topHistory = !visible.code && !visible.visual;
+  const layoutEntries: MenuEntry[] = [
+    ...PRESETS.map((keys, i) => ({
+      id: keys.join('+'),
+      group: i === 0 ? t.layoutPanels : undefined,
+      label: keys.map((k) => panels.find((p) => p.key === k)!.label).join(' + '),
+      checked: panels.every((p) => visible[p.key] === keys.includes(p.key)),
+      onSelect: () => applyPreset(keys),
+    })),
+    { id: 'sidebar', label: t.layoutSidebar, checked: sidebarShown, dividerBefore: true, onSelect: () => showSidebar(!sidebarShown) },
+  ];
   // The icons that a narrow window moves into a menu
   const narrowEntries: MenuEntry[] = [
     { id: 'saveAs', label: t.saveAs, icon: <FilePlus2 aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
@@ -772,7 +804,6 @@ export default function App() {
           { id: 'redo', label: redoLabel, icon: <Redo2 aria-hidden />, disabled: !report?.canRedo, onSelect: handleRedo },
         ]
       : []),
-    { id: 'lang', label: t.switchLanguage, icon: <Languages aria-hidden />, onSelect: otherLang },
   ];
   const separator = <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:hidden" />;
 
@@ -830,8 +861,42 @@ export default function App() {
               <span className="truncate">{report ? report.fileName.replace(REPORT_EXT_RE, '') : t.openReport}</span>
             </button>
           </Tooltip>
+          <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:mx-0" />
+          <div className="flex shrink-0 items-center gap-0.5">
+            <IconButton label={t.modalOpenTitle} side="bottom" onClick={openPicker}>
+              <FolderOpen aria-hidden />
+            </IconButton>
+            <IconButton
+              label={saving ? t.saving : isDirty ? `${t.save} (Cmd+S) · ${t.unsavedChanges}` : `${t.save} (Cmd+S)`}
+              side="bottom"
+              className={cn(isDirty && 'text-foreground')}
+              disabled={!report || saving}
+              onClick={() => handleSave()}
+            >
+              <Save aria-hidden />
+            </IconButton>
+            <div className="flex items-center gap-0.5 max-[960px]:hidden">
+              <IconButton label={t.saveAs} side="bottom" disabled={!report || saving} onClick={openSaveAs}>
+                <FilePlus2 aria-hidden />
+              </IconButton>
+              <IconButton label={downloadLabel} side="bottom" disabled={!preview?.download} onClick={() => preview?.download?.()}>
+                <Download aria-hidden />
+              </IconButton>
+            </div>
+            <div className="min-[961px]:hidden">
+              <Menu
+                entries={narrowEntries}
+                trigger={
+                  <IconButton label={t.moreActions} side="bottom">
+                    <MoreHorizontal aria-hidden />
+                  </IconButton>
+                }
+              />
+            </div>
+          </div>
         </div>
 
+        <div className="flex items-center gap-1">
         <nav aria-label={t.panelsBar} className="flex h-9 items-center gap-0.5 rounded-[9px] bg-fill p-[3px]">
           {panels.map(({ key, label, icon: Icon }) => (
             <Tooltip key={key} label={label} side="bottom">
@@ -854,6 +919,15 @@ export default function App() {
             </Tooltip>
           ))}
         </nav>
+        <Menu
+          entries={layoutEntries}
+          trigger={
+            <IconButton label={t.layoutMenu}>
+              <LayoutPanelLeft aria-hidden />
+            </IconButton>
+          }
+        />
+        </div>
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
           <div className="flex shrink-0">
@@ -875,51 +949,22 @@ export default function App() {
             />
           </div>
           <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border" />
-          <IconButton label={t.modalOpenTitle} side="bottom" onClick={openPicker}>
-            <FolderOpen aria-hidden />
-          </IconButton>
-          <IconButton
-            label={saving ? t.saving : isDirty ? `${t.save} (Cmd+S) · ${t.unsavedChanges}` : `${t.save} (Cmd+S)`}
-            side="bottom"
-            className={cn(isDirty && 'text-foreground')}
-            disabled={!report || saving}
-            onClick={() => handleSave()}
-          >
-            <Save aria-hidden />
-          </IconButton>
-          <div className="flex items-center gap-0.5 max-[960px]:hidden">
-            <IconButton label={t.saveAs} side="bottom" disabled={!report || saving} onClick={openSaveAs}>
-              <FilePlus2 aria-hidden />
-            </IconButton>
-            <IconButton label={downloadLabel} side="bottom" disabled={!preview?.download} onClick={() => preview?.download?.()}>
-              <Download aria-hidden />
-            </IconButton>
-            {topHistory && (
-              <>
-                {separator}
-                <IconButton label={undoLabel} side="bottom" disabled={!report?.canUndo} onClick={handleUndo}>
-                  <Undo2 aria-hidden />
-                </IconButton>
-                <IconButton label={redoLabel} side="bottom" disabled={!report?.canRedo} onClick={handleRedo}>
-                  <Redo2 aria-hidden />
-                </IconButton>
-              </>
-            )}
-            {separator}
-            <IconButton label={t.switchLanguage} side="bottom" onClick={otherLang}>
-              <Languages aria-hidden />
-            </IconButton>
-          </div>
-          <div className="min-[961px]:hidden">
-            <Menu
-              entries={narrowEntries}
-              trigger={
-                <IconButton label={t.moreActions} side="bottom">
-                  <MoreHorizontal aria-hidden />
-                </IconButton>
-              }
-            />
-          </div>
+          {topHistory && (
+            <div className="flex items-center gap-0.5 max-[960px]:hidden">
+              <IconButton label={undoLabel} side="bottom" disabled={!report?.canUndo} onClick={handleUndo}>
+                <Undo2 aria-hidden />
+              </IconButton>
+              <IconButton label={redoLabel} side="bottom" disabled={!report?.canRedo} onClick={handleRedo}>
+                <Redo2 aria-hidden />
+              </IconButton>
+              {separator}
+            </div>
+          )}
+          <Tooltip label={t.switchLanguage} side="bottom">
+            <Button variant="ghost" size="sm" className="shrink-0 px-1.5 font-semibold" aria-label={t.switchLanguage} onClick={otherLang}>
+              {lang.toUpperCase()}
+            </Button>
+          </Tooltip>
           <IconButton label={theme === 'dark' ? t.lightMode : t.darkMode} side="bottom" onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}>
             {theme === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}
           </IconButton>
@@ -990,6 +1035,9 @@ export default function App() {
                 (report ? (
                   <VisualBuilder
                     shown={shown}
+                    showOutline={sidebarShown}
+                    setShowOutline={showSidebar}
+                    narrowWindow={narrowWindow}
                     sidebarSlot={sidebarSlot}
                     history={history}
                     report={report}

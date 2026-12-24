@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { Menu, type MenuEntry } from './ui/menu';
@@ -19,6 +19,8 @@ import {
   Terminal,
   Trash2,
   Undo2,
+  Compass,
+  Gauge,
   SlidersHorizontal,
   Wand2,
   Wifi,
@@ -61,20 +63,29 @@ const SOURCES: ChatSource[] = ['go', 'free', 'api'];
 // Above this many models, a text filter is shown
 const FILTER_FROM = 40;
 
-const PICK =
-  'h-7 min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-control bg-raised pl-1.5 pr-[18px] text-dense text-foreground [field-sizing:content] hover:bg-fill disabled:opacity-50';
 const INPUT =
   'h-7 min-w-0 rounded-control border border-border bg-field px-2 text-dense text-foreground placeholder:text-muted-foreground';
 
-/** A list of the system that looks like a plain button of the message box */
-function Pick({ className, wrap, children, ...props }: ComponentProps<'select'> & { wrap?: string }) {
+/** A picker of the message box: a button that says what it holds, and a menu that opens upward. */
+function PickMenu({ icon, label, title, entries, className }: {
+  icon?: ReactNode;
+  label: string;
+  title: string;
+  entries: MenuEntry[];
+  className?: string;
+}) {
   return (
-    <span className={cn('relative inline-flex min-w-0 max-w-full', wrap)}>
-      <select className={cn(PICK, FOCUS_RING, className)} aria-label={props.title} {...props}>
-        {children}
-      </select>
-      <ChevronDown aria-hidden className="pointer-events-none absolute right-0.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
-    </span>
+    <Menu
+      side="top"
+      align="start"
+      entries={entries}
+      trigger={
+        <Button variant="ghost" size="sm" title={title} aria-label={title} className={cn('min-w-0 shrink gap-1 px-1.5', className)}>
+          {icon}
+          <span className="truncate">{label}</span>
+        </Button>
+      }
+    />
   );
 }
 
@@ -102,8 +113,6 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
   const [terminal, setTerminal] = useState<{ action: 'chat' | 'login'; opened: boolean; command: string } | null>(null);
   const [customModelMode, setCustomModelMode] = useState(false);
   const [effort, setEffort] = useState<string>('');
-  // In a narrow panel the lists are behind one button
-  const [picksOpen, setPicksOpen] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [mcpCmd, setMcpCmd] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>(getInitialMessages);
@@ -418,6 +427,55 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
   const context = inspector
     ? `${(t.canvasTypes as Record<string, string>)[inspector.type] || inspector.type}${inspector.displayLabel || inspector.name ? ` · ${inspector.displayLabel || inspector.name}` : ''} #${inspector.id}`
     : t.reportRoot;
+  const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
+  const agentLabel = activeProvider?.label ?? t.aiAgent;
+  const modelLabel = sourceModels.find((m) => m.id === model)?.label || model || t.aiModelDefault;
+  const headed = (group: string, entries: MenuEntry[]) => entries.map((e, i) => (i ? e : { ...e, group }));
+  const modelEntry = (id: string, label: string): MenuEntry => ({ id: `model:${id}`, label, checked: model === id && !customModelMode, onSelect: () => changeModel(id) });
+  const modelEntries: MenuEntry[] = [];
+  if (setupHint) {
+    modelEntries.push({ id: 'no-model', label: t.aiNoModels, disabled: true, onSelect: () => {} });
+  } else if (activeProvider && !activeProvider.terminalOnly && !customModelMode && activeProvider.models.length > 0) {
+    if (!activeProvider.sources) modelEntries.push(modelEntry('', t.aiModelDefault));
+    modelEntries.push(...groupedModels.ungrouped.map((m) => modelEntry(m.id, m.label)));
+    for (const [group, items] of groupedModels.groups) modelEntries.push(...headed(group, items.map((m) => modelEntry(m.id, m.label))));
+    modelEntries.push({
+      id: 'model-custom',
+      label: t.aiModelCustom,
+      onSelect: () => {
+        setCustomModelMode(true);
+        changeModel('');
+      },
+    });
+  }
+  const sourceNames = { go: t.aiSourceGo, free: t.aiSourceFree, api: t.aiSourceApi };
+  const sourceEntries: MenuEntry[] = activeProvider?.sources
+    ? SOURCES.map((s) => ({ id: `source:${s}`, label: `${sourceNames[s]} · ${activeProvider.sources![s].count}`, checked: source === s, onSelect: () => changeSource(s) }))
+    : [];
+  const agentEntries: MenuEntry[] = [
+    ...headed(
+      t.aiAgent,
+      providers.map((p) => ({
+        id: `agent:${p.id}`,
+        label: `${p.label}${p.available ? '' : ` ${t.notInstalled}`}`,
+        checked: provider === p.id,
+        disabled: !p.available,
+        onSelect: () => changeProvider(p.id),
+      })),
+    ),
+    ...headed(t.aiSource, sourceEntries),
+    ...headed(t.aiModel, modelEntries),
+  ];
+  const effortEntries = headed(
+    t.aiEffort,
+    availableEfforts.length > 0
+      ? ['', ...availableEfforts].map((ef) => ({ id: `effort:${ef}`, label: ef || t.aiEffortDefault, checked: effort === ef, onSelect: () => changeEffort(ef) }))
+      : [],
+  );
+  const modeEntries = headed(
+    t.aiMode,
+    (['report', 'help', 'app'] as AiChatMode[]).map((m) => ({ id: `mode:${m}`, label: modeNames[m], checked: mode === m, onSelect: () => changeMode(m) })),
+  );
   const canTest = Boolean(activeProvider?.available && !activeProvider.terminalOnly);
   const moreEntries: MenuEntry[] = [
     {
@@ -663,116 +721,36 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
 
         <div className="@container">
         <div className="flex items-end gap-1">
-          <div className="relative min-w-0 flex-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="max-w-full px-1.5 @[23rem]:hidden"
-            aria-expanded={picksOpen}
-            title={`${t.aiAgent} · ${t.aiModel} · ${t.aiMode}`}
-            onClick={() => setPicksOpen((v) => !v)}
-          >
-            <SlidersHorizontal aria-hidden />
-            <span className={cn('truncate', mode === 'app' && 'text-warning')}>{activeProvider?.label}</span>
-          </Button>
-          <div
-            onKeyDown={(e) => e.key === 'Escape' && setPicksOpen(false)}
-            className={cn(
-              'items-center gap-0.5 @[23rem]:flex',
-              picksOpen
-                ? 'absolute bottom-full left-0 z-30 mb-1 flex w-max max-w-[70vw] flex-col items-start rounded-card border border-border bg-raised p-1 shadow-float @[23rem]:static @[23rem]:m-0 @[23rem]:w-auto @[23rem]:max-w-none @[23rem]:flex-row @[23rem]:border-0 @[23rem]:p-0 @[23rem]:shadow-none'
-                : 'hidden',
-            )}
-          >
-            <Pick wrap="shrink-0" value={provider} onChange={(e) => changeProvider(e.target.value)} title={t.aiAgent}>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id} disabled={!p.available}>
-                  {p.label} {p.available ? '' : t.notInstalled}
-                </option>
-              ))}
-            </Pick>
-
-            {/* OpenCode source */}
-            {activeProvider?.sources && (
-              <Pick
-                wrap="min-w-12 max-w-44"
-                value={source}
-                onChange={(e) => changeSource(e.target.value as ChatSource)}
-                title={source === 'api' ? t.aiSourceApiTitle : t.aiSource}
-              >
-                {SOURCES.map((s) => (
-                  <option key={s} value={s}>
-                    {{ go: t.aiSourceGo, free: t.aiSourceFree, api: t.aiSourceApi }[s]} · {activeProvider.sources![s].count}
-                  </option>
-                ))}
-              </Pick>
-            )}
-
-            {setupHint ? (
-              <span className="px-1.5 text-detail italic text-muted-foreground">{t.aiNoModels}</span>
-            ) : (
-              activeProvider &&
-              !activeProvider.terminalOnly &&
-              !customModelMode &&
-              activeProvider.models.length > 0 && (
-                <Pick
-                  wrap="min-w-12 max-w-48"
-                  value={model}
-                  onChange={(e) => {
-                    if (e.target.value === '__custom__') {
-                      setCustomModelMode(true);
-                      changeModel('');
-                    } else {
-                      changeModel(e.target.value);
-                    }
-                  }}
-                  title={t.aiModel}
-                >
-                  <option value="" disabled={Boolean(activeProvider.sources)} hidden={Boolean(activeProvider.sources && model)}>
-                    {activeProvider.sources ? t.aiPickModel : t.aiModelShort}
-                  </option>
-                  {groupedModels.ungrouped.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                  {groupedModels.groups.map(([grp, items]) => (
-                    <optgroup key={grp} label={grp}>
-                      {items.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                  <option value="__custom__">{t.aiModelCustom}</option>
-                </Pick>
-              )
-            )}
-
-            {availableEfforts.length > 0 && (
-              <Pick wrap="shrink-0" value={effort} onChange={(e) => changeEffort(e.target.value)} title={t.aiEffort}>
-                <option value="">{t.aiEffortDefault}</option>
-                {availableEfforts.map((ef) => (
-                  <option key={ef} value={ef}>
-                    {ef}
-                  </option>
-                ))}
-              </Pick>
-            )}
-
-            <Pick
-              wrap="shrink-0"
-              value={mode}
-              onChange={(e) => changeMode(e.target.value as AiChatMode)}
-              title={t.aiMode}
-              className={mode === 'app' ? 'font-semibold text-warning' : undefined}
-            >
-              <option value="report">{t.aiModeReport}</option>
-              <option value="help">{t.aiModeHelp}</option>
-              <option value="app">{t.aiModeApp}</option>
-            </Pick>
-          </div>
+          <div className="flex min-w-0 flex-1 items-center">
+            <div className="hidden min-w-0 items-center @[22rem]:flex">
+              <PickMenu label={agentLabel} title={`${t.aiAgent} · ${t.aiModel} : ${modelLabel}`} entries={agentEntries} />
+              {effortEntries.length > 0 && (
+                <PickMenu
+                  className="shrink-0"
+                  icon={<Gauge aria-hidden />}
+                  label={`${t.aiEffort} : ${effort || t.aiEffortDefault}`}
+                  title={`${t.aiEffort} : ${effort || t.aiEffortDefault}`}
+                  entries={effortEntries}
+                />
+              )}
+              <PickMenu
+                className={cn('shrink-0', mode === 'app' && 'font-semibold text-warning')}
+                icon={<Compass aria-hidden />}
+                label={`${t.aiMode} : ${modeNames[mode]}`}
+                title={`${t.aiMode} : ${modeNames[mode]}`}
+                entries={modeEntries}
+              />
+            </div>
+            {/* A narrow panel has one button for all of them */}
+            <div className="flex min-w-0 @[22rem]:hidden">
+              <PickMenu
+                className={cn(mode === 'app' && 'text-warning')}
+                icon={<SlidersHorizontal aria-hidden />}
+                label={agentLabel}
+                title={[t.aiAgent, t.aiModel, t.aiEffort, t.aiMode].join(' · ')}
+                entries={[...agentEntries, ...effortEntries.map((e, i) => (i ? e : { ...e, dividerBefore: true })), ...modeEntries.map((e, i) => (i ? e : { ...e, dividerBefore: true }))]}
+              />
+            </div>
           </div>
 
           {mode === 'report' && (

@@ -124,6 +124,9 @@ interface Props {
   onSendReference: (id: number) => void;
   /** False when the panel is closed: only the sidebar is shown, in its slot */
   shown: boolean;
+  showOutline: boolean;
+  setShowOutline: (open: boolean) => void;
+  narrowWindow: boolean;
   sidebarSlot: HTMLElement | null;
   history: ReportHistory;
 }
@@ -152,8 +155,6 @@ const CANVAS_GUTTER = 32;
 /** Under this width of the canvas, the insert buttons fold into one menu with names */
 const NARROW_CANVAS = 470;
 const TINY_CANVAS = 300;
-/** Under this window width, the sidebar stays closed until asked for, then lies over the panels */
-const NARROW_WINDOW = '(max-width: 1099px)';
 
 type SidebarSection = 'structure' | 'data' | 'resources';
 
@@ -378,12 +379,12 @@ export function VisualBuilder({
   onCopyReference,
   onSendReference,
   shown,
+  showOutline,
+  setShowOutline,
+  narrowWindow,
   sidebarSlot,
   history,
 }: Props) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [openedWhenNarrow, setOpenedWhenNarrow] = useState(false);
-  const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia(NARROW_WINDOW).matches);
   const [section, setSection] = useState<SidebarSection | null>('structure');
   const [outlineWidth, setOutlineWidth] = useState(270);
   const [inspectorHeight, setInspectorHeight] = useState(290);
@@ -429,16 +430,6 @@ export function VisualBuilder({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-
-  useEffect(() => {
-    const query = window.matchMedia(NARROW_WINDOW);
-    const update = () => setNarrowWindow(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-
-  const showOutline = narrowWindow ? openedWhenNarrow : sidebarOpen;
-  const setShowOutline = (open: boolean) => (narrowWindow ? setOpenedWhenNarrow : setSidebarOpen)(open);
 
   function changeZoom(next: ZoomMode) {
     setZoomMode(next);
