@@ -640,9 +640,13 @@ function CreateDataSourceModal({
                   <input
                     type="password"
                     value={odaPassword}
+                    aria-describedby="ds-password-warning"
                     onChange={(e) => setOdaPassword(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
                   />
+                  <p id="ds-password-warning" className="text-[11px] leading-snug text-amber-700 dark:text-amber-300">
+                    {t.dsPasswordWarning}
+                  </p>
                 </div>
               </div>
             </div>

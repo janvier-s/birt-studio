@@ -78,6 +78,7 @@ Résultat attendu : tous les tests passent (`0` échec), incluant l'ouverture, l
 4. [ ] Cliquez sur **`+ Jeu de données`** :
    - Créez un jeu **Scripted** (ex. `MockOrdersDS` rattaché à `TestScriptDS`) avec 3 colonnes (`order_id: integer`, `customer_name: string`, `total_amount: decimal`) et/ou un jeu **ODA** SQL.
    - Vérifiez que les colonnes apparaissent bien sous le jeu de données et que `Cmd+Z` annule proprement.
+5. [ ] **Avertissement sur le mot de passe** : dans **`+ Source`**, choisissez **JDBC**. Sous **Mot de passe**, un texte prévient qu'il est enregistré dans le fichier du rapport, seulement encodé (base64).
 
 ### 3.2 Aperçu des données (`Auto | Live | Mock`)
 1. [ ] Sur `ClassicModelsTopSellingProducts.rptdesign`, cliquez sur le bouton **Aperçu** du jeu de données principal :
