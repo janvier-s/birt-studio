@@ -4,15 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { startTestStack } from './_harness.mjs';
-import { aiSelection } from '../../web/src/lib/ai-context.ts';
 import { columnDrag } from '../../web/src/lib/canvas.ts';
 import { codeFontSize, codeLineHeight } from '../../web/src/lib/code-font.ts';
-
-test('the element taken out of the chat stays out until another is selected', () => {
-  assert.deepEqual(aiSelection(24, 24), { sent: null, dropped: 24 });
-  assert.deepEqual(aiSelection(30, 24), { sent: 30, dropped: null });
-  assert.deepEqual(aiSelection(24, null), { sent: 24, dropped: null });
-});
 
 test('code text size stays within its bounds', () => {
   assert.deepEqual([null, '', 'x', '9', '99', '15'].map(codeFontSize), [13, 13, 13, 10, 24, 15]);

@@ -59,7 +59,6 @@ import { elementReference } from './lib/element-ref';
 import { codeRef, previewRef, type ChatRef } from './lib/chat-refs';
 import { ApprovalCard } from './components/ApprovalCard';
 import { AiChatPanel } from './components/AiChatPanel';
-import { aiSelection } from './lib/ai-context';
 import { elementName } from './lib/element-name';
 import { fill, queryReason } from './lib/data-text';
 import { fitPanels, NARROW_PANELS, PANEL_KEYS, readPanels, shownPanels, togglePanel as toggled, writePanels, type PanelKey, type Panels } from './lib/panels';
@@ -159,23 +158,11 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   // An answer can arrive after another element was selected: it must not show under that one
   const selectedRef = useRef<number | null>(null);
-  // The element taken out of the AI chat, until another one is selected
-  const [aiDropped, setAiDropped] = useState<number | null>(null);
-  const aiDroppedRef = useRef<number | null>(null);
   const markSelected = useCallback((id: number) => {
     selectedRef.current = id;
     setSelectedId(id);
-    const ai = aiSelection(id, aiDroppedRef.current);
-    aiDroppedRef.current = ai.dropped;
-    setAiDropped(ai.dropped);
-    api.setSelection(ai.sent);
+    api.setSelection(id);
   }, []);
-  /** Takes the selected element out of the AI chat; it stays selected on the canvas */
-  const dropFromAi = () => {
-    aiDroppedRef.current = selectedRef.current;
-    setAiDropped(selectedRef.current);
-    api.setSelection(null);
-  };
   /** Counts the reports opened: each gets its own code editor, so that Cmd+Z never brings back the XML of another one */
   const [opened, setOpened] = useState(0);
   const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
@@ -346,7 +333,6 @@ export default function App() {
         setRenderVersion((v) => v + 1);
         const initialId = snap.body[0]?.id ?? snap.id;
         // Another report may use the same ids
-        aiDroppedRef.current = null;
         markSelected(initialId);
         await loadInspector(initialId);
         setStatusMsg('');
@@ -403,7 +389,6 @@ export default function App() {
       // Another client opened another report
       if (pathRef.current !== snap.path) {
         setOpened((n) => n + 1);
-        aiDroppedRef.current = null;
         if (selectedRef.current != null) markSelected(selectedRef.current);
       }
       setReport(snap);
@@ -812,11 +797,16 @@ export default function App() {
     setAiInsert({ id: Date.now(), ref });
   }
 
-  function handleSendReference(id: number) {
+  function elementRefOf(id: number): ChatRef | null {
     const reference = report && elementReference(report, id);
-    if (!reference) return;
+    if (!reference) return null;
     const node = findNodeInReport(report, id);
-    askAi({ kind: 'element', label: node ? elementName(t, node) : `#${id}`, text: reference });
+    return { kind: 'element', label: node ? elementName(t, node) : `#${id}`, text: reference };
+  }
+
+  function handleSendReference(id: number) {
+    const ref = elementRefOf(id);
+    if (ref) askAi(ref);
   }
 
   async function handleSave(
@@ -1284,7 +1274,7 @@ export default function App() {
                 />
               )}
 
-              {key === 'ai' && <AiChatPanel whole={selectedId != null && aiDropped === selectedId} onWhole={selectedId != null && report && selectedId !== report.id ? dropFromAi : undefined} inspector={inspector} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
+              {key === 'ai' && <AiChatPanel reportName={report?.fileName ?? ''} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
               </div>
               {key === 'visual' && shown && statusBar}
             </div>

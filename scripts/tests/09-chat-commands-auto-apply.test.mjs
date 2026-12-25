@@ -1,21 +1,37 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { CHAT_COMMANDS, matchCommands, parseCommand } from '../../web/src/lib/slash-commands.ts';
+import { COMMANDS, matchCommands, parseCommand } from '../../web/src/lib/slash-commands.ts';
 import { shouldAutoApply } from '../../web/src/lib/auto-apply.ts';
 
 describe('Chat commands', () => {
-  test('a known command is recognised, anything else is a normal message', () => {
-    assert.equal(parseCommand('/clear'), 'clear');
-    assert.equal(parseCommand('  /CLEAR \n'), 'clear');
+  const ids = (list) => list.map((c) => c.id);
+
+  test('a known command is recognised in both languages, anything else is a normal message', () => {
+    assert.deepEqual(parseCommand('/nouveau'), { id: 'new', rest: '' });
+    assert.deepEqual(parseCommand('  /CLEAR \n'), { id: 'new', rest: '' });
+    assert.deepEqual(parseCommand('/vérifier'), { id: 'check', rest: '' });
+    assert.deepEqual(parseCommand('/total par client\net par mois'), { id: 'total', rest: 'par client\net par mois' });
     for (const text of ['clear', '/clearx', '/clear the table', 'type /clear', '/', '/unknown']) {
       assert.equal(parseCommand(text), null, text);
     }
   });
 
   test('the list filters while the name is typed', () => {
-    assert.deepEqual(matchCommands('/'), [...CHAT_COMMANDS]);
-    assert.deepEqual(matchCommands('/cl'), ['clear']);
-    for (const text of ['', 'a /cl', '/x', '/clear ', '/clear\n']) assert.deepEqual(matchCommands(text), [], text);
+    assert.deepEqual(ids(matchCommands('/', 'fr')), ids(COMMANDS));
+    assert.deepEqual(ids(matchCommands('/re', 'fr')), ['rename']);
+    assert.deepEqual(ids(matchCommands('/é', 'fr')), ['explain']);
+    assert.deepEqual(ids(matchCommands('/cl', 'en')), ['new']);
+    for (const text of ['', 'a /cl', '/x', '/clear ', '/clear\n']) assert.deepEqual(matchCommands(text, 'fr'), [], text);
+  });
+
+  test('Help mode offers no change, Developer mode nothing about the report', () => {
+    assert.equal(parseCommand('/renommer', 'help'), null);
+    assert.equal(parseCommand('/expliquer', 'help').id, 'explain');
+    assert.ok(matchCommands('/', 'fr', 'app').every((c) => c.group === 'chat'));
+  });
+
+  test('names are unique in each language', () => {
+    for (const lang of ['fr', 'en']) assert.equal(new Set(COMMANDS.map((c) => c[lang])).size, COMMANDS.length);
   });
 });
 

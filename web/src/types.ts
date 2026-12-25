@@ -417,6 +417,8 @@ export interface ChatMessage {
   /** Agent and model that produced this answer */
   author?: string;
   content: string;
+  /** The request behind a command such as /check */
+  request?: string;
   /** What the user pointed at with this message */
   refs?: ChatRef[];
   status?: string;

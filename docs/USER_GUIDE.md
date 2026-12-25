@@ -11,7 +11,7 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 | Ce que vous voulez faire | Dans Eclipse BIRT | Dans BIRT Studio |
 |---|---|---|
 | **Ouvrir et inspecter un rapport** | Lancer Eclipse, charger le workspace, changer de perspective | Interface locale instantanée, ouverture directe de tout `.rptdesign`, `.rpttemplate` ou `.rptlibrary`, avec historique des fichiers **Récents** |
-| **Identifier les lignes, cellules et colonnes** | Tous les `Row`, `Cell` et `Column` sont anonymes (`Row`, `Cell`, `Cell`...) | **Renommez n'importe quel élément** (`F2` ou double-clic), y compris les lignes, cellules, colonnes et groupes, ou cliquez sur **Renommer le corps** dans le Chat IA pour tout nommer en un clic |
+| **Identifier les lignes, cellules et colonnes** | Tous les `Row`, `Cell` et `Column` sont anonymes (`Row`, `Cell`, `Cell`...) | **Renommez n'importe quel élément** (`F2` ou double-clic), y compris les lignes, cellules, colonnes et groupes, ou tapez **`/renommer`** dans le Chat IA pour tout nommer en un clic |
 | **Modifier un libellé ou un texte** | Sélectionner l'élément → Property Editor → General → Text | **Double-cliquez directement sur le canevas visuel** et tapez (`Entrée` pour valider, `Échap` pour annuler) |
 | **Déplacer ou réorganiser des éléments** | Manipulation peu pratique dans l'Outline ou couper-coller dans le XML | **Glisser-déposer** dans la **Structure du corps** ou directement sur le **Canevas visuel**, entre cellules, corps du rapport et pages maîtres |
 | **Modifier une table ou une grille** | Sous-menus clic droit enfouis dans la vue Layout | Clic droit sur n'importe quelle cellule ou table, ou barre d'outils contextuelle (`+Ligne en-tête/détail/pied`, `+Col`, `Fusionner →`, `Fusionner ↓`, `Scinder`), plus poignées de redimensionnement pour la largeur des colonnes et la hauteur des lignes |
@@ -32,7 +32,7 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 ### 1. Renommer automatiquement toute la structure d'un rapport en un clic
 Les anciens fichiers `.rptdesign` sont remplis de `Grid`, `Row`, `Cell` et `Label` sans nom.
 - **En manuel :** sélectionnez n'importe quel nœud dans la **Structure du corps** (même un `Row`, un `Cell` ou un `Column`) et appuyez sur `F2` (ou double-cliquez dessus) pour lui donner un nom clair, par exemple `Ligne en-tête facture` ou `Cellule total TTC`.
-- **En automatique :** ouvrez le panneau **Chat IA** et cliquez sur **Renommer le corps** dans la barre de contexte. L'IA analyse le rapport et appelle `birt_batch_rename`, qui renomme tous les éléments en **une seule transaction atomique**, annulable d'un seul `Cmd+Z`.
+- **En automatique :** ouvrez le panneau **Chat IA** et tapez **`/renommer`** (ou cliquez sur **Renommer les éléments** dans une conversation vide). L'IA analyse le rapport et appelle `birt_batch_rename`, qui renomme tous les éléments en **une seule transaction atomique**, annulable d'un seul `Cmd+Z`.
 
 > **100 % compatible avec Eclipse BIRT :** pour les éléments qui possèdent un nom natif dans la spécification ROM (`Label`, `Table`, `Grid`, `Data`), BIRT Studio utilise la propriété standard `name`. Pour les éléments structurels qui n'en ont pas (`Row`, `Cell`, `Column`), le nom est stocké proprement dans les métadonnées BIRT standard (`bookmarkDisplayName` / `<config-vars>`). Votre fichier `.rptdesign` reste totalement compatible avec Eclipse et les serveurs BIRT de production.
 
@@ -96,7 +96,11 @@ BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
 
 ### 9. Des agents IA qui manipulent le vrai modèle BIRT (pas du texte fragile)
 Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI d'abonnement local (**Claude Code**, **OpenAI Codex**, **Antigravity**, **Mistral Vibe**, **GitHub Copilot**, **OpenCode**, **Kilo Code** ou **Freebuff**). Un agent grisé dans la liste n'est pas encore prouvé sûr : la raison est écrite dessous.
-- Choisissez votre **Agent**, votre **Modèle**, votre niveau d'**Effort** et votre **Mode**. Vos préférences sont mémorisées par agent.
+- Un seul bouton, sous le message, règle l'**agent**, le **modèle** et l'**effort** : l'agent à gauche, ses modèles à droite, l'effort en bas. Vos choix sont mémorisés par agent. Quand la liste est longue, cherchez un modèle ou marquez vos favoris avec l'étoile.
+- Tapez **`/`** pour voir les commandes : `/expliquer`, `/vérifier`, `/axelor`, `/renommer`, `/formats`, `/traduire`, `/total`, `/style`, `/corriger`, et pour le chat `/nouveau`, `/historique`, `/modèle`, `/mode`, `/aide`. Vous pouvez préciser la demande : `/vérifier surtout les dates`.
+- L'IA travaille sur tout le rapport. Pour viser l'élément sélectionné, cliquez sur **Ajouter la sélection** sous le message.
+- **+** commence une nouvelle conversation. L'horloge ouvre l'**historique** : cherchez, rouvrez, épinglez ou supprimez une conversation. L'historique reste dans ce navigateur.
+- Le mode se choisit en haut du panneau :
   - **Modifier** : l'IA modifie votre rapport.
   - **Aide** : l'IA répond, sans rien changer.
   - **Développeur** : l'IA modifie BIRT Studio lui-même. Ce mode est caché. Pour l'activer : menu **...** du chat, puis **Mode Développeur**. L'IA pourra modifier les fichiers de BIRT Studio et lancer des commandes sur votre ordinateur.
@@ -107,10 +111,10 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
 - Dans tous les cas, BIRT Studio vous demande avant d'enregistrer, de supprimer, de lancer une requête qui peut écrire dans la base, d'écrire un script, de changer une connexion ou d'utiliser un fichier hors de vos rapports. Sans réponse de votre part, c'est refusé.
 - **Utilisez un compte de base de données en lecture seule.** C'est la seule protection complète : une requête `SELECT` peut appeler une fonction qui écrit, et BIRT Studio ne peut pas le voir.
 - Cliquez sur **Tester** pour vérifier la connexion. En cas d'échec, le bandeau explique quoi faire et propose si besoin **Se connecter**, qui ouvre la connexion de l'agent dans le terminal.
-- **OpenCode** a trois sources, à choisir dans la liste située à côté de l'agent :
+- **OpenCode** a trois sources, à choisir au-dessus de ses modèles (**Go**, **Gratuit**, **API**) :
   - **OpenCode Go** : les modèles de votre abonnement.
   - **OpenCode gratuit** : utilisable sans abonnement ni connexion. Certains modèles gratuits recueillent des retours pour s'améliorer : évitez-les avec des données clients. S'ils sont bloqués, retirez la règle `provider.use` / `opencode` / `deny` de `~/.config/opencode/opencode.jsonc`, puis cliquez sur **Actualiser les modèles**.
-  - **OpenCode API (autres fournisseurs)** : OpenAI, OpenRouter, Mistral, etc., facturés ou décomptés par chaque fournisseur. Aucun modèle n'y est choisi à votre place : utilisez le champ **Filtrer**, puis choisissez-en un.
+  - **OpenCode API (autres fournisseurs)** : OpenAI, OpenRouter, Mistral, etc., facturés ou décomptés par chaque fournisseur. Aucun modèle n'y est choisi à votre place : utilisez le champ de recherche, puis choisissez-en un.
 - **Freebuff** n'est pas proposé : rien ne permet de lui interdire le terminal et vos fichiers.
 - Chaque réponse garde le nom de l'agent et du modèle qui l'a écrite, même si vous changez ensuite de modèle.
 - En mode **Développeur**, une carte liste les fichiers modifiés à la fin de chaque demande. **Annuler ces modifications** les remet dans l'état exact d'avant la demande. Si le code des autorisations a changé, la carte le signale : vérifiez-le avant de redémarrer.
@@ -211,7 +215,7 @@ Tant qu'une fenêtre est ouverte (`fx`, **Données & Groupes**, aperçu des donn
 Sélectionnez d'abord un élément (son identifiant et ses propriétés locales sont transmis automatiquement en contexte), puis essayez par exemple :
 
 - **Nettoyer un ancien rapport :**
-  > *« Renomme clairement tous les éléments du corps selon leur contenu pour que la structure soit lisible. »* *(ou cliquez simplement sur **Renommer le corps**)*
+  > *« Renomme clairement tous les éléments du corps selon leur contenu pour que la structure soit lisible. »* *(ou tapez simplement **`/renommer`**)*
 - **Harmoniser une charte graphique :**
   > *« Mets tous les libellés d'en-tête du tableau en gras, police 10pt, texte blanc sur fond `#1e3a8a` avec 6pt de marge interne. »*
 - **Grouper et agréger un tableau :**

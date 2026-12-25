@@ -537,7 +537,8 @@ async function describeOpenReport() {
       .filter((p) => p.isLocal)
       .map((p) => `${p.name}=${JSON.stringify(p.value)}`)
       .join(', ');
-    context += `Currently selected element in Visual Builder: id=${el.id}, type=${el.type}, name=${el.name || '(unnamed)'}. Local properties: ${setProps || 'none'}.\n`;
+    context += 'The request is about the whole report, unless it names or points at an element. ';
+    context += `Selected on screen, for words like "this" or "the selection": id=${el.id}, type=${el.type}, name=${el.name || '(unnamed)'}. Local properties: ${setProps || 'none'}.\n`;
   } catch {
     // Daemon may not have a report open
   }

@@ -7,29 +7,29 @@ import {
   AlertTriangle,
   ArrowUp,
   Bot,
+  Check,
+  CheckCheck,
   CheckCircle2,
-  ChevronDown,
   Code,
   Cpu,
+  FileText,
+  History,
   MoreHorizontal,
+  Pencil,
   Plus,
   RefreshCw,
+  Search,
+  Shield,
   Sparkles,
   Square,
   Tag,
   Terminal,
-  Eraser,
   Undo2,
-  Compass,
-  Gauge,
-  Shield,
-  SlidersHorizontal,
-  Wand2,
   X,
   Wifi,
 } from 'lucide-react';
 import { api } from '../api';
-import { answerAuthor, filterModels, groupModels, inlineAlternative, sourceOf } from '../lib/ai-models';
+import { answerAuthor, inlineAlternative, sourceOf } from '../lib/ai-models';
 import { ApprovalCard, PermissionList } from './ApprovalCard';
 import type {
   AiLevel,
@@ -40,18 +40,20 @@ import type {
   ChatProvider,
   ChatSource,
   ChatTestResult,
-  ElementInspector,
 } from '../types';
 import type { Lang, Messages } from '../i18n';
 import { addRef, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
-import { matchCommands, parseCommand, type ChatCommand } from '../lib/slash-commands';
+import { COMMANDS, matchCommands, parseCommand, type ChatCommandId, type ChatMode, type CommandId, type RequestId } from '../lib/slash-commands';
+import { forget, loadHistory, remember, saveHistory, togglePin, type Conversation } from '../lib/chat-history';
+import { AgentPicker } from './AgentPicker';
+import { ChatHistory } from './ChatHistory';
+import { SegmentedControl } from './ui/segmented-control';
 
 interface Props {
-  /** The selected element was taken out of the chat */
-  whole: boolean;
-  /** Takes it out; absent when no element is selected */
-  onWhole?: () => void;
-  inspector: ElementInspector | null;
+  /** Name of the open report, kept with each conversation */
+  reportName: string;
+  /** The selected element: its name, and the text that points the agent at it */
+  selection: ChatRef | null;
   lang: Lang;
   t: Messages;
   /** What to point the next message at; `id` tells two identical requests apart */
@@ -59,9 +61,7 @@ interface Props {
   onInserted: () => void;
 }
 
-type AiChatMode = 'report' | 'help' | 'app';
-
-function getInitialAiMode(): AiChatMode {
+function getInitialAiMode(): ChatMode {
   try {
     const saved = localStorage.getItem('birt-studio-ai-mode');
     if (saved === 'report' || saved === 'help' || saved === 'app') return saved;
@@ -74,13 +74,6 @@ function getInitialAiMode(): AiChatMode {
 const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
 // Until the bridge has answered: the least
 const NO_SETTINGS: AiSettings = { reportLevel: 'read', externalLevel: 'read', appMode: false };
-
-const SOURCES: ChatSource[] = ['go', 'free', 'api'];
-// Above this many models, a text filter is shown
-const FILTER_FROM = 40;
-
-const INPUT =
-  'h-7 min-w-0 rounded-control border border-border bg-field px-2 text-dense text-foreground placeholder:text-muted-foreground';
 
 /** A picker of the message box: a button that says what it holds, and a menu that opens upward. */
 function PickMenu({ icon, label, title, entries, className }: {
@@ -109,6 +102,7 @@ const MESSAGES_KEY = 'birt-studio-ai-messages';
 // The unsent message survives closing the panel
 const INPUT_KEY = 'birt-studio-ai-input';
 const REFS_KEY = 'birt-studio-ai-refs';
+const CHAT_KEY = 'birt-studio-ai-conversation';
 
 // Editing BIRT Studio itself can reload the page, so the conversation survives a reload
 function getInitialMessages(): ChatMessage[] {
@@ -139,18 +133,17 @@ function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove
   );
 }
 
-export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInserted }: Props) {
-  const [chosenMode, setMode] = useState<AiChatMode>(getInitialAiMode);
+export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted }: Props) {
+  const [chosenMode, setMode] = useState<ChatMode>(getInitialAiMode);
   const [settings, setSettings] = useState<AiSettings>(NO_SETTINGS);
   // Developer mode is off until it is turned on in the menu
-  const mode: AiChatMode = chosenMode === 'app' && !settings.appMode ? 'report' : chosenMode;
+  const mode: ChatMode = chosenMode === 'app' && !settings.appMode ? 'report' : chosenMode;
   const [providers, setProviders] = useState<ChatProvider[]>([]);
   const [provider, setProvider] = useState<string>('claude');
   const [model, setModel] = useState<string>('');
   const [source, setSource] = useState<ChatSource>('go');
-  const [modelQuery, setModelQuery] = useState('');
   const [terminal, setTerminal] = useState<{ opened: boolean; command: string } | null>(null);
-  const [customModelMode, setCustomModelMode] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [effort, setEffort] = useState<string>('');
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [mcpCmd, setMcpCmd] = useState<string>('');
@@ -160,7 +153,11 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [picked, setPicked] = useState(0);
   const [listClosed, setListClosed] = useState(false);
-  const commands = listClosed ? [] : matchCommands(input);
+  const commands = listClosed ? [] : matchCommands(input, lang, mode);
+  const [chatId, setChatId] = useState(() => sessionStorage.getItem(CHAT_KEY) || crypto.randomUUID());
+  const [history, setHistory] = useState(loadHistory);
+  const [showHistory, setShowHistory] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
   const insertedRef = useRef(0);
   const [streaming, setStreaming] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -182,14 +179,6 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
   }, [activeProvider, activeModelObj]);
 
   const sourceInfo = activeProvider?.sources?.[source];
-  const sourceModels = useMemo(
-    () => filterModels(activeProvider?.models || [], { source: activeProvider?.sources && source }),
-    [activeProvider, source],
-  );
-  const groupedModels = useMemo(
-    () => groupModels(filterModels(sourceModels, { query: modelQuery, selected: model })),
-    [sourceModels, modelQuery, model],
-  );
   const setupHint = activeProvider?.sources ? sourceInfo?.hint : activeProvider?.setupHint;
   // Never let OpenCode choose by itself: it could pick a billed model
   const wrongAgent = mode === 'app' && activeProvider != null && !activeProvider.appMode;
@@ -213,11 +202,9 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
         candidates.find((c) => prov.models.some((m) => m.id === c && m.source === next)) || prov.sources[next].defaultModel;
       setSource(next);
     }
-    setModelQuery('');
     const savedEffort = localStorage.getItem(`birt-studio-ai-effort:${id}`) || '';
     const matchModel = prov?.models.find((m) => m.id === savedModel);
     setModel(savedModel);
-    setCustomModelMode(Boolean(savedModel && prov && prov.models.length > 0 && !matchModel));
     const validEfforts = matchModel?.efforts ?? prov?.efforts ?? [];
     setEffort(validEfforts.includes(savedEffort) ? savedEffort : '');
   }
@@ -271,6 +258,20 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     sessionStorage.setItem(MESSAGES_KEY, JSON.stringify(messages.slice(-40)));
   }, [messages]);
 
+  useEffect(() => sessionStorage.setItem(CHAT_KEY, chatId), [chatId]);
+
+  /** Another window may have changed the history: it is read again before each change */
+  function changeHistory(change: (list: Conversation[]) => Conversation[]) {
+    const next = change(loadHistory());
+    saveHistory(next);
+    setHistory(next);
+  }
+  const keep = () => changeHistory((list) => remember(list, { id: chatId, report: reportName, updated: Date.now(), messages }));
+  // Written once the answer is complete
+  useEffect(() => {
+    if (!streaming && messages.length) keep();
+  }, [messages, streaming]);
+
   useEffect(() => {
     sessionStorage.setItem(INPUT_KEY, input);
   }, [input]);
@@ -283,6 +284,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     if (!insert || insertedRef.current === insert.id) return;
     insertedRef.current = insert.id;
     setRefs((prev) => addRef(prev, insert.ref));
+    setShowHistory(false);
     onInserted();
     requestAnimationFrame(() => {
       const box = inputRef.current;
@@ -330,7 +332,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     }
   }
 
-  function changeMode(next: AiChatMode) {
+  function changeMode(next: ChatMode) {
     setMode(next);
     localStorage.setItem('birt-studio-ai-mode', next);
   }
@@ -392,29 +394,46 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     localStorage.setItem(`birt-studio-ai-effort:${provider}`, val);
   }
 
-  // A chat command is done here, also while an answer is coming: nothing goes to the agent
-  function runCommand(command: ChatCommand) {
+  function chatCommand(id: ChatCommandId) {
     setInput('');
-    const run: Record<ChatCommand, () => void> = {
-      clear: () => {
-        clearChat();
-        clearStatus();
+    const modes: ChatMode[] = ['report', 'help', ...(settings.appMode ? (['app'] as const) : [])];
+    const run: Record<ChatCommandId, () => void> = {
+      new: newChat,
+      history: () => setShowHistory(true),
+      model: () => setPicking(true),
+      mode: () => changeMode(modes[(modes.indexOf(mode) + 1) % modes.length]),
+      help: () => {
+        setInput('/');
+        setListClosed(false);
+        inputRef.current?.focus();
       },
     };
-    run[command]();
+    run[id]();
+  }
+
+  /** From the list: a request goes in the box, so that details can be added before sending */
+  function pickCommand(id: CommandId) {
+    if (id in t.aiRequests) {
+      setInput(`/${matchCommands('/', lang, mode).find((c) => c.id === id)![lang]} `);
+      inputRef.current?.focus();
+    } else chatCommand(id as ChatCommandId);
   }
 
   async function send(textOverride?: string) {
     const prompt = (textOverride ?? input).trim();
-    const command = parseCommand(prompt);
-    if (command) return runCommand(command);
+    const command = parseCommand(prompt, mode);
+    // A chat command is done here, also while an answer is coming: nothing goes to the agent
+    if (command && !(command.id in t.aiRequests)) return chatCommand(command.id as ChatCommandId);
     if (!prompt || streaming || !canSend) return;
+    const sentRefs = refs;
     // A ready-made request leaves what is being written alone
-    const sentRefs = textOverride === undefined ? refs : [];
-    setInput('');
+    if (textOverride === undefined) setInput('');
     if (sentRefs.length) setRefs([]);
+    setShowHistory(false);
+    // The agent reads the whole request, the conversation shows what was typed
+    const full = command ? [t.aiRequests[command.id as RequestId], command.rest].filter(Boolean).join('\n') : prompt;
 
-    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt, ...(sentRefs.length && { refs: sentRefs }) };
+    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt, ...(command && { request: full }), ...(sentRefs.length && { refs: sentRefs }) };
     const assistantId = crypto.randomUUID();
     const author = answerAuthor(activeProvider, provider, model.trim());
     const turnId = crypto.randomUUID();
@@ -444,8 +463,8 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
           effort: availableEfforts.length > 0 && effort ? effort : undefined,
           lang,
           mode,
-          message: withRefs(prompt, sentRefs),
-          history: nextHistory.map((m) => ({ role: m.role, content: withRefs(m.content, m.refs) })),
+          message: withRefs(full, sentRefs),
+          history: messages.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs) })),
         }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
@@ -492,13 +511,29 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     if (turnIdRef.current) await api.chatStop(turnIdRef.current).catch(() => {});
   }
 
-  function clearChat() {
-    stopStreaming();
+  function newChat() {
+    leaveChat();
+    setChatId(crypto.randomUUID());
     setMessages([]);
+    inputRef.current?.focus();
   }
 
-  const commandHelp: Record<ChatCommand, string> = { clear: t.aiCmdClear };
-  const accentAt = t.aiWelcome.lastIndexOf(t.aiWelcomeAccent);
+  function openChat(c: Conversation) {
+    setShowHistory(false);
+    if (c.id === chatId) return;
+    leaveChat();
+    setChatId(c.id);
+    setMessages(c.messages);
+  }
+
+  /** An answer on its way stops, and what it said so far is kept */
+  function leaveChat() {
+    if (streaming) keep();
+    stopStreaming();
+    clearStatus();
+    setShowHistory(false);
+  }
+
   const modePlaceholder =
     mode === 'help' ? t.aiHelpPlaceholder : mode === 'app' ? t.aiAppPlaceholder : t.aiPlaceholder;
   const modeQuickPrompts =
@@ -506,65 +541,13 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
       ? [t.aiHelpQuick1, t.aiHelpQuick2, t.aiHelpQuick3, t.aiHelpQuick4]
       : mode === 'app'
         ? [t.aiAppQuick1, t.aiAppQuick2, t.aiAppQuick3, t.aiAppQuick4]
-        : [t.aiQuick1, t.aiQuick2, t.aiQuick3];
+        : [];
 
   const title = messages.find((m) => m.role === 'user')?.content || t.aiChat;
-  const context = whole
-    ? t.aiWholeReport
-    : inspector
-    ? `${(t.canvasTypes as Record<string, string>)[inspector.type] || inspector.type}${inspector.displayLabel || inspector.name ? ` · ${inspector.displayLabel || inspector.name}` : ''} #${inspector.id}`
-    : t.reportRoot;
+  const selectionAdded = selection !== null && refs.some((r) => r.text === selection.text);
   const modeHints = { report: t.aiIntroDesc, help: t.aiHelpIntroDesc, app: t.aiAppIntroDesc };
   const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
-  const agentLabel = activeProvider?.label ?? t.aiAgent;
-  const modelLabel = sourceModels.find((m) => m.id === model)?.label || model || t.aiModelDefault;
   const headed = (group: string, entries: MenuEntry[]) => entries.map((e, i) => (i ? e : { ...e, group }));
-  const modelEntry = (id: string, label: string): MenuEntry => ({ id: `model:${id}`, label, checked: model === id && !customModelMode, onSelect: () => changeModel(id) });
-  const modelEntries: MenuEntry[] = [];
-  if (setupHint) {
-    modelEntries.push({ id: 'no-model', label: t.aiNoModels, disabled: true, onSelect: () => {} });
-  } else if (activeProvider && !activeProvider.terminalOnly && !customModelMode && activeProvider.models.length > 0) {
-    if (!activeProvider.sources) modelEntries.push(modelEntry('', t.aiModelDefault));
-    modelEntries.push(...groupedModels.ungrouped.map((m) => modelEntry(m.id, m.label)));
-    for (const [group, items] of groupedModels.groups) modelEntries.push(...headed(group, items.map((m) => modelEntry(m.id, m.label))));
-    modelEntries.push({
-      id: 'model-custom',
-      label: t.aiModelCustom,
-      onSelect: () => {
-        setCustomModelMode(true);
-        changeModel('');
-      },
-    });
-  }
-  const sourceNames = { go: t.aiSourceGo, free: t.aiSourceFree, api: t.aiSourceApi };
-  const sourceEntries: MenuEntry[] = activeProvider?.sources
-    ? SOURCES.map((s) => ({ id: `source:${s}`, label: `${sourceNames[s]} · ${activeProvider.sources![s].count}`, checked: source === s, onSelect: () => changeSource(s) }))
-    : [];
-  const agentEntries: MenuEntry[] = [
-    ...headed(
-      t.aiAgent,
-      providers.map((p) => ({
-        id: `agent:${p.id}`,
-        label: `${p.label}${p.available ? '' : ` ${t.notInstalled}`}`,
-        hint: p.available && p.hidden ? `${t.aiHidden} : ${p.hidden[lang]}` : undefined,
-        checked: provider === p.id,
-        disabled: !p.available || Boolean(p.hidden) || (mode === 'app' && !p.appMode),
-        onSelect: () => changeProvider(p.id),
-      })),
-    ),
-    ...headed(t.aiSource, sourceEntries),
-    ...headed(t.aiModel, modelEntries),
-  ];
-  const effortEntries = headed(
-    t.aiEffort,
-    availableEfforts.length > 0
-      ? ['', ...availableEfforts].map((ef) => ({ id: `effort:${ef}`, label: ef || t.aiEffortDefault, checked: effort === ef, onSelect: () => changeEffort(ef) }))
-      : [],
-  );
-  const modeEntries = headed(
-    t.aiMode,
-    (['report', 'help', ...(settings.appMode ? ['app'] : [])] as AiChatMode[]).map((m) => ({ id: `mode:${m}`, label: modeNames[m], hint: modeHints[m], checked: mode === m, onSelect: () => changeMode(m) })),
-  );
   const levelNames = { read: t.aiLevelRead, ask: t.aiLevelAsk, apply: t.aiLevelApply };
   const levelHints = { read: t.aiLevelReadHint, ask: t.aiLevelAskHint, apply: t.aiLevelApplyHint };
   const levelShort = { read: t.aiLevelRead, ask: t.aiLevelAskShort, apply: t.aiLevelApplyShort };
@@ -612,6 +595,13 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     },
   ];
   const statusOk = testResult?.ok && !testing;
+  const typedCommand = parseCommand(input, mode);
+  const matchesChatCommand = typedCommand !== null && !(typedCommand.id in t.aiRequests);
+
+  // The choice made with the arrows stays in view
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [picked]);
 
   return (
     <div className="@container flex h-full min-w-0 flex-col bg-background">
@@ -623,25 +613,16 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
             <span className="max-w-52 truncate" title={title}>{title}</span>
           </span>
         </div>
-        <IconButton label={t.aiNewChat} disabled={messages.length === 0} onClick={clearChat}>
-          <Plus aria-hidden />
-        </IconButton>
         <span className="flex-1" />
-        <Button variant="ghost" size="sm" title={`${t.aiClear} (/clear)`} disabled={messages.length === 0} onClick={clearChat} className="shrink-0 gap-1 px-1.5 text-muted-foreground">
-          <Eraser aria-hidden />
-          {t.aiClear}
-        </Button>
         {(refreshingModels || testing) && (
           <RefreshCw role="img" aria-label={testing ? t.aiTesting : t.aiRefreshModels} className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
         )}
-        <Menu
-          entries={modeQuickPrompts.map((prompt, i) => ({ id: String(i), label: prompt, disabled: streaming || !canSend, onSelect: () => void send(prompt) }))}
-          trigger={
-            <IconButton label={t.aiQuickActions}>
-              <Wand2 aria-hidden />
-            </IconButton>
-          }
-        />
+        <IconButton label={`${t.aiNewChat} (/${lang === 'fr' ? 'nouveau' : 'new'})`} disabled={messages.length === 0} onClick={newChat}>
+          <Plus aria-hidden />
+        </IconButton>
+        <IconButton label={t.aiHistory} pressed={showHistory} onClick={() => setShowHistory(!showHistory)}>
+          <History aria-hidden />
+        </IconButton>
         <Menu
           entries={moreEntries}
           trigger={
@@ -652,19 +633,70 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
         />
       </div>
 
+      <div className="shrink-0 border-b border-border-soft px-3 py-2">
+        <SegmentedControl
+          label={t.aiMode}
+          value={mode}
+          onValueChange={changeMode}
+          options={(['report', 'help', ...(settings.appMode ? ['app'] : [])] as ChatMode[]).map((m) => ({ value: m, label: modeNames[m], tooltip: modeHints[m] }))}
+          className="[&>*]:min-w-0 [&>*]:flex-1 [&>*]:justify-center"
+        />
+      </div>
+
+      {showHistory && (
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <ChatHistory
+            list={history}
+            current={chatId}
+            onOpen={openChat}
+            onPin={(id) => changeHistory((list) => togglePin(list, id))}
+            onDelete={(id) => {
+              changeHistory((list) => forget(list, id));
+              if (id !== chatId) return;
+              stopStreaming();
+              setChatId(crypto.randomUUID());
+              setMessages([]);
+            }}
+            lang={lang}
+            t={t}
+          />
+        </div>
+      )}
+
       {/* Messages */}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[13.5px] leading-relaxed">
+      <div hidden={showHistory} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[13.5px] leading-relaxed">
         {messages.length === 0 && (
           // Centred in the empty conversation, and scrollable when the panel is short
           <div className="flex min-h-full flex-col justify-center gap-3">
             <div className="space-y-1.5 text-center">
-              <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground">
-                {t.aiWelcome.slice(0, accentAt)}
-                <span className="bg-gradient-to-r from-foreground/70 via-primary to-primary bg-clip-text text-transparent">{t.aiWelcomeAccent}</span>
-              </h2>
-              <p className="text-dense text-muted-foreground">{modeHints[mode]}</p>
+              <h2 className="text-balance text-xl font-semibold leading-tight tracking-tight text-foreground">{mode === 'help' ? t.aiWelcomeHelp : t.aiWelcome}</h2>
+              <p className="mx-auto max-w-72 text-dense text-muted-foreground">{mode === 'report' ? t.aiWelcomeHint : modeHints[mode]}</p>
             </div>
             <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
+              {mode === 'report' &&
+                (
+                  [
+                    ['explain', refs.length ? t.aiSuggest.explainThis : t.aiSuggest.explain, Search],
+                    ['check', t.aiSuggest.check, CheckCheck],
+                    ['rename', t.aiSuggest.rename, Pencil],
+                  ] as const
+                ).map(([id, label, Icon]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    title={t.aiRequests[id]}
+                    onClick={() => send(`/${COMMANDS.find((c) => c.id === id)![lang]}`)}
+                    disabled={!canSend}
+                    className={cn(
+                      'flex h-[38px] w-full cursor-pointer items-center gap-2.5 px-3 text-left text-dense font-medium text-foreground hover:bg-fill disabled:cursor-default disabled:opacity-50',
+                      FOCUS_RING,
+                      'focus-visible:-outline-offset-2',
+                    )}
+                  >
+                    <Icon aria-hidden className="size-4 shrink-0 text-link" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                ))}
               {modeQuickPrompts.map((q) => (
                 <button
                   key={q}
@@ -776,23 +808,30 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
       </div>
 
       {/* Message box */}
-      <div className="mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
+      <div className="relative mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
         {commands.length > 0 && (
-          <div role="listbox" aria-label={t.aiCommands} className="mb-1 border-b border-border pb-1">
+          <div
+            ref={listRef}
+            role="listbox"
+            aria-label={t.aiCommands}
+            className="absolute inset-x-0 bottom-full z-20 mb-1.5 max-h-80 overflow-y-auto rounded-card border border-border bg-raised p-1.5 shadow-float"
+          >
             {commands.map((c, i) => (
-              <button
-                key={c}
-                type="button"
-                role="option"
-                aria-selected={i === picked}
-                // The box keeps the focus
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => runCommand(c)}
-                className={cn('flex w-full cursor-pointer items-baseline gap-2 rounded-control px-1.5 py-1 text-left text-dense', i === picked ? 'bg-selected' : 'hover:bg-fill')}
-              >
-                <span className="font-mono text-foreground">/{c}</span>
-                <span className="truncate text-muted-foreground">{commandHelp[c]}</span>
-              </button>
+              <div key={c.id}>
+                {commands[i - 1]?.group !== c.group && <div className="px-2 pb-0.5 pt-1.5 text-detail text-muted-foreground">{t.aiCommandGroups[c.group]}</div>}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === picked}
+                  // The box keeps the focus
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pickCommand(c.id)}
+                  className={cn('block w-full cursor-pointer rounded-control px-2 py-1 text-left', i === picked ? 'bg-selected' : 'hover:bg-fill')}
+                >
+                  <span className="block font-mono text-dense font-medium text-foreground">/{c[lang]}</span>
+                  <span className="block truncate text-detail text-muted-foreground">{t.aiCommandHelp[c.id]}</span>
+                </button>
+              </div>
             ))}
           </div>
         )}
@@ -826,7 +865,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
               }
               if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
                 e.preventDefault();
-                runCommand(commands[picked] ?? commands[0]);
+                pickCommand((commands[picked] ?? commands[0]).id);
                 return;
               }
               if (e.key === 'Escape') {
@@ -846,78 +885,25 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
           className="block max-h-40 min-h-12 w-full resize-none bg-transparent px-1.5 py-1 text-ui text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
         />
 
-        {((!customModelMode && sourceModels.length > FILTER_FROM) ||
-          (activeProvider && !activeProvider.terminalOnly && !setupHint && (customModelMode || activeProvider.models.length === 0))) && (
-          <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            {!customModelMode && sourceModels.length > FILTER_FROM && (
-              <input
-                type="search"
-                value={modelQuery}
-                onChange={(e) => setModelQuery(e.target.value)}
-                placeholder={t.aiFilterModels.replace('{n}', String(sourceModels.length))}
-                aria-label={t.aiFilterModels.replace('{n}', String(sourceModels.length))}
-                className={cn(INPUT, FOCUS_RING, 'flex-1')}
-              />
-            )}
-            {activeProvider && !activeProvider.terminalOnly && !setupHint && (customModelMode || activeProvider.models.length === 0) && (
-              <>
-                <input
-                  type="text"
-                  value={model}
-                  onChange={(e) => changeModel(e.target.value)}
-                  placeholder={t.aiModelDefault}
-                  aria-label={t.aiModel}
-                  title={t.aiModel}
-                  className={cn(INPUT, FOCUS_RING, 'flex-1 font-mono')}
-                />
-                {activeProvider.models.length > 0 && (
-                  <IconButton
-                    label={t.aiModelList}
-                    onClick={() => {
-                      setCustomModelMode(false);
-                      if (!sourceModels.some((m) => m.id === model)) changeModel(sourceInfo?.defaultModel || '');
-                    }}
-                  >
-                    <ChevronDown aria-hidden />
-                  </IconButton>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        <div className="@container">
         <div className="flex items-end gap-1">
           <div className="flex min-w-0 flex-1 items-center">
-            <div className="hidden min-w-0 items-center @[22rem]:flex">
-              <PickMenu label={agentLabel} title={`${t.aiAgent} · ${t.aiModel} : ${modelLabel}`} entries={agentEntries} />
-              {effortEntries.length > 0 && (
-                <PickMenu
-                  className="shrink-0"
-                  icon={<Gauge aria-hidden />}
-                  label={`${t.aiEffort} : ${effort || t.aiEffortDefault}`}
-                  title={`${t.aiEffort} : ${effort || t.aiEffortDefault}`}
-                  entries={effortEntries}
-                />
-              )}
-              <PickMenu
-                className={cn('shrink-0', mode === 'app' && 'font-semibold text-warning')}
-                icon={<Compass aria-hidden />}
-                label={`${t.aiMode} : ${modeNames[mode]}`}
-                title={`${t.aiMode} : ${modeNames[mode]}. ${modeHints[mode]}`}
-                entries={modeEntries}
-              />
-            </div>
-            {/* A narrow panel has one button for all of them */}
-            <div className="flex min-w-0 @[22rem]:hidden">
-              <PickMenu
-                className={cn(mode === 'app' && 'text-warning')}
-                icon={<SlidersHorizontal aria-hidden />}
-                label={agentLabel}
-                title={[t.aiAgent, t.aiModel, t.aiEffort, t.aiMode].join(' · ')}
-                entries={[...agentEntries, ...effortEntries.map((e, i) => (i ? e : { ...e, dividerBefore: true })), ...modeEntries.map((e, i) => (i ? e : { ...e, dividerBefore: true }))]}
-              />
-            </div>
+            <AgentPicker
+              open={picking}
+              onOpenChange={setPicking}
+              agents={providers}
+              agent={activeProvider}
+              onAgent={changeProvider}
+              source={source}
+              onSource={changeSource}
+              model={model}
+              onModel={changeModel}
+              efforts={availableEfforts}
+              effort={effort}
+              onEffort={changeEffort}
+              appMode={mode === 'app'}
+              lang={lang}
+              t={t}
+            />
             {/* Always in sight, whatever the width */}
             {levelEntries.length > 0 && (
               <PickMenu
@@ -930,11 +916,6 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
             )}
           </div>
 
-          {mode === 'report' && (
-            <IconButton label={t.aiAutoRenameBtn} side="top" disabled={streaming || !canSend} onClick={() => send(t.aiQuick2)}>
-              <Wand2 aria-hidden />
-            </IconButton>
-          )}
           {streaming ? (
             <Button variant="destructive" size="icon" className="size-8 rounded-full" onClick={stopStreaming} aria-label={t.aiStop} title={t.aiStop}>
               <Square aria-hidden />
@@ -945,7 +926,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
               size="icon"
               className="size-8 rounded-full"
               onClick={() => send()}
-              disabled={!input.trim() || (!canSend && !parseCommand(input))}
+              disabled={!input.trim() || (!canSend && !matchesChatCommand)}
               aria-label={t.aiSend}
               title={t.aiSend}
             >
@@ -953,24 +934,36 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
             </Button>
           )}
         </div>
-        </div>
       </div>
 
-      {/* What the message is about */}
-      <div className="mx-[26px] mb-3 flex shrink-0 items-center gap-2 rounded-b-[14px] border border-t-0 border-border px-3 py-1.5 text-[12.5px] text-muted-foreground">
-        <Tag aria-hidden className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate" title={context}>
-          {t.context}: {context}
+      {/* What the message is about: the whole report, and what the user adds */}
+      <div className="mx-[22px] mb-3 flex h-9 shrink-0 items-center gap-1.5 rounded-b-[14px] border border-t-0 border-border pl-3 pr-1.5 text-[12.5px] text-muted-foreground">
+        <span className="flex shrink-0 items-center gap-1.5" title={t.aiSeesReport}>
+          <FileText aria-hidden className="size-3.5" />
+          {t.aiWholeReport}
         </span>
-        {onWhole && !whole && (
-          <IconButton label={t.aiTalkWhole} className="-my-1 size-5 shrink-0" onClick={onWhole}>
-            <X aria-hidden />
-          </IconButton>
-        )}
-        <span className="flex shrink-0 items-center gap-1 text-detail" title={`MCP: ${mcpCmd}`}>
-          <Cpu aria-hidden className="size-3.5 text-success" />
-          <span className="hidden @xs:inline">{t.mcpLive}</span>
-        </span>
+        {mode !== 'app' &&
+          (selectionAdded ? (
+            <span className="ml-auto flex min-w-0 items-center gap-1 pr-1.5 text-success">
+              <Check aria-hidden className="size-3.5 shrink-0" />
+              <span className="truncate">{t.aiSelectionAdded}</span>
+            </span>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto min-w-0 shrink gap-1 px-2 text-link"
+              disabled={!selection}
+              title={selection ? `${t.aiAddSelection} (${selection.label})` : t.aiAddSelectionNone}
+              onClick={() => {
+                if (selection) setRefs((prev) => addRef(prev, selection));
+                inputRef.current?.focus();
+              }}
+            >
+              <Plus aria-hidden />
+              <span className="truncate">{selection ? `${t.aiAddSelection} (${selection.label})` : t.aiAddSelection}</span>
+            </Button>
+          ))}
       </div>
     </div>
   );
