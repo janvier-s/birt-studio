@@ -579,7 +579,19 @@ function spawnPlan(plan) {
   return child;
 }
 
-const runningTurns = new Map(); // turnId -> child process
+const runningTurns = new Map(); // turnId -> { child, stopped }, from the request on: preparing can take seconds
+// An agent that ignores the polite signal must not go on editing after "Stop"
+const KILL_AFTER_MS = 4000;
+
+function stopTurn(turn) {
+  turn.stopped = true;
+  if (!turn.child) return;
+  turn.child.kill('SIGTERM');
+  setTimeout(() => {
+    if (turn.child.exitCode === null && turn.child.signalCode === null) turn.child.kill('SIGKILL');
+  }, KILL_AFTER_MS).unref();
+}
+
 const appTurns = new Map(); // turnId -> { before, after, card: Promise }
 const MAX_APP_TURNS = 20;
 
@@ -604,6 +616,12 @@ async function finishAppTurn(turnId, turn) {
   };
 }
 
+/** Stopped before the agent started: an answer without text */
+function endStoppedTurn(res) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end('event: done\ndata: {"code":null}\n\n');
+}
+
 async function handleChat(req, res) {
   const body = await readJson(req);
   if (typeof body.message !== 'string' || !body.message.trim()) {
@@ -614,15 +632,23 @@ async function handleChat(req, res) {
   let plan;
   let appTurn = null;
   let child;
+  const turn = { child: null, stopped: false };
+  runningTurns.set(turnId, turn);
   try {
     plan = await planChat(body);
     if (plan.mode === 'app') appTurn = { before: await takeSnapshot(APP_ROOT), after: null, card: null };
+    if (turn.stopped || res.destroyed) {
+      runningTurns.delete(turnId);
+      disposeSnapshot(appTurn?.before);
+      return res.destroyed ? undefined : endStoppedTurn(res);
+    }
     child = spawnPlan(plan);
   } catch (err) {
+    runningTurns.delete(turnId);
     disposeSnapshot(appTurn?.before);
     return sendJson(res, 400, { ok: false, error: err.message });
   }
-  runningTurns.set(turnId, child);
+  turn.child = child;
   let resolveCard;
   if (appTurn) {
     appTurn.card = new Promise((r) => { resolveCard = r; });
@@ -642,14 +668,16 @@ async function handleChat(req, res) {
   emit('status', { text: `${plan.prov.label}${runMeta ? ` (${runMeta})` : ''}...` });
 
   let stderrBuf = '';
-  let stopped = false;
   let finished = false;
+  // Decoded as a stream: a chunk can end in the middle of an accented letter
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
-    const clean = stripAnsi(chunk.toString('utf8'));
+    const clean = stripAnsi(chunk);
     if (clean) emit('chunk', { text: clean });
   });
   child.stderr.on('data', (chunk) => {
-    stderrBuf += stripAnsi(chunk.toString('utf8'));
+    stderrBuf += stripAnsi(chunk);
   });
   child.on('error', (err) => {
     stderrBuf += err.message;
@@ -657,7 +685,7 @@ async function handleChat(req, res) {
   child.on('close', async (code, signal) => {
     finished = true;
     runningTurns.delete(turnId);
-    if (code !== 0 && !signal && !stopped) {
+    if (code !== 0 && !signal && !turn.stopped) {
       emit('error', { message: explainCliError(stderrBuf, code, plan.lang) });
     }
     if (appTurn) {
@@ -679,10 +707,7 @@ async function handleChat(req, res) {
   // A closed tab stops report/help turns. App turns go on: editing web/src can reload
   // the page itself, and killing the agent there would leave half-written code.
   res.on('close', () => {
-    if (!finished && plan.mode !== 'app') {
-      stopped = true;
-      child.kill('SIGTERM');
-    }
+    if (!finished && plan.mode !== 'app') stopTurn(turn);
   });
 }
 
@@ -729,6 +754,8 @@ async function handleChatTest(req, res) {
   }
   let out = '';
   let errOut = '';
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   child.stdout.on('data', (c) => { out += c; });
   child.stderr.on('data', (c) => { errOut += c; });
   const timer = setTimeout(() => child.kill('SIGTERM'), 60000);
@@ -865,9 +892,9 @@ async function handleRequest(req, res) {
         return sendJson(res, 200, { ok: true, provider: plan.prov.id, mode: plan.mode, cwd: plan.cwd, args, prompt: plan.prompt });
       }
       if (req.method === 'POST' && pathname === '/api/chat/stop') {
-        const child = runningTurns.get((await readJson(req)).turnId);
-        if (child) child.kill('SIGTERM');
-        return sendJson(res, 200, { ok: Boolean(child) });
+        const turn = runningTurns.get((await readJson(req)).turnId);
+        if (turn) stopTurn(turn);
+        return sendJson(res, 200, { ok: Boolean(turn) });
       }
       if (req.method === 'GET' && pathname === '/api/chat/app-changes') {
         const turn = appTurns.get(url.searchParams.get('turnId'));

@@ -9,7 +9,9 @@ import {
   FileCode,
   FileText,
   FolderOpen,
+  LayoutGrid,
   LayoutPanelLeft,
+  PanelLeft,
   LayoutPanelTop,
   Moon,
   MoreHorizontal,
@@ -310,6 +312,7 @@ export default function App() {
         const initialId = snap.body[0]?.id ?? snap.id;
         // Another report may use the same ids
         aiDroppedRef.current = null;
+        setClipboardId(null);
         markSelected(initialId);
         await loadInspector(initialId);
         setStatusMsg('');
@@ -364,6 +367,7 @@ export default function App() {
       if (pathRef.current !== snap.path) {
         setOpened((n) => n + 1);
         aiDroppedRef.current = null;
+        setClipboardId(null);
         if (selectedRef.current != null) markSelected(selectedRef.current);
       }
       setReport(snap);
@@ -465,7 +469,14 @@ export default function App() {
   }
 
   async function handleRenameElement(id: number, name: string) {
-    const res = await api.renameElement(id, name);
+    let res;
+    try {
+      setErrorMsg(null);
+      res = await api.renameElement(id, name);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+      throw e;
+    }
     setReport(res.report);
     if (selectedRef.current === id) setInspector(res.element);
   }
@@ -827,6 +838,12 @@ export default function App() {
     { id: 'saveAs', label: t.saveAs, icon: <SaveAll aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
     { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
   ];
+  // One icon of the panel switcher: an open panel has a short underline on the pill's edge
+  const trackItem = (on: boolean) =>
+    cn(
+      'relative size-7 rounded-sm hover:bg-transparent aria-pressed:bg-transparent',
+      on ? "text-foreground after:absolute after:-bottom-1 after:left-1/2 after:h-[3px] after:w-6 after:-translate-x-1/2 after:rounded-t-[3px] after:bg-primary after:content-['']" : 'text-muted-foreground hover:text-foreground',
+    );
   const separator = <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:hidden" />;
 
   // Under Visual when it is open, else in the footer of Code, else along the window
@@ -919,38 +936,26 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
-        <nav aria-label={t.panelsBar} className="flex h-9 items-center gap-0.5 rounded-[9px] bg-fill p-[3px]">
+        {/* Adapted from Oleafly (src/components/ui/toggle-track.tsx and tab-indicator.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio. */}
+        <nav aria-label={t.panelsBar} className="flex h-9 shrink-0 items-stretch gap-0.5 rounded-lg border-4 border-transparent bg-fill">
+          <IconButton label={t.layoutSidebar} side="bottom" pressed={sidebarShown} className={trackItem(sidebarShown)} onClick={() => showSidebar(!sidebarShown)}>
+            <PanelLeft aria-hidden />
+          </IconButton>
           {panels.map(({ key, label, icon: Icon }) => (
-            <Tooltip key={key} label={label} side="bottom">
-              <button
-                type="button"
-                aria-pressed={visible[key]}
-                aria-label={label}
-                onClick={() => togglePanel(key)}
-                className={cn(
-                  'relative flex h-[30px] cursor-pointer items-center gap-1.5 rounded-control px-2.5 text-dense transition-colors',
-                  visible[key]
-                    ? "text-foreground font-medium after:absolute after:inset-x-[7px] after:-bottom-[3px] after:h-[3px] after:rounded-full after:bg-primary after:content-['']"
-                    : 'text-muted-foreground hover:text-foreground',
-                  FOCUS_RING,
-                )}
-              >
-                <Icon aria-hidden className="size-4" />
-                <span className="max-[960px]:hidden">{label}</span>
-              </button>
-            </Tooltip>
-          ))}
-        </nav>
-        <Menu
-          entries={layoutEntries}
-          trigger={
-            <IconButton label={t.layoutMenu}>
-              <LayoutPanelLeft aria-hidden />
+            <IconButton key={key} label={label} side="bottom" pressed={visible[key]} className={trackItem(visible[key])} onClick={() => togglePanel(key)}>
+              <Icon aria-hidden />
             </IconButton>
-          }
-        />
-        </div>
+          ))}
+          <span aria-hidden className="mx-0.5 my-1.5 w-px shrink-0 bg-border" />
+          <Menu
+            entries={layoutEntries}
+            trigger={
+              <IconButton label={t.layoutMenu} side="bottom" className={trackItem(false)}>
+                <LayoutGrid aria-hidden />
+              </IconButton>
+            }
+          />
+        </nav>
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
           <div className="flex shrink-0">

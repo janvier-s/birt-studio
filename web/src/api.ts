@@ -258,7 +258,7 @@ export const api = {
       throw new Error(err.error || `Render failed (${res.status})`);
     }
     const renderMs = Number(res.headers.get('x-render-ms') || 0);
-    const errors = res.headers.get('x-render-errors') || '';
+    const errors = decodeURIComponent(res.headers.get('x-render-errors') || '');
     if (format === 'HTML') {
       const html = await res.text();
       return { format, html, pdfUrl: null, areas: [] as PdfArea[], renderMs, errors };

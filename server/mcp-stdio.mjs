@@ -719,6 +719,16 @@ async function runTool(name, args = {}) {
         body: JSON.stringify({ format, params: args.params || {} }),
       });
       const buf = Buffer.from(await res.arrayBuffer());
+      if (!res.ok) {
+        // The answer is the reason, not a document
+        let reason = buf.toString('utf8');
+        try {
+          reason = JSON.parse(reason).error || reason;
+        } catch {
+          // Not JSON: keep the text
+        }
+        throw new Error(reason);
+      }
       const outFile = format === 'HTML' ? '/tmp/birt-studio-preview.html' : '/tmp/birt-studio-preview.pdf';
       writeFileSync(outFile, buf);
       return {
@@ -726,7 +736,7 @@ async function runTool(name, args = {}) {
         format,
         bytes: buf.length,
         renderMs: Number(res.headers.get('x-render-ms') || 0),
-        errors: res.headers.get('x-render-errors') || '',
+        errors: decodeURIComponent(res.headers.get('x-render-errors') || ''),
         savedTo: outFile,
       };
     }

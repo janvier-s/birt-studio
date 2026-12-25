@@ -27,6 +27,7 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   -cp "$CP" \
   -d "$OUT_DIR" \
   "$ROOT/daemon/src/birtstudio/Json.java" \
+  "$ROOT/daemon/src/birtstudio/TableGrid.java" \
   "$ROOT/daemon/src/birtstudio/DataService.java" \
   "$ROOT/daemon/src/birtstudio/ExpressionService.java" \
   "$ROOT/daemon/src/birtstudio/ComputeRunner.java" \

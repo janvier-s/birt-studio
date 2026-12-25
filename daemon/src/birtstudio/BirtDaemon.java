@@ -11,6 +11,7 @@ import org.eclipse.birt.core.framework.Platform;
 import org.eclipse.birt.report.engine.api.*;
 import org.eclipse.birt.report.model.api.*;
 import org.eclipse.birt.report.model.api.elements.structures.TOC;
+import org.eclipse.birt.report.model.api.command.NameException;
 import org.eclipse.birt.report.model.api.core.*;
 import org.eclipse.birt.report.model.api.elements.structures.*;
 import org.eclipse.birt.report.model.api.metadata.*;
@@ -23,10 +24,14 @@ import org.eclipse.birt.report.model.util.ContentIterator;
 import java.io.*;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
 
@@ -37,6 +42,9 @@ public final class BirtDaemon {
     private static ReportDesignHandle currentDesign;
     static String currentPath;
     private static final Object LOCK = new Object();
+    /** Renders and previews at a time. A script that never ends keeps its place, but saving still works. */
+    private static final Semaphore SLOW_WORK = new Semaphore(4);
+    private static final int SLOW_WORK_WAIT_SECONDS = 20;
     private static final Deque<byte[]> XML_UNDO = new ArrayDeque<>();
     private static final Deque<byte[]> XML_REDO = new ArrayDeque<>();
     private static final int MAX_XML_UNDO = 20;
@@ -99,7 +107,7 @@ public final class BirtDaemon {
         System.out.println("[birt-daemon] Ready in " + bootMs + "ms on http://127.0.0.1:" + port);
 
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.setExecutor(Executors.newFixedThreadPool(4));
+        server.setExecutor(Executors.newCachedThreadPool());
         server.createContext("/api/", BirtDaemon::handleApi);
         server.start();
 
@@ -358,9 +366,13 @@ public final class BirtDaemon {
                     xmlBytes = serializeDesignBytes();
                     baseName = currentPath;
                 }
-                DataService.PreviewResult pr = DataService.previewDataSet(
-                    designEngine, xmlBytes, baseName, id, dsName, hasDdl, cachedCols, body
-                );
+                DataService.PreviewResult pr;
+                takeSlowPlace();
+                try {
+                    pr = DataService.previewDataSet(designEngine, xmlBytes, baseName, id, dsName, hasDdl, cachedCols, body);
+                } finally {
+                    SLOW_WORK.release();
+                }
                 sendJson(ex, pr.status(), pr.payload());
                 return;
             }
@@ -429,7 +441,7 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     DesignElementHandle h = findElement(id);
-                    h.drop();
+                    deleteElement(h);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
                     out.put("report", buildReportSnapshot());
@@ -488,8 +500,17 @@ public final class BirtDaemon {
                         if (!REPORT_FILE.matcher(saveAs).matches()) {
                             throw new IllegalArgumentException("The file name must end in .rptdesign, .rpttemplate or .rptlibrary.");
                         }
-                        currentDesign.saveAs(saveAs);
-                        currentPath = saveAs;
+                        // A bare name goes next to the open report, not into the folder of the daemon
+                        String target = Path.of(currentPath).resolveSibling(saveAs).normalize().toString();
+                        String before = currentDesign.getFileName();
+                        try {
+                            currentDesign.saveAs(target);
+                        } catch (Exception e) {
+                            // BIRT keeps the refused name: every later save would fail too
+                            currentDesign.setFileName(before);
+                            throw e;
+                        }
+                        currentPath = target;
                     } else {
                         currentDesign.save();
                     }
@@ -518,15 +539,28 @@ public final class BirtDaemon {
                     xmlBytes = serializeDesignBytes();
                     baseName = currentPath;
                 }
-                renderReport(ex, xmlBytes, baseName, format, params);
+                takeSlowPlace();
+                try {
+                    renderReport(ex, xmlBytes, baseName, format, params);
+                } finally {
+                    SLOW_WORK.release();
+                }
                 return;
             }
             sendError(ex, 404, "Not found: " + method + " " + path);
         } catch (ExpressionService.Conflict e) {
             sendJson(ex, 409, Map.of("error", e.getMessage(), "code", e.code));
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            // Errors too, such as a stack overflow: the client would wait forever for an answer
             e.printStackTrace();
             sendError(ex, 400, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+        }
+    }
+
+    private static void takeSlowPlace() throws InterruptedException {
+        if (!SLOW_WORK.tryAcquire(SLOW_WORK_WAIT_SECONDS, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Earlier previews are still running: a script or a query may never end. "
+                + "You can save the report. Restart BIRT Studio to stop them.");
         }
     }
 
@@ -593,16 +627,28 @@ public final class BirtDaemon {
         Path root = Path.of(rootDir).toAbsolutePath().normalize();
         List<Map<String, Object>> files = new ArrayList<>();
         if (Files.isDirectory(root)) {
-            Files.walk(root, 5).forEach(p -> {
-                if (Files.isRegularFile(p)) {
-                    String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
-                    if (name.endsWith(".rptdesign") || name.endsWith(".rpttemplate") || name.endsWith(".rptlibrary")) {
+            Files.walkFileTree(root, Set.of(), 5, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path p, BasicFileAttributes attrs) {
+                    if (REPORT_FILE.matcher(p.toString()).matches() && Files.isRegularFile(p)) {
                         Map<String, Object> item = new LinkedHashMap<>();
                         item.put("name", p.getFileName().toString());
                         item.put("path", p.toString());
                         item.put("relPath", root.relativize(p).toString());
                         files.add(item);
                     }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                /** macOS protects some folders: the others are still listed */
+                @Override
+                public FileVisitResult visitFileFailed(Path p, IOException e) {
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path p, IOException e) {
+                    return FileVisitResult.CONTINUE;
                 }
             });
         }
@@ -1069,20 +1115,39 @@ public final class BirtDaemon {
         }
     }
 
+    /** One transaction: a name and a stored label can both change. */
     private static void renameElement(DesignElementHandle h, String newName) throws Exception {
+        CommandStack cs = currentDesign.getCommandStack();
+        cs.startTrans("Rename");
+        try {
+            applyName(h, newName);
+            cs.commit();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    private static void applyName(DesignElementHandle h, String newName) throws Exception {
         IElementDefn defn = h.getDefn();
         boolean clear = newName == null || newName.isEmpty();
         if (defn.getNameOption() != MetaDataConstants.NO_NAME) {
+            if (h instanceof GroupHandle group && !clear) {
+                DataService.renameGroup(group, newName);
+                return;
+            }
             try {
                 h.setName(clear ? null : newName);
-                return;
-            } catch (org.eclipse.birt.report.model.api.command.NameException ignored) {
-                // Element has nameSpace="none" (e.g. Row, Cell, Column); fall through to metadata label storage
+                // Without a name, the label stored below would show again
+                if (!clear) return;
+            } catch (NameException e) {
+                // Rows, cells and columns take no name: keep a label instead. A label would not show on a named element.
+                if (h.getName() != null && !h.getName().isEmpty()) throw e;
             }
         }
         if (h.getPropertyDefn("groupName") != null) {
             if (clear) h.clearProperty("groupName");
-            else h.setProperty("groupName", newName);
+            else DataService.renameGroup((GroupHandle) h, newName);
         } else if (h.getPropertyDefn("bookmarkDisplayName") != null) {
             if (clear) h.clearProperty("bookmarkDisplayName");
             else h.setProperty("bookmarkDisplayName", newName);
@@ -1129,6 +1194,10 @@ public final class BirtDaemon {
             value = edit.get("value");
         }
         IElementPropertyDefn pd = h.getPropertyDefn(propName);
+        if (h instanceof GroupHandle group && "groupName".equals(propName) && !isBlank(value)) {
+            DataService.renameGroup(group, String.valueOf(value));
+            return;
+        }
         if (value == null || (value instanceof String s && s.isEmpty())) {
             h.clearProperty(propName);
             return;
@@ -1458,6 +1527,7 @@ public final class BirtDaemon {
         DesignElementHandle el = findElement(id);
         SlotHandle sourceSlot = el.getContainerSlotHandle();
         if (sourceSlot == null) throw new IllegalArgumentException("Element cannot be moved: #" + id);
+        requireMovable(el);
 
         long targetParentId = body.get("targetParentId") instanceof Number n
             ? n.longValue() : el.getContainer().getID();
@@ -1483,10 +1553,12 @@ public final class BirtDaemon {
             if (dest > curPos) dest = Math.min(count - 1, dest - 1);
             dest = Math.max(0, Math.min(count - 1, dest));
             if (dest != curPos) {
+                if (el instanceof RowHandle) requireNoMerge(targetSlot, Math.max(0, Math.min(count, requested)));
                 sourceSlot.shift(el, dest);
             }
         } else {
             int dest = Math.max(0, Math.min(count, requested));
+            if (el instanceof RowHandle) requireNoMerge(targetSlot, dest);
             sourceSlot.move(el, targetParent, targetSlot.getSlotID(), dest);
         }
     }
@@ -1495,6 +1567,7 @@ public final class BirtDaemon {
         DesignElementHandle h = findElement(id);
         SlotHandle slot = h.getContainerSlotHandle();
         if (slot == null) throw new IllegalArgumentException("Cannot duplicate root element.");
+        requireMovable(h);
         int insertPos = slot.findPosn(h) + 1;
         IDesignElement copy = h.copy();
         giveFreeNames(copy);
@@ -1528,6 +1601,8 @@ public final class BirtDaemon {
             insertPos = targetSlot.getCount();
         }
 
+        requireMovable(src);
+        if (src instanceof RowHandle) requireNoMerge(targetSlot, insertPos);
         IDesignElement copy = src.copy();
         giveFreeNames(copy);
         targetSlot.paste(copy, insertPos);
@@ -1580,57 +1655,21 @@ public final class BirtDaemon {
         throw new IllegalArgumentException("Element #" + h.getID() + " is not inside a Grid or Table.");
     }
 
-    private static List<RowHandle> collectAllRows(DesignElementHandle container) {
-        List<RowHandle> rows = new ArrayList<>();
+    /** Each section has its own rows: a merged cell never goes from one to the next. */
+    private static List<TableGrid> sectionsOf(DesignElementHandle container) {
+        List<TableGrid> sections = new ArrayList<>();
         if (container instanceof GridHandle gh) {
-            for (DesignElementHandle r : gh.getRows().getContents()) {
-                if (r instanceof RowHandle rh) rows.add(rh);
-            }
+            sections.add(new TableGrid(gh.getRows()));
         } else if (container instanceof TableHandle th) {
-            for (SlotHandle s : List.of(th.getHeader(), th.getDetail(), th.getFooter())) {
-                if (s == null) continue;
-                for (DesignElementHandle r : s.getContents()) {
-                    if (r instanceof RowHandle rh) rows.add(rh);
-                }
-            }
-            SlotHandle groups = th.getGroups();
-            if (groups != null) {
-                for (DesignElementHandle g : groups.getContents()) {
-                    if (g instanceof TableGroupHandle tgh) {
-                        for (SlotHandle gs : List.of(tgh.getHeader(), tgh.getFooter())) {
-                            if (gs == null) continue;
-                            for (DesignElementHandle r : gs.getContents()) {
-                                if (r instanceof RowHandle rh) rows.add(rh);
-                            }
-                        }
-                    }
+            for (SlotHandle s : List.of(th.getHeader(), th.getDetail(), th.getFooter())) sections.add(new TableGrid(s));
+            for (DesignElementHandle g : th.getGroups().getContents()) {
+                if (g instanceof TableGroupHandle tgh) {
+                    sections.add(new TableGrid(tgh.getHeader()));
+                    sections.add(new TableGrid(tgh.getFooter()));
                 }
             }
         }
-        return rows;
-    }
-
-    private static int getCellVisualCol(RowHandle row, CellHandle target) {
-        int col = 0;
-        for (DesignElementHandle c : row.getCells().getContents()) {
-            if (c instanceof CellHandle ch) {
-                if (ch.getID() == target.getID()) return col;
-                col += Math.max(1, ch.getColumnSpan());
-            }
-        }
-        return col;
-    }
-
-    private static CellHandle findCellAtVisualCol(RowHandle row, int targetCol) {
-        int col = 0;
-        for (DesignElementHandle c : row.getCells().getContents()) {
-            if (c instanceof CellHandle ch) {
-                int span = Math.max(1, ch.getColumnSpan());
-                if (targetCol >= col && targetCol < col + span) return ch;
-                col += span;
-            }
-        }
-        return null;
+        return sections;
     }
 
     private static long executeTableOp(long id, Map<String, Object> body) throws Exception {
@@ -1668,7 +1707,14 @@ public final class BirtDaemon {
                 int clamped = Math.max(0, Math.min(rowSlot.getCount(), insertIdx));
                 cs.startTrans("Insert row");
                 try {
-                    RowHandle newRow = factory.newTableRow(cols);
+                    // A merged cell that goes through the new row grows, and takes its place there
+                    int taken = 0;
+                    for (TableGrid.Spot s : new TableGrid(rowSlot).spots) {
+                        if (s.row() >= clamped || s.endRow() <= clamped) continue;
+                        s.cell().setRowSpan(s.rowSpan() + 1);
+                        taken += s.colSpan();
+                    }
+                    RowHandle newRow = factory.newTableRow(Math.max(0, cols - taken));
                     rowSlot.add(newRow, clamped);
                     cs.commit();
                     return newRow.getID();
@@ -1682,7 +1728,7 @@ public final class BirtDaemon {
                 RowHandle targetRow = anchor instanceof RowHandle rh ? rh
                     : (anchor instanceof CellHandle ch && ch.getContainer() instanceof RowHandle rh ? rh : null);
                 if (targetRow == null) throw new IllegalArgumentException("Select a Row or Cell to delete its row.");
-                targetRow.drop();
+                deleteRow(targetRow);
                 return container.getID();
             }
 
@@ -1691,12 +1737,12 @@ public final class BirtDaemon {
                 int colIdx;
                 if (body.get("colIndex") instanceof Number n) {
                     colIdx = n.intValue();
-                } else if (anchor instanceof CellHandle ch && ch.getContainer() instanceof RowHandle rh) {
-                    int base = getCellVisualCol(rh, ch);
-                    colIdx = left ? base : base + Math.max(1, ch.getColumnSpan());
+                } else if (anchor instanceof CellHandle ch) {
+                    TableGrid.Spot at = TableGrid.around(ch).of(ch);
+                    colIdx = left ? at.col() : at.endCol();
                 } else if (anchor instanceof ColumnHandle colh) {
-                    int pos = colh.getContainerSlotHandle().findPosn(colh);
-                    colIdx = left ? pos : pos + 1;
+                    int first = firstColumnOf(colh);
+                    colIdx = left ? first : first + Math.max(1, colh.getRepeatCount());
                 } else {
                     colIdx = container instanceof TableHandle th ? th.getColumnCount() : ((GridHandle) container).getColumnCount();
                 }
@@ -1704,35 +1750,21 @@ public final class BirtDaemon {
                 SlotHandle colSlot = container instanceof TableHandle th ? th.getColumns() : ((GridHandle) container).getColumns();
                 cs.startTrans("Insert column");
                 try {
-                    ColumnHandle newCol = factory.newTableColumn();
-                    int colInsertPos = Math.max(0, Math.min(colSlot.getCount(), colIdx));
-                    colSlot.add(newCol, colInsertPos);
-                    for (RowHandle rh : collectAllRows(container)) {
-                        SlotHandle cells = rh.getCells();
-                        int cellInsertPos = cells.getCount();
-                        int curCol = 0;
-                        int i = 0;
-                        for (DesignElementHandle c : cells.getContents()) {
-                            if (curCol >= colIdx) {
-                                cellInsertPos = i;
-                                break;
-                            }
-                            int span = c instanceof CellHandle ch ? Math.max(1, ch.getColumnSpan()) : 1;
-                            if (curCol + span > colIdx && c instanceof CellHandle ch) {
-                                // Inserting inside a horizontally merged cell expands its colSpan
-                                ch.setColumnSpan(span + 1);
-                                cellInsertPos = -1;
-                                break;
-                            }
-                            curCol += span;
-                            i++;
+                    long focus = insertColumnHandle(colSlot, colIdx, factory);
+                    for (TableGrid grid : sectionsOf(container)) {
+                        for (TableGrid.Spot s : grid.spots) {
+                            // Inside a horizontally merged cell, the cell grows
+                            if (s.col() < colIdx && s.endCol() > colIdx) s.cell().setColumnSpan(s.colSpan() + 1);
+                            else if (s.col() >= colIdx && s.cell().getColumn() > 0) s.cell().setColumn(s.cell().getColumn() + 1);
                         }
-                        if (cellInsertPos >= 0) {
-                            cells.add(factory.newCell(), cellInsertPos);
+                        for (int r = 0; r < grid.rows.size(); r++) {
+                            TableGrid.Spot before = colIdx == 0 ? null : grid.at(r, colIdx - 1);
+                            if (before != null && before.endCol() > colIdx || grid.width(r) < colIdx) continue;
+                            grid.rows.get(r).getCells().add(factory.newCell(), grid.insertPosition(r, colIdx));
                         }
                     }
                     cs.commit();
-                    return newCol.getID();
+                    return focus < 0 ? container.getID() : focus;
                 } catch (Exception e) {
                     cs.rollback();
                     throw e;
@@ -1746,10 +1778,10 @@ public final class BirtDaemon {
                 int colIdx;
                 if (body.get("colIndex") instanceof Number n) {
                     colIdx = n.intValue();
-                } else if (anchor instanceof CellHandle ch && ch.getContainer() instanceof RowHandle rh) {
-                    colIdx = getCellVisualCol(rh, ch);
+                } else if (anchor instanceof CellHandle ch) {
+                    colIdx = TableGrid.around(ch).of(ch).col();
                 } else if (anchor instanceof ColumnHandle colh) {
-                    colIdx = colh.getContainerSlotHandle().findPosn(colh);
+                    colIdx = firstColumnOf(colh);
                 } else {
                     colIdx = totalCols - 1;
                 }
@@ -1771,12 +1803,14 @@ public final class BirtDaemon {
                         }
                     }
                     // Drop or shrink matching cells in every row
-                    for (RowHandle rh : collectAllRows(container)) {
-                        CellHandle hit = findCellAtVisualCol(rh, colIdx);
-                        if (hit != null) {
-                            int span = Math.max(1, hit.getColumnSpan());
-                            if (span > 1) hit.setColumnSpan(span - 1);
-                            else hit.drop();
+                    for (TableGrid grid : sectionsOf(container)) {
+                        for (TableGrid.Spot s : grid.spots) {
+                            if (s.col() <= colIdx && s.endCol() > colIdx) {
+                                if (s.colSpan() > 1) s.cell().setColumnSpan(s.colSpan() - 1);
+                                else s.cell().drop();
+                            } else if (s.col() > colIdx && s.cell().getColumn() > 0) {
+                                s.cell().setColumn(s.cell().getColumn() - 1);
+                            }
                         }
                     }
                     cs.commit();
@@ -1793,16 +1827,15 @@ public final class BirtDaemon {
                 if (!(chObj instanceof CellHandle cell)) {
                     throw new IllegalArgumentException("Select a Cell to merge.");
                 }
-                RowHandle row = (RowHandle) cell.getContainer();
                 String dir = String.valueOf(body.getOrDefault("direction", "right")).toLowerCase(Locale.ROOT);
 
                 if ("right".equals(dir)) {
-                    SlotHandle cells = row.getCells();
-                    int pos = cells.findPosn(cell);
-                    if (pos < 0 || pos + 1 >= cells.getCount()) {
-                        throw new IllegalArgumentException("No adjacent cell to the right to merge.");
-                    }
-                    CellHandle right = (CellHandle) cells.get(pos + 1);
+                    TableGrid grid = TableGrid.around(cell);
+                    TableGrid.Spot from = grid.of(cell);
+                    TableGrid.Spot next = grid.at(from.row(), from.endCol());
+                    if (next == null) throw new IllegalArgumentException("No adjacent cell to the right to merge.");
+                    if (next.row() != from.row()) throw new IllegalArgumentException("Cannot merge cells with different row spans.");
+                    CellHandle right = next.cell();
                     if (Math.max(1, cell.getRowSpan()) != Math.max(1, right.getRowSpan())) {
                         throw new IllegalArgumentException("Cannot merge cells with different row spans.");
                     }
@@ -1821,18 +1854,16 @@ public final class BirtDaemon {
                         throw e;
                     }
                 } else if ("down".equals(dir)) {
-                    SlotHandle rowSlot = row.getContainerSlotHandle();
-                    int rowPos = rowSlot.findPosn(row);
-                    int nextRowPos = rowPos + Math.max(1, cell.getRowSpan());
-                    if (nextRowPos >= rowSlot.getCount()) {
+                    TableGrid grid = TableGrid.around(cell);
+                    TableGrid.Spot from = grid.of(cell);
+                    if (from.endRow() >= grid.rows.size()) {
                         throw new IllegalArgumentException("No adjacent row below in the same section to merge.");
                     }
-                    RowHandle nextRow = (RowHandle) rowSlot.get(nextRowPos);
-                    int vCol = getCellVisualCol(row, cell);
-                    CellHandle below = findCellAtVisualCol(nextRow, vCol);
-                    if (below == null || Math.max(1, below.getColumnSpan()) != Math.max(1, cell.getColumnSpan())) {
+                    TableGrid.Spot next = grid.at(from.endRow(), from.col());
+                    if (next == null || next.row() != from.endRow() || next.col() != from.col() || next.colSpan() != from.colSpan()) {
                         throw new IllegalArgumentException("Cannot merge down: adjacent cell below does not match column span.");
                     }
+                    CellHandle below = next.cell();
                     cs.startTrans("Merge cells down");
                     try {
                         for (DesignElementHandle child : new ArrayList<>(below.getContent().getContents())) {
@@ -1862,9 +1893,8 @@ public final class BirtDaemon {
                 if (cSpan == 1 && rSpan == 1) return cell.getID();
 
                 RowHandle row = (RowHandle) cell.getContainer();
-                SlotHandle rowSlot = row.getContainerSlotHandle();
-                int rowPos = rowSlot.findPosn(row);
-                int vCol = getCellVisualCol(row, cell);
+                TableGrid grid = TableGrid.around(cell);
+                TableGrid.Spot at = grid.of(cell);
                 int cellPos = row.getCells().findPosn(cell);
 
                 cs.startTrans("Split cell");
@@ -1874,12 +1904,9 @@ public final class BirtDaemon {
                     for (int i = 1; i < cSpan; i++) {
                         row.getCells().add(factory.newCell(), cellPos + i);
                     }
-                    for (int r = 1; r < rSpan && (rowPos + r) < rowSlot.getCount(); r++) {
-                        RowHandle belowRow = (RowHandle) rowSlot.get(rowPos + r);
-                        int insertIdx = Math.min(belowRow.getCells().getCount(), vCol);
-                        for (int c = 0; c < cSpan; c++) {
-                            belowRow.getCells().add(factory.newCell(), Math.min(belowRow.getCells().getCount(), insertIdx + c));
-                        }
+                    for (int r = at.row() + 1; r < at.endRow(); r++) {
+                        int insertIdx = grid.insertPosition(r, at.col());
+                        for (int c = 0; c < cSpan; c++) grid.rows.get(r).getCells().add(factory.newCell(), insertIdx + c);
                     }
                     cs.commit();
                     return cell.getID();
@@ -1890,6 +1917,106 @@ public final class BirtDaemon {
             }
 
             default -> throw new IllegalArgumentException("Unsupported table op: " + op);
+        }
+    }
+
+    /** Column number, from 0, of the first column described by an entry: one entry can stand for several columns. */
+    private static int firstColumnOf(ColumnHandle column) {
+        int first = 0;
+        for (DesignElementHandle h : column.getContainerSlotHandle().getContents()) {
+            if (h.getID() == column.getID()) break;
+            if (h instanceof ColumnHandle c) first += Math.max(1, c.getRepeatCount());
+        }
+        return first;
+    }
+
+    /** Returns the ID of the column entry, or -1 when the table describes no column: one entry would then mean "one column". */
+    private static long insertColumnHandle(SlotHandle columns, int colIdx, ElementFactory factory) throws Exception {
+        if (columns.getCount() == 0) return -1;
+        int first = 0;
+        int position = 0;
+        for (DesignElementHandle h : columns.getContents()) {
+            int repeat = h instanceof ColumnHandle c ? Math.max(1, c.getRepeatCount()) : 1;
+            if (first >= colIdx) break;
+            if (first + repeat > colIdx) {
+                // Between identical columns: one more of them
+                ((ColumnHandle) h).setRepeatCount(repeat + 1);
+                return h.getID();
+            }
+            first += repeat;
+            position++;
+        }
+        ColumnHandle added = factory.newTableColumn();
+        columns.add(added, position);
+        return added.getID();
+    }
+
+    /** Merged cells stay whole: one that goes through the row shrinks, one that starts in it moves to the next row. */
+    private static void deleteRow(RowHandle row) throws Exception {
+        CommandStack cs = currentDesign.getCommandStack();
+        cs.startTrans("Delete row");
+        try {
+            TableGrid grid = new TableGrid(row.getContainerSlotHandle());
+            int index = grid.indexOf(row);
+            int moved = 0;
+            for (TableGrid.Spot s : grid.spots) {
+                if (s.rowSpan() == 1 || index < s.row() || index >= s.endRow()) continue;
+                if (s.row() == index) {
+                    int position = grid.insertPosition(index + 1, s.col()) + moved++;
+                    row.getCells().move(s.cell(), grid.rows.get(index + 1), RowHandle.CONTENT_SLOT, position);
+                }
+                s.cell().setRowSpan(s.rowSpan() - 1);
+            }
+            row.drop();
+            cs.commit();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    /** Cells, rows and columns hold the shape of their table: removing one alone would shift the others. */
+    private static void deleteElement(DesignElementHandle h) throws Exception {
+        if (h instanceof RowHandle row) {
+            deleteRow(row);
+        } else if (h instanceof ColumnHandle) {
+            executeTableOp(h.getID(), Map.of("op", "deleteColumn"));
+        } else if (h instanceof CellHandle cell) {
+            CommandStack cs = currentDesign.getCommandStack();
+            cs.startTrans("Empty cell");
+            try {
+                for (DesignElementHandle child : new ArrayList<>(cell.getContent().getContents())) child.drop();
+                cs.commit();
+            } catch (Exception e) {
+                cs.rollback();
+                throw e;
+            }
+        } else {
+            h.drop();
+        }
+    }
+
+    /** Copying or moving a row is fine as long as no merged cell is cut. */
+    private static void requireMovable(DesignElementHandle h) {
+        if (h instanceof CellHandle || h instanceof ColumnHandle) {
+            throw new IllegalArgumentException("A cell or a column cannot be copied or moved alone. Use the table operations.");
+        }
+        if (h instanceof RowHandle row) {
+            TableGrid grid = new TableGrid(row.getContainerSlotHandle());
+            int index = grid.indexOf(row);
+            if (grid.mergedAcross(index) || grid.mergedAcross(index + 1)) {
+                throw new IllegalArgumentException("This row holds a cell merged with another row. Split it first.");
+            }
+        }
+    }
+
+    /** A row put between two others must not cut a cell merged across them. */
+    private static void requireNoMerge(SlotHandle slot, int position) {
+        if (slot.getElementHandle() instanceof GridHandle || slot.getElementHandle() instanceof TableHandle
+            || slot.getElementHandle() instanceof TableGroupHandle) {
+            if (new TableGrid(slot).mergedAcross(position)) {
+                throw new IllegalArgumentException("A merged cell goes through this place. Split it first.");
+            }
         }
     }
 
@@ -2075,7 +2202,8 @@ public final class BirtDaemon {
             byte[] bytes = out.toByteArray();
             ex.getResponseHeaders().set("Content-Type", "HTML".equals(format) ? "text/html; charset=utf-8" : "application/pdf");
             ex.getResponseHeaders().set("X-Render-Ms", String.valueOf(elapsed));
-            ex.getResponseHeaders().set("X-Render-Errors", errSummary);
+            // Encoded: a header refuses most characters, and one accent would lose the whole preview
+            ex.getResponseHeaders().set("X-Render-Errors", URLEncoder.encode(errSummary, StandardCharsets.UTF_8).replace("+", "%20"));
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
             ex.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = ex.getResponseBody()) {

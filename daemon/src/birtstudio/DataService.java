@@ -22,7 +22,7 @@ import org.eclipse.birt.report.model.api.elements.structures.*;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.Callable;
@@ -34,8 +34,7 @@ final class DataService {
         Pattern.CASE_INSENSITIVE
     );
 
-    private static final DateTimeFormatter ISO_DATE_FMT =
-        DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
 
     private DataService() {}
 
@@ -817,7 +816,8 @@ final class DataService {
             dataType = null;
         }
         String expression = str(body.get("expression"), null);
-        if (expression == null || expression.isBlank()) {
+        boolean dropped = expression == null || expression.isBlank();
+        if (dropped) {
             String refCol = !columnName.isBlank() ? columnName : bindingName;
             expression = "dataSetRow[\"" + escapeJsString(refCol) + "\"]";
         }
@@ -848,7 +848,17 @@ final class DataService {
             }
 
             ComputedColumnHandle existing = table.findColumnBinding(bindingName);
-            if (existing != null) {
+            // A column dropped on the table must not change a binding of the same name that computes something else
+            if (dropped && aggregateFunction == null) {
+                String base = bindingName;
+                for (int n = 1; existing != null && !isPlain(existing, expression); n++) {
+                    bindingName = base + "_" + n;
+                    existing = table.findColumnBinding(bindingName);
+                }
+            }
+            if (dropped && existing != null && aggregateFunction == null) {
+                // Already there: use it as it is
+            } else if (existing != null) {
                 ExpressionService.Place aggregated = ExpressionService.find(existing, "arguments.Expression");
                 ExpressionService.write(aggregated != null ? aggregated : ExpressionService.find(existing, "expression"), expression);
                 if (dataType != null) existing.setDataType(dataType);
@@ -889,11 +899,10 @@ final class DataService {
                     && detailRow.getContainerSlotHandle().getSlotID() == TableHandle.DETAIL_SLOT
                     && table.getHeader() != null
                     && table.getHeader().getCount() > 0) {
-                    int visualCol = getCellVisualCol(detailRow, targetCell);
-                    DesignElementHandle firstHeader = table.getHeader().get(0);
-                    if (firstHeader instanceof RowHandle headerRow) {
-                        CellHandle headerCell = findCellAtVisualCol(headerRow, visualCol);
-                        if (headerCell != null && headerCell.getContent().getCount() == 0) {
+                    TableGrid.Spot header = new TableGrid(table.getHeader()).at(0, TableGrid.around(targetCell).of(targetCell).col());
+                    if (header != null) {
+                        CellHandle headerCell = header.cell();
+                        if (headerCell.getContent().getCount() == 0) {
                             LabelHandle lbl = factory.newLabel(null);
                             String labelText = displayName != null
                                 ? displayName
@@ -912,6 +921,52 @@ final class DataService {
             cs.rollback();
             throw e;
         }
+    }
+
+    private static boolean isPlain(ComputedColumnHandle binding, String expression) {
+        return binding.getAggregateFunction() == null && expression.equals(binding.getExpression());
+    }
+
+    /** Totals name the group they are computed on: BIRT refuses the whole table when that group is gone. */
+    static void renameGroup(GroupHandle group, String name) throws Exception {
+        String old = group.getName();
+        CommandStack cs = group.getModuleHandle().getCommandStack();
+        cs.startTrans("Rename group");
+        try {
+            group.setName(name);
+            if (old != null && !old.equals(name)) renameInTotals(group.getContainer(), old, name);
+            cs.commit();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    private static void renameInTotals(DesignElementHandle h, String old, String name) throws Exception {
+        if (h instanceof ReportItemHandle item) {
+            for (Iterator<?> it = item.columnBindingsIterator(); it.hasNext();) {
+                if (it.next() instanceof ComputedColumnHandle c && c.getAggregateOnList().contains(old)) {
+                    List<Object> groups = new ArrayList<>(c.getAggregateOnList());
+                    groups.replaceAll(g -> old.equals(g) ? name : g);
+                    c.clearAggregateOnList();
+                    for (Object g : groups) c.addAggregateOn(String.valueOf(g));
+                }
+            }
+        }
+        for (int i = 0; i < h.getDefn().getSlotCount(); i++) {
+            for (DesignElementHandle child : h.getSlot(i).getContents()) {
+                // A table inside this one may have a group of the same name
+                if (child instanceof ListingHandle inner && hasGroup(inner, old)) continue;
+                renameInTotals(child, old, name);
+            }
+        }
+    }
+
+    private static boolean hasGroup(ListingHandle list, String name) {
+        for (DesignElementHandle g : list.getGroups().getContents()) {
+            if (g instanceof GroupHandle group && name.equals(group.getName())) return true;
+        }
+        return false;
     }
 
     static long mutateTableGroup(ReportDesignHandle design, long id, Map<String, Object> body) throws Exception {
@@ -962,7 +1017,7 @@ final class DataService {
                 cs.startTrans("Update table group");
                 try {
                     if (name != null && !name.isBlank() && !name.equals(grp.getName())) {
-                        grp.setName(name);
+                        renameGroup(grp, name);
                     }
                     if (body.containsKey("keyExpr") && keyExpr != null) {
                         ExpressionService.write(ExpressionService.find(grp, "keyExpr"), body.get("keyExpr"));
@@ -1046,29 +1101,6 @@ final class DataService {
         return null;
     }
 
-    private static int getCellVisualCol(RowHandle row, CellHandle target) {
-        int col = 0;
-        for (DesignElementHandle c : row.getCells().getContents()) {
-            if (c instanceof CellHandle ch) {
-                if (ch.getID() == target.getID()) return col;
-                col += Math.max(1, ch.getColumnSpan());
-            }
-        }
-        return col;
-    }
-
-    private static CellHandle findCellAtVisualCol(RowHandle row, int targetCol) {
-        int col = 0;
-        for (DesignElementHandle c : row.getCells().getContents()) {
-            if (c instanceof CellHandle ch) {
-                int span = Math.max(1, ch.getColumnSpan());
-                if (targetCol >= col && targetCol < col + span) return ch;
-                col += span;
-            }
-        }
-        return null;
-    }
-
     static String normalizeDataType(String raw) {
         if (raw == null || raw.isBlank()) return "string";
         String lower = raw.trim().toLowerCase(Locale.ROOT);
@@ -1124,7 +1156,8 @@ final class DataService {
             return st.toString();
         }
         if (val instanceof Date d) {
-            return Instant.ofEpochMilli(d.getTime()).toString();
+            // The hour the report prints: in UTC, midnight shows as the day before
+            return DATE_TIME_FMT.format(Instant.ofEpochMilli(d.getTime()).atZone(ZoneId.systemDefault()));
         }
         if (val instanceof byte[] bytes) {
             return "[binary " + bytes.length + " bytes]";

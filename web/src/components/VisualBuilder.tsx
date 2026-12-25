@@ -24,7 +24,6 @@ import {
   ListTree,
   MoreHorizontal,
   PanelBottom,
-  PanelLeft,
   PanelTop,
   Pencil,
   Palette,
@@ -1003,10 +1002,6 @@ export function VisualBuilder({
               <IconButton label={t.filterOutline} side="bottom" onClick={focusFilter}>
                 <Search aria-hidden />
               </IconButton>
-              <span className="flex-1" />
-              <IconButton label={t.canvasHideSidebar} side="bottom" onClick={() => setShowOutline(false)}>
-                <PanelLeft aria-hidden />
-              </IconButton>
             </div>
 
             <SectionTitle
@@ -1146,16 +1141,7 @@ export function VisualBuilder({
             className="relative z-10 w-px shrink-0 touch-none cursor-col-resize bg-border transition-colors after:absolute after:inset-y-0 after:-inset-x-[3px] after:content-[''] hover:bg-primary"
           />
         </div>
-  ) : (
-    // With Visual closed, its toolbar button is gone: keep a way to open the sidebar
-    !shown && (
-      <div className="flex w-9 flex-col items-center border-r border-border bg-background pt-1">
-        <IconButton label={t.canvasShowSidebar} side="right" onClick={() => setShowOutline(true)}>
-          <PanelLeft aria-hidden />
-        </IconButton>
-      </div>
-    )
-  );
+  ) : null;
 
   return (
     <div ref={rootRef} className={shown ? 'flex h-full min-w-0 border-r border-border bg-background text-foreground' : 'contents'}>
@@ -1167,11 +1153,6 @@ export function VisualBuilder({
           moreLabel={t.canvasMore}
           start={
             <div className="flex shrink-0 items-center gap-0.5">
-              {!showOutline && (
-                <IconButton label={t.canvasShowSidebar} side="bottom" onClick={() => setShowOutline(true)}>
-                  <PanelLeft aria-hidden />
-                </IconButton>
-              )}
               {folded(FOLD_INSERT) ? (
                 <Menu
                   align="start"

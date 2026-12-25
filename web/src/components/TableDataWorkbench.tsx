@@ -165,20 +165,26 @@ export function TableDataWorkbench({
     } else {
       setDataType(col.dataType || 'string');
     }
-    setExpression(`dataSetRow["${col.name}"]`);
+    setExpression(`dataSetRow[${JSON.stringify(col.name)}]`);
   }
 
   async function handleAddBinding(e: React.FormEvent) {
     e.preventDefault();
     const resolvedCol = colName.trim() || bindingName.trim();
     if (!resolvedCol && !expression.trim()) return;
+    // The daemon would rewrite the binding that has this name, and every item that shows it
+    const name = bindingName.trim() || resolvedCol;
+    if (boundColumns.some((b) => b.name === name)) {
+      setError(t.workbenchNameTaken.replace('{name}', name));
+      return;
+    }
     await runAction(async () => {
       const payload: BindTableColumnPayload = {
         columnName: resolvedCol || 'col',
         bindingName: bindingName.trim() || resolvedCol,
         displayName: displayName.trim() || bindingName.trim() || resolvedCol,
         dataType,
-        expression: expression.trim() || `dataSetRow["${resolvedCol}"]`,
+        expression: expression.trim() || `dataSetRow[${JSON.stringify(resolvedCol)}]`,
         ...(table.dataSet ? { dataSetName: table.dataSet } : {}),
         ...(createHeaderLabel ? { createHeaderLabel: true } : {}),
       };
@@ -736,7 +742,7 @@ export function TableDataWorkbench({
                       value=""
                       onChange={(e) => {
                         if (!e.target.value) return;
-                        setGrpKeyExpr(`row["${e.target.value}"]`);
+                        setGrpKeyExpr(`row[${JSON.stringify(e.target.value)}]`);
                         if (!grpName) setGrpName(`By_${e.target.value}`);
                       }}
                       className="w-56"
@@ -933,7 +939,7 @@ export function TableDataWorkbench({
                     <Select
                       value=""
                       onChange={(e) => {
-                        if (e.target.value) setSortKey(`row["${e.target.value}"]`);
+                        if (e.target.value) setSortKey(`row[${JSON.stringify(e.target.value)}]`);
                       }}
                       className="w-56"
                     >
@@ -1052,7 +1058,7 @@ export function TableDataWorkbench({
                     <Select
                       value=""
                       onChange={(e) => {
-                        if (e.target.value) setFilterExpr(`row["${e.target.value}"]`);
+                        if (e.target.value) setFilterExpr(`row[${JSON.stringify(e.target.value)}]`);
                       }}
                       className="w-56"
                     >

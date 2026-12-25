@@ -27,9 +27,10 @@ Worse, the properties panel shows every property that has named choices as a **c
 
 | Icon | Label | What it does | Shortcut | State |
 |---|---|---|---|---|
-| `PanelLeft` | Barre latérale | Shows or hides the outline and data sidebar | | exists (`VisualBuilder.tsx`, "Structure") |
 | report name | Nom du rapport | Opens the open dialog. A dot means unsaved changes | | exists |
-| `Code2` `LayoutPanelLeft` `Eye` `Sparkles` | Code, Visuel, Aperçu, IA | Shows or hides each panel. The last open one cannot be closed | | exists (`togglePanel`) |
+| `PanelLeft` | Volet latéral | First icon of the panel pill. Shows or hides the outline and data sidebar (the only such button). Does not count as a panel | | exists |
+| `Code2` `LayoutPanelLeft` `Eye` `Sparkles` | Code, Visuel, Aperçu, IA | In the pill, icons only, label as tooltip. An open panel is underlined. The last open one cannot be closed | | exists (`togglePanel`) |
+| `LayoutGrid` | Disposition des panneaux | Last in the pill, after a thin separator. Menu of panel combinations | | exists |
 | `Undo2` | Annuler | Undoes the last change to the report, whoever made it. The tooltip names it | `Cmd+Z` | exists |
 | `Redo2` | Rétablir | Redoes it | `Cmd+Shift+Z` | exists |
 | `RefreshCw` | **Rendre** (filled) | Renders the preview, and opens the Preview panel if it is closed | `Cmd+Enter` | exists in Preview, moves here |
@@ -41,7 +42,7 @@ Worse, the properties panel shows every property that has named choices as a **c
 
 - `Cmd+Enter` with the cursor in the code editor means **Appliquer** (section 4). In a dialog it keeps its present meaning.
 - Messages such as "Lien copié" or "Enregistré" show in the status bar, at every width. Today they are hidden under 1536px.
-- **Narrow window:** first the panel names go (icons stay), then the "BIRT Studio" text, then into "...": theme, Ouvrir. At 800px everything else is still visible.
+- **Narrow window:** the panel pill never changes (icons only). First the "BIRT Studio" text, then into "...": theme, Ouvrir. At 800px everything else is still visible.
 
 ## 2. Sidebar (`VisualBuilder.tsx`, `DataExplorer.tsx`)
 

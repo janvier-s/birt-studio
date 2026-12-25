@@ -25,8 +25,15 @@ if (args[0] === '--version') {
     writeFileSync('web/existing.txt', 'edited by agent\n');
     writeFileSync('web/created.txt', 'new file\n');
     console.log('edited');
+  } else if (request.includes('CASE_SPLIT')) {
+    const text = Buffer.from('été réglé');
+    process.stdout.write(text.subarray(0, 1));
+    setTimeout(() => process.stdout.write(text.subarray(1)), 200);
   } else if (request.includes('CASE_SLEEP')) {
     writeFileSync(process.env.FAKE_PID_FILE, String(process.pid));
+    // Some CLIs catch the stop signal: one leaves with a code, one goes on
+    if (request.includes('EXIT_143')) process.on('SIGTERM', () => process.exit(143));
+    if (request.includes('IGNORE_STOP')) process.on('SIGTERM', () => {});
     setTimeout(() => {}, 60000);
   } else {
     console.log('OK');
