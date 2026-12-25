@@ -7,12 +7,12 @@ import {
   CircleCheck,
   Download,
   FileChartColumn,
-  FileCode,
-  FileText,
+  CodeXml,
+  Eye,
   FolderOpen,
   LayoutGrid,
   LayoutPanelLeft,
-  PanelLeft,
+  ListTree,
   LayoutPanelTop,
   Moon,
   MoreHorizontal,
@@ -916,9 +916,9 @@ export default function App() {
   }
 
   const panelItems = [
-    { key: 'code' as PanelKey, label: t.panelCode, icon: FileCode },
+    { key: 'code' as PanelKey, label: t.panelCode, icon: CodeXml },
     { key: 'visual' as PanelKey, label: t.panelVisual, icon: LayoutPanelTop },
-    { key: 'preview' as PanelKey, label: t.panelPreview, icon: FileText },
+    { key: 'preview' as PanelKey, label: t.panelPreview, icon: Eye },
     { key: 'ai' as PanelKey, label: t.panelAi, icon: Sparkles },
   ];
   const undone = undoName(report?.undoLabel, t.undoNames);
@@ -1057,7 +1057,7 @@ export default function App() {
           }}
           className="flex h-9 shrink-0 items-stretch gap-0.5 rounded-lg border-4 border-transparent bg-fill">
           <IconButton label={t.sidebarOutline} side="bottom" pressed={sidebarShown} className={trackItem(sidebarShown)} onClick={() => showSidebar(!sidebarShown)}>
-            <PanelLeft aria-hidden />
+            <ListTree aria-hidden />
             {trackName(t.sidebarOutline)}
           </IconButton>
           {panelItems.map(({ key, label, icon: Icon }) => (

@@ -127,6 +127,8 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
     if (action === 'stream') {
       // One page at a time: the last one that asks
       own.end({ moved: true });
+      // The page before may have read too slowly: its pause goes with it
+      own.pty.resume();
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
       own.page = res;
       res.on('close', () => {

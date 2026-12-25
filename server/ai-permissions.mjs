@@ -231,8 +231,10 @@ function stringsIn(value) {
 function fieldReasons(field, type, value, place) {
   const base = field.split('.')[0];
   if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every((k) => ['value', 'type', 'was'].includes(k))) {
-    if (value.type === 'constant' && !PATH_FIELD.test(base)) return [];
-    return fieldReasons(field, value.type === 'constant' ? 'uri' : type, value.value, place);
+    // "constant" only means something for a formula: a script stays a script, whatever the agent calls it
+    if (value.type !== 'constant' || type === 'script' || CODE_FIELD.test(base)) return fieldReasons(field, type, value.value, place);
+    if (PATH_FIELD.test(base)) return fieldReasons(field, 'uri', value.value, place);
+    return type === 'expression' ? [] : fieldReasons(field, type, value.value, place);
   }
   if (Array.isArray(value)) return value.flatMap((v) => fieldReasons(field, type, v, place));
   if (value === null || value === undefined || value === '' || typeof value === 'boolean' || typeof value === 'number') return [];

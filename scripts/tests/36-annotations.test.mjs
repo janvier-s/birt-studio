@@ -93,7 +93,7 @@ describe('Where the notes are kept', () => {
   const note = { id: 'a-1', n: 1, page: 1, rect: [1, 2, 3, 4], element: 7, copy: 0, offset: [0, 0, 3, 4], under: [8], label: 'Titre', text: 'Plus grand', state: 'open' };
   before(async () => {
     dir = mkdtempSync(path.join(os.tmpdir(), 'birt-notes-'));
-    stack = await startTestStack({ daemonPort: 4278, bridgePort: 4279 });
+    stack = await startTestStack({ daemonPort: 4280, bridgePort: 4281 });
   });
   after(async () => {
     await stack?.stop();

@@ -25,6 +25,7 @@ import {
 import { pictureNote, readNotes, readPictures, saveNotes } from './annotations.mjs';
 import { answerReader } from './ai-live.mjs';
 import { createGate } from './ai-gate.mjs';
+import { hideSecrets } from './ai-permissions.mjs';
 import { checkLock } from './ai-locks.mjs';
 import { createTerminal, loadPty } from './terminal.mjs';
 import { claudeModels, hasQuota, quotaOf } from './ai-quota.mjs';
@@ -559,7 +560,8 @@ async function describeOpenReport() {
     if (selectedElementId == null) return context;
     const elRes = await daemonFetch(`/api/element/${selectedElementId}`);
     if (!elRes.ok) return context;
-    const el = await elRes.json();
+    // A selected connection holds its password
+    const el = hideSecrets(await elRes.json());
     const setProps = (el.properties || [])
       .filter((p) => p.isLocal)
       .map((p) => `${p.name}=${JSON.stringify(p.value)}`)
@@ -635,11 +637,11 @@ async function planChat(body, { rawPrompt, emit } = {}) {
     removeWorkspace(agentDir);
   };
   const cwd = mode === 'app' ? APP_ROOT : agentDir;
-  const pictures = emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(body.pictures) : [];
-  const prompt =
-    rawPrompt ||
-    buildPrompt(await promptRequest(mode, lang, { ...body, message: `${body.message}${pictureNote(pictures)}` }));
   try {
+    const pictures = emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(body.pictures) : [];
+    const prompt =
+      rawPrompt ||
+      buildPrompt(await promptRequest(mode, lang, { ...body, message: `${body.message}${pictureNote(pictures)}` }));
     pictures.forEach((picture, i) => {
       picture.path = path.join(agentDir, `annotation-${i + 1}.jpg`);
       writeFileSync(picture.path, Buffer.from(picture.data, 'base64'), { mode: 0o600 });
@@ -709,7 +711,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-const PERMISSION_CODE = /^(server\/(ai-|index\.mjs|mcp-stdio|studio-home|open-link|terminal|opencode-live|node_modules)|daemon\/src\/birtstudio\/BirtDaemon\.java|scripts\/)/;
+const PERMISSION_CODE = /^(server\/(ai-|index\.mjs|mcp-stdio|studio-home|open-link|terminal|opencode-live|node_modules)|daemon\/src\/|web\/src\/components\/(ApprovalCard|TrustDialog)|scripts\/)/;
 
 async function finishAppTurn(turnId, turn) {
   turn.after = await takeSnapshot(APP_ROOT);
