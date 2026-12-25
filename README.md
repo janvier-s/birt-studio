@@ -5,7 +5,7 @@ Local-first 4-panel IDE for Eclipse BIRT (`.rptdesign`, `.rpttemplate`, `.rptlib
 1. **Code** : Offline bundled Monaco XML editor (auto-syncs to selected element `id="..."`), JS event scripts (`onCreate`, `onRender`, `beforeFactory`), and Dataset SQL editor with automatic flush on `Cmd+S`.
 2. **Visual Builder + Data Explorer + Full `rom.def` Inspector** : Prominent searchable, universally renameable **Body Outline** (`F2` / double-click, supporting `Label`, `Row`, `Cell`, `Column`, `Group`, etc.), **Data Explorer** tab (`Outline | Data`) with JDBC/Flat File/XML/Scripted creation, `beforeOpen`/`DDL` safety badges, **Live + Offline Mock Data Preview** (with DDL Safety Guard), **Drag-to-Bind** columns onto Tables, **Table Data & Groups Workbench** (`Bindings`, `SUM`/`COUNT`/`AVG`/`MIN`/`MAX`/`RUNNINGSUM`, `Groups`, `Sort`, `Filters`), interactive layout canvas, Palette quick-insert, and a metadata-driven Property Inspector reading **every Eclipse property, enum choice, unit, inherited/local state, and editable structure list** directly from BIRT 4.26's `rom.def` via `IDesignEngine`.
 3. **Live Preview** : Warm `IReportEngine` PDF (~336 ms) & HTML (~136 ms) rendering with report parameter controls, auto-render toggle, and one-click download.
-4. **AI Chat** : Runs any of 8 local subscription CLIs (**Claude Code**, **OpenAI Codex**, **Antigravity**, **Mistral Vibe**, **GitHub Copilot**, **OpenCode**, **Kilo Code**, **Freebuff**) with 3 modes (**Report** via live MCP server `server/mcp-stdio.mjs`, **Help** read-only Q&A, and **Edit App** to modify BIRT Studio itself), with SSE live sync, atomic `birt_batch_rename`, and real `Cmd+Z` undo across all panels.
+4. **AI Chat** : Runs any of 8 local subscription CLIs (**Claude Code**, **OpenAI Codex**, **Antigravity**, **Mistral Vibe**, **GitHub Copilot**, **OpenCode**, **Kilo Code**, **Freebuff**) with 3 modes (**Edit** the report through the live MCP server `server/mcp-stdio.mjs`, **Help** read-only Q&A, and **Developer**, off by default, to modify BIRT Studio itself). An agent is offered only once it is proven to stay away from your files and terminal (today: Claude Code, Copilot, Mistral Vibe, Antigravity, OpenCode), and BIRT Studio asks before each change, save, deletion or writing query (see [the permissions](docs/specs/PERMISSIONS.md)), with SSE live sync, atomic `birt_batch_rename`, and real `Cmd+Z` undo across all panels.
 
 Also includes **FR / EN i18n**, **Light / Dark mode**, resizable panels (defaulting to **Code + Visual + ROM**), **Save As**, dirty-state protection, and **Recent files**.
 
@@ -19,15 +19,17 @@ Also includes **FR / EN i18n**, **Light / Dark mode**, resizable panels (default
 ```bash
 chmod +x scripts/*.sh
 ./scripts/dev.sh
-# Open http://localhost:4172
+# Your browser opens on http://localhost:4172
 ```
 
 Or run the production bundle directly on port `4171`:
 
 ```bash
 ./scripts/start.sh
-# Open http://127.0.0.1:4171
+# Your browser opens on http://127.0.0.1:4171
 ```
+
+Only a browser opened through this link can use the app. For another one: `node server/open-link.mjs --print` gives a link, valid once for 5 minutes (development: add `4171 http://localhost:4172`).
 
 Optional environment variable: `BIRT_WORKSPACE_DIR=/path/to/reports` to configure the default workspace folder.
 
@@ -53,6 +55,8 @@ You can also connect any external MCP client (Claude Code, Codex, Cursor, Orca) 
   }
 }
 ```
+
+These agents can only read the report, until you change **Agents hors de ce panneau (MCP)** in the **...** menu of the AI chat. Their questions then appear in BIRT Studio.
 
 ## License
 
