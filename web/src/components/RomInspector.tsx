@@ -1,6 +1,6 @@
 // Layout adapted from Oleafly (commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Link2, ListFilter, MessageSquarePlus, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal, ChevronRight } from 'lucide-react';
+import { ChevronDown, ListFilter, Sparkles, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal, ChevronRight } from 'lucide-react';
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
 import { shortSize } from '../lib/numbers';
@@ -36,7 +36,6 @@ interface Props {
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
   ) => Promise<void>;
-  onCopyReference: (id: number) => void;
   onSendReference: (id: number) => void;
 }
 
@@ -54,7 +53,7 @@ const GROUP_ORDER = [
   'Advanced',
 ];
 
-export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStructure, onCopyReference, onSendReference, open = true, onToggle }: Props) {
+export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStructure, onSendReference, open = true, onToggle }: Props) {
   const [group, setGroup] = useState<string>('General');
   const [search, setSearch] = useState('');
   // In a narrow panel the search is an icon that opens the field
@@ -169,11 +168,8 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
           {kind} #{inspector.id}
         </Badge>
         <div className={cn('flex shrink-0 items-center', searching && '@max-[560px]:hidden')}>
-          <IconButton label={t.copyReferenceTitle} onClick={() => onCopyReference(inspector.id)}>
-            <Link2 aria-hidden />
-          </IconButton>
           <IconButton label={t.sendToAi} onClick={() => onSendReference(inspector.id)}>
-            <MessageSquarePlus aria-hidden />
+            <Sparkles aria-hidden />
           </IconButton>
         </div>
         <span className={cn('min-w-0 flex-1 truncate text-detail text-muted-foreground', searching && '@max-[560px]:hidden')} title={title}>

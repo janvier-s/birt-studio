@@ -55,7 +55,9 @@ Faites un clic droit sur n'importe quel élément, dans la **Structure du corps*
 - **Sur une table (`Table`) :** Ajouter une ligne d'en-tête, de détail ou de pied, ajouter une colonne.
 - **Redimensionnement à la souris :** survolez le bord droit d'une cellule pour ajuster la largeur de sa colonne (`ColumnHandle.width`), ou le bord inférieur d'une ligne pour ajuster sa hauteur (`RowHandle.height`).
 
-**Envoyer un élément à une IA :** clic droit, puis **Copier le lien pour l'IA**. Cela marche sur le canevas, dans la Structure et dans l'**Aperçu** (PDF et HTML). L'icône de lien de l'inspecteur fait la même chose. Collez ce lien dans n'importe quel chat IA, suivi de votre demande.
+**Demander à l'IA :** la commande est dans le clic droit sur un élément (canevas, Structure, **Aperçu**), dans l'inspecteur, et dans la bulle qui apparaît quand vous sélectionnez du texte dans le XML, un script, le SQL ou l'aperçu. Dans le code, `⌘L` fait de même. Une étiquette (par exemple `Facture.rptdesign:14`) s'ajoute au message. La croix la retire, et rien ne part avant l'envoi.
+
+**Corriger un texte depuis l'aperçu :** sélectionnez-le, puis **Modifier le texte**. Le bouton n'apparaît que pour un texte écrit dans le rapport, pas pour une donnée ni une traduction.
 
 ### 5. Éditer l'en-tête et le pied de page maître sans se battre avec la limite BIRT
 Les zones pointillées en haut et en bas de la feuille représentent l'**En-tête de page** et le **Pied de page** de votre `SimpleMasterPage` :

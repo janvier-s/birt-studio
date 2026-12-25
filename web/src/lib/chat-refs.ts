@@ -1,0 +1,67 @@
+// What the user points at in a chat message: a tag in the message box, and its full text for the agent.
+
+export interface ChatRef {
+  kind: 'element' | 'code';
+  /** Short name on the tag */
+  label: string;
+  /** What the agent reads */
+  text: string;
+}
+
+/** Longer selections are cut: the agent can read the rest in the report. */
+export const MAX_CODE = 6000;
+
+export interface CodeSelection {
+  report: string;
+  language: 'xml' | 'sql' | 'javascript';
+  /** Script or property the text belongs to, absent for the XML of the report */
+  name?: string;
+  /** Element that owns the script or the SQL */
+  elementId?: number;
+  from: number;
+  to: number;
+  text: string;
+}
+
+export function codeRef(s: CodeSelection): ChatRef {
+  const file = s.report.split(/[\\/]/).pop() || s.report;
+  const lines = s.from === s.to ? `${s.from}` : `${s.from}-${s.to}`;
+  const place = s.name ? `${s.name} of the element id="${s.elementId}" in ${s.report}` : s.report;
+  const code = s.text.length > MAX_CODE ? `${s.text.slice(0, MAX_CODE)}\n[cut]` : s.text;
+  // A fence longer than any in the text
+  const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  return {
+    kind: 'code',
+    label: `${s.name || file}:${lines}`,
+    text: `[Selected code: ${place}, line ${lines}]\n${fence}${s.language}\n${code}\n${fence}`,
+  };
+}
+
+export function addRef(refs: ChatRef[], ref: ChatRef): ChatRef[] {
+  return refs.some((r) => r.text === ref.text) ? refs : [...refs, ref];
+}
+
+/** The message as the agent gets it: what is pointed at first, then the request. */
+export function withRefs(message: string, refs: ChatRef[] | undefined): string {
+  return refs?.length ? `${refs.map((r) => r.text).join('\n\n')}\n\n${message}` : message;
+}
+
+/** Tags kept through a reload; anything unreadable is dropped. */
+export function readRefs(saved: string | null): ChatRef[] {
+  try {
+    const list = JSON.parse(saved || '[]');
+    return Array.isArray(list) ? list.filter((r) => typeof r?.label === 'string' && typeof r?.text === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Text selected in the rendered report, with a link to the element that printed it. */
+export function previewRef(text: string, reference: string | null): ChatRef {
+  const short = text.length > 30 ? `${text.slice(0, 30)}...` : text;
+  return {
+    kind: 'element',
+    label: `"${short}"`,
+    text: `[Text selected in the rendered report: ${JSON.stringify(text.slice(0, MAX_CODE))}]${reference ? `\n${reference}` : ''}`,
+  };
+}

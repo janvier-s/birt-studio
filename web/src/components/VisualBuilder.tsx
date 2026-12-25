@@ -46,8 +46,7 @@ import {
   ArrowLeftFromLine,
   ArrowUpFromLine,
   ClipboardPaste,
-  Link2,
-  MessageSquarePlus,
+  Sparkles,
   Paintbrush,
   PaintRoller,
   RemoveFormatting,
@@ -145,7 +144,6 @@ interface Props {
   onCreateDataSet: (payload: CreateDataSetPayload) => Promise<void>;
   onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
   onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
-  onCopyReference: (id: number) => void;
   onSendReference: (id: number) => void;
   /** False when the panel is closed: only the sidebar is shown, in its slot */
   shown: boolean;
@@ -419,7 +417,6 @@ export function VisualBuilder({
   onCreateDataSet,
   onBindTableColumn,
   onManageTableGroup,
-  onCopyReference,
   onSendReference,
   shown,
   showOutline,
@@ -637,8 +634,7 @@ export function VisualBuilder({
       shortcut: 'F2',
       onClick: () => startRename(node),
     });
-    items.push({ label: t.copyReference, icon: <Link2 aria-hidden />, onClick: () => onCopyReference(node.id) });
-    items.push({ label: t.sendToAi, icon: <MessageSquarePlus aria-hidden />, onClick: () => onSendReference(node.id) });
+    items.push({ label: t.sendToAi, icon: <Sparkles aria-hidden />, onClick: () => onSendReference(node.id) });
 
     if (isDraggable) {
       items.push({
@@ -1065,7 +1061,7 @@ export function VisualBuilder({
     { id: 'paste', label: t.paste, icon: <ClipboardPaste aria-hidden />, shortcut: 'Cmd+V', disabled: !canPaste, onSelect: () => void onPasteElement(selectedId!) },
     { id: 'up', label: t.moveUp, icon: <ArrowUp aria-hidden />, disabled: !movable || parentCtx!.index <= 0, onSelect: () => moveTo(parentCtx!.index - 1) },
     { id: 'down', label: t.moveDown, icon: <ArrowDown aria-hidden />, disabled: !movable || parentCtx!.index >= parentCtx!.siblingCount - 1, onSelect: () => moveTo(parentCtx!.index + 2) },
-    { id: 'link', label: t.copyReference, icon: <Link2 aria-hidden />, disabled: !canDelete, onSelect: () => onCopyReference(selectedId!) },
+    { id: 'ai', label: t.sendToAi, icon: <Sparkles aria-hidden />, disabled: !canDelete, onSelect: () => onSendReference(selectedId!) },
     { id: 'copyFormat', label: t.fmt.copy, icon: <Paintbrush aria-hidden />, dividerBefore: true, disabled: !ownFormat, onSelect: () => setCopiedFormat(ownFormat!.local) },
     { id: 'pasteFormat', label: t.fmt.paste, icon: <PaintRoller aria-hidden />, disabled: !ownFormat || !copiedFormat, onSelect: () => format.setMany(pasteChanges(copiedFormat!, ownFormat!)) },
     { id: 'clearFormat', label: t.fmt.clear, icon: <RemoveFormatting aria-hidden />, disabled: !ownFormat, onSelect: () => format.setMany(clearChanges(ownFormat!)) },
@@ -1702,7 +1698,6 @@ export function VisualBuilder({
           t={t}
           onSetProperty={onSetProperty}
           onMutateStructure={onMutateStructure}
-          onCopyReference={onCopyReference}
           onSendReference={onSendReference}
         />
       </div>

@@ -77,6 +77,8 @@ export const EDITOR_OPTIONS = {
   lineNumbersMinChars: 4,
   // Menus and suggestions are not clipped by the panel
   fixedOverflowWidgets: true,
+  // Its menu is in English only: see CodeMenu
+  contextmenu: false,
 } satisfies monaco.editor.IStandaloneEditorConstructionOptions;
 
 // Monaco measures characters once: again when the code font has arrived

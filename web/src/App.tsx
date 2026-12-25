@@ -38,7 +38,7 @@ import type {
   ManageTableGroupPayload,
   ReportSnapshot,
 } from './types';
-import { filterFiles } from './lib/canvas';
+import { filterFiles, translationKey } from './lib/canvas';
 import { discardDraft, elementSpot, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from './lib/code-drafts';
 import { ExpressionBuilder } from './components/ExpressionBuilder';
 import { Badge } from './components/ui/badge';
@@ -56,6 +56,7 @@ import { ReportRow } from './components/ReportRow';
 import { VisualBuilder, type TableOpPayload, findNodeInReport } from './components/VisualBuilder';
 import { PreviewPanel, type OutputFormat, type PreviewState } from './components/PreviewPanel';
 import { elementReference } from './lib/element-ref';
+import { codeRef, previewRef, type ChatRef } from './lib/chat-refs';
 import { ApprovalCard } from './components/ApprovalCard';
 import { AiChatPanel } from './components/AiChatPanel';
 import { aiSelection } from './lib/ai-context';
@@ -800,26 +801,19 @@ export default function App() {
     await reselect(snap);
   }
 
-  async function handleCopyReference(id: number) {
-    const reference = report && elementReference(report, id);
-    if (!reference) return;
-    try {
-      await navigator.clipboard.writeText(reference);
-      setStatusMsg(`${t.referenceCopied} ${reference}`);
-    } catch {
-      // Clipboard refused by the browser: show it so that it can be copied by hand
-      window.prompt(t.copyReference, reference);
-    }
-  }
-
   // Waits here until the chat panel, opened if needed, has put it in its message box
-  const [aiInsert, setAiInsert] = useState<{ id: number; text: string } | null>(null);
+  const [aiInsert, setAiInsert] = useState<{ id: number; ref: ChatRef } | null>(null);
+
+  function askAi(ref: ChatRef) {
+    if (!visible.ai) togglePanel('ai');
+    setAiInsert({ id: Date.now(), ref });
+  }
 
   function handleSendReference(id: number) {
     const reference = report && elementReference(report, id);
     if (!reference) return;
-    if (!visible.ai) togglePanel('ai');
-    setAiInsert({ id: Date.now(), text: reference });
+    const node = findNodeInReport(report, id);
+    askAi({ kind: 'element', label: node ? elementName(t, node) : `#${id}`, text: reference });
   }
 
   async function handleSave(
@@ -1194,6 +1188,7 @@ export default function App() {
                     // An element just typed is not in the report until its XML is applied
                     onSelect={(id) => elementSpot(report.xml, id) !== null && handleSelect(id)}
                     version={!visible.visual && version}
+                    onAskAi={(selection) => askAi(codeRef(selection))}
                   />
                 ) : null)}
 
@@ -1220,7 +1215,6 @@ export default function App() {
                     onMoveElement={handleMoveElement}
                     onDuplicateElement={handleDuplicateElement}
                     onCopyElement={handleCopyElement}
-                    onCopyReference={handleCopyReference}
                     onSendReference={handleSendReference}
                     onPasteElement={handlePasteElement}
                     onTableOp={handleTableOp}
@@ -1254,8 +1248,15 @@ export default function App() {
                   }}
                   selectedId={selectedId}
                   onSelect={handleSelect}
-                  onCopyReference={handleCopyReference}
                   onSendReference={handleSendReference}
+                  onAskText={(text, id) => askAi(previewRef(text, id === null || !report ? null : elementReference(report, id)))}
+                  textOf={(id) => {
+                    const node = report && findNodeInReport(report, id);
+                    if (!node || (node.type !== 'Label' && node.type !== 'Text') || translationKey(node) != null || !node.text) return null;
+                    // HTML is edited where its tags are seen
+                    return node.type === 'Text' && /[<&]/.test(node.text) ? null : node.text;
+                  }}
+                  onEditText={(id, text) => handleSetProperty(id, findNodeInReport(report!, id)?.type === 'Label' ? 'text' : 'content', text)}
                   t={t}
                 />
               )}

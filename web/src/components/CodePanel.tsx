@@ -7,6 +7,9 @@ import type { Messages } from '../i18n';
 import { checkXml } from '../lib/xml-problem';
 import { CodeDiff } from './CodeDiff';
 import { CodeFind } from './CodeFind';
+import { AskAi } from './AskAi';
+import { CodeMenu } from './CodeMenu';
+import type { CodeSelection } from '../lib/chat-refs';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { SegmentedControl } from './ui/segmented-control';
@@ -53,6 +56,8 @@ interface Props {
   version?: ReactNode;
   /** Selects the element clicked in the XML */
   onSelect?: (id: number) => void;
+  /** Points the AI chat at the selected text */
+  onAskAi: (selection: CodeSelection) => void;
 }
 
 type CodeTab = 'xml' | 'script' | 'sql';
@@ -77,7 +82,7 @@ const TextSizeIcon = ({ sign }: { sign: string }) => (
 );
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, nameOf },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, onAskAi, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -589,6 +594,21 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
               editorRef.current?.focus();
             }}
             t={t}
+          />
+        )}
+        {editor && hasEditor && <CodeMenu editor={editor} t={t} canAsk onFind={(replacing) => setFinding(replacing ? 'replace' : 'find')} />}
+        {editor && hasEditor && (
+          <AskAi
+            editor={editor}
+            label={t.sendToAi}
+            onAsk={(selection) =>
+              onAskAi({
+                ...selection,
+                report,
+                language: tab === 'script' ? 'javascript' : tab,
+                ...(tab !== 'xml' && { name: codeName, elementId: inspector?.id }),
+              })
+            }
           />
         )}
         {tab === 'xml' && (

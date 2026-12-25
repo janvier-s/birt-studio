@@ -8,6 +8,7 @@ import { boxesOf, elementAt, type PdfArea } from '../lib/pdf-areas';
 import type { Messages } from '../i18n';
 import { PdfSearch, type Mark } from './PdfSearch';
 import { cn } from '../lib/cn';
+import type { PickedText } from './PreviewTextBar';
 import { PdfThumbnails } from './PdfThumbnails';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -44,6 +45,7 @@ interface Props {
   selectedId: number | null;
   onSelect: (id: number) => void;
   onMenu: (menu: { x: number; y: number; id: number } | null) => void;
+  onText: (picked: PickedText | null) => void;
   /** The page in the middle of the view and the number of pages */
   onPage: (current: number, total: number) => void;
   t: Messages;
@@ -61,7 +63,7 @@ export interface PdfHandle {
   goTo: (page: number) => void;
 }
 
-export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t, ref, dark, searching, onCloseSearch, thumbnails }: Props) {
+export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, onPage, t, ref, dark, searching, onCloseSearch, thumbnails }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -182,6 +184,25 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
     if (next) setZoom(next);
   }
 
+  /** The mouse may be released outside the pages */
+  function watchText() {
+    onText(null);
+    // Once the browser has the final selection
+    window.addEventListener('mouseup', () => setTimeout(() => {
+      const selection = window.getSelection();
+      const text = selection?.toString().replace(/\s+/g, ' ').trim();
+      if (!selection?.rangeCount || !text) return;
+      const range = selection.getRangeAt(0);
+      const page = range.startContainer.parentElement?.closest<HTMLElement>('[data-page]');
+      const first = range.getClientRects()[0];
+      if (!page || !first || !scroller.current?.contains(page)) return;
+      const r = page.getBoundingClientRect();
+      const id = elementAt(loaded?.areas ?? [], Number(page.dataset.page), (first.left + first.width / 2 - r.left) / scale, (first.top + first.height / 2 - r.top) / scale);
+      const { left, top, bottom, width } = range.getBoundingClientRect();
+      onText({ text, id: id ?? null, box: { left, top, bottom, width } });
+    }), { once: true });
+  }
+
   function trackPage() {
     const el = scroller.current;
     if (!el || !loaded) return;
@@ -201,8 +222,10 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
         ref={scroller}
         data-testid="pdf-viewer"
         className="absolute inset-0 overflow-auto"
+        onMouseDown={(e) => e.button === 0 && watchText()}
         onScroll={() => {
           onMenu(null);
+          onText(null);
           trackPage();
         }}
       >

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, Contrast,
-  Search, PanelLeft, Printer, Zap, Link2, ListTree, MessageSquarePlus } from 'lucide-react';
+  Search, PanelLeft, Printer, Zap, ListTree, Sparkles } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
@@ -20,6 +20,7 @@ import { api, type ApiError, type WritingQueries } from '../api';
 import { agreeToConnect, mayConnect } from '../lib/database';
 import { fill } from '../lib/data-text';
 import { ContextMenu } from './ContextMenu';
+import { PreviewTextBar, type PickedText } from './PreviewTextBar';
 import { PdfViewer, type PdfHandle } from './PdfViewer';
 import { chartsAsPictures, elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
 import type { PdfArea } from '../lib/pdf-areas';
@@ -59,8 +60,12 @@ interface Props {
   databases: string[];
   selectedId: number | null;
   onSelect: (id: number) => void;
-  onCopyReference: (id: number) => void;
   onSendReference: (id: number) => void;
+  /** Points the AI chat at text selected in the preview */
+  onAskText: (text: string, id: number | null) => void;
+  /** The text of an element, when it is written in the report and can be typed over */
+  textOf: (id: number) => string | null;
+  onEditText: (id: number, text: string) => Promise<void>;
   t: Messages;
 }
 
@@ -96,7 +101,7 @@ function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
   );
 }
 
-export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onCopyReference, onSendReference, t }: Props) {
+export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, onAskText, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -116,6 +121,9 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   const [html, setHtml] = useState<string | null>(null);
   const prevUrlRef = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
+  const [picked, setPicked] = useState<PickedText | null>(null);
+  const forget = useCallback(() => setPicked(null), []);
+  useEffect(forget, [format, renderVersion]);
   const renderSeq = useRef(0);
   const [pages, setPages] = useState<{ current: number; total: number } | null>(null);
   const viewer = useRef<PdfHandle>(null);
@@ -302,13 +310,14 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     const doc = frame.contentDocument;
     if (!doc) return;
     markHtml();
-    const idAt = (e: MouseEvent) => {
-      let hit = (e.target as Element | null)?.closest('[iid]') || null;
+    const idOf = (el: Element | null | undefined) => {
+      let hit = el?.closest('[iid]') || null;
       while (hit && elementIdFromInstance(hit.getAttribute('iid')) == null) {
         hit = hit.parentElement?.closest('[iid]') || null;
       }
       return elementIdFromInstance(hit?.getAttribute('iid'));
     };
+    const idAt = (e: MouseEvent) => idOf(e.target as Element | null);
     // The sandbox opens no window: the app opens the links of the report itself, web addresses only
     const followLink = (e: MouseEvent) => {
       const link = (e.target as Element | null)?.closest('a[href], area[href]');
@@ -325,7 +334,21 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       if (url && ['http:', 'https:', 'mailto:'].includes(url.protocol)) window.open(url, '_blank', 'noopener');
       return true;
     };
-    doc.addEventListener('mousedown', () => setMenu(null));
+    doc.addEventListener('mousedown', () => {
+      setMenu(null);
+      setPicked(null);
+    });
+    doc.addEventListener('scroll', () => setPicked(null));
+    // Once the browser has the final selection
+    doc.addEventListener('mouseup', () => setTimeout(() => {
+      const selection = doc.getSelection();
+      const text = selection?.toString().replace(/\s+/g, ' ').trim();
+      if (!selection?.rangeCount || !text) return;
+      const range = selection.getRangeAt(0);
+      const box = frame.getBoundingClientRect();
+      const r = range.getBoundingClientRect();
+      setPicked({ text, id: idOf(range.startContainer.parentElement), box: { left: box.left + r.left, top: box.top + r.top, bottom: box.top + r.bottom, width: r.width } });
+    }));
     doc.addEventListener('auxclick', followLink);
     doc.addEventListener('click', (e) => {
       if (followLink(e)) return;
@@ -663,6 +686,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
             selectedId={selectedId}
             onSelect={onSelect}
             onMenu={setMenu}
+            onText={setPicked}
             onPage={(current, total) => setPages({ current, total })}
             t={t}
           />
@@ -711,14 +735,26 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
         </Dialog>
       )}
 
+      {picked && (
+        <PreviewTextBar
+          key={`${picked.id}/${picked.text}/${picked.box.top}`}
+          picked={picked}
+          editable={picked.id === null ? null : textOf(picked.id)}
+          t={t}
+          onAsk={() => onAskText(picked.text, picked.id)}
+          onSelect={() => picked.id !== null && onSelect(picked.id)}
+          onEdit={(text) => onEditText(picked.id!, text)}
+          onClose={forget}
+        />
+      )}
+
       {menu && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
           title={`#${menu.id}`}
           items={[
-            { label: t.copyReference, icon: <Link2 aria-hidden />, onClick: () => onCopyReference(menu.id) },
-            { label: t.sendToAi, icon: <MessageSquarePlus aria-hidden />, onClick: () => onSendReference(menu.id) },
+            { label: t.sendToAi, icon: <Sparkles aria-hidden />, onClick: () => onSendReference(menu.id) },
             { label: t.selectInOutline, icon: <ListTree aria-hidden />, onClick: () => onSelect(menu.id) },
           ]}
           onClose={() => setMenu(null)}

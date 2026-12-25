@@ -9,6 +9,7 @@ import {
   Bot,
   CheckCircle2,
   ChevronDown,
+  Code,
   Cpu,
   MoreHorizontal,
   Plus,
@@ -42,6 +43,7 @@ import type {
   ElementInspector,
 } from '../types';
 import type { Lang, Messages } from '../i18n';
+import { addRef, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
 import { matchCommands, parseCommand, type ChatCommand } from '../lib/slash-commands';
 
 interface Props {
@@ -52,8 +54,8 @@ interface Props {
   inspector: ElementInspector | null;
   lang: Lang;
   t: Messages;
-  /** Text to add to the message box; `id` tells two identical requests apart */
-  insert: { id: number; text: string } | null;
+  /** What to point the next message at; `id` tells two identical requests apart */
+  insert: { id: number; ref: ChatRef } | null;
   onInserted: () => void;
 }
 
@@ -106,6 +108,7 @@ function PickMenu({ icon, label, title, entries, className }: {
 const MESSAGES_KEY = 'birt-studio-ai-messages';
 // The unsent message survives closing the panel
 const INPUT_KEY = 'birt-studio-ai-input';
+const REFS_KEY = 'birt-studio-ai-refs';
 
 // Editing BIRT Studio itself can reload the page, so the conversation survives a reload
 function getInitialMessages(): ChatMessage[] {
@@ -115,6 +118,25 @@ function getInitialMessages(): ChatMessage[] {
   } catch {
     return [];
   }
+}
+
+/** What a message points at. Without `onRemove`, it is already sent. */
+function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove?: (ref: ChatRef) => void }) {
+  return (
+    <ul aria-label={t.aiRefs} className="flex flex-wrap gap-1.5">
+      {refs.map((ref) => (
+        <li key={ref.text} title={ref.text} className={cn('flex h-7 min-w-0 items-center gap-1.5 rounded-card bg-fill pl-2 text-dense text-foreground', onRemove ? 'pr-0.5' : 'pr-2')}>
+          {ref.kind === 'code' ? <Code aria-hidden className="size-3.5 shrink-0 text-link" /> : <Tag aria-hidden className="size-3.5 shrink-0 text-link" />}
+          <span className="truncate">{ref.label}</span>
+          {onRemove && (
+            <IconButton label={`${t.aiRefRemove} ${ref.label}`} className="size-6 shrink-0" onClick={() => onRemove(ref)}>
+              <X aria-hidden />
+            </IconButton>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInserted }: Props) {
@@ -134,6 +156,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
   const [mcpCmd, setMcpCmd] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>(getInitialMessages);
   const [input, setInput] = useState(() => sessionStorage.getItem(INPUT_KEY) || '');
+  const [refs, setRefs] = useState<ChatRef[]>(() => readRefs(sessionStorage.getItem(REFS_KEY)));
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [picked, setPicked] = useState(0);
   const [listClosed, setListClosed] = useState(false);
@@ -253,11 +276,14 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
   }, [input]);
 
   useEffect(() => {
+    sessionStorage.setItem(REFS_KEY, JSON.stringify(refs));
+  }, [refs]);
+
+  useEffect(() => {
     if (!insert || insertedRef.current === insert.id) return;
     insertedRef.current = insert.id;
-    setInput((typed) => `${typed}${typed && !/\s$/.test(typed) ? ' ' : ''}${insert.text} `);
+    setRefs((prev) => addRef(prev, insert.ref));
     onInserted();
-    // Once the new text is in the box, so that typing goes on after it
     requestAnimationFrame(() => {
       const box = inputRef.current;
       box?.focus();
@@ -383,9 +409,12 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     const command = parseCommand(prompt);
     if (command) return runCommand(command);
     if (!prompt || streaming || !canSend) return;
+    // A ready-made request leaves what is being written alone
+    const sentRefs = textOverride === undefined ? refs : [];
     setInput('');
+    if (sentRefs.length) setRefs([]);
 
-    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt };
+    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt, ...(sentRefs.length && { refs: sentRefs }) };
     const assistantId = crypto.randomUUID();
     const author = answerAuthor(activeProvider, provider, model.trim());
     const turnId = crypto.randomUUID();
@@ -415,8 +444,8 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
           effort: availableEfforts.length > 0 && effort ? effort : undefined,
           lang,
           mode,
-          message: prompt,
-          history: nextHistory.map((m) => ({ role: m.role, content: m.content })),
+          message: withRefs(prompt, sentRefs),
+          history: nextHistory.map((m) => ({ role: m.role, content: withRefs(m.content, m.refs) })),
         }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
@@ -657,13 +686,11 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
 
         {messages.map((m) =>
           m.role === 'user' ? (
-            <div
-              key={m.id}
-              aria-label={t.you}
-              role="group"
-              className="ml-12 whitespace-pre-wrap break-words rounded-[14px] rounded-br-[4px] bg-primary px-3 py-2 text-primary-foreground"
-            >
-              {m.content}
+            <div key={m.id} aria-label={t.you} role="group" className="ml-12 space-y-1.5">
+              {m.refs && <RefTags refs={m.refs} t={t} />}
+              <div className="whitespace-pre-wrap break-words rounded-[14px] rounded-br-[4px] bg-primary px-3 py-2 text-primary-foreground">
+                {m.content}
+              </div>
             </div>
           ) : (
             <div key={m.id} className="space-y-2 text-foreground">
@@ -767,6 +794,18 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
                 <span className="truncate text-muted-foreground">{commandHelp[c]}</span>
               </button>
             ))}
+          </div>
+        )}
+        {refs.length > 0 && (
+          <div className="max-h-24 overflow-y-auto px-1 pb-1 pt-0.5">
+            <RefTags
+              refs={refs}
+              t={t}
+              onRemove={(ref) => {
+                setRefs((prev) => prev.filter((r) => r !== ref));
+                inputRef.current?.focus();
+              }}
+            />
           </div>
         )}
         <textarea

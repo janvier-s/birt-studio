@@ -7,6 +7,7 @@ import { fill } from '../lib/data-text';
 import { buildDeclarations, insertSnippet, isSingleReference, unknownNames } from '../lib/expression';
 import type { ExpressionCheck, ExpressionContext, ExpressionType } from '../types';
 import type { ExpressionRequest } from './ExpressionBuilder';
+import { CodeMenu } from './CodeMenu';
 import { Modal } from './Modal';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -98,6 +99,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
   const [computing, setComputing] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const editorRef = useRef<CodeEditor | null>(null);
+  const [editorShown, setEditorShown] = useState<CodeEditor | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const textRef = useRef(initial);
   const monaco = useMonaco();
@@ -398,6 +400,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
               onChange={(next) => changeText(next ?? '')}
               onMount={(editor) => {
                 editorRef.current = editor;
+                setEditorShown(editor);
                 const model = editor.getModel()!;
                 model.setEOL(0);
                 // One click on a column then replaces the current one
@@ -414,11 +417,13 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
                 scrollBeyondLastLine: false,
                 automaticLayout: true,
                 fixedOverflowWidgets: true,
+                contextmenu: false,
                 // Its timer throws when the editor closes right after typing (Cmd+Enter)
                 occurrencesHighlight: 'off',
                 quickSuggestions: { other: true, comments: false, strings: true },
               }}
             />
+            {editorShown && <CodeMenu editor={editorShown} t={t} />}
           </div>
         </div>
 

@@ -1,3 +1,5 @@
+import type { ChatRef } from './lib/chat-refs';
+
 export interface DataSetColumn {
   name: string;
   dataType: string;
@@ -415,6 +417,8 @@ export interface ChatMessage {
   /** Agent and model that produced this answer */
   author?: string;
   content: string;
+  /** What the user pointed at with this message */
+  refs?: ChatRef[];
   status?: string;
   error?: string;
   turnId?: string;
