@@ -37,6 +37,7 @@ import type {
   ElementInspector,
 } from '../types';
 import type { Lang, Messages } from '../i18n';
+import { matchCommands, parseCommand, type ChatCommand } from '../lib/slash-commands';
 
 interface Props {
   inspector: ElementInspector | null;
@@ -118,6 +119,9 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>(getInitialMessages);
   const [input, setInput] = useState(() => sessionStorage.getItem(INPUT_KEY) || '');
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [picked, setPicked] = useState(0);
+  const [listClosed, setListClosed] = useState(false);
+  const commands = listClosed ? [] : matchCommands(input);
   const insertedRef = useRef(0);
   const [streaming, setStreaming] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -325,8 +329,22 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
     localStorage.setItem(`birt-studio-ai-effort:${provider}`, val);
   }
 
+  // A chat command is done here, also while an answer is coming: nothing goes to the agent
+  function runCommand(command: ChatCommand) {
+    setInput('');
+    const run: Record<ChatCommand, () => void> = {
+      clear: () => {
+        clearChat();
+        clearStatus();
+      },
+    };
+    run[command]();
+  }
+
   async function send(textOverride?: string) {
     const prompt = (textOverride ?? input).trim();
+    const command = parseCommand(prompt);
+    if (command) return runCommand(command);
     if (!prompt || streaming || !canSend) return;
     setInput('');
 
@@ -410,8 +428,8 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
     setMessages([]);
   }
 
-  const modeIntroTitle =
-    mode === 'help' ? t.aiHelpIntroTitle : mode === 'app' ? t.aiAppIntroTitle : t.aiIntroTitle;
+  const commandHelp: Record<ChatCommand, string> = { clear: t.aiCmdClear };
+  const accentAt = t.aiWelcome.lastIndexOf(t.aiWelcomeAccent);
   const modeIntroDesc =
     mode === 'help' ? t.aiHelpIntroDesc : mode === 'app' ? t.aiAppIntroDesc : t.aiIntroDesc;
   const modePlaceholder =
@@ -541,9 +559,15 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
       {/* Messages */}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[13.5px] leading-relaxed">
         {messages.length === 0 && (
-          <div className="space-y-3">
-            <div className="font-semibold text-foreground">{modeIntroTitle}</div>
-            <p className="text-dense text-muted-foreground">{modeIntroDesc}</p>
+          // Centred in the empty conversation, and scrollable when the panel is short
+          <div className="flex min-h-full flex-col justify-center gap-3">
+            <div className="space-y-1.5 text-center">
+              <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground">
+                {t.aiWelcome.slice(0, accentAt)}
+                <span className="bg-gradient-to-r from-foreground/70 via-primary to-primary bg-clip-text text-transparent">{t.aiWelcomeAccent}</span>
+              </h2>
+              <p className="text-dense text-muted-foreground">{modeIntroDesc}</p>
+            </div>
             <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
               {modeQuickPrompts.map((q) => (
                 <button
@@ -663,12 +687,53 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
 
       {/* Message box */}
       <div className="mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
+        {commands.length > 0 && (
+          <div role="listbox" aria-label={t.aiCommands} className="mb-1 border-b border-border pb-1">
+            {commands.map((c, i) => (
+              <button
+                key={c}
+                type="button"
+                role="option"
+                aria-selected={i === picked}
+                // The box keeps the focus
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => runCommand(c)}
+                className={cn('flex w-full cursor-pointer items-baseline gap-2 rounded-control px-1.5 py-1 text-left text-dense', i === picked ? 'bg-selected' : 'hover:bg-fill')}
+              >
+                <span className="font-mono text-foreground">/{c}</span>
+                <span className="truncate text-muted-foreground">{commandHelp[c]}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           ref={inputRef}
           rows={2}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            setPicked(0);
+            setListClosed(false);
+          }}
           onKeyDown={(e) => {
+            if (commands.length > 0) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setPicked((i) => (i + (e.key === 'ArrowDown' ? 1 : commands.length - 1)) % commands.length);
+                return;
+              }
+              if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                e.preventDefault();
+                runCommand(commands[picked] ?? commands[0]);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setListClosed(true);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               send();
@@ -768,7 +833,7 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
               size="icon"
               className="size-8 rounded-full"
               onClick={() => send()}
-              disabled={!input.trim() || !canSend}
+              disabled={!input.trim() || (!canSend && !parseCommand(input))}
               aria-label={t.aiSend}
               title={t.aiSend}
             >

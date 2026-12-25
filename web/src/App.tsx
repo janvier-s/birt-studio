@@ -625,9 +625,10 @@ export default function App() {
     return left;
   }
 
-  async function handleApplyXml(xml: string) {
+  async function handleApplyXml(xml: string, onSnapshot?: (xml: string) => void) {
     const before = report?.xml ?? '';
     const snap = await api.applyXml(xml);
+    onSnapshot?.(snap.xml);
     changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before));
     setReport(snap);
     setRenderVersion((v) => v + 1);

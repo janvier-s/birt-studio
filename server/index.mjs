@@ -2,7 +2,7 @@
 import http from 'node:http';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
@@ -447,14 +447,28 @@ async function handleOpenTerminal(req, res) {
   return sendJson(res, 200, { ok: true, opened, command, script, cwd: agentDir });
 }
 
-// The AI routes start programs, so other websites open in the browser must not reach them
-function isLocalOrigin(origin) {
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+// The app itself and the Vite dev server
+const APP_PORTS = new Set([String(PORT), '4171', '4172']);
+
+// A page can point its own domain at this computer (DNS rebinding): the Host header still names that domain
+const isLocalHost = (host) => LOCAL_HOST.test(host || '');
+
+/**
+ * Reports can run code and the AI routes start programs, so no other website may reach the API.
+ * Programs (curl, MCP) send neither Origin nor Sec-Fetch-Site and are accepted.
+ */
+function isOwnPage({ origin, 'sec-fetch-site': site }) {
+  if (site && site !== 'same-origin' && site !== 'none') return false;
   if (origin === undefined) return true;
+  let url;
   try {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+    url = new URL(origin);
   } catch {
     return false;
   }
+  // "same-origin" is the browser's word that the page and the address match, whatever port Vite took
+  return isLocalHost(url.host) && (site === 'same-origin' || APP_PORTS.has(url.port));
 }
 
 function broadcast(event, payload) {
@@ -478,7 +492,6 @@ function sendJson(res, status, obj) {
   const buf = Buffer.from(JSON.stringify(obj), 'utf8');
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
     'Content-Length': buf.length,
   });
   res.end(buf);
@@ -620,7 +633,6 @@ async function handleChat(req, res) {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache',
     Connection: 'keep-alive',
-    'Access-Control-Allow-Origin': '*',
   });
   const emit = (type, data) => {
     if (!res.destroyed) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -762,21 +774,24 @@ const MIME = {
   '.ttf': 'font/ttf',
 };
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const pathname = url.pathname;
 
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    });
-    return res.end();
-  }
-
-  if (pathname.startsWith('/api/chat') && !isLocalOrigin(req.headers.origin)) {
+  const guarded = req.method === 'OPTIONS' || pathname.startsWith('/api/');
+  if (!isLocalHost(req.headers.host) || (guarded && !isOwnPage(req.headers))) {
     return sendJson(res, 403, { ok: false, error: 'Origin not allowed' });
+  }
+  // Keeps other sites from embedding answers, also in browsers without Sec-Fetch-Site
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  // No other site may show the app in a frame and trick the user into clicking in it
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    return res.end();
   }
 
   if (req.method === 'GET' && pathname === '/api/events') {
@@ -784,7 +799,6 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
     });
     res.write('event: connected\ndata: {"ok":true}\n\n');
     sseClients.add(res);
@@ -877,8 +891,6 @@ const server = http.createServer(async (req, res) => {
       const buf = Buffer.from(await upstream.arrayBuffer());
       const headers = {
         'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Expose-Headers': 'X-Render-Ms, X-Render-Errors, X-Render-Map',
         'Content-Length': buf.length,
       };
       if (upstream.headers.has('x-render-ms')) headers['X-Render-Ms'] = upstream.headers.get('x-render-ms');
@@ -894,7 +906,7 @@ const server = http.createServer(async (req, res) => {
   // Serve built static frontend in production
   if (existsSync(DIST_DIR)) {
     let filePath = path.join(DIST_DIR, pathname === '/' ? 'index.html' : pathname);
-    if (!existsSync(filePath)) filePath = path.join(DIST_DIR, 'index.html');
+    if (!statSync(filePath, { throwIfNoEntry: false })?.isFile()) filePath = path.join(DIST_DIR, 'index.html');
     const ext = path.extname(filePath);
     const data = readFileSync(filePath);
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
@@ -903,6 +915,14 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(200, { 'Content-Type': 'text/plain' });
   res.end('BIRT Studio bridge running. Start Vite dev server or build web/.');
+}
+
+const server = http.createServer((req, res) => {
+  // An unhandled error would stop the whole bridge
+  handleRequest(req, res).catch((err) => {
+    if (res.headersSent) return res.destroy();
+    sendJson(res, 400, { ok: false, error: err.message });
+  });
 });
 
 server.listen(PORT, '127.0.0.1', () => {

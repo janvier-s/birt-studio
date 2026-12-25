@@ -193,11 +193,29 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       }
       return elementIdFromInstance(hit?.getAttribute('iid'));
     };
+    // The sandbox opens no window: the app opens the links of the report itself, web addresses only
+    const followLink = (e: MouseEvent) => {
+      const link = (e.target as Element | null)?.closest('a[href], area[href]');
+      if (!link || e.button > 1) return false;
+      e.preventDefault();
+      const href = link.getAttribute('href') || '';
+      if (href.startsWith('#')) {
+        const name = href.slice(1);
+        const plain = name.replace(/(%[0-9a-f]{2})+/gi, (code) => { try { return decodeURIComponent(code); } catch { return code; } });
+        (doc.getElementById(name) || doc.getElementById(plain) || doc.getElementsByName(plain)[0])?.scrollIntoView();
+        return true;
+      }
+      const url = URL.canParse(href, doc.baseURI) ? new URL(href, doc.baseURI) : null;
+      if (url && ['http:', 'https:', 'mailto:'].includes(url.protocol)) window.open(url, '_blank', 'noopener');
+      return true;
+    };
     doc.addEventListener('mousedown', () => setMenu(null));
+    doc.addEventListener('auxclick', followLink);
     doc.addEventListener('click', (e) => {
+      if (followLink(e)) return;
       const id = idAt(e);
-      // Links keep working, and dragging selects text
-      if (id == null || (e.target as Element).closest('a[href]') || doc.getSelection()?.toString()) return;
+      // Dragging selects text
+      if (id == null || doc.getSelection()?.toString()) return;
       selectRef.current(id);
     });
     doc.addEventListener('contextmenu', (e) => {
@@ -365,6 +383,8 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           <iframe
             ref={htmlFrame}
             srcDoc={html}
+            // No allow-scripts: a script in the report would act as the app. The app itself still reads the page.
+            sandbox="allow-same-origin"
             title="BIRT HTML Preview"
             onLoad={(e) => watchHtml(e.currentTarget)}
             className="w-full h-full border-0 bg-paper"

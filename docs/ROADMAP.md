@@ -134,6 +134,19 @@ Spec: [SLASH_COMMANDS.md](specs/SLASH_COMMANDS.md), waiting for approval.
 - **Code to view:** clicking or selecting in the XML shows the element on the canvas and in the preview.
 - **Live XML editing:** valid XML applies by itself after a short pause, without "Appliquer XML".
 
+### Also Requested *(2026-12-24, to be planned)*
+
+Gap list: [FEATURE_AUDIT.md](specs/FEATURE_AUDIT.md).
+
+- **Terminal:** a shell inside the app. Spec: [TERMINAL.md](specs/TERMINAL.md), waiting for approval.
+- **AI permissions:** choose what the agent may do (read only, confirm changes) and answer its questions in the panel.
+- **Versioning:** checkpoints after each good render, with restore (Phase 3).
+- **Chat history:** find and reopen past conversations.
+- **Floating assistant:** the chat in a window that floats over the panels.
+- **Usage report:** tokens and cost per conversation and report.
+- **Settings:** pages for the assistant, MCP and agents.
+- **Voice** *(optional, later)*: dictation.
+
 ---
 
 ## Phase 3 : Libraries, Multi-Format Output & Agentic Workflows

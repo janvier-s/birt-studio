@@ -11,6 +11,9 @@ import { SegmentedControl } from './ui/segmented-control';
 import { Toolbar } from './ui/toolbar';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { EDITOR_OPTIONS } from '../monacoSetup';
+import { AUTO_APPLY_DELAY, shouldAutoApply } from '../lib/auto-apply';
+
+const AUTO_APPLY_KEY = 'birt-studio-auto-apply';
 
 export interface CodePanelHandle {
   /** Applies the XML typed in the panel */
@@ -25,7 +28,8 @@ interface Props {
   inspector: ElementInspector | null;
   theme: 'light' | 'dark';
   t: Messages;
-  onApplyXml: (xml: string) => Promise<void>;
+  /** `onSnapshot` gets the XML as BIRT writes it back, before the panel receives it */
+  onApplyXml: (xml: string, onSnapshot?: (xml: string) => void) => Promise<void>;
   /** Script and SQL text typed but not applied: it is kept when another element is selected */
   drafts: CodeDrafts;
   onDraftsChange: (change: (drafts: CodeDrafts) => CodeDrafts) => void;
@@ -89,11 +93,29 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
+  const [autoApply, setAutoApply] = useState(() => localStorage.getItem(AUTO_APPLY_KEY) !== 'off');
+  // What the editor holds now, also while an apply is on its way
+  const textRef = useRef(draftXml);
+  textRef.current = draftXml;
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const failedRef = useRef<string | null>(null);
+  // The report XML that comes from an auto-apply: the typed text stays, so the cursor does not move
+  const keepRef = useRef<string | null>(null);
+
   useEffect(() => {
+    const own = keepRef.current === xml;
+    keepRef.current = null;
+    if (own) return;
     setDraftXml(xml);
     setDirty(false);
     setError(null);
   }, [xml]);
+
+  useEffect(() => {
+    if (!shouldAutoApply({ enabled: autoApply, dirty, wellFormed, applying, text: draftXml, failed: failedRef.current })) return;
+    const timer = setTimeout(() => void handleApplyXml(true), AUTO_APPLY_DELAY);
+    return () => clearTimeout(timer);
+  }, [autoApply, dirty, wellFormed, applying, draftXml, xml]);
 
   function findId(id: number) {
     return editorRef.current?.getModel?.()?.findMatches(`id="${id}"`, false, false, true, null, false)[0]?.range;
@@ -124,6 +146,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     markRef.current = editor.createDecorationsCollection([
       { range, options: { isWholeLine: true, className: 'xml-selected-line', linesDecorationsClassName: 'xml-selected-mark' } },
     ]);
+    // Never move the cursor of someone who is typing
+    if (editor.hasTextFocus()) return;
     editor.revealLineInCenterIfOutsideViewport(range.startLineNumber);
     editor.setPosition({ lineNumber: range.startLineNumber, column: range.startColumn });
   }
@@ -138,19 +162,35 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     if ((tab === 'script' && !first) || (tab === 'sql' && !sqlProp)) setTab('xml');
   }, [inspector?.id]);
 
-  async function handleApplyXml(): Promise<boolean> {
-    setApplying(true);
-    setError(null);
-    try {
-      await onApplyXml(draftXml);
-      setDirty(false);
-      return true;
-    } catch (e: any) {
-      setError(e.message || 'Invalid BIRT XML');
-      return false;
-    } finally {
-      setApplying(false);
-    }
+  function handleApplyXml(auto = false): Promise<boolean> {
+    const sent = textRef.current;
+    const run = (async () => {
+      setApplying(true);
+      setError(null);
+      try {
+        await onApplyXml(
+          sent,
+          auto
+            ? (next) => {
+                if (next !== xml) keepRef.current = next;
+              }
+            : undefined,
+        );
+        failedRef.current = null;
+        // What was typed meanwhile is still to be applied
+        setDirty(textRef.current !== sent);
+        return true;
+      } catch (e: any) {
+        failedRef.current = sent;
+        setError(e.message || 'Invalid BIRT XML');
+        return false;
+      } finally {
+        setApplying(false);
+        inFlight.current = null;
+      }
+    })();
+    inFlight.current = run;
+    return run;
   }
 
   async function handleApplyCode() {
@@ -171,7 +211,12 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   }
 
   useImperativeHandle(ref, () => ({
-    flushPending: async () => (dirty ? handleApplyXml() : true),
+    flushPending: async () => {
+      const sent = textRef.current;
+      // An apply on its way may already cover what is typed
+      if (inFlight.current && (await inFlight.current) && textRef.current === sent) return true;
+      return dirty ? handleApplyXml() : true;
+    },
   }));
 
   const typeName = (type: string) => (t.canvasTypes as Record<string, string>)[type] || type;
@@ -219,7 +264,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         start={
           <>
             <SegmentedControl label={t.codeToolbar} value={tab} onValueChange={setTab} options={tabs} />
-            <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
+            <span aria-hidden className="hidden h-4 w-px shrink-0 bg-border @xs:block" />
           </>
         }
         items={tools}
@@ -234,12 +279,27 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
                 <RotateCcw aria-hidden />
               </IconButton>
             )}
+            {tab === 'xml' && (
+              <label title={t.codeAutoHint} className="flex shrink-0 cursor-pointer items-center gap-1 text-detail text-muted-foreground">
+                <input
+                  type="checkbox"
+                  aria-label={t.codeAuto}
+                  className="accent-primary"
+                  checked={autoApply}
+                  onChange={(e) => {
+                    setAutoApply(e.target.checked);
+                    localStorage.setItem(AUTO_APPLY_KEY, e.target.checked ? 'on' : 'off');
+                  }}
+                />
+                <span className="hidden @sm:inline">{t.codeAuto}</span>
+              </label>
+            )}
             <Button
               size="sm"
               variant={canSave ? 'primary' : 'outline'}
-              className="h-[26px] px-2 @md:px-3"
+              className="h-[26px] px-1.5 @md:px-3"
               disabled={!canSave || applying}
-              onClick={tab === 'xml' ? handleApplyXml : handleApplyCode}
+              onClick={() => void (tab === 'xml' ? handleApplyXml() : handleApplyCode())}
               aria-label={saveLabel}
               title={saveLabel}
             >

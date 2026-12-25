@@ -28,6 +28,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 
 public final class BirtDaemon {
     private static IDesignEngine designEngine;
@@ -41,6 +42,10 @@ public final class BirtDaemon {
     private static final int MAX_XML_UNDO = 20;
     /** Content at the last open or save. BIRT's own needsSave() is reset by every serialization. */
     private static byte[] savedXml = new byte[0];
+    private static final Pattern LOCAL_HOST =
+        Pattern.compile("(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern REPORT_FILE =
+        Pattern.compile(".*\\.(rptdesign|rpttemplate|rptlibrary)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final String DEFAULT_WORKSPACE_DIR = System.getProperty(
         "birt.workspace.dir",
         System.getenv().getOrDefault("BIRT_WORKSPACE_DIR", "/Users/Janvier/Work/50-59-tools/54-eclipse")
@@ -107,7 +112,10 @@ public final class BirtDaemon {
     }
 
     private static void handleApi(HttpExchange ex) throws IOException {
-        addCors(ex);
+        if (!isLocalProgram(ex)) {
+            sendError(ex, 403, "Origin not allowed");
+            return;
+        }
         if ("OPTIONS".equalsIgnoreCase(ex.getRequestMethod())) {
             ex.sendResponseHeaders(204, -1);
             ex.close();
@@ -459,6 +467,9 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     if (saveAs != null && !saveAs.isBlank()) {
+                        if (!REPORT_FILE.matcher(saveAs).matches()) {
+                            throw new IllegalArgumentException("The file name must end in .rptdesign, .rpttemplate or .rptlibrary.");
+                        }
                         currentDesign.saveAs(saveAs);
                         currentPath = saveAs;
                     } else {
@@ -2010,7 +2021,6 @@ public final class BirtDaemon {
             ex.getResponseHeaders().set("X-Render-Ms", String.valueOf(elapsed));
             ex.getResponseHeaders().set("X-Render-Errors", errSummary);
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
-            ex.getResponseHeaders().set("Access-Control-Expose-Headers", "X-Render-Ms, X-Render-Errors, X-Render-Map");
             ex.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = ex.getResponseBody()) {
                 os.write(bytes);
@@ -2048,10 +2058,16 @@ public final class BirtDaemon {
         return map;
     }
 
-    private static void addCors(HttpExchange ex) {
-        ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        ex.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-        ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
+    /**
+     * Reports can run code, so no web page may call the daemon: the app goes through the bridge, which sends no Origin.
+     * The Host check stops a domain pointed at this computer (DNS rebinding).
+     */
+    private static boolean isLocalProgram(HttpExchange ex) {
+        String host = ex.getRequestHeaders().getFirst("Host");
+        String site = ex.getRequestHeaders().getFirst("Sec-Fetch-Site");
+        return host != null && LOCAL_HOST.matcher(host).matches()
+            && !ex.getRequestHeaders().containsKey("Origin")
+            && (site == null || "none".equals(site));
     }
 
     private static void sendJson(HttpExchange ex, int status, Object data) throws IOException {
