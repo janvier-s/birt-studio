@@ -4,17 +4,26 @@ import { IconButton } from './icon-button';
 import { Button } from './button';
 
 /** A button that opens a small panel of controls. Closes on Escape or a click outside. */
-export function Popover({ label, icon, text, disabled, children }: { label: string; icon: ReactNode; text?: string; disabled?: boolean; children: (close: () => void) => ReactNode }) {
+export function Popover({ label, icon, text, button, disabled, children }: { label: string; icon?: ReactNode; text?: string; /** Instead of the usual button */ button?: (props: { 'aria-expanded': boolean; onClick: () => void }) => ReactNode; disabled?: boolean; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState({ left: 0, top: 0 });
   const host = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!open || !host.current || !panel.current) return;
-    const button = host.current.getBoundingClientRect();
-    const width = panel.current.offsetWidth;
-    setPlace({ left: Math.max(8, Math.min(button.left, window.innerWidth - width - 8)), top: button.bottom + 4 });
+    const [at, box] = [host.current, panel.current];
+    if (!open || !at || !box) return;
+    const put = () => {
+      const button = at.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = box;
+      const above = button.bottom + height + 12 > window.innerHeight && button.top > window.innerHeight / 2;
+      setPlace({ left: Math.max(8, Math.min(button.left, window.innerWidth - width - 8)), top: above ? Math.max(8, button.top - height - 4) : button.bottom + 4 });
+    };
+    put();
+    // The content may arrive later
+    const watch = new ResizeObserver(put);
+    watch.observe(box);
+    return () => watch.disconnect();
   }, [open]);
 
   useEffect(() => {
@@ -38,7 +47,9 @@ export function Popover({ label, icon, text, disabled, children }: { label: stri
   const toggle = () => setOpen((v) => !v);
   return (
     <div ref={host} className="shrink-0">
-      {text ? (
+      {button ? (
+        button({ 'aria-expanded': open, onClick: toggle })
+      ) : text ? (
         <Button variant="ghost" size="sm" className="px-1.5" aria-expanded={open} disabled={disabled} onClick={toggle}>
           {icon}
           {text}

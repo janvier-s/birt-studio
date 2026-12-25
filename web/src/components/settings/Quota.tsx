@@ -5,11 +5,12 @@ import type { Lang, Messages } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { quotaColor, resetText, windowName } from '../../lib/quota';
 import type { AgentQuota } from '../../types';
+import { AgentLogo } from '../AgentLogo';
 import { IconButton } from '../ui/icon-button';
 import { Spinner } from '../ui/spinner';
 
 /** What is left of each subscription, as the agents themselves say it. */
-export function QuotaList({ lang, t }: { lang: Lang; t: Messages }) {
+export function QuotaList({ first, small, lang, t }: { /** This agent comes first */ first?: string; small?: boolean; lang: Lang; t: Messages }) {
   const s = t.settings;
   const [agents, setAgents] = useState<AgentQuota[] | null>(null);
   const [failed, setFailed] = useState('');
@@ -19,7 +20,7 @@ export function QuotaList({ lang, t }: { lang: Lang; t: Messages }) {
     api.aiQuota({ fresh }).then((res) => { setAgents(res.agents); setFailed(''); }, (e) => setFailed(e.message)).finally(() => setAsking(false));
   }, []);
   useEffect(() => ask(false), [ask]);
-  const known = agents?.filter((a) => a.state === 'ok') ?? [];
+  const known = agents?.filter((a) => a.state === 'ok').sort((a, b) => Number(b.id === first) - Number(a.id === first)) ?? [];
   const silent = agents?.filter((a) => a.state !== 'ok') ?? [];
   return (
     <section data-setting={s.quota} className="flex flex-col gap-2">
@@ -33,6 +34,7 @@ export function QuotaList({ lang, t }: { lang: Lang; t: Messages }) {
       {known.map((a) => (
         <div key={a.id} className="rounded-card border border-border px-3 py-2.5">
           <div className="mb-1.5 flex items-baseline gap-2">
+            <AgentLogo id={a.id} label={a.label} className="self-center" />
             <span className="text-dense font-medium">{a.label}</span>
             {a.plan && <span className="rounded-full bg-fill px-2 text-detail capitalize text-muted-foreground">{a.plan}</span>}
           </div>
@@ -53,8 +55,8 @@ export function QuotaList({ lang, t }: { lang: Lang; t: Messages }) {
           </div>
         </div>
       ))}
-      {silent.length > 0 && <p className="text-detail text-muted-foreground">{s.quotaSilent.replace('{names}', silent.map((a) => a.label).join(', '))}</p>}
-      <p className="text-detail text-muted-foreground">{s.quotaNote}</p>
+      {!small && silent.length > 0 && <p className="text-detail text-muted-foreground">{s.quotaSilent.replace('{names}', silent.map((a) => a.label).join(', '))}</p>}
+      {!small && <p className="text-detail text-muted-foreground">{s.quotaNote}</p>}
     </section>
   );
 }

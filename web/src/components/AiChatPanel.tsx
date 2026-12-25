@@ -20,7 +20,9 @@ import {
   RefreshCw,
   Search,
   Settings,
-  Shield,
+  ShieldCheck,
+  ShieldOff,
+  ShieldQuestion,
   Sparkles,
   Square,
   Tag,
@@ -563,15 +565,16 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
   const headed = (group: string, entries: MenuEntry[]) => entries.map((e, i) => (i ? e : { ...e, group }));
   const levelNames = { read: t.aiLevelRead, ask: t.aiLevelAsk, apply: t.aiLevelApply };
   const levelHints = { read: t.aiLevelReadHint, ask: t.aiLevelAskHint, apply: t.aiLevelApplyHint };
-  const levelShort = { read: t.aiLevelRead, ask: t.aiLevelAskShort, apply: t.aiLevelApplyShort };
   // Help never changes anything; Developer mode never touches the report
   const level: AiLevel = mode === 'help' ? 'read' : settings.reportLevel;
+  // Closed, with a question, or open: the shield tells the choice without words
+  const LevelIcon = { read: ShieldOff, ask: ShieldQuestion, apply: ShieldCheck }[level];
   const modes: ChatMode[] = ['report', 'help', ...(settings.appMode ? (['app'] as const) : [])];
   /** What the AI may do to the report. The other modes leave no choice. */
   const levelEntries: MenuEntry[] = headed(t.aiLevel, LEVELS.map((l) => ({ id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, onSelect: () => void saveSettings({ reportLevel: l }) })));
   const modeLooks = {
-    report: { icon: <Pencil aria-hidden />, chosenClass: 'bg-primary/15 text-link' },
-    help: { icon: <CircleHelp aria-hidden />, chosenClass: 'bg-kind-data/15 text-kind-data' },
+    report: { icon: <Pencil aria-hidden />, chosenClass: 'bg-success/15 text-success' },
+    help: { icon: <CircleHelp aria-hidden />, chosenClass: 'bg-kind-text/15 text-kind-text' },
     app: { icon: <Code aria-hidden />, chosenClass: 'bg-warning/15 text-warning' },
   };
   const canTest = Boolean(activeProvider?.available && !activeProvider.terminalOnly);
@@ -902,7 +905,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
             />
             {/* Always in sight, whatever the width */}
             {mode === 'report' && (
-              <PickMenu className="shrink-0" icon={<Shield aria-hidden />} label={levelShort[level]} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />
+              <PickMenu className="shrink-0" icon={<LevelIcon aria-hidden className={cn(level === 'apply' && 'text-warning')} />} label={t.aiLevel} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />
             )}
           </div>
 
@@ -932,7 +935,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
           <FileText aria-hidden className="size-3.5" />
           {t.aiWholeReport}
         </span>
-        <QuotaMeter agent={activeProvider?.id} model={model} busy={streaming} onOpen={() => onSettings('usage')} t={t} />
+        <QuotaMeter agent={activeProvider?.id} model={model} busy={streaming} onOpen={() => onSettings('usage')} lang={lang} t={t} />
         {mode !== 'app' &&
           (selectionAdded ? (
             <span className="ml-auto flex min-w-0 items-center gap-1 pr-1.5 text-success">

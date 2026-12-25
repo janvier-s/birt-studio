@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { describe, test } from 'node:test';
-import { readAntigravity, readClaude, readCodex, readCopilot } from '../../server/ai-quota.mjs';
+import { namedModels, readAntigravity, readClaude, readCodex, readCopilot } from '../../server/ai-quota.mjs';
 
 registerHooks({
   resolve: (name, context, next) => next(/^\.\.?\/[\w/.-]*$/.test(name) && context.parentURL?.includes('/web/src/') && !/\.\w+$/.test(name) ? `${name}.ts` : name, context),
@@ -48,6 +48,12 @@ describe('Quota of the agents', () => {
     assert.equal(tightest(windowsFor(quota.windows, 'claude-opus-5-6')).used, 91);
     assert.equal(readClaude({ rate_limits_available: false }), null);
     assert.equal(readClaude(null), null);
+  });
+
+  test('Claude models have their version, and old ones stay out', () => {
+    const models = namedModels([{ value: 'default', displayName: 'Default' }, { value: 'opus', displayName: 'Opus 5.6', supportedEffortLevels: ['low'] }, { value: 'claude-opus-5-5', displayName: 'Opus 5.5', overflow: true }]);
+    assert.deepEqual(models, [{ id: 'opus', label: 'Claude Opus 5.6', efforts: ['low'] }]);
+    assert.equal(namedModels(undefined), null);
   });
 
   test('Codex', () => {

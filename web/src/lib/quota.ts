@@ -10,7 +10,8 @@ export function windowsFor(windows: readonly QuotaWindow[], model: string): Quot
 /** The one that will stop the user first */
 export const tightest = (windows: readonly QuotaWindow[]) => windows.reduce<QuotaWindow | undefined>((most, w) => (!most || w.used > most.used ? w : most), undefined);
 
-export const quotaColor = (used: number) => (used >= 90 ? 'var(--destructive)' : used >= 75 ? 'var(--warning)' : 'var(--primary)');
+/** From green (nothing used) through yellow to red (all used) */
+export const quotaColor = (used: number) => `hsl(${Math.round(140 * (1 - used / 100))} 72% 42%)`;
 
 export function windowName(w: QuotaWindow, t: Messages): string {
   const s = t.settings;

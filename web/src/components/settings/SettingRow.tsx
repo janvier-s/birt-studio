@@ -3,12 +3,12 @@ import type { ReactNode } from 'react';
 import { cn, FOCUS_RING } from '../../lib/cn';
 
 /** One setting: its name, one line of help, its control on the right, and what needs the full width below. */
-export function SettingRow({ title, hint, control, children }: { title: ReactNode; hint?: ReactNode; control?: ReactNode; children?: ReactNode }) {
+export function SettingRow({ title, icon, hint, control, children }: { title: ReactNode; icon?: ReactNode; hint?: ReactNode; control?: ReactNode; children?: ReactNode }) {
   return (
     <div data-setting={typeof title === 'string' ? title : undefined} className="rounded-card border border-border bg-background px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-48 flex-1">
-          <div className="text-dense font-medium text-foreground">{title}</div>
+          <div className="flex items-center gap-2 text-dense font-medium text-foreground">{icon}{title}</div>
           {hint && <p className="text-detail text-muted-foreground">{hint}</p>}
         </div>
         {control}

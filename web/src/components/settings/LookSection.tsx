@@ -110,7 +110,7 @@ function Row({ row, t }: { row: SettingRowSpec & { name: RowName }; t: Messages 
   return (
     <SettingRow
       title={text.title}
-      hint={text.hint}
+      hint={row.name === 'codeLigatures' ? <>{text.hint} <Ligatures t={t} /></> : text.hint}
       control={
         <div className="flex max-w-full items-center gap-1">
           {!isDefault(row.name) && (
@@ -120,6 +120,19 @@ function Row({ row, t }: { row: SettingRowSpec & { name: RowName }; t: Messages 
         </div>
       }
     />
+  );
+}
+
+/** What the signs become. The font of the app has no ligatures: drawn with other signs, and said. */
+function Ligatures({ t }: { t: Messages }) {
+  const [font] = useSetting('codeFont');
+  return (
+    <>
+      <span className="mt-1 flex flex-wrap gap-x-4 font-mono text-dense text-foreground">
+        {[['!=', '≠'], ['=>', '⇒'], ['>=', '≥']].map(([typed, drawn]) => <span key={typed}>{typed} <span className="text-muted-foreground">→</span> {drawn}</span>)}
+      </span>
+      {font === 'Geist Mono' && <span className="mt-1 block">{t.settings.noLigatures}</span>}
+    </>
   );
 }
 

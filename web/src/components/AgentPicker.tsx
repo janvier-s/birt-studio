@@ -5,6 +5,7 @@ import { cn, FOCUS_RING } from '../lib/cn';
 import { useSetting } from '../lib/settings';
 import type { ChatModelOption, ChatProvider, ChatSource } from '../types';
 import type { Lang, Messages } from '../i18n';
+import { AgentLogo } from './AgentLogo';
 import { SegmentedControl } from './ui/segmented-control';
 
 const SOURCES: ChatSource[] = ['go', 'free', 'api'];
@@ -29,13 +30,6 @@ export interface PickerProps {
   lang: Lang;
   t: Messages;
 }
-
-const AgentMark = ({ label }: { label: string }) => (
-  <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-md border border-border bg-fill text-[10px] font-semibold text-foreground">
-    {/* Two letters: Claude, Codex and Copilot share the first one */}
-    {label.replace(/^(OpenAI|GitHub) /, '').replace('Codex', 'Cx').slice(0, 2)}
-  </span>
-);
 
 /** One button for the agent, then its models only, then the effort. It stays open while choosing. */
 export function AgentPicker({ open, onOpenChange, agents, agent, onAgent, source, onSource, model, onModel, efforts, effort, onEffort, appMode, lang, t }: PickerProps) {
@@ -128,7 +122,7 @@ export function AgentPicker({ open, onOpenChange, agents, agent, onAgent, source
         onClick={() => onOpenChange(!open)}
         className={cn('flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-control px-1.5 text-dense text-muted-foreground hover:bg-fill aria-expanded:bg-fill', FOCUS_RING)}
       >
-        <AgentMark label={agent?.label ?? '?'} />
+        <AgentLogo id={agent?.id} label={agent?.label ?? '?'} />
         <span className="hidden min-w-0 truncate font-medium text-foreground @[16rem]:inline">{model ? modelLabel : agent?.label}</span>
         {efforts.length > 0 && <span className="hidden shrink-0 @[20rem]:inline">{effortName(effort)}</span>}
         <ChevronDown aria-hidden className="size-3 shrink-0" />
@@ -163,7 +157,7 @@ export function AgentPicker({ open, onOpenChange, agents, agent, onAgent, source
                         'focus-visible:-outline-offset-2',
                       )}
                     >
-                      <AgentMark label={p.label} />
+                      <AgentLogo id={p.id} label={p.label} />
                       <span className="hidden min-w-0 truncate @[20rem]:inline">{p.label}</span>
                     </button>
                   );

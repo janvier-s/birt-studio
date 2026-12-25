@@ -13,6 +13,7 @@ import { Input } from '../ui/field';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Spinner } from '../ui/spinner';
 import { Tabs } from '../ui/tabs';
+import { AgentLogo } from '../AgentLogo';
 import { QuotaList } from './Quota';
 import { SettingRow, Switch } from './SettingRow';
 
@@ -159,6 +160,7 @@ function AgentRow({ agent, lang, t }: { agent: ChatProvider; lang: Lang; t: Mess
   return (
     <SettingRow
       title={agent.label}
+      icon={<AgentLogo id={agent.id} label={agent.label} />}
       hint={<><span className={cn(usable ? 'text-success' : 'text-warning')}>{state}</span>{agent.bin && <span className="block truncate font-mono" title={agent.bin}>{agent.bin}</span>}</>}
       control={
         usable && (

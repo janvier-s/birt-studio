@@ -147,7 +147,7 @@ function watchDark(changed: () => void) {
 }
 
 export default function App() {
-  const [lang] = useSetting('lang');
+  const [lang, setLang] = useSetting('lang');
   const [themeSetting, setTheme] = useSetting('theme');
   const theme = resolveTheme(themeSetting, useSyncExternalStore(watchDark, () => darkQuery.matches));
   const [savedFolders] = useSetting('folders');
@@ -1080,6 +1080,11 @@ export default function App() {
             </IconButton>
             {separator}
           </div>
+          <Tooltip label={t.switchLanguage} side="bottom">
+            <Button variant="ghost" size="sm" className="shrink-0 px-1.5 font-semibold" aria-label={t.switchLanguage} onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}>
+              {lang.toUpperCase()}
+            </Button>
+          </Tooltip>
           <IconButton label={theme === 'dark' ? t.lightMode : t.darkMode} side="bottom" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}
           </IconButton>

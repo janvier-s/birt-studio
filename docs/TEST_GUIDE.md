@@ -15,7 +15,7 @@ Avant ou après vos tests manuels, lancez la suite de tests automatisés de bout
 node --test scripts/tests/*.test.mjs
 ```
 
-Résultat attendu : tous les tests passent (`0` échec), incluant l'ouverture, la création de Data Sources/Data Sets, la Garde DDL, l'aperçu Mock/Auto, le binding avec `Cmd+Z` atomique, les groupes de tableau et le rendu PDF préchauffé.
+Résultat attendu : tous les tests passent, sauf 8 échecs connus, dus à un rapport d'exemple modifié hors du projet. Ils couvrent l'ouverture, la création de Data Sources/Data Sets, la Garde DDL, l'aperçu Mock/Auto, le binding avec `Cmd+Z` atomique, les groupes de tableau et le rendu PDF préchauffé.
 
 ### 2. Lancer BIRT Studio en local
 - **Mode développement (recommandé pour le rechargement à chaud de l'interface et le mode IA *Développeur*) :**
@@ -73,7 +73,7 @@ Résultat attendu : tous les tests passent (`0` échec), incluant l'ouverture, l
 1. [ ] Dans le volet tout à gauche de la fenêtre, ouvrez la section **Données** (ou son icône en haut du volet ; `Data` en anglais).
 2. [ ] Vérifiez l'affichage des **Sources de données** (avec leur type d'extension) et des **Jeux de données** (déployables pour voir chaque colonne avec son type BIRT).
 3. [ ] Cliquez sur le **`+`** des sources de données (**Nouvelle source de données**) :
-   - Créez une source **Scripted** (ex. `TestScriptDS`) puis une source **JDBC** (ex. `TestJdbcDS` avec `org.postgresql.Driver` et URL `jdbc:postgresql://localhost:5432/demo`), ou testez **Flat File** / **XML**.
+   - Créez une source **Scripted** (ex. `TestScriptDS`) puis une source **JDBC** (ex. `TestJdbcDS` avec `org.postgresql.Driver` et URL `jdbc:postgresql://exemple.invalid:5432/demo`), ou testez **Flat File** / **XML**.
    - Appuyez sur **`Cmd+Z`** : la dernière source créée disparaît immédiatement, la précédente reste intacte.
 4. [ ] Cliquez sur le **`+`** des jeux de données (**Nouveau jeu de données**) :
    - Créez un jeu **Scripted** (ex. `MockOrdersDS` rattaché à `TestScriptDS`) avec 3 colonnes (`order_id: integer`, `customer_name: string`, `total_amount: decimal`) et/ou un jeu **ODA** SQL.
@@ -183,7 +183,7 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
 |:---:|---|---|---|---|
 | [ ] | **4.1** | **Sélecteurs Agent / Modèle / Effort** | Ouvrez le panneau **Chat IA** et cliquez sur le bouton du modèle, sous le message. | Les agents sont à gauche, les modèles de l'agent choisi à droite, l'effort en bas. Le menu reste ouvert pendant vos choix. Sélectionnez **OpenCode** : **Go**, **Gratuit** et **API** apparaissent au-dessus des modèles. Dans **Go**, **DeepSeek V4.1 Flash 1214** est sélectionné par défaut, **Kimi K3.2 Flash** juste en dessous, puis les autres par score décroissant. **Effort** ne propose que les niveaux acceptés par ce modèle, et **Auto**. |
-| [ ] | **4.2** | **Commande `/renommer`** | Ouvrez un rapport contenant des `Row`/`Cell` anonymes et envoyez `/renommer` (mode **Modifier**). | L'IA appelle `birt_batch_rename`, met à jour toute la Structure en direct, et un seul `Cmd+Z` rétablit tous les anciens noms. |
+| [ ] | **4.2** | **Commande `/renommer`** | Ouvrez un rapport contenant des `Row`/`Cell` anonymes et envoyez `/renommer` (mode **Créer**). | L'IA appelle `birt_batch_rename`, met à jour toute la Structure en direct, et un seul `Cmd+Z` rétablit tous les anciens noms. |
 | [ ] | **4.3** | **Mode `Modifier` (édition MCP + question directe)** | 1) Demandez : *« Ajoute un groupe `ByProductLine` sur `row["PRODUCTLINE"]` avec en-tête et pied, puis crée une agrégation `SUM` sur `QUANTITYORDERED`. »*<br>2) Posez ensuite une simple question d'usage : *« Comment activer le mode Mock sur un jeu de données ? »* | 1) L'IA utilise les outils MCP (`birt_manage_table_group`, `birt_bind_column`) et le canevas se met à jour en direct via SSE (`Cmd+Z` annule).<br>2) Sur la question d'usage, l'IA répond clairement en français sans modifier le rapport. |
 | [ ] | **4.4** | **Mode `Aide` (Q&R lecture seule)** | En haut du panneau, au centre, choisissez **Aide** et demandez : *« Comment ajouter une agrégation SUM sur un tableau ? »* puis *« Comment éviter qu'une requête DROP s'exécute sur ma base ? »*. | L'assistant répond par étapes précises (accès à `Données & Groupes`, Garde DDL, mode Mock) sans jamais modifier le rapport ni aucun fichier source. |
 | [ ] | **4.5** | **Mode `Développeur` (auto-édition de BIRT Studio)** | En mode `./scripts/dev.sh`, activez **Mode Développeur** dans **Réglages**, **IA**, **Assistant**, choisissez le mode **Développeur** avec Claude Code et demandez une petite retouche (ex. *« Change l'infobulle du bouton Tester »*). Vérifiez la carte de fin, puis cliquez sur **Annuler ces modifications**. | La carte liste les fichiers modifiés avec `+` / `-` et indique s'il faut redémarrer. L'annulation remet les fichiers dans l'état exact d'avant la demande, travail non commité compris. Un fichier que vous avez retouché entre-temps est laissé tel quel et signalé. N'utilisez pas `git checkout` pour annuler : il effacerait aussi votre travail non commité. |
@@ -193,8 +193,8 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.9** | **Nom sur les réponses** | Posez une question, changez de modèle, puis posez-en une autre. | Chaque réponse garde le nom du modèle qui l'a écrite. |
 | [ ] | **4.10** | **OpenCode API** | Choisissez **OpenCode**, puis **API**, et tapez `mistral large` dans la recherche. | La liste se réduit. **Tester** et l'envoi restent désactivés tant qu'aucun modèle n'est choisi. |
 | [ ] | **4.11** | **Agents indisponibles** | Ouvrez le bouton du modèle. | **Freebuff**, et tout agent pas encore prouvé, est grisé avec sa raison. |
-| [ ] | **4.12** | **Demander avant chaque changement** | En mode **Modifier**, demandez : *« Renomme ce label en Total et enregistre. »* Autorisez le premier changement, refusez l'enregistrement. | Une carte montre l'ancien et le nouveau nom. La deuxième montre le chemin du fichier, sans **Tout autoriser**. Le fichier ne change pas. La réponse finit par la liste **Fait** / **Refusé**. |
-| [ ] | **4.13** | **Lecture seule** | Cliquez sur le bouclier, choisissez **Lecture seule**, puis refaites la même demande. | Rien ne change et aucune question n'apparaît. |
+| [ ] | **4.12** | **Demander avant chaque changement** | En mode **Créer**, demandez : *« Renomme ce label en Total et enregistre. »* Autorisez le premier changement, refusez l'enregistrement. | Une carte montre l'ancien et le nouveau nom. La deuxième montre le chemin du fichier, sans **Tout autoriser**. Le fichier ne change pas. La réponse finit par la liste **Fait** / **Refusé**. |
+| [ ] | **4.13** | **Lecture seule** | Cliquez sur **Permissions**, choisissez **Lecture seule**, puis refaites la même demande. | Rien ne change et aucune question n'apparaît. |
 | [ ] | **4.14** | **Question sans réponse** | Refaites la demande 4.12, puis cliquez sur **Arrêter** pendant que la carte est affichée. | La carte disparaît et le rapport ne change pas. |
 | [ ] | **4.15** | **Autre navigateur** | Ouvrez `http://127.0.0.1:4171` dans un navigateur jamais relié. | Une page explique la commande à lancer. Le rapport n'est pas visible. |
 | [ ] | **4.16** | **Commandes** | Tapez `/`, puis `ver`, puis `Entrée`. Ajoutez `surtout les dates` et envoyez. | La liste se réduit pendant la frappe. L'IA vérifie le rapport en insistant sur les dates, sans rien modifier. |
@@ -208,9 +208,11 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.24** | **Couleur d'accent** | Dans **Application**, choisissez une couleur, puis passez en sombre. | Boutons, sélection et liens suivent, et restent lisibles. |
 | [ ] | **4.25** | **Recherche** | Tapez `police` dans **Chercher un réglage**, puis cliquez sur un résultat. | La bonne page s'ouvre sur ce réglage. |
 | [ ] | **4.26** | **Démarrage** | Dans **Panneaux**, choisissez une disposition, puis rechargez la page. | Les panneaux choisis s'ouvrent. |
-| [ ] | **4.27** | **Abonnements** | Cliquez sur le petit anneau sous le message. | **Utilisation** s'ouvre. Les pourcentages sont ceux de l'agent lui-même (ex. `/usage` dans Claude Code). |
+| [ ] | **4.27** | **Abonnements** | Cliquez sur le petit anneau sous le message. | Une petite fenêtre montre tous vos abonnements, l'agent choisi en premier. Les pourcentages sont ceux de l'agent lui-même (ex. `/usage` dans Claude Code). |
 | [ ] | **4.28** | **Thèmes** | Dans **Apparence**, **Application**, choisissez un thème clair et un thème sombre, puis passez de clair à sombre. | L'application et le code prennent les couleurs du thème. La page du rapport reste blanche. |
 | [ ] | **4.29** | **Thème du code** | Dans **Éditeur de code**, choisissez un autre thème pour le code. | Seul le code change. |
+| [ ] | **4.30** | **Versions des modèles** | Cliquez sur l'agent sous le message, puis choisissez **Claude Code**. | Chaque agent a son logo. Les modèles ont leur vrai numéro (ex. *Claude Opus 5.6*). |
+| [ ] | **4.31** | **Langue** | Cliquez sur **FR** en haut à droite, puis sur **EN**. | L'application passe en anglais, puis revient en français. |
 
 ---
 

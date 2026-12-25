@@ -106,11 +106,22 @@ function converse(bin, args, env, first, onLine) {
   });
 }
 
-function askClaude(bin, env) {
+function askClaude(bin, env, subtype = 'get_usage') {
   // None of the user's hooks, tools or servers is started for a question about figures
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--setting-sources', '', '--tools', '', '--no-session-persistence'];
-  return converse(bin, args, env, { type: 'control_request', request_id: 'quota', request: { subtype: 'get_usage' } }, (m) =>
+  return converse(bin, args, env, { type: 'control_request', request_id: 'quota', request: { subtype } }, (m) =>
     m.type === 'control_response' ? (m.response?.response ?? null) : undefined);
+}
+
+/** The models of the account under their real names, such as « Claude Opus 5.6 »; null when the program does not say. */
+export async function claudeModels(bin, env) {
+  const answer = await askClaude(bin, env, 'initialize').catch(() => null);
+  return namedModels(answer?.models);
+}
+
+export function namedModels(models) {
+  const listed = (Array.isArray(models) ? models : []).filter((m) => m.value !== 'default' && !m.overflow && typeof m.displayName === 'string');
+  return listed.length ? listed.map((m) => ({ id: m.value, label: `Claude ${m.displayName}`, efforts: m.supportedEffortLevels ?? [] })) : null;
 }
 
 function askCodex(bin, env) {

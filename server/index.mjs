@@ -21,7 +21,7 @@ import {
 } from './ai-plan.mjs';
 import { createGate } from './ai-gate.mjs';
 import { checkLock } from './ai-locks.mjs';
-import { hasQuota, quotaOf } from './ai-quota.mjs';
+import { claudeModels, hasQuota, quotaOf } from './ai-quota.mjs';
 import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
 import {
   newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey, readInstructions, readUsage, recordUsage, saveInstructions } from './studio-home.mjs';
@@ -81,9 +81,9 @@ const PROVIDERS = [
     label: 'Claude Code',
     bin: process.env.BIRT_CLI_CLAUDE || findBin('claude'),
     models: [
-      { id: 'sonnet', label: 'Claude Sonnet (latest)' },
-      { id: 'opus', label: 'Claude Opus (latest)' },
-      { id: 'haiku', label: 'Claude Haiku (latest)' },
+      { id: 'sonnet', label: 'Claude Sonnet' },
+      { id: 'opus', label: 'Claude Opus' },
+      { id: 'haiku', label: 'Claude Haiku' },
     ],
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
@@ -344,6 +344,15 @@ let discoveryPromise = null;
 function discoverCliModels(force = false) {
   if (discoveryPromise && !force) return discoveryPromise;
   const tasks = [];
+
+  const claude = PROVIDERS.find((p) => p.id === 'claude');
+  if (claude?.bin) {
+    tasks.push(
+      claudeModels(claude.bin, agentEnvironment('claude', process.env)).then((models) => {
+        if (models) claude.models = models;
+      }),
+    );
+  }
 
   const agy = PROVIDERS.find((p) => p.id === 'antigravity');
   if (agy?.bin) {

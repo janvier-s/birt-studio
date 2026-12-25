@@ -3,6 +3,18 @@
 Tick what you want built. Bugs and work already under way are not listed.
 Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse comparison, O = Oleafly comparison, AX = Axelor comparison.
 
+## Asked on 2026-12-25, in the proposed order
+
+1. **Terminal** (`specs/TERMINAL.md`), off by default.
+2. **Shortcuts page**: every shortcut, with search.
+3. **Agents**: installed version, and a sign when an update exists.
+4. **Fonts and report templates**: a short list to download on demand, with licences.
+5. **Logs**: renders, errors and AI actions, with a button to copy them.
+6. **Git**: state of the report folder, history of a report, go back to a version. No automatic push.
+7. **Notes in the sidebar**: join them to the work on `specs/ANNOTATIONS.md`.
+8. **Integrations**: to define. First candidates: Axelor and external AI tools (MCP, already there).
+9. **Later: AI providers with API keys**, kept in the macOS keychain, never in the browser.
+
 ## Suggested first batch, in order
 1. New report
 2. Create parameters
