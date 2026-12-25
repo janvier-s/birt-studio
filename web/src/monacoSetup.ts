@@ -62,6 +62,8 @@ defineTheme('birt-dark', 'vs-dark', {
 
 /** Shared by the editors and the comparison */
 export const EDITOR_OPTIONS = {
+  // A wrapped line starts at the left: deep XML stays readable in a narrow panel
+  wrappingIndent: 'none' as const,
   minimap: { enabled: false },
   fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace",
   fontSize: 13,

@@ -60,6 +60,7 @@ import {
   orderTableBands,
   pageSizePx,
   parseTextContent,
+  canMergeDown,
   resizeWidth,
   birtToCss,
   cellStartColumns,
@@ -600,6 +601,7 @@ export function VisualBuilder({
         },
         {
           label: t.mergeDown,
+          disabled: !canMergeDown([...report.body, ...report.masterPages], node.id),
           onClick: () => onTableOp(node.id, { op: 'mergeCells', cellId: node.id, direction: 'down' }),
         },
         {
@@ -868,9 +870,10 @@ export function VisualBuilder({
           ...((selectedNode?.colSpan || 1) > 1 || (selectedNode?.rowSpan || 1) > 1 ? [[t.splitCell, { op: 'splitCell', cellId: inspector!.id }] as Op] : []),
         ]
       : [];
+  const noRowBelow = kind === 'Cell' && !canMergeDown([...report.body, ...report.masterPages], inspector!.id);
   const opList = (ops: Op[], close: () => void) =>
     ops.map(([label, op, danger]) => (
-      <Button key={label} variant="ghost" size="sm" className={cn('justify-start', danger && 'text-destructive')} onClick={() => { tableOp(op); close(); }}>
+      <Button key={label} variant="ghost" size="sm" disabled={label === t.mergeDown && noRowBelow} className={cn('justify-start', danger && 'text-destructive')} onClick={() => { tableOp(op); close(); }}>
         {label}
       </Button>
     ));
@@ -878,7 +881,7 @@ export function VisualBuilder({
     <>
       {opList(rowOps, close)}
       {rowId != null && (
-        <ValueField label={t.fmt.height} width="w-full" value={findNodeInReport(report, rowId)?.height ?? ''} onCommit={(v) => void onSetProperty(rowId, 'height', v, v === '')} />
+        <ValueField key={rowId} label={t.fmt.height} width="w-full" value={findNodeInReport(report, rowId)?.height ?? ''} onCommit={(v) => format.run(onSetProperty(rowId, 'height', v, v === ''))} />
       )}
     </>
   );
@@ -886,7 +889,7 @@ export function VisualBuilder({
     <>
       {opList(columnOps, close)}
       {place?.columnId != null && (
-        <ValueField label={t.fmt.columnWidth} width="w-full" value={findNodeInReport(report, place.columnId)?.width ?? ''} onCommit={(v) => void onSetProperty(place.columnId!, 'width', v, v === '')} />
+        <ValueField key={place.columnId} label={t.fmt.columnWidth} width="w-full" value={findNodeInReport(report, place.columnId)?.width ?? ''} onCommit={(v) => format.run(onSetProperty(place.columnId!, 'width', v, v === ''))} />
       )}
     </>
   );
@@ -905,9 +908,11 @@ export function VisualBuilder({
   );
   const hasTableGroup = inTable || !!enclosingTable;
 
+  // The key deletes neither cells, rows, columns nor the master page
+  const deleteKey = canDelete && !!inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type);
   const actions: ToolbarItem[] = [
     { id: 'duplicate', label: duplicateLabel, icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
-    { id: 'delete', label: deleteLabel, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
+    { id: 'delete', label: deleteKey ? `${deleteLabel} (⌫)` : deleteLabel, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
   ];
   const parentCtx = selectedNode ? findParentContext(report, selectedNode.id) : null;
   const movable = !!(parentCtx && canDuplicate && parentCtx.siblingCount > 1);
@@ -1228,13 +1233,6 @@ export function VisualBuilder({
           items={actions}
           menu={moreMenu}
         />
-
-        {format.error && (
-          <div role="alert" className="shrink-0 truncate border-b border-border bg-destructive/10 px-3 py-1 text-dense text-destructive" title={format.error}>
-            {t.fmt.failed}
-            {format.error}
-          </div>
-        )}
 
         <nav aria-label={t.canvasBreadcrumb} className="flex h-7 shrink-0 items-center gap-0.5 overflow-hidden whitespace-nowrap border-b border-border px-2 text-dense text-muted-foreground">
           {[null, ...path].map((node, i) => {
@@ -1558,9 +1556,22 @@ export function VisualBuilder({
           </div>
         </div>
 
+      {/* Laid over the canvas: nothing moves under the pointer, and popovers opened from the bar do not hide it */}
+      {format.error && (
+        <div className="relative z-20 h-0 shrink-0">
+          <div role="alert" className="absolute inset-x-0 bottom-0 bg-background">
+            <button type="button" className="block w-full cursor-pointer border-t border-border bg-destructive/10 px-3 py-1 text-left text-dense text-destructive" title={format.error} onClick={format.dismiss}>
+              {t.fmt.failed}
+              {format.error}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Drag handle to resize ROM Inspector */}
       <div
         onPointerDown={(e) => {
+          if (!propertiesOpen) return;
           const startH = (e.currentTarget.nextElementSibling as HTMLElement).offsetHeight;
           const maxH = Math.min(560, e.currentTarget.parentElement!.clientHeight - 120);
           startDrag(e, (_, dy) => {
@@ -1569,7 +1580,7 @@ export function VisualBuilder({
             setInspectorHeight(next);
           });
         }}
-        className="h-1 shrink-0 touch-none cursor-row-resize border-t border-border transition-colors hover:bg-primary"
+        className={cn('h-1 shrink-0 touch-none border-t border-border', propertiesOpen && 'cursor-row-resize transition-colors hover:bg-primary')}
       />
 
       <div style={{ height: propertiesOpen ? inspectorHeight : undefined }} className="max-h-[70%] shrink-0 min-h-0">

@@ -1,7 +1,7 @@
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
 import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, LocateFixed, RotateCcw, Search, WrapText } from 'lucide-react';
-import { discardDraft, elementAt, elementRange, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
+import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import type { ElementInspector } from '../types';
 import type { Messages } from '../i18n';
 import { CodeDiff } from './CodeDiff';
@@ -9,7 +9,8 @@ import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { SegmentedControl } from './ui/segmented-control';
 import { Toolbar } from './ui/toolbar';
-import { Menu } from './ui/menu';
+import { codeBarFold } from '../lib/toolbar-fold';
+import { Menu, type MenuEntry } from './ui/menu';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { EDITOR_OPTIONS } from '../monacoSetup';
 import { AUTO_APPLY_DELAY, shouldAutoApply } from '../lib/auto-apply';
@@ -98,6 +99,14 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
   const [autoApply, setAutoApply] = useState(() => localStorage.getItem(AUTO_APPLY_KEY) !== 'off');
   // What the editor holds now, also while an apply is on its way
+  const root = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(1000);
+  useEffect(() => {
+    const el = root.current!;
+    const observer = new ResizeObserver(() => el.clientWidth && setWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const textRef = useRef(draftXml);
   textRef.current = draftXml;
   const inFlight = useRef<Promise<boolean> | null>(null);
@@ -156,7 +165,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     ed.onDidChangeCursorPosition((e: any) => setCursor(e.position));
   }
 
-  // Show the selected element: its whole block is coloured and scrolled into view
+  // Show the selected element: a bar beside its block, its ID and its data marked, all scrolled into view
   function showSelected() {
     const editor = editorRef.current;
     const model = editor?.getModel?.();
@@ -167,8 +176,16 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     const from = model.getPositionAt(block.start);
     const to = model.getPositionAt(block.end);
     const range = { startLineNumber: from.lineNumber, startColumn: 1, endLineNumber: to.lineNumber, endColumn: 1 };
+    const marks = elementData(model.getValue(), selectedId!);
+    const span = ({ start, end }: { start: number; end: number }) => {
+      const a = model.getPositionAt(start);
+      const b = model.getPositionAt(end);
+      return { startLineNumber: a.lineNumber, startColumn: a.column, endLineNumber: b.lineNumber, endColumn: b.column };
+    };
     markRef.current = editor.createDecorationsCollection([
       { range, options: { isWholeLine: true, className: 'xml-selected-line', linesDecorationsClassName: 'xml-selected-mark' } },
+      ...marks.data.map((part) => ({ range: span(part), options: { isWholeLine: true, className: 'xml-data-line', linesDecorationsClassName: 'xml-data-mark' } })),
+      ...(marks.id ? [{ range: span(marks.id), options: { inlineClassName: 'xml-selected-id' } }] : []),
     ]);
     // Never move the cursor of someone who is typing
     if (editor.hasTextFocus()) return;
@@ -176,6 +193,11 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     // A block taller than the editor shows from its opening tag
     const seen = editor.getVisibleRanges()[0];
     if (seen && (from.lineNumber < seen.startLineNumber || from.lineNumber > seen.endLineNumber)) editor.revealLineNearTop(from.lineNumber);
+    // In a tall block the data may still be below the view
+    if (marks.data.length) {
+      const line = model.getPositionAt(marks.data[0].start).lineNumber;
+      if (!editor.getVisibleRanges().some((r: any) => line >= r.startLineNumber && line <= r.endLineNumber)) editor.revealLineInCenter(line);
+    }
     editor.setPosition(from);
   }
 
@@ -287,6 +309,18 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const canSave = tab === 'xml' ? dirty : !!codeDraft && !outdated;
   const saveLabel = `${applying ? t.applying : t.codeApply} (Cmd+Enter)`;
   const canDiscard = tab === 'xml' ? dirty : !!codeDraft && !outdated;
+  const scriptName = tab === 'script' && scripts.length > 0;
+  const { tabsAsMenu, endInMenu } = codeBarFold(width, tabs.length, scriptName);
+  const scriptEntries = scripts.map((sc) => ({
+    id: sc.name,
+    label: `${sc.name}${sc.isLocal ? ' •' : ''}${hasDraft(sc.name) ? ' *' : ''}`,
+    checked: activeScript === sc.name,
+    onSelect: () => setActiveScript(sc.name),
+  }));
+  const toggleAuto = () => {
+    setAutoApply(!autoApply);
+    localStorage.setItem(AUTO_APPLY_KEY, autoApply ? 'off' : 'on');
+  };
   const discard = () => {
     if (tab !== 'xml') return onDraftsChange((prev) => discardDraft(prev, place));
     failedRef.current = null;
@@ -298,24 +332,40 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     if (canSave && !applying) void (tab === 'xml' ? handleApplyXml() : handleApplyCode());
   };
 
+  const menu: MenuEntry[] = !endInMenu ? [] : [
+    ...(canDiscard ? [{ id: 'discard', label: t.discardDraft, disabled: applying, onSelect: () => discard() }] : []),
+    ...(tab === 'xml' ? [{ id: 'auto', label: t.codeAuto, checked: autoApply, onSelect: toggleAuto }] : []),
+  ];
+
   return (
-    <div className="@container flex h-full flex-col border-r border-border bg-background">
+    <div ref={root} className="@container flex h-full flex-col border-r border-border bg-background">
       <Toolbar
         label={t.codeToolbar}
         moreLabel={t.codeMore}
         className="[&>div]:justify-start"
         start={
           <>
-            <SegmentedControl label={t.codeToolbar} value={tab} onValueChange={setTab} options={tabs} />
-            {tab === 'script' && scripts.length > 0 && (
+            {tabsAsMenu ? (
               <Menu
                 align="start"
-                entries={scripts.map((sc) => ({
-                  id: sc.name,
-                  label: `${sc.name}${sc.isLocal ? ' •' : ''}${hasDraft(sc.name) ? ' *' : ''}`,
-                  checked: activeScript === sc.name,
-                  onSelect: () => setActiveScript(sc.name),
-                }))}
+                entries={[
+                  ...tabs.map((x) => ({ id: x.value, label: x.label, checked: tab === x.value, onSelect: () => setTab(x.value) })),
+                  ...(scriptName ? scriptEntries.map((e, i) => ({ ...e, dividerBefore: i === 0 })) : []),
+                ]}
+                trigger={
+                  <Button variant="ghost" size="sm" className="min-w-0 max-w-32 px-1.5">
+                    <span className="truncate">{scriptName ? activeScript : tabs.find((x) => x.value === tab)?.label}</span>
+                    <ChevronDown aria-hidden />
+                  </Button>
+                }
+              />
+            ) : (
+              <SegmentedControl label={t.codeToolbar} value={tab} onValueChange={setTab} options={tabs} />
+            )}
+            {scriptName && !tabsAsMenu && (
+              <Menu
+                align="start"
+                entries={scriptEntries}
                 trigger={
                   <Button variant="ghost" size="sm" className="min-w-0 px-1.5 font-mono">
                     <span className="max-w-28 truncate">{activeScript}</span>
@@ -328,26 +378,24 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
           </>
         }
         items={tools}
+        menu={menu}
         end={
           <>
-            {canDiscard && (
+            {canDiscard && !endInMenu && (
               <IconButton label={t.discardDraft} disabled={applying} onClick={discard}>
                 <RotateCcw aria-hidden />
               </IconButton>
             )}
-            {tab === 'xml' && (
+            {tab === 'xml' && !endInMenu && (
               <label title={t.codeAutoHint} className="flex shrink-0 cursor-pointer items-center gap-1 text-detail text-muted-foreground">
                 <input
                   type="checkbox"
                   aria-label={t.codeAuto}
                   className="accent-primary"
                   checked={autoApply}
-                  onChange={(e) => {
-                    setAutoApply(e.target.checked);
-                    localStorage.setItem(AUTO_APPLY_KEY, e.target.checked ? 'on' : 'off');
-                  }}
+                  onChange={toggleAuto}
                 />
-                <span className="hidden @sm:inline">{t.codeAuto}</span>
+                <span>{t.codeAuto}</span>
               </label>
             )}
             <Button

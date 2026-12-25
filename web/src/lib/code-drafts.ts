@@ -94,6 +94,70 @@ export function elementRange(xml: string, id: number): { start: number; end: num
   return null;
 }
 
+type Span = { start: number; end: number };
+
+/** By element type, the names of the properties that hold what the element shows or reads */
+const DATA_PROPERTIES: Record<string, string[]> = {
+  label: ['text', 'textID'],
+  text: ['content', 'contentID', 'dataSet'],
+  'text-data': ['valueExpr', 'dataSet'],
+  data: ['resultSetColumn', 'dataSet'],
+  image: ['uri', 'imageName', 'typeExpr', 'valueExpr', 'dataSet'],
+  'auto-text': ['type'],
+  table: ['dataSet', 'cube', 'dataBindingRef'],
+  list: ['dataSet', 'cube', 'dataBindingRef'],
+  grid: ['dataSet', 'cube', 'dataBindingRef'],
+  'extended-item': ['dataSet', 'cube'],
+  group: ['groupName', 'keyExpr'],
+  'oda-data-source': ['odaDriverClass', 'odaURL', 'odaUser', 'FILELIST'],
+  'oda-data-set': ['dataSource', 'queryText'],
+  'script-data-set': ['dataSource', 'open', 'fetch', 'close'],
+  'scalar-parameter': ['promptText', 'defaultValue', 'dataSetName', 'valueExpr', 'labelExpr', 'selectionList'],
+  'tabular-level': ['columnName'],
+  'tabular-measure': ['measureExpression'],
+};
+
+/** The `id="N"` of an element and the parts that hold its own data, never those of the elements inside it */
+export function elementData(xml: string, id: number): { id: Span | null; data: Span[] } {
+  const found: { id: Span | null; data: Span[] } = { id: null, data: [] };
+  const block = elementRange(xml, id);
+  if (!block) return found;
+  const open: { tag: string; name: string; start: number }[] = [];
+  let binding = '';
+  const columns: (Span & { name: string })[] = [];
+  for (const match of xml.slice(block.start, block.end).matchAll(TAG)) {
+    const [whole, end, tag, attributes, empty] = match;
+    if (!tag) continue;
+    const at = block.start + match.index;
+    const stop = at + whole.length;
+    const name = /\sname="([^"]*)"/.exec(attributes)?.[1] ?? '';
+    if (!end && open.length === 0) {
+      const own = /\sid="\d+"/.exec(whole);
+      if (own) found.id = { start: at + own.index + 1, end: at + own.index + own[0].length };
+    }
+    if (!end && !empty) {
+      open.push({ tag, name, start: at });
+      continue;
+    }
+    const part = end ? open.pop() : { tag, name, start: at };
+    if (!part || open.length === 0) continue;
+    const root = open[0].tag;
+    // A direct child: a property of the element itself
+    if (open.length === 1 && DATA_PROPERTIES[root]?.includes(part.name)) {
+      found.data.push({ start: part.start, end: stop });
+      if (part.name === 'resultSetColumn') binding = xml.slice(part.start, stop).replace(/<[^>]*>/g, '').trim();
+    }
+    // A column binding kept on the element
+    if (open.length === 2 && part.tag === 'structure' && open[1].name === 'boundDataColumns') {
+      const column = /<property name="name">([^<]*)</.exec(xml.slice(part.start, stop))?.[1] ?? '';
+      columns.push({ name: column, start: part.start, end: stop });
+    }
+  }
+  // Only the binding that a data item shows: containers have too many to point at anything
+  for (const { name, start, end } of columns) if (binding && name === binding) found.data.push({ start, end });
+  return found;
+}
+
 /** The innermost element with an id around the offset */
 export function elementAt(xml: string, offset: number): number | null {
   // Inner blocks are closed, so yielded, before the ones around them

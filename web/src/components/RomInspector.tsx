@@ -50,6 +50,8 @@ const GROUP_ORDER = [
 export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, onCopyReference, onSendReference, open = true, onToggle }: Props) {
   const [group, setGroup] = useState<string>('General');
   const [search, setSearch] = useState('');
+  // In a narrow panel the search is an icon that opens the field
+  const [searching, setSearching] = useState(false);
   const [onlyLocal, setOnlyLocal] = useState(false);
   const [busyProp, setBusyProp] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -145,10 +147,28 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
         <span className="min-w-0 flex-1 truncate text-detail text-muted-foreground" title={title}>
           {name}
         </span>
-        <div className="relative w-48 min-w-28 shrink @max-xs:w-full">
+        <IconButton
+          label={t.searchFields.replace('{n}', String(inspector.properties.length))}
+          aria-expanded={searching}
+          className="@min-[450px]:hidden"
+          onClick={() => {
+            setSearching((v) => !v);
+            setSearch('');
+          }}
+        >
+          <Search aria-hidden />
+        </IconButton>
+        <div className={cn('relative w-48 min-w-28 shrink @max-[450px]:w-full', !searching && !search && '@max-[450px]:hidden')}>
           <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
+            key={String(searching)}
+            autoFocus={searching}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return;
+              setSearch('');
+              setSearching(false);
+            }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label={t.searchFields.replace('{n}', String(inspector.properties.length))}

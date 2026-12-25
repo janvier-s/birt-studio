@@ -265,3 +265,19 @@ export function cellPlace(nodes: CellNode[], cellId: number): { rowId: number; c
   }
   return null;
 }
+
+/** Whether a row exists under this cell (merged rows counted) in the same section of its table or grid. */
+export function canMergeDown(nodes: CellNode[], cellId: number): boolean {
+  for (const node of nodes) {
+    if (node.type === 'Table' || node.type === 'Grid') {
+      for (const { rows } of orderTableBands(node.slots || [])) {
+        for (const [r, row] of rows.entries()) {
+          const cell = (row.slots?.[0]?.children || []).find((c) => c.id === cellId);
+          if (cell) return r + Math.max(1, cell.rowSpan || 1) < rows.length;
+        }
+      }
+    }
+    if ((node.slots || []).some((slot) => canMergeDown(slot.children, cellId))) return true;
+  }
+  return false;
+}

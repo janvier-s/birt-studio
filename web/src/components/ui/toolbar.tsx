@@ -49,7 +49,7 @@ export function Toolbar({ label, moreLabel, start, items, menu = [], end, classN
   const entries = [...hidden, ...menu.map((entry, i) => (i === 0 && hidden.length ? { ...entry, dividerBefore: true } : entry))];
 
   return (
-    <div role="toolbar" aria-label={label} className={cn('flex h-9 shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] border-b border-border bg-background px-2', className)}>
+    <div role="toolbar" aria-label={label} className={cn('flex h-9 shrink-0 items-center gap-1.5 border-b border-border bg-background px-2', className)}>
       {start}
       <div ref={room} className="flex min-w-7 flex-1 items-center justify-end gap-0.5">
         {items.slice(0, shown).map((item) => (

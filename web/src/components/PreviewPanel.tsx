@@ -279,6 +279,12 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   if (output) {
     entries.push({ id: 'download', label: `${t.download} ${format}`, icon: <Download aria-hidden />, onSelect: handleDownload });
   }
+  // Under 340px the arrows leave the bar, under 240px the total too
+  if (format === 'PDF' && pdf && pages) {
+    entries.push({ id: 'page', label: `${t.previewPage} ${pages.current} / ${pages.total}`, disabled: true, dividerBefore: true, onSelect: () => {} });
+    entries.push({ id: 'previous', label: t.pagePrevious, icon: <ChevronUp aria-hidden />, disabled: pages.current <= 1, onSelect: () => viewer.current?.goTo(pages.current - 1) });
+    entries.push({ id: 'next', label: t.pageNext, icon: <ChevronDown aria-hidden />, disabled: pages.current >= pages.total, onSelect: () => viewer.current?.goTo(pages.current + 1) });
+  }
   entries.push({ id: 'auto', label: t.autoRender, checked: autoRender, dividerBefore: entries.length > 0, onSelect: () => onAutoRenderChange(!autoRender) });
 
   return (
@@ -291,14 +297,14 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
         setSearching(true);
       }}
     >
-      <div role="toolbar" aria-label={t.previewBar} className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-background px-2 [scrollbar-width:none]">
+      <div role="toolbar" aria-label={t.previewBar} className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1 @min-[340px]:gap-1 @min-[340px]:px-2">
         <SegmentedControl
           label={t.previewFormat}
           value={format}
           onValueChange={onFormatChange}
           options={[
-            { value: 'PDF', label: 'PDF', icon: <FileText aria-hidden /> },
-            { value: 'HTML', label: 'HTML', icon: <Globe aria-hidden />, tooltip: t.previewHtmlTip },
+            { value: 'PDF', label: 'PDF', icon: <FileText aria-hidden className="hidden @min-[340px]:block" /> },
+            { value: 'HTML', label: 'HTML', icon: <Globe aria-hidden className="hidden @min-[340px]:block" />, tooltip: t.previewHtmlTip },
           ]}
         />
         {renderMs !== null && (
@@ -315,7 +321,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
             <span className="flex items-center gap-1 whitespace-nowrap px-1 font-mono text-detail" data-testid="pdf-page-count">
               <input
                 aria-label={t.previewPage}
-                title={t.previewPage}
+                title={`${t.previewPage} / ${pages.total}`}
                 inputMode="numeric"
                 className="h-6 w-8 rounded-control border border-border bg-field text-center focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring"
                 value={pageDraft ?? String(pages.current)}
@@ -329,7 +335,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
                   setPageDraft(null);
                 }}
               />
-              <span className="hidden @min-[400px]:inline">/ {pages.total}</span>
+              <span className="hidden @min-[240px]:inline">/ {pages.total}</span>
             </span>
             <IconButton label={t.pageNext} className="hidden @min-[340px]:inline-flex" disabled={pages.current >= pages.total} onClick={() => viewer.current?.goTo(pages.current + 1)}>
               <ChevronDown aria-hidden />
@@ -337,7 +343,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           </div>
         )}
         {format === 'PDF' && pdfUrl && (
-          <IconButton label={t.pdfSearch} pressed={searching} onClick={() => setSearching((v) => !v)}>
+          <IconButton label={t.pdfSearch} pressed={searching} className="hidden @min-[240px]:inline-flex" onClick={() => setSearching((v) => !v)}>
             <Search aria-hidden />
           </IconButton>
         )}

@@ -19,7 +19,13 @@ export function Popover({ label, icon, text, disabled, children }: { label: stri
 
   useEffect(() => {
     if (!open) return;
-    const outside = (e: PointerEvent) => !host.current?.contains(e.target as Node) && setOpen(false);
+    const outside = (e: PointerEvent) => {
+      if (host.current?.contains(e.target as Node)) return;
+      // A field removed from the page sends no blur: leave it first, so that what was typed is written
+      const at = document.activeElement as HTMLElement | null;
+      if (at && panel.current?.contains(at)) at.blur();
+      setOpen(false);
+    };
     const escape = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('pointerdown', outside);
     window.addEventListener('keydown', escape);

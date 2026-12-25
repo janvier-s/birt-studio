@@ -67,7 +67,7 @@ export function PdfSearch({ doc, t, onFound, onClose }: {
   const step = (direction: 1 | -1) => marks.length && setIndex((i) => (i + direction + marks.length) % marks.length);
 
   return (
-    <div role="search" className="absolute right-4 top-2 z-20 flex items-center gap-1 rounded-card border border-border bg-raised p-1 shadow-float">
+    <div role="search" className="absolute right-1 top-2 z-20 flex max-w-[calc(100%-0.5rem)] flex-wrap items-center justify-end gap-1 rounded-card border border-border bg-raised p-1 shadow-float">
       <input
         ref={input}
         aria-label={t.pdfSearch}

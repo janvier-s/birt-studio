@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { cellPlace } from '../../web/src/lib/canvas.ts';
-import { elementAt, elementRange } from '../../web/src/lib/code-drafts.ts';
+import { canMergeDown, cellPlace } from '../../web/src/lib/canvas.ts';
+import { codeBarFold } from '../../web/src/lib/toolbar-fold.ts';
+import { elementAt, elementData, elementRange } from '../../web/src/lib/code-drafts.ts';
 import { findInPage } from '../../web/src/lib/pdf-search.ts';
 import { borderChanges, clearChanges, isBold, pasteChanges, unquote, usedValues } from '../../web/src/lib/format.ts';
 
@@ -75,4 +76,68 @@ test('PDF text search ignores case, accents and kinds of space', () => {
   assert.deepEqual(findInPage(pieces, 'reference'), [[{ item: 1, from: 0, to: 3 }, { item: 2, from: 0, to: 6 }]]);
   assert.equal(findInPage(pieces, '234,56 ref').length, 1);
   assert.deepEqual(findInPage(pieces, '  '), []);
+});
+
+describe('what is marked in the XML of the selected element', () => {
+  const xml = `<report id="1">
+  <table id="10">
+    <property name="fontSize">9pt</property>
+    <property name="dataSet">Orders</property>
+    <list-property name="boundDataColumns"><structure><property name="name">total</property></structure></list-property>
+    <detail><row id="11"><cell id="12">
+      <data id="13">
+        <list-property name="boundDataColumns">
+          <structure><property name="name">other</property></structure>
+          <structure>
+            <property name="name">total</property>
+            <expression name="expression">row["a"]</expression>
+          </structure>
+        </list-property>
+        <property name="resultSetColumn">total</property>
+      </data>
+      <label id="14"><text-property name="text">Hi</text-property></label>
+    </cell></row></detail>
+  </table>
+</report>`;
+  const marked = (id) => elementData(xml, id).data.map((s) => xml.slice(s.start, s.end));
+
+  test('the id attribute', () => {
+    const { start, end } = elementData(xml, 14).id;
+    assert.equal(xml.slice(start, end), 'id="14"');
+  });
+  test('a label: its text', () => assert.deepEqual(marked(14), ['<text-property name="text">Hi</text-property>']));
+  test('a data item: its column and that binding only', () => {
+    const parts = marked(13);
+    assert.equal(parts.length, 2);
+    assert.ok(parts[0].includes('resultSetColumn') && parts[1].includes('row["a"]') && !parts[1].includes('other'));
+  });
+  test('a table: its data set, nothing from the elements inside, no style', () => {
+    assert.deepEqual(marked(10), ['<property name="dataSet">Orders</property>']);
+    assert.deepEqual(marked(12), []);
+  });
+  test('an unknown id', () => assert.deepEqual(elementData(xml, 99), { id: null, data: [] }));
+});
+
+describe('merge down and narrow code bar', () => {
+  const cell = (id, rowSpan) => ({ id, type: 'Cell', rowSpan });
+  const row = (id, ...cells) => ({ id, type: 'Row', slots: [{ name: 'cells', children: cells }] });
+  const table = [{ id: 1, type: 'Table', slots: [
+    { name: 'header', children: [row(2, cell(3))] },
+    { name: 'detail', children: [row(4, cell(5, 2)), row(6), row(7, cell(8))] },
+  ] }];
+
+  test('merge down needs a row below in the same section', () => {
+    assert.equal(canMergeDown(table, 3), false);
+    assert.equal(canMergeDown(table, 5), true);
+    assert.equal(canMergeDown(table, 8), false);
+  });
+
+  test('the code bar folds into menus as it narrows', () => {
+    assert.deepEqual(codeBarFold(700, 3, true), { tabsAsMenu: false, endInMenu: false });
+    assert.deepEqual(codeBarFold(303, 1, false), { tabsAsMenu: false, endInMenu: false });
+    assert.deepEqual(codeBarFold(167, 1, false), { tabsAsMenu: false, endInMenu: true });
+    assert.deepEqual(codeBarFold(303, 3, false), { tabsAsMenu: false, endInMenu: true });
+    assert.deepEqual(codeBarFold(211, 2, false), { tabsAsMenu: true, endInMenu: true });
+    assert.deepEqual(codeBarFold(303, 2, true), { tabsAsMenu: true, endInMenu: false });
+  });
 });

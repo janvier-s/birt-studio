@@ -144,13 +144,24 @@ body,
   display: contents;
 }
 
-/* Selected element in the XML */
+/* Selected element in the XML: faint block, its id in blue, its data in amber */
 .xml-selected-line {
-  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  background: color-mix(in srgb, var(--primary) 4%, transparent);
 }
-.xml-selected-mark {
-  background: var(--primary);
+.xml-selected-mark,
+.xml-data-mark {
+  background: color-mix(in srgb, var(--primary) 55%, transparent);
   width: 3px !important;
+}
+.xml-data-line {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+}
+.xml-data-mark {
+  background: var(--warning);
+  z-index: 1;
+}
+.xml-selected-id {
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
 }
 
 ::-webkit-scrollbar {

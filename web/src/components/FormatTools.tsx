@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Grid2x2Plus, Italic, PaintBucket, Palette, Underline } from 'lucide-react';
 import { api } from '../api';
 import type { ElementInspector } from '../types';
@@ -30,11 +30,20 @@ export function ValueField({ label, value, grey, options, width, listLabel, onCo
   options?: string[];
   width: string;
   listLabel?: string;
-  onCommit: (text: string) => void;
+  /** Resolves to false when the value is refused */
+  onCommit: (text: string) => unknown;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
-  const commit = () => draft !== value && onCommit(draft);
+  // Enter then leaving the field writes once
+  const sent = useRef<string | null>(null);
+  const commit = async () => {
+    if (draft === value || draft === sent.current) return;
+    sent.current = draft;
+    const written = await onCommit(draft);
+    sent.current = null;
+    if (written === false) setDraft(value);
+  };
   return (
     <span className="relative inline-flex shrink-0 items-center">
       <input
@@ -44,7 +53,10 @@ export function ValueField({ label, value, grey, options, width, listLabel, onCo
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
-        onKeyDown={(e) => e.key === 'Enter' && commit()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') void commit();
+          if (e.key === 'Escape') setDraft(value);
+        }}
         className={cn(FIELD, width, options && 'pr-5', grey && 'text-muted-foreground')}
       />
       {options && (
@@ -108,7 +120,13 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
   useEffect(() => setError(null), [inspector?.id]);
   const run = (edit: Promise<unknown>) => {
     setError(null);
-    edit.catch((e) => setError(e.message));
+    return edit.then(
+      () => true,
+      (e) => {
+        setError(e.message);
+        return false;
+      },
+    );
   };
   const set = (name: string, next: string) => inspector && run(onSetProperty(inspector.id, name, next, next === ''));
   const setMany = (changes: Change[]) => inspector && changes.length && run(api.setProperties(inspector.id, changes));
@@ -144,9 +162,9 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
     const Current = current;
     return (
       <>
-        <ValueField label={t.fmt.font} listLabel={t.fmt.more} width="w-28" grey={grey('fontFamily')} value={unquote(value('fontFamily'))}
+        <ValueField key={`font-${inspector?.id}`} label={t.fmt.font} listLabel={t.fmt.more} width="w-28" grey={grey('fontFamily')} value={unquote(value('fontFamily'))}
           options={[...new Set([...fonts, ...GENERIC_FONTS])]} onCommit={(v) => set('fontFamily', v)} />
-        <ValueField label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
+        <ValueField key={`size-${inspector?.id}`} label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
           options={FONT_SIZES} onCommit={(v) => set('fontSize', fontSizeValue(v))} />
         <span className="flex shrink-0 items-center gap-0.5">
           <IconButton label={`${t.fmt.bold} (Cmd+B)`} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.b}><Bold aria-hidden /></IconButton>
@@ -196,5 +214,5 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
     );
   }
 
-  return { available, controls, error, setMany };
+  return { available, controls, error, dismiss: () => setError(null), run, setMany };
 }
