@@ -53,3 +53,22 @@ export const FR_ROM_LABELS: Record<string, string> = {
   headerHeight: 'Hauteur de l’en-tête', footerHeight: 'Hauteur du pied',
   showHeaderOnFirst: 'En-tête en première page', showFooterOnLast: 'Pied en dernière page', floatingFooter: 'Pied flottant',
 };
+
+/** Values offered in the lists of the properties. A value that is not here keeps the name BIRT gives it. */
+export const FR_ROM_CHOICES: Record<string, string> = {
+  none: 'aucun', auto: 'automatique', always: 'toujours', avoid: 'éviter', inherit: 'hérité', normal: 'normal', all: 'tout', custom: 'personnalisé',
+  'always-excluding-first': 'toujours, sauf le premier', 'always-excluding-last': 'toujours, sauf le dernier',
+  solid: 'continu', dashed: 'tirets', dotted: 'pointillés', double: 'double', groove: 'sillon', ridge: 'relief', inset: 'enfoncé', outset: 'en saillie',
+  thin: 'fin', medium: 'moyen', thick: 'épais', left: 'gauche', center: 'centré', right: 'droite', justify: 'justifié', top: 'haut', middle: 'milieu', bottom: 'bas',
+  italic: 'italique', oblique: 'oblique', bold: 'gras', bolder: 'plus gras', lighter: 'plus fin', 'small-caps': 'petites capitales',
+  underline: 'souligné', overline: 'ligne au-dessus', 'line-through': 'barré', capitalize: 'initiales en majuscules', uppercase: 'majuscules', lowercase: 'minuscules',
+  'xx-small': 'minuscule', 'x-small': 'très petit', small: 'petit', large: 'grand', 'x-large': 'très grand', 'xx-large': 'énorme', larger: 'plus grand', smaller: 'plus petit',
+  black: 'noir', white: 'blanc', red: 'rouge', orange: 'orange', yellow: 'jaune', green: 'vert', blue: 'bleu', navy: 'bleu marine', gray: 'gris', silver: 'argent',
+  purple: 'violet', maroon: 'bordeaux', olive: 'olive', teal: 'bleu canard', aqua: 'cyan', lime: 'vert vif', fuchsia: 'fuchsia',
+  scroll: 'défile', fixed: 'fixe', repeat: 'répété', 'repeat-x': 'répété en largeur', 'repeat-y': 'répété en hauteur', 'no-repeat': 'non répété',
+  contain: 'entière', cover: 'remplit la zone', ltr: 'de gauche à droite', rtl: 'de droite à gauche', nowrap: 'sans retour à la ligne', pre: 'espaces gardés',
+  block: 'bloc', inline: 'dans la ligne', visible: 'visible', hidden: 'masqué', portrait: 'portrait', landscape: 'paysage',
+  asc: 'croissant', desc: 'décroissant', year: 'année', quarter: 'trimestre', month: 'mois', week: 'semaine', day: 'jour', hour: 'heure', minute: 'minute', second: 'seconde',
+  interval: 'intervalle', prefix: 'début du texte', url: 'adresse web', embed: 'image du rapport', detail: 'détail', row: 'ligne', col: 'colonne',
+  'fixed layout': 'largeurs fixes', 'auto layout': 'largeurs automatiques', 'page-number': 'numéro de page', 'total-page': 'nombre de pages',
+};

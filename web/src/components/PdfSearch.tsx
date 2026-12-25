@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import { findInPage } from '../lib/pdf-search';
 import type { Messages } from '../i18n';
-import { IconButton } from './ui/icon-button';
+import { FindBar } from './ui/find-bar';
 
 export interface Mark {
   page: number;
@@ -39,9 +38,6 @@ export function PdfSearch({ doc, t, onFound, onClose }: {
   const [query, setQuery] = useState('');
   const [marks, setMarks] = useState<Mark[]>([]);
   const [index, setIndex] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => input.current?.focus(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,25 +63,15 @@ export function PdfSearch({ doc, t, onFound, onClose }: {
   const step = (direction: 1 | -1) => marks.length && setIndex((i) => (i + direction + marks.length) % marks.length);
 
   return (
-    <div role="search" className="absolute right-1 top-2 z-20 flex max-w-[calc(100%-0.5rem)] flex-wrap items-center justify-end gap-1 rounded-card border border-border bg-raised p-1 shadow-float">
-      <input
-        ref={input}
-        aria-label={t.pdfSearch}
-        placeholder={t.pdfSearch}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') step(e.shiftKey ? -1 : 1);
-          if (e.key === 'Escape') onClose();
-        }}
-        className="h-6 w-36 min-w-0 rounded-control border border-border bg-field px-1.5 text-dense text-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring"
-      />
-      <span role="status" className="min-w-10 text-center font-mono text-detail text-muted-foreground">
-        {query.trim() ? `${marks.length ? index + 1 : 0}/${marks.length}` : ''}
-      </span>
-      <IconButton label={t.findPrevious} disabled={!marks.length} onClick={() => step(-1)}><ChevronUp aria-hidden /></IconButton>
-      <IconButton label={t.findNext} disabled={!marks.length} onClick={() => step(1)}><ChevronDown aria-hidden /></IconButton>
-      <IconButton label={t.findClose} onClick={onClose}><X aria-hidden /></IconButton>
-    </div>
+    <FindBar
+      t={t}
+      label={t.pdfSearch}
+      value={query}
+      onValueChange={setQuery}
+      status={query.trim() ? `${marks.length ? index + 1 : 0}/${marks.length}` : ''}
+      stepDisabled={!marks.length}
+      onStep={(forward) => step(forward ? 1 : -1)}
+      onClose={onClose}
+    />
   );
 }

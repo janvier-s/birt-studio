@@ -32,8 +32,10 @@ describe('Other websites cannot reach the app', () => {
   let stack;
   let dir;
   let report;
-  const bridge = (p, o) => send(stack.bridgeUrl, p, o);
-  const daemon = (p, o) => send(stack.daemonUrl, p, o);
+  // With what the page and the bridge hold: the refusals below are about the origin alone
+  const signed = (auth, o = {}) => ({ ...o, headers: { ...auth, ...o.headers } });
+  const bridge = (p, o) => send(stack.bridgeUrl, p, signed(stack.bridgeAuth(), o));
+  const daemon = (p, o) => send(stack.daemonUrl, p, signed(stack.daemonAuth(), o));
   const both = () => [['bridge', bridge], ['daemon', daemon]];
   const portOf = (url) => new URL(url).port;
 
@@ -144,10 +146,10 @@ describe('Other websites cannot reach the app', () => {
     }
   });
 
-  test('the app, the Vite dev server, MCP and command-line callers still work', async () => {
+  test('the app and the Vite dev server still work', async () => {
     const own = portOf(stack.bridgeUrl);
     const callers = {
-      'command line': {},
+      'older browser, GET': {},
       'app on 127.0.0.1': { Origin: `http://127.0.0.1:${own}`, 'Sec-Fetch-Site': 'same-origin' },
       'app on localhost': { Host: `localhost:${own}`, Origin: `http://localhost:${own}`, 'Sec-Fetch-Site': 'same-origin' },
       'app, GET without Origin': { 'Sec-Fetch-Site': 'same-origin' },
@@ -168,7 +170,12 @@ describe('Other websites cannot reach the app', () => {
     assert.equal((await bridge('/api/selection', form)).status, 200);
     assert.equal((await daemon('/api/report')).status, 200);
     assert.equal((await daemon('/api/report', { headers: { Host: `localhost:${portOf(stack.daemonUrl)}` } })).status, 200);
-    // A link to the app from another site opens the page, not the API
+    // Programs hold no cookie, and nothing else lets them in
+    assert.equal((await send(stack.bridgeUrl, '/api/report')).status, 401);
+    // A link to the app from another site: the browser keeps the cookie back, so the page asks again by itself
+    const link = await send(stack.bridgeUrl, '/', { headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' } });
+    assert.match(link.text, /http-equiv="refresh"/);
+    assert.equal((await send(stack.bridgeUrl, '/', { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status, 401);
     assert.equal((await bridge('/', { headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' } })).status, 200);
   });
 });

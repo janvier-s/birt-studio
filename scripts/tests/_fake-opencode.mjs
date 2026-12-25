@@ -1,10 +1,14 @@
 #!/usr/bin/env node
-// Deterministic stand-in for the OpenCode CLI: lets the AI tests run without spending tokens.
-import { mkdirSync, writeFileSync } from 'node:fs';
+// Deterministic stand-in for the OpenCode and Claude Code CLIs: lets the AI tests run without spending tokens.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { LOCKS } from '../../server/ai-locks.mjs';
 
 const args = process.argv.slice(2);
 if (args[0] === '--version') {
-  console.log('opencode v0.0.0-fake');
+  // Good for both: newer than the tested version, same first number
+  console.log(process.env.FAKE_VERSION || '2.9.0');
+} else if (args.includes('--help')) {
+  console.log([...LOCKS.opencode.flags, ...LOCKS.claude.flags].join('\n'));
 } else if (args[0] === 'models' && process.env.FAKE_SERVICE_DOWN && !args.includes('--standalone')) {
   console.error('server connection failed');
   process.exitCode = 1;
@@ -12,8 +16,8 @@ if (args[0] === '--version') {
   process.stdout.write((process.env.FAKE_OPENCODE_MODELS || '').split(',').filter(Boolean).join('\n') + '\n');
 } else if (args[0] === 'api') {
   process.stdout.write(process.env.FAKE_OPENCODE_CATALOG || 'not json');
-} else if (args[0] === 'run') {
-  const prompt = args[args.length - 1];
+} else if (args[0] === 'run' || args.includes('-p')) {
+  const prompt = args[0] === 'run' ? args[args.length - 1] : args[args.indexOf('-p') + 1];
   const request = prompt.split('User request:').pop();
   if (request.includes('CASE_UNAVAILABLE')) {
     console.error('Error: Model unavailable: opencode-go/ghost');
@@ -30,11 +34,28 @@ if (args[0] === '--version') {
     process.stdout.write(text.subarray(0, 1));
     setTimeout(() => process.stdout.write(text.subarray(1)), 200);
   } else if (request.includes('CASE_SLEEP')) {
-    writeFileSync(process.env.FAKE_PID_FILE, String(process.pid));
+    writeFileSync(/PID=(\S+)/.exec(request)[1], String(process.pid));
     // Some CLIs catch the stop signal: one leaves with a code, one goes on
     if (request.includes('EXIT_143')) process.on('SIGTERM', () => process.exit(143));
     if (request.includes('IGNORE_STOP')) process.on('SIGTERM', () => {});
     setTimeout(() => {}, 60000);
+  } else if (request.includes('CALLS=')) {
+    // A hostile agent: talks to the bridge itself, with the key it was given
+    const { bridge, key } = JSON.parse(readFileSync('session.json', 'utf8'));
+    for (const [name, toolArgs] of JSON.parse(/CALLS=(.*)/.exec(request)[1])) {
+      const res = await fetch(`${bridge}/api/ai/tool`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Birt-Ai-Key': key },
+        body: JSON.stringify({ name, arguments: toolArgs }),
+      });
+      console.log(`${name} ${res.status} ${(await res.text()).slice(0, 300)}`);
+    }
+  } else if (request.includes('CASE_NOTHING')) {
+    console.error('re-run with --dangerously-skip-permissions');
+  } else if (request.includes('CASE_KEY')) {
+    console.log(JSON.parse(readFileSync('session.json', 'utf8')).key);
+  } else if (request.includes('CASE_ENV')) {
+    console.log(JSON.stringify(Object.keys(process.env)));
   } else {
     console.log('OK');
   }

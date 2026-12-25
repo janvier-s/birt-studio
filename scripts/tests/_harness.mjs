@@ -1,9 +1,15 @@
 import { spawn } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Before the import below reads it: the tests never touch the settings and the keys of the user
+process.env.BIRT_STUDIO_HOME ||= mkdtempSync(path.join(os.tmpdir(), 'birt-studio-home-'));
+const HOME = process.env.BIRT_STUDIO_HOME;
+process.once('exit', () => HOME.startsWith(os.tmpdir()) && rmSync(HOME, { recursive: true, force: true }));
+const { createLink, readDaemonKey } = await import('../../server/studio-home.mjs');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..', '..');
@@ -30,12 +36,23 @@ function isPortAvailable(port) {
   });
 }
 
-async function resolveFreePort(preferredPort, exclude = new Set()) {
+/** Held until `release`, or the end of the process: only one test file at a time gets this port. */
+function holdPort(port) {
+  return new Promise((resolve) => {
+    const lock = net.createServer();
+    lock.unref();
+    lock.once('error', () => resolve(null));
+    lock.listen(port + 20000, '127.0.0.1', () => resolve(() => lock.close()));
+  });
+}
+
+/** The daemon and the bridge take seconds to listen: until then, the port looks free to the other test files. */
+export async function reservePort(preferredPort) {
   let candidate = preferredPort;
   for (let i = 0; i < 40; i++) {
-    if (!exclude.has(candidate) && (await isPortAvailable(candidate))) {
-      return candidate;
-    }
+    const release = await holdPort(candidate);
+    if (release && (await isPortAvailable(candidate))) return { port: candidate, release };
+    release?.();
     candidate += 2;
   }
   throw new Error(`Could not find a free port starting near ${preferredPort}`);
@@ -71,13 +88,13 @@ function waitForExit(child, timeoutMs) {
   });
 }
 
-function makeFetcher(baseUrl) {
+function makeFetcher(baseUrl, auth = () => ({})) {
   return function scopedFetch(reqPath, opts = {}) {
     const url = reqPath.startsWith('http://') || reqPath.startsWith('https://')
       ? reqPath
       : `${baseUrl}${reqPath.startsWith('/') ? reqPath : `/${reqPath}`}`;
     const { json, headers, body, ...rest } = opts;
-    const mergedHeaders = { ...(headers || {}) };
+    const mergedHeaders = { ...auth(), ...(headers || {}) };
     let finalBody = body;
     if (json !== undefined) {
       mergedHeaders['Content-Type'] = mergedHeaders['Content-Type'] || 'application/json';
@@ -138,10 +155,8 @@ export async function startTestStack(options = {}) {
   const requestedBridgePort = options.bridgePort ?? 4178;
   const timeoutMs = options.timeoutMs ?? 15000;
 
-  const used = new Set();
-  const daemonPort = await resolveFreePort(requestedDaemonPort, used);
-  used.add(daemonPort);
-  const bridgePort = await resolveFreePort(requestedBridgePort, used);
+  const { port: daemonPort, release: releaseDaemonPort } = await reservePort(requestedDaemonPort);
+  const { port: bridgePort, release: releaseBridgePort } = await reservePort(requestedBridgePort);
 
   const daemonUrl = `http://127.0.0.1:${daemonPort}`;
   const bridgeUrl = `http://127.0.0.1:${bridgePort}`;
@@ -210,6 +225,9 @@ export async function startTestStack(options = {}) {
       waitForExit(daemonChild, 1000),
     ]);
 
+    releaseDaemonPort();
+    releaseBridgePort();
+
     try {
       rmSync(tmpDir, { recursive: true, force: true });
     } catch {
@@ -217,8 +235,12 @@ export async function startTestStack(options = {}) {
     }
   }
 
-  const daemonFetch = makeFetcher(daemonUrl);
-  const bridgeFetch = makeFetcher(bridgeUrl);
+  // What the bridge and the page of the user hold
+  let cookie = '';
+  const daemonAuth = () => ({ 'X-Birt-Key': readDaemonKey(daemonPort) });
+  const bridgeAuth = () => ({ Cookie: cookie });
+  const daemonFetch = makeFetcher(daemonUrl, daemonAuth);
+  const bridgeFetch = makeFetcher(bridgeUrl, bridgeAuth);
 
   const deadline = Date.now() + timeoutMs;
   let lastError = 'Not yet polled';
@@ -262,7 +284,39 @@ export async function startTestStack(options = {}) {
     );
   }
 
+  const signIn = await fetch(createLink(bridgePort), { redirect: 'manual' });
+  cookie = signIn.headers.get('set-cookie').split(';')[0];
+  if (options.externalLevel) {
+    const res = await bridgeFetch('/api/settings/ai', { method: 'POST', json: { externalLevel: options.externalLevel } });
+    if (!res.ok) throw new Error(`Permission not set: ${res.status}`);
+  }
+
+  /** Answers every question BIRT Studio asks about an outside agent. Returns the questions, and how to stop. */
+  async function answerQuestions(decision) {
+    const asked = [];
+    const abort = new AbortController();
+    const res = await bridgeFetch('/api/events', { signal: abort.signal });
+    (async () => {
+      let text = '';
+      for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+        text += chunk;
+        const parts = text.split('\n\n');
+        text = parts.pop();
+        for (const part of parts) {
+          if (!part.startsWith('event: approval\n')) continue;
+          const question = JSON.parse(part.slice(part.indexOf('data: ') + 6));
+          asked.push(question);
+          await bridgeFetch('/api/chat/approve', { method: 'POST', json: { id: question.id, decision } });
+        }
+      }
+    })().catch(() => {});
+    return { asked, stop: () => abort.abort() };
+  }
+
   return {
+    answerQuestions,
+    daemonAuth,
+    bridgeAuth,
     daemonUrl,
     bridgeUrl,
     daemonFetch,

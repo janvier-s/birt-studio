@@ -107,6 +107,8 @@ function loadGuide(root, name) {
   }
 }
 
+const LIMITS = 'You only have the BIRT tools: no terminal, no files, no web. Do not look for another way in.';
+
 export function buildPrompt({ mode, lang, message, history = [], context = '', root, port }) {
   const langHint = lang === 'fr' ? 'Reply in French.' : 'Reply in English.';
   let instructions;
@@ -115,6 +117,7 @@ export function buildPrompt({ mode, lang, message, history = [], context = '', r
     instructions = [
       `You are the built-in BIRT Studio Help & Q&A assistant in READ-ONLY mode. ${langHint}`,
       'IMPORTANT: DO NOT modify the open report, DO NOT call any mutating tool, and DO NOT edit any file.',
+      LIMITS,
       'Answer with concise, practical, numbered steps. Use the exact UI labels from the guides below. If the guides do not cover the question, say so instead of guessing.',
       `=== USER GUIDE ===\n${loadGuide(root, 'USER_GUIDE.md')}`,
       `=== STEP-BY-STEP TEST GUIDE ===\n${loadGuide(root, 'TEST_GUIDE.md')}`,
@@ -136,7 +139,9 @@ export function buildPrompt({ mode, lang, message, history = [], context = '', r
     instructions = [
       `You are the built-in BIRT Studio AI assistant. ${langHint}`,
       'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_mutate_structure`, `birt_add_element`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.',
-      `If MCP tools are unavailable in this CLI session, you may call the live BIRT Studio REST API directly with curl at http://127.0.0.1:${port}/api (e.g. GET /api/report, GET /api/element/{id}, POST /api/element/{id}/property, POST /api/element/{id}/rename, POST /api/elements/rename-batch, POST /api/notify).`,
+      LIMITS,
+      'BIRT Studio may ask the user before a change, and always before saving, deleting, writing to a database, opening another file, a new connection or a script. When a tool says the user refused, do not try again or another way: go on without it and say so.',
+      'If the BIRT tools are missing, say so and stop.',
       `If the user is asking a "How do I..." question about using BIRT Studio rather than requesting a report change, answer clearly in their language without modifying the report (reference: ${root}/docs/USER_GUIDE.md).`,
       'Keep replies concise and list exact element IDs and properties changed.',
     ];
@@ -159,10 +164,32 @@ export function buildPrompt({ mode, lang, message, history = [], context = '', r
 
 const tomlString = (s) => JSON.stringify(String(s));
 
-// Returns { args, stdin }: stdin is the prompt for CLIs that read it from standard input
-export function buildCommand({ prov, model, effort, mode, prompt, cwd, mcpEntry, mcpJsonPath }) {
+// Known to work: the others are cut after a while by their own limit, so the question must end first
+const WAIT_MS = { claude: 540000, copilot: 540000, opencode: 540000 };
+export const questionTime = (id) => WAIT_MS[id] || 50000;
+const TOOL_TIMEOUT_S = 600;
+
+// The only agents that may change BIRT Studio itself
+export const APP_AGENTS = ['claude', 'codex'];
+
+const CODEX_OFF = [
+  'shell_tool', 'unified_exec', 'code_mode_host', 'shell_snapshot', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access',
+  'in_app_browser', 'in_app_local_automation', 'computer_use', 'apps', 'plugins', 'remote_plugin', 'hooks', 'multi_agent', 'goals',
+  'image_generation', 'view_image', 'worktrees', 'workspace_dependencies', 'skill_mcp_dependency_install', 'tool_suggest',
+];
+
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+/**
+ * Returns { args, stdin, files }. stdin is the prompt for CLIs that read it from standard input; `files` go in the
+ * folder of the agent. In report and help modes the agent only gets the BIRT tools: each question about the report comes
+ * from the bridge, so the CLI approves them itself. `level` "read" leaves the two reading tools.
+ */
+export function buildCommand({ prov, model, effort, mode, level = 'ask', toolNames = [], prompt, cwd, mcpEntry, mcpJsonPath }) {
   const app = mode === 'app';
-  const help = mode === 'help';
+  const read = mode === 'help' || level === 'read';
+  const names = read ? READ_ONLY_TOOLS : toolNames;
+  if (app && !APP_AGENTS.includes(prov.id)) throw new Error(`${prov.label} cannot change BIRT Studio`);
 
   switch (prov.id) {
     case 'claude': {
@@ -176,11 +203,18 @@ export function buildCommand({ prov, model, effort, mode, prompt, cwd, mcpEntry,
         );
       } else {
         args.push(
+          '--tools',
+          '',
           '--mcp-config',
           mcpJsonPath,
           '--strict-mcp-config',
+          '--setting-sources',
+          '',
+          '--disable-slash-commands',
+          '--permission-mode',
+          'dontAsk',
           '--allowedTools',
-          help ? READ_ONLY_TOOLS.map((n) => `mcp__birt-studio__${n}`).join(',') : 'mcp__birt-studio__*',
+          read ? names.map((n) => `mcp__birt-studio__${n}`).join(',') : 'mcp__birt-studio__*',
         );
       }
       args.push('--output-format', 'text');
@@ -190,19 +224,21 @@ export function buildCommand({ prov, model, effort, mode, prompt, cwd, mcpEntry,
     }
 
     case 'codex': {
-      const args = ['exec', '--skip-git-repo-check'];
+      const args = ['exec', '--skip-git-repo-check', '-c', 'approval_policy="never"'];
       if (app) {
-        args.push('--sandbox', 'workspace-write');
+        args.push('--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false');
       } else {
-        const env = Object.entries(mcpEntry.env).map(([k, v]) => `${k}=${tomlString(v)}`).join(',');
-        args.push(
-          '-c',
-          `mcp_servers.birt_studio.command=${tomlString(mcpEntry.command)}`,
-          '-c',
-          `mcp_servers.birt_studio.args=[${mcpEntry.args.map(tomlString).join(',')}]`,
-          '-c',
-          `mcp_servers.birt_studio.env={${env}}`,
-        );
+        const server = 'mcp_servers.birt_studio';
+        args.push('--ignore-user-config', '--ignore-rules', '--ephemeral', '--sandbox', 'read-only', '--web-search', 'disabled');
+        for (const feature of CODEX_OFF) args.push('--disable', feature);
+        for (const setting of [
+          `${server}.command=${tomlString(mcpEntry.command)}`,
+          `${server}.args=[${mcpEntry.args.map(tomlString).join(',')}]`,
+          `${server}.enabled_tools=[${names.map(tomlString).join(',')}]`,
+          `${server}.default_tools_approval_mode="approve"`,
+          `${server}.tool_timeout_sec=${TOOL_TIMEOUT_S}`,
+          `${server}.required=true`,
+        ]) args.push('-c', setting);
       }
       if (model) args.push('--model', model);
       if (effort) args.push('--effort', effort);
@@ -211,9 +247,7 @@ export function buildCommand({ prov, model, effort, mode, prompt, cwd, mcpEntry,
     }
 
     case 'antigravity': {
-      const args = ['-p', prompt, '--output-format', 'text'];
-      if (help) args.push('--mode', 'plan');
-      else args.push('--mode', 'accept-edits', '--dangerously-skip-permissions');
+      const args = ['-p', prompt, '--output-format', 'text', '--sandbox', '--settings', path.join(cwd, 'settings.json')];
       const variants = (prov.models || []).find((m) => m.id === model)?.variants;
       if (variants) {
         args.push('--model', variants[effort] || variants.high || variants.medium || Object.values(variants)[0]);
@@ -221,48 +255,136 @@ export function buildCommand({ prov, model, effort, mode, prompt, cwd, mcpEntry,
         if (model) args.push('--model', model);
         if (effort) args.push('--effort', effort);
       }
-      return { args };
+      return {
+        args,
+        files: {
+          'settings.json': json({
+            agentMode: '',
+            toolPermission: 'request-review',
+            permissions: {
+              allow: read ? names.map((n) => `mcp(birt-studio/${n})`) : ['mcp(birt-studio/*)'],
+              deny: ['command(*)', 'unsandboxed(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)'],
+            },
+          }),
+          '.agents/mcp_config.json': json({ mcpServers: { 'birt-studio': { ...mcpEntry, timeoutSeconds: TOOL_TIMEOUT_S } } }),
+        },
+      };
     }
 
     case 'mistral': {
-      const args = ['-p', prompt, '--output', 'text', '--workdir', cwd];
-      if (!help) args.push('--auto-approve');
+      const args = ['-p', prompt, '--output', 'text', '--workdir', cwd, '--approval-policy', 'ask', '--trust'];
+      // A "-" in the name of the server is "_" in the filter but not in the permissions: so, none
+      for (const n of names) args.push('--enabled-tools', `birt_studio_${n}`);
       if (model) args.push('--model', model);
       if (effort) args.push('--thinking', effort);
-      return { args };
+      const server = [
+        'enable_subagents = false',
+        '',
+        '[[mcp_servers]]',
+        'name = "birt_studio"',
+        'transport = "stdio"',
+        `command = ${tomlString(mcpEntry.command)}`,
+        `args = [${mcpEntry.args.map(tomlString).join(', ')}]`,
+        `tool_timeout_sec = ${TOOL_TIMEOUT_S}`,
+      ];
+      const rule = (n, permission) => `\n[tools.${n}]\npermission = "${permission}"`;
+      const tools = [...['bash', 'read_file', 'write_file', 'edit'].map((n) => rule(n, 'never')), ...names.map((n) => rule(`birt_studio_${n}`, 'always'))];
+      return { args, files: { '.vibe/config.toml': `${[...server, ...tools].join('\n')}\n` } };
     }
 
     case 'copilot': {
       const args = ['-p', prompt];
-      if (help) args.push('--allow-tool=birt-studio', '--deny-tool=write', '--deny-tool=shell');
-      else args.push('--allow-all-tools');
-      if (!app) args.push('--additional-mcp-config', JSON.stringify({ mcpServers: { 'birt-studio': mcpEntry } }));
+      if (read) args.push(...names.map((n) => `--allow-tool=birt-studio(${n})`));
+      else args.push('--allow-tool=birt-studio');
+      for (const kind of ['shell', 'write', 'read', 'url', 'memory']) args.push(`--deny-tool=${kind}`);
+      args.push(`--available-tools=${names.map((n) => `birt-studio-${n}`).join(',')}`);
+      args.push('--disable-builtin-mcps', '--no-ask-user', '--no-custom-instructions', '--no-auto-update', '--disallow-temp-dir');
+      args.push('--additional-mcp-config', `@${mcpJsonPath}`);
       if (model) args.push('--model', model);
       if (effort) args.push('--reasoning-effort', effort);
       return { args };
     }
 
     case 'opencode': {
-      // Without --auto, OpenCode rejects anything that would need an approval
-      const args = help ? ['run', '--agent', 'plan'] : ['run', '--auto'];
+      // The last matching rule wins, and the basic one allows everything
+      const args = ['run', '--standalone', '--agent', 'birt-report'];
       const chosen = model || prov.defaultModel;
       if (chosen) {
         const variant = (prov.models || []).find((m) => m.id === chosen)?.variants?.[effort];
         args.push('--model', variant || (effort && !chosen.includes('#') ? `${chosen}#${effort}` : chosen));
       }
       args.push(prompt);
-      return { args };
+      return {
+        args,
+        files: {
+          'opencode.json': json({
+            $schema: 'https://opencode.ai/config.json',
+            mcp: {
+              servers: {
+                'birt-studio': { type: 'local', command: [mcpEntry.command, ...mcpEntry.args], codemode: false },
+              },
+            },
+            agents: {
+              'birt-report': {
+                mode: 'primary',
+                permissions: [
+                  { action: '*', resource: '*', effect: 'deny' },
+                  ...(read ? names.map((n) => `birt-studio_${n}`) : ['birt-studio_*']).map((action) => ({ action, resource: '*', effect: 'allow' })),
+                ],
+              },
+            },
+          }),
+        },
+      };
     }
 
     case 'kilocode': {
-      const args = ['run'];
+      const args = ['run', '--pure', '--agent', 'birt-report'];
       if (model) args.push('--model', model);
       if (effort) args.push('--variant', effort);
       args.push(prompt);
-      return { args };
+      const allowed = read ? names.map((n) => `birt-studio_${n}`) : ['birt-studio_*'];
+      return {
+        args,
+        files: {
+          'kilo.json': json({
+            $schema: 'https://app.kilo.ai/config.json',
+            mcp: {
+              'birt-studio': { type: 'local', command: [mcpEntry.command, ...mcpEntry.args], enabled: true, timeout: TOOL_TIMEOUT_S * 1000 },
+            },
+            agent: {
+              'birt-report': {
+                mode: 'primary',
+                permission: { '*': 'deny', ...Object.fromEntries(allowed.map((n) => [n, 'allow'])) },
+              },
+            },
+          }),
+        },
+      };
     }
 
     default:
       throw new Error(`Unsupported provider: ${prov.id}`);
   }
+}
+
+// What an agent needs to run and to sign in. The rest of the environment, with the settings of BIRT Studio and any
+// "allow everything" switch, stays out.
+const COMMON_ENV = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TERM|TZ|XDG_\w+_HOME|SSL_CERT_\w+|NODE_EXTRA_CA_CERTS|(HTTPS?|NO|ALL)_PROXY)$/i;
+const OWN_ENV = {
+  claude: /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CONFIG_DIR)$/,
+  codex: /^(OPENAI_API_KEY|CODEX_API_KEY|CODEX_HOME)$/,
+  antigravity: /^(GEMINI_API_KEY|GOOGLE_API_KEY)$/,
+  mistral: /^(MISTRAL_API_KEY|VIBE_HOME)$/,
+  copilot: /^(COPILOT_GITHUB_TOKEN|GH_TOKEN|GITHUB_TOKEN|COPILOT_HOME)$/,
+  opencode: /^\w+_API_KEY$/,
+  kilocode: /^\w+_API_KEY$/,
+};
+
+export function agentEnvironment(id, env) {
+  const own = OWN_ENV[id];
+  return {
+    ...Object.fromEntries(Object.entries(env).filter(([k]) => COMMON_ENV.test(k) || own?.test(k))),
+    NO_COLOR: '1',
+  };
 }

@@ -17,7 +17,10 @@ Measurements: [OLEAFLY_STYLE.md](../design/OLEAFLY_STYLE.md). Layout: the three 
 ## Layout decisions
 
 - Four panels, switched in the centre of the top bar. The properties stay **below the canvas**, as in Eclipse: four panels leave no room for another column.
+- Under 1100 px, two panels at most: see [TOOLBARS.md](TOOLBARS.md).
 - Toolbars stay on one line. What does not fit goes into a "..." menu.
+- Oleafly's empty state, inline alert, spinner, key caps, find bar and movable sections are in `components/ui`. A new screen uses them before inventing its own.
+- When the system asks for more contrast, borders and grey text get stronger, as in Oleafly.
 - Insert buttons are icons with a tooltip, and fold into an "Insérer" menu with names when the panel is narrow.
 
 ## Steps
@@ -44,7 +47,7 @@ Each one is a separate piece of work, in order of priority.
 | # | Feature | What it brings | Origin |
 |---|---|---|---|
 | 1 | **Hover to locate** | Hovering an element in the outline lightly outlines it on the canvas and in the PDF, and the reverse | BIRT Studio |
-| 2 | **Render steps and last good PDF** | Shows what is happening (data, layout, PDF). On error, the last good PDF stays, with **Ask the AI to fix it** | Oleafly |
+| 2 | **Render steps and last good PDF** | Shows what is happening (data, layout, PDF). On error, the last good PDF stays (done), with **Ask the AI to fix it** (not done) | Oleafly |
 | 3 | **Before / after slider** | Drag across the PDF to compare the previous render with the new one, handy after an AI change | BIRT Studio |
 | 4 | **"Ask the AI" pill** | Appears next to the selected element and puts it in the message box | Oleafly |
 | 5 | **Page width guard** | The canvas marks in red what is wider than the page, before it is cut in the PDF | BIRT Studio |

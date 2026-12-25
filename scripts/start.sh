@@ -27,10 +27,15 @@ for i in $(seq 1 40); do
 done
 
 echo ""
-echo "  BIRT Studio ready -> http://127.0.0.1:4171"
+echo "  BIRT Studio opens in your browser. Another browser: node server/open-link.mjs --print"
 echo "  Java BIRT daemon  -> http://127.0.0.1:4170"
 echo ""
 
 node "$ROOT/server/index.mjs" &
 BRIDGE_PID=$!
+
+for i in $(seq 1 40); do
+  if curl -sf http://127.0.0.1:4171/api/health >/dev/null 2>&1; then node "$ROOT/server/open-link.mjs"; break; fi
+  sleep 0.25
+done
 wait

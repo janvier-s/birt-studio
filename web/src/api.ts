@@ -1,6 +1,9 @@
+import { parseProblems } from './lib/render-problems';
 import type { PdfArea } from './lib/pdf-areas';
 import type {
+  AiSettings,
   AppChanges,
+  ApprovalDecision,
   BindTableColumnPayload,
   ChatProvider,
   ChatTestResult,
@@ -17,10 +20,14 @@ import type {
   ReportSnapshot,
 } from './types';
 
-/** `code` names the errors that the page explains itself */
-export type ApiError = Error & { code?: string };
+/** `code` names the errors that the page explains itself, with `detail` in its message */
+export type ApiError = Error & { code?: string; detail?: string };
 
-const apiError = (message: string, code?: string): ApiError => Object.assign(new Error(message), { code });
+/** Detail of a VERSION error: what the BIRT version of the file does not know. `features` is empty for a file too old to be kept as it was. */
+export type VersionNeed = { from: string; to: string; birt: string; features: string[]; keepable: boolean };
+export type VersionChoice = 'keep' | 'raise';
+
+const apiError = (message: string, code?: string, detail?: string): ApiError => Object.assign(new Error(message), { code, detail });
 
 /** The latest edit of an element: reading an expression waits for it */
 let lastEdit: Promise<unknown> = Promise.resolve();
@@ -42,7 +49,7 @@ async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
   });
   const data = await res.json();
   if (!res.ok) {
-    throw apiError(data.error || `HTTP ${res.status}`, data.code);
+    throw apiError(data.error || `HTTP ${res.status}`, data.code, data.detail);
   }
   return data as T;
 }
@@ -50,6 +57,15 @@ async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () =>
     jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null; defaultDir?: string }>('/api/health'),
+  /** The fonts the PDF can print. The first answer takes some seconds. */
+  fonts: () => jsonReq<{ families: string[] }>('/api/fonts'),
+  dataDriver: (className: string) =>
+    jsonReq<{ installed: boolean; folder: string }>(`/api/data/drivers?class=${encodeURIComponent(className)}`),
+  /** Writes the columns of a preview in the report. The notice makes the window read the report again. */
+  keepColumns: async (id: number, columns: unknown[]) => {
+    await editReq(`/api/data/dataset/${id}/columns`, { columns });
+    await jsonReq('/api/notify', { method: 'POST', body: JSON.stringify({ reason: 'columns' }) });
+  },
   listFiles: (dir: string) =>
     jsonReq<{ dir: string; files: DesignFileEntry[] }>(`/api/files?dir=${encodeURIComponent(dir)}`),
   openReport: (path: string) =>
@@ -151,7 +167,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   createDataSet: (payload: CreateDataSetPayload) =>
-    jsonReq<{ ok: boolean; id?: number; newId?: number; report: ReportSnapshot }>('/api/data/dataset', {
+    jsonReq<{ ok: boolean; id?: number; newId?: number; report: ReportSnapshot; columnsError?: string }>('/api/data/dataset', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -216,10 +232,11 @@ export const api = {
     xmlApply = apply.catch(() => {});
     return apply;
   },
-  save: (path?: string) =>
+  /** Refused when it would erase what another program wrote, unless `force`, or when the file needs a later BIRT, unless `version` */
+  save: (path?: string, force = false, version?: VersionChoice) =>
     jsonReq<{ ok: boolean; path: string }>('/api/save', {
       method: 'POST',
-      body: JSON.stringify(path ? { path } : {}),
+      body: JSON.stringify({ path, force, version }),
     }),
   setSelection: (selectedElementId: number | null) =>
     fetch('/api/selection', {
@@ -233,10 +250,15 @@ export const api = {
     ),
   chatTest: (body: { provider: string; model?: string; effort?: string; lang: string }) =>
     jsonReq<ChatTestResult>('/api/chat/test', { method: 'POST', body: JSON.stringify({ ...body, live: true }) }),
-  chatOpenTerminal: (provider: string, action: 'chat' | 'login') =>
+  aiSettings: () => jsonReq<AiSettings>('/api/settings/ai'),
+  saveAiSettings: (change: Partial<Omit<AiSettings, 'problem'>>) =>
+    jsonReq<AiSettings>('/api/settings/ai', { method: 'POST', body: JSON.stringify(change) }),
+  chatApprove: (id: string, decision: ApprovalDecision) =>
+    jsonReq<{ ok: boolean }>('/api/chat/approve', { method: 'POST', body: JSON.stringify({ id, decision }) }),
+  chatOpenTerminal: (provider: string) =>
     jsonReq<{ opened: boolean; command: string }>('/api/chat/open-terminal', {
       method: 'POST',
-      body: JSON.stringify({ provider, action }),
+      body: JSON.stringify({ provider, action: 'login' }),
     }),
   chatStop: (turnId: string) =>
     jsonReq<{ ok: boolean }>('/api/chat/stop', { method: 'POST', body: JSON.stringify({ turnId }) }),
@@ -259,15 +281,16 @@ export const api = {
     }
     const renderMs = Number(res.headers.get('x-render-ms') || 0);
     const errors = decodeURIComponent(res.headers.get('x-render-errors') || '');
+    const problems = parseProblems(res.headers.get('x-render-problems'));
     if (format === 'HTML') {
       const html = await res.text();
-      return { format, html, pdfUrl: null, areas: [] as PdfArea[], renderMs, errors };
+      return { format, html, pdfUrl: null, areas: [] as PdfArea[], renderMs, errors, problems };
     }
     const blob = await res.blob();
     const pdfUrl = URL.createObjectURL(blob);
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
     const map = key ? await fetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-    return { format, html: null, pdfUrl, areas: (map?.areas || []) as PdfArea[], renderMs, errors };
+    return { format, html: null, pdfUrl, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems };
   },
 };

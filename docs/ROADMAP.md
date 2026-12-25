@@ -73,7 +73,7 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
 ### Milestone 2A.1 : Canvas Readability, Open Dialog & AI v2 *(Complete)*
 - **Canvas:** real column widths, true page size and margins, zoom, group rows in print order, short labels for expressions and translation keys, visibility markers.
 - **Open dialog:** two numbered steps, name filter, report count, one input for folders and files.
-- **AI:** model list taken only from the CLI, three OpenCode sources (Go, free, API), answers labelled with the model that wrote them, Freebuff opened in the terminal on the open report, **Test** button, Help mode grounded in the guides with a read-only MCP server, Edit App change card with rollback to the exact pre-turn state.
+- **AI:** model list taken only from the CLI, three OpenCode sources (Go, free, API), answers labelled with the model that wrote them, agents hidden until proven to stay away from files and the terminal, a question before each change (docs/specs/PERMISSIONS.md), **Test** button, Help mode grounded in the guides with a read-only MCP server, Developer change card with rollback to the exact pre-turn state.
 
 ### Milestone 2B : BIRT Expression Builder & Styles/Inheritance Inspector *(Next)*
 
@@ -117,7 +117,7 @@ Requested on 2026-12-24. Large task: write a spec before any code. Spec: [ANNOTA
   - **Code:** a line or selection in the XML, script and SQL editors.
   - **Visual + ROM:** an element on the canvas or in the outline, or a single ROM property.
   - **Preview:** an element or area of the rendered PDF / HTML.
-  - **BIRT Studio's own UI (maybe):** any button or panel, in **Edit App** mode only.
+  - **BIRT Studio's own UI (maybe):** any button or panel, in **Developer** mode only.
 - **Already there:** "Copy link for AI" on any element (canvas, outline, inspector, preview), and a click in the PDF or HTML preview finds its report element.
 - **To settle in the spec:**
   - One note format for all surfaces (target, text, screenshot, status).

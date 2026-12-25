@@ -91,21 +91,33 @@ BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
 - Erreur après avoir cliqué sur **Appliquer XML** ? Un simple **`Cmd+Z`** revient à l'état précédent grâce à l'historique XML intégré (20 niveaux) unifié avec le `CommandStack`.
 
 ### 9. Des agents IA qui manipulent le vrai modèle BIRT (pas du texte fragile)
-Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI d'abonnement local (**Claude Code**, **OpenAI Codex**, **Antigravity**, **Mistral Vibe**, **GitHub Copilot**, **OpenCode**, **Kilo Code** ou **Freebuff**) :
-- Choisissez votre **Agent**, votre **Modèle**, votre niveau d'**Effort** et votre **Mode** (**Rapport** pour éditer le `.rptdesign` via MCP, **Aide** pour poser des questions d'usage en lecture seule, ou **Éditer l'app** pour modifier directement l'interface BIRT Studio en mode `./scripts/dev.sh`). Vos préférences sont mémorisées par agent.
+Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI d'abonnement local (**Claude Code**, **OpenAI Codex**, **Antigravity**, **Mistral Vibe**, **GitHub Copilot**, **OpenCode**, **Kilo Code** ou **Freebuff**). Un agent grisé dans la liste n'est pas encore prouvé sûr : la raison est écrite dessous.
+- Choisissez votre **Agent**, votre **Modèle**, votre niveau d'**Effort** et votre **Mode**. Vos préférences sont mémorisées par agent.
+  - **Modifier** : l'IA modifie votre rapport.
+  - **Aide** : l'IA répond, sans rien changer.
+  - **Développeur** : l'IA modifie BIRT Studio lui-même. Ce mode est caché. Pour l'activer : menu **...** du chat, puis **Mode Développeur**. L'IA pourra modifier les fichiers de BIRT Studio et lancer des commandes sur votre ordinateur.
+- Choisissez ce que l'IA a le droit de faire avec le bouton au bouclier, à côté de l'agent :
+  - **Lecture seule** : elle lit le rapport et répond.
+  - **Demander avant chaque changement** (par défaut) : une carte montre l'ancienne et la nouvelle valeur. Cliquez sur **Refuser**, **Autoriser** ou **Tout autoriser pour cette réponse**.
+  - **Appliquer directement** : elle modifie le rapport ouvert, et vous pouvez annuler.
+- Dans tous les cas, BIRT Studio vous demande avant d'enregistrer, de supprimer, de lancer une requête qui peut écrire dans la base, d'écrire un script, de changer une connexion ou d'utiliser un fichier hors de vos rapports. Sans réponse de votre part, c'est refusé.
+- **Utilisez un compte de base de données en lecture seule.** C'est la seule protection complète : une requête `SELECT` peut appeler une fonction qui écrit, et BIRT Studio ne peut pas le voir.
 - Cliquez sur **Tester** pour vérifier la connexion. En cas d'échec, le bandeau explique quoi faire et propose si besoin **Se connecter**, qui ouvre la connexion de l'agent dans le terminal.
 - **OpenCode** a trois sources, à choisir dans la liste située à côté de l'agent :
   - **OpenCode Go** : les modèles de votre abonnement.
   - **OpenCode gratuit** : utilisable sans abonnement ni connexion. Certains modèles gratuits recueillent des retours pour s'améliorer : évitez-les avec des données clients. S'ils sont bloqués, retirez la règle `provider.use` / `opencode` / `deny` de `~/.config/opencode/opencode.jsonc`, puis cliquez sur **Actualiser les modèles**.
   - **OpenCode API (autres fournisseurs)** : OpenAI, OpenRouter, Mistral, etc., facturés ou décomptés par chaque fournisseur. Aucun modèle n'y est choisi à votre place : utilisez le champ **Filtrer**, puis choisissez-en un.
-- **Freebuff** ne fonctionne que dans un terminal. Cliquez sur **Ouvrir Freebuff dans le terminal** : il démarre relié au rapport ouvert et ses modifications apparaissent dans BIRT Studio. Pour rester dans le panneau, cliquez sur **Répondre ici avec...**.
+- **Freebuff** n'est pas proposé : rien ne permet de lui interdire le terminal et vos fichiers.
 - Chaque réponse garde le nom de l'agent et du modèle qui l'a écrite, même si vous changez ensuite de modèle.
-- En mode **Éditer l'app**, une carte liste les fichiers modifiés à la fin de chaque demande. **Annuler ces modifications** les remet dans l'état exact d'avant la demande.
+- En mode **Développeur**, une carte liste les fichiers modifiés à la fin de chaque demande. **Annuler ces modifications** les remet dans l'état exact d'avant la demande. Si le code des autorisations a changé, la carte le signale : vérifiez-le avant de redémarrer.
 - Contrairement à un copier-coller XML dans un chat classique, l'agent appelle des **outils MCP** en direct sur `IDesignEngine` : il peut inspecter les propriétés, renommer toute la structure, styler des éléments, déplacer ou dupliquer des blocs, modifier les colonnes/cellules d'une table et lancer un rendu PDF pour vérifier qu'il n'y a aucune erreur.
 - Un résultat ne vous convient pas ? Cliquez sur **Arrêter** pendant la génération ou appuyez sur **`Cmd+Z`** pour tout annuler proprement.
 
 ### 10. Piloter BIRT Studio depuis un autre outil IA via MCP
-Vous pouvez aussi connecter un client MCP externe (Claude Code, Codex, Cursor, Orca) directement à votre session BIRT Studio ouverte via `server/mcp-stdio.mjs` (voir [README.md](../README.md#external-mcp-usage)). Toutes les actions apparaissent en direct dans l'interface grâce à la synchronisation SSE.
+Vous pouvez aussi connecter un client MCP externe (Claude Code, Codex, Cursor, Orca) directement à votre session BIRT Studio ouverte via `server/mcp-stdio.mjs` (voir [README.md](../README.md#external-mcp-usage)). Toutes les actions apparaissent en direct dans l'interface grâce à la synchronisation SSE. Ces agents sont en **Lecture seule** au départ : changez-le dans le menu **...** du chat, sous **Agents hors de ce panneau (MCP)**. Leurs questions s'affichent en bas à droite de BIRT Studio.
+
+### Ouvrir BIRT Studio dans un autre navigateur
+`./scripts/start.sh` ouvre votre navigateur, qui reste ensuite relié. Ailleurs, BIRT Studio refuse de répondre : lancez `node server/open-link.mjs --print` et collez le lien dans la barre d'adresse. Il sert une fois, pendant 5 minutes.
 
 ---
 

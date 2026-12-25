@@ -69,7 +69,7 @@ AI chat:   [1 Label #42] [2 Invoice.rptdesign, line 120]  [message]  [Envoyer]
 
 ## Not included
 
-Notes on BIRT Studio's own interface ("Edit app"): planned as a second spec, using the same note format. Pictures of the canvas and the HTML preview. Sharing notes between machines.
+Notes on BIRT Studio's own interface ("Développeur"): planned as a second spec, using the same note format. Pictures of the canvas and the HTML preview. Sharing notes between machines.
 
 ## How it is built
 

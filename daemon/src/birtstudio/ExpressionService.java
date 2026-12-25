@@ -8,6 +8,7 @@ import org.eclipse.birt.core.script.functionservice.IScriptFunctionArgument;
 import org.eclipse.birt.core.script.functionservice.IScriptFunctionCategory;
 import org.eclipse.birt.core.script.functionservice.impl.FunctionProvider;
 import org.eclipse.birt.report.model.api.*;
+import org.eclipse.birt.report.model.api.elements.structures.EmbeddedImage;
 import org.eclipse.birt.report.model.api.elements.structures.TOC;
 import org.eclipse.birt.report.model.api.metadata.*;
 import org.eclipse.birt.report.model.api.olap.CubeHandle;
@@ -24,8 +25,14 @@ import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ErrorReporter;
 import org.mozilla.javascript.EvaluatorException;
 import org.mozilla.javascript.Parser;
+import org.mozilla.javascript.ast.AstNode;
+import org.mozilla.javascript.ast.FunctionCall;
+import org.mozilla.javascript.ast.Name;
+import org.mozilla.javascript.ast.PropertyGet;
+import org.mozilla.javascript.ast.StringLiteral;
 
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Reads, writes and checks BIRT expressions, and lists what each one may use. */
@@ -138,10 +145,17 @@ final class ExpressionService {
     /** Another client changed the report while the user was typing. */
     static final class Conflict extends IllegalStateException {
         final String code;
+        /** What the page shows inside its own message */
+        final String detail;
 
         Conflict(String code, String message) {
+            this(code, message, "");
+        }
+
+        Conflict(String code, String message, String detail) {
             super(message);
             this.code = code;
+            this.detail = detail;
         }
     }
 
@@ -193,6 +207,8 @@ final class ExpressionService {
         for (Iterator<?> it = entry.iterator(); it.hasNext();) {
             if (!(it.next() instanceof MemberHandle field)) continue;
             String name = field.getDefn().getName();
+            // The bytes of an image are no text to show
+            if (entry instanceof EmbeddedImageHandle && EmbeddedImage.DATA_MEMBER.equals(name)) continue;
             if (field.getDefn().getTypeCode() == IPropertyType.STRUCT_TYPE) {
                 for (Iterator<?> parts = field.iterator(); parts != null && parts.hasNext();) {
                     if (parts.next() instanceof AggregationArgumentHandle arg && arg.getValue() != null) {
@@ -209,6 +225,131 @@ final class ExpressionService {
             }
         }
         return row;
+    }
+
+    // ---- Groups named by totals ---------------------------------------------
+
+    /** Dynamic parts of a text: expressions kept inside its content. */
+    private static final Pattern VALUE_OF =
+        Pattern.compile("(<value-of\\b[^>]*>)(.*?)(</value-of>)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
+    private record Labelled(String label, Place place) {}
+
+    static String label(ComputedColumnHandle binding) {
+        return binding.getName() + " (#" + binding.getElementHandle().getID() + ")";
+    }
+
+    /** What reads a total of `group` in the element itself, such as "total (#10)" or "#12 bookmark". */
+    static List<String> groupUsers(DesignElementHandle h, String group) {
+        List<String> out = new ArrayList<>();
+        for (Labelled e : expressions(h)) {
+            if (!groupArguments(e.place().text(), group).isEmpty()) out.add(e.label());
+        }
+        if (h instanceof TextItemHandle text && text.getContent() != null) {
+            Matcher part = VALUE_OF.matcher(text.getContent());
+            while (part.find()) if (!groupArguments(part.group(2), group).isEmpty()) out.add("#" + h.getID() + " content");
+        }
+        return out;
+    }
+
+    static void renameGroup(DesignElementHandle h, String old, String name) throws Exception {
+        for (Labelled e : expressions(h)) {
+            String next = renameGroup(e.place().text(), old, name);
+            if (!next.equals(e.place().text())) write(e.place(), next);
+        }
+        if (h instanceof TextItemHandle text && text.getContent() != null) {
+            String next = VALUE_OF.matcher(text.getContent()).replaceAll(part ->
+                Matcher.quoteReplacement(part.group(1) + renameGroup(part.group(2), old, name) + part.group(3)));
+            if (!next.equals(text.getContent())) text.setContent(next);
+        }
+    }
+
+    private static String renameGroup(String source, String old, String name) {
+        StringBuilder out = new StringBuilder(source);
+        List<StringLiteral> found = groupArguments(source, old);
+        // From the end: the positions before stay right
+        found.sort(Comparator.comparingInt(AstNode::getAbsolutePosition).reversed());
+        for (StringLiteral s : found) {
+            int start = s.getAbsolutePosition();
+            char quote = source.charAt(start);
+            String text = DataService.escapeJsString(name);
+            if (quote == '\'') text = text.replace("\\\"", "\"").replace("'", "\\'");
+            out.replace(start, start + s.getLength(), quote + text + quote);
+        }
+        return out.toString();
+    }
+
+    /** Where `source` gives this group to a total: always the last argument, as in Total.sum(row["x"], null, "Group"). */
+    private static List<StringLiteral> groupArguments(String source, String group) {
+        List<StringLiteral> out = new ArrayList<>();
+        if (!TOTAL_CALL.matcher(source).find()) return out;
+        CompilerEnvirons env = new CompilerEnvirons();
+        Context cx = Context.enter();
+        try {
+            cx.setLanguageVersion(Context.VERSION_ES6);
+            env.initFromContext(cx);
+            new Parser(env, env.getErrorReporter()).parse(source, "expression", 1).visit(node -> {
+                if (node instanceof FunctionCall call && call.getTarget() instanceof PropertyGet target
+                    && target.getTarget() instanceof Name object && "Total".equals(object.getIdentifier())
+                    && call.getArguments().size() > 1
+                    && call.getArguments().getLast() instanceof StringLiteral s && group.equals(s.getValue())) out.add(s);
+                return true;
+            });
+        } catch (EvaluatorException ignored) {
+            // Not valid code: nothing to find
+        } finally {
+            Context.exit();
+        }
+        return out;
+    }
+
+    /** Every JavaScript expression of an element, also those inside its lists: bindings, filters, sorts, rules... */
+    private static List<Labelled> expressions(DesignElementHandle h) {
+        List<Labelled> out = new ArrayList<>();
+        for (Iterator<?> it = h.getPropertyIterator(); it.hasNext();) {
+            PropertyHandle p = (PropertyHandle) it.next();
+            if (!p.isLocal()) continue;
+            String name = p.getDefn().getName();
+            String label = "#" + h.getID() + " " + name;
+            if (isSingleEntry(p.getDefn())) {
+                if (p.getValue() instanceof Structure s) addFields(out, label, s.getHandle(p));
+            } else if (p.getDefn().getTypeCode() == IPropertyType.STRUCT_TYPE) {
+                for (Iterator<?> entries = p.iterator(); entries.hasNext();) {
+                    if (entries.next() instanceof StructureHandle entry) addFields(out, label, entry);
+                }
+            } else {
+                addPlace(out, label, find(h, name));
+            }
+        }
+        return out;
+    }
+
+    private static void addFields(List<Labelled> out, String label, StructureHandle entry) {
+        String own = entry instanceof ComputedColumnHandle c ? label(c) : label;
+        for (Iterator<?> it = entry.iterator(); it.hasNext();) {
+            if (!(it.next() instanceof MemberHandle field)) continue;
+            if (field.getDefn().getTypeCode() == IPropertyType.STRUCT_TYPE) {
+                for (Iterator<?> parts = field.iterator(); parts != null && parts.hasNext();) {
+                    if (parts.next() instanceof StructureHandle part) addFields(out, own, part);
+                }
+            } else {
+                addPlace(out, own, find(entry, field.getDefn().getName()));
+            }
+        }
+    }
+
+    private static void addPlace(List<Labelled> out, String label, Place place) {
+        if (place == null) return;
+        int count = isExpressionList(place.handle().getDefn())
+            ? place.handle().getListValue() == null ? 0 : place.handle().getListValue().size() : -1;
+        if (count < 0) {
+            if (place.text() != null && !ExpressionType.CONSTANT.equals(place.type())) out.add(new Labelled(label, place));
+            return;
+        }
+        for (int i = 0; i < count; i++) {
+            Place one = inList(place.handle(), i);
+            if (one.text() != null && !ExpressionType.CONSTANT.equals(one.type())) out.add(new Labelled(label, one));
+        }
     }
 
     // ---- Syntax check -------------------------------------------------------

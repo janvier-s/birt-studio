@@ -114,7 +114,7 @@ describe('Expression builder', () => {
   before(async () => {
     dir = mkdtempSync(path.join(os.tmpdir(), 'birt-expr-'));
     file = path.join(dir, 'fixture.rptdesign');
-    stack = await startTestStack({ daemonPort: 4226, bridgePort: 4227 });
+    stack = await startTestStack({ daemonPort: 4226, bridgePort: 4227, externalLevel: 'apply' });
     await openFixture();
   });
   after(async () => {

@@ -157,6 +157,10 @@ export interface ElementNode {
   promptText?: string | null;
   defaultValue?: string | null;
   isRequired?: boolean;
+  /** Values of a parameter with a fixed list */
+  choices?: { value: string; label: string }[];
+  /** A password: its value is not shown */
+  concealed?: boolean;
   dataSource?: string | null;
   queryText?: string | null;
   extensionId?: string | null;
@@ -237,6 +241,8 @@ export interface RomProperty {
   choices?: RomChoice[];
   units?: string[];
   structName?: string;
+  /** False when only BIRT's own tools can fill this property */
+  canAdd?: boolean;
   structMembers?: RomStructMember[];
   value: unknown;
   localValue?: string | null;
@@ -318,6 +324,8 @@ export interface DesignFileEntry {
   name: string;
   path: string;
   relPath: string;
+  /** When the file last changed, in milliseconds */
+  modified?: number;
 }
 
 export interface ChatModelOption {
@@ -344,6 +352,10 @@ export interface ChatProvider {
   sources?: Record<ChatSource, { count: number; defaultModel: string; hint?: { fr: string; en: string } }>;
   /** Cannot answer inside the panel */
   terminalOnly?: boolean;
+  /** Why it cannot be chosen: not proven to stay away from the files and the terminal */
+  hidden?: { fr: string; en: string };
+  /** May change BIRT Studio itself */
+  appMode?: boolean;
 }
 
 export interface ChatTestResult {
@@ -351,14 +363,46 @@ export interface ChatTestResult {
   ms?: number;
   reply?: string;
   error?: string;
-  kind?: 'limit' | 'auth' | 'model' | 'terminal' | 'other';
+  kind?: 'limit' | 'auth' | 'model' | 'terminal' | 'hidden' | 'other';
   setupHint?: { fr: string; en: string };
+}
+
+export type AiLevel = 'read' | 'ask' | 'apply';
+
+export interface AiSettings {
+  reportLevel: AiLevel;
+  externalLevel: AiLevel;
+  appMode: boolean;
+  /** The settings file is damaged: read only until a level is chosen again */
+  problem?: boolean;
+}
+
+type ApprovalTarget = { id: number; type: string; name: string } | null;
+export type ApprovalKind = 'save' | 'delete' | 'sql' | 'run-script' | 'script' | 'file' | 'connection' | 'unknown';
+export type ApprovalDecision = 'allow' | 'allow-all' | 'refuse';
+
+export interface Approval {
+  id: string;
+  tool: string;
+  target: ApprovalTarget;
+  changes: { field: string; before: string; after: string }[];
+  /** What always needs an agreement */
+  reasons: { kind: ApprovalKind; text: string; source?: string; computed?: boolean; force?: boolean }[];
+  /** The report changed since the last question */
+  again?: boolean;
+}
+
+export interface PermissionNote {
+  tool: string;
+  target: ApprovalTarget;
 }
 
 export interface AppChanges {
   turnId: string;
   files: { path: string; status: string; additions?: number; deletions?: number }[];
   areas: { web?: boolean; server?: boolean; daemon?: boolean };
+  /** The code of the protections changed */
+  permissions?: boolean;
   error?: string;
 }
 
@@ -371,7 +415,10 @@ export interface ChatMessage {
   status?: string;
   error?: string;
   turnId?: string;
-  /** Set while an "Edit App" turn has not reported its file changes yet */
+  /** Questions waiting for a click */
+  approvals?: Approval[];
+  permissions?: { applied: PermissionNote[]; refused: PermissionNote[] };
+  /** Set while a Developer turn has not reported its file changes yet */
   awaitingChanges?: boolean;
   changes?: AppChanges;
   rollback?: { restored: string[]; conflicts: string[] };

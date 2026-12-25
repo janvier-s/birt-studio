@@ -220,8 +220,8 @@ describe('Chat runtime with a fake OpenCode CLI', () => {
       bridgePort: 4186,
       bridgeEnv: {
         BIRT_CLI_OPENCODE: FAKE_CLI,
+        BIRT_CLI_CLAUDE: FAKE_CLI,
         BIRT_APP_ROOT: repo.dir,
-        FAKE_PID_FILE: pidFile,
         FAKE_OPENCODE_CATALOG: JSON.stringify({
           data: [
             { id: 'deepseek-v4.1-flash', providerID: 'opencode-go', name: 'DeepSeek V4.1 Flash 1214', variants: [{ id: 'low' }, { id: 'max' }] },
@@ -281,7 +281,12 @@ describe('Chat runtime with a fake OpenCode CLI', () => {
   });
 
   test('app mode reports changed files and can be rolled back', async () => {
-    const events = parseSse(await (await chat({ mode: 'app', turnId: 'turn-1', message: 'CASE_EDIT' })).text());
+    const edit = { provider: 'claude', mode: 'app', turnId: 'turn-1', message: 'CASE_EDIT' };
+    assert.equal((await chat(edit)).status, 400, 'off until the user turns it on');
+    assert.equal(repo.read('web/existing.txt'), 'uncommitted user work\n');
+    await stack.bridgeFetch('/api/settings/ai', { method: 'POST', json: { appMode: true } });
+    assert.equal((await chat({ ...edit, provider: 'opencode' })).status, 400, 'not with this agent');
+    const events = parseSse(await (await chat(edit)).text());
     const card = events.find((e) => e.type === 'app-changes').data;
     assert.deepEqual(card.files.map((f) => f.path).sort(), ['web/created.txt', 'web/existing.txt']);
     assert.equal(card.areas.web, true);
@@ -298,7 +303,7 @@ describe('Chat runtime with a fake OpenCode CLI', () => {
   });
 
   test('POST /api/chat/stop terminates the running CLI', async () => {
-    const pending = chat({ turnId: 'turn-2', message: 'CASE_SLEEP' }).then((r) => r.text());
+    const pending = chat({ turnId: 'turn-2', message: `CASE_SLEEP PID=${pidFile}` }).then((r) => r.text());
     for (let i = 0; i < 50 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 100));
     const pid = Number(readFileSync(pidFile, 'utf8'));
     const res = await (await stack.bridgeFetch('/api/chat/stop', { method: 'POST', json: { turnId: 'turn-2' } })).json();
@@ -309,7 +314,7 @@ describe('Chat runtime with a fake OpenCode CLI', () => {
 
   test('read-only MCP server hides and refuses mutating tools', async () => {
     const child = spawn(process.execPath, [path.join(ROOT_DIR, 'server', 'mcp-stdio.mjs')], {
-      env: { ...process.env, BIRT_READ_ONLY: '1', BIRT_DAEMON_URL: stack.daemonUrl, BIRT_BRIDGE_URL: stack.bridgeUrl },
+      env: { ...process.env, BIRT_DAEMON_URL: stack.daemonUrl, BIRT_BRIDGE_URL: stack.bridgeUrl },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     let out = '';

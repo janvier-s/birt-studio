@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { IconButton } from './icon-button';
-import { Menu, type MenuEntry } from './menu';
+import { Menu, withKeys, type MenuEntry } from './menu';
 import { cn } from '../../lib/cn';
 
 export type ToolbarItem = Omit<MenuEntry, 'icon'> & {
@@ -53,7 +53,7 @@ export function Toolbar({ label, moreLabel, start, items, menu = [], end, classN
       {start}
       <div ref={room} className="flex min-w-7 flex-1 items-center justify-end gap-0.5">
         {items.slice(0, shown).map((item) => (
-          <IconButton key={item.id} label={item.label} pressed={item.pressed} disabled={item.disabled} onClick={item.onSelect}>
+          <IconButton key={item.id} label={withKeys(item)} pressed={item.pressed} disabled={item.disabled} onClick={item.onSelect}>
             {item.icon}
           </IconButton>
         ))}

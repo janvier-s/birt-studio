@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.eclipse.birt.report.engine.api.EngineException;
 import org.eclipse.birt.report.engine.content.IContent;
+import org.eclipse.birt.report.engine.content.IPageContent;
 import org.eclipse.birt.report.engine.emitter.IEmitterServices;
 import org.eclipse.birt.report.engine.emitter.pdf.PDFEmitter;
 import org.eclipse.birt.report.engine.emitter.pdf.PDFRender;
@@ -31,6 +32,7 @@ public class MappedPdfEmitter extends PDFEmitter {
     private static final class MappedRender extends PDFRender {
         private final List<long[]> areas;
         private int page;
+        private IContainerArea sheet;
 
         MappedRender(IEmitterServices services, List<long[]> areas) throws EngineException {
             super(services);
@@ -40,6 +42,7 @@ public class MappedPdfEmitter extends PDFEmitter {
         @Override
         protected void newPage(IContainerArea area) {
             page++;
+            sheet = area;
             super.newPage(area);
         }
 
@@ -48,7 +51,10 @@ public class MappedPdfEmitter extends PDFEmitter {
             if (!(area instanceof PageArea) && area instanceof ContainerArea box) {
                 IContent content = box.getContent();
                 long id = content == null || content.getInstanceID() == null ? -1 : content.getInstanceID().getComponentID();
-                if (id > 0) {
+                if (id > 0 && content instanceof IPageContent) {
+                    // The page model is the whole sheet, not the space left for the body
+                    areas.add(new long[] {page, id, 0, 0, getWidth(sheet), getHeight(sheet)});
+                } else if (id > 0) {
                     areas.add(new long[] {page, id, currentX + getX(area), currentY + getY(area), getWidth(area), getHeight(area)});
                 }
             }

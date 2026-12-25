@@ -1,6 +1,6 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ROOT_DIR, startTestStack } from './_harness.mjs';
@@ -151,16 +151,9 @@ describe('OpenCode sources and terminal-only agents', () => {
     assert.ok(Date.now() - started < 5000);
   });
 
-  test('opens Freebuff in a terminal, connected to the report', async () => {
-    const res = await (await post('/api/chat/open-terminal', { provider: 'freebuff', action: 'chat', dryRun: true })).json();
-    assert.equal(res.ok, true);
-    assert.equal(res.opened, false);
-    assert.match(res.command, /--trust-agents/);
-    assert.ok(statSync(res.script).mode & 0o100, 'the script must be executable');
-    assert.ok(readFileSync(res.script, 'utf8').includes(res.command));
-    const mcp = JSON.parse(readFileSync(path.join(res.cwd, '.agents', 'mcp.json'), 'utf8'));
-    assert.equal(mcp.mcpServers['birt-studio'].env.BIRT_DAEMON_URL, stack.daemonUrl);
-    assert.equal(mcp.mcpServers['birt-studio'].env.BIRT_READ_ONLY, undefined);
+  test('Freebuff cannot be opened on the report: nothing keeps it away from the files', async () => {
+    assert.match((await provider('freebuff')).hidden.fr, /terminal/);
+    assert.equal((await post('/api/chat/open-terminal', { provider: 'freebuff', action: 'chat', dryRun: true })).status, 400);
   });
 
   test('offers the login command, and nothing outside the fixed list', async () => {

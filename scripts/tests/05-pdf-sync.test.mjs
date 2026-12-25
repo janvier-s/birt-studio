@@ -54,7 +54,7 @@ describe('Element positions of a PDF render', () => {
     rmSync(dir, { recursive: true, force: true });
   });
   const render = (route, body) =>
-    fetch(`${stack.bridgeUrl}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    stack.bridgeFetch(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
   test('come with the PDF, and lead back to the element', async () => {
     const res = await render('/api/render', { format: 'PDF', params: {} });
@@ -62,7 +62,7 @@ describe('Element positions of a PDF render', () => {
     assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
     const key = res.headers.get('x-render-map');
     assert.ok(key);
-    const { areas } = await (await fetch(`${stack.bridgeUrl}/api/render-map/${key}`)).json();
+    const { areas } = await (await stack.bridgeFetch(`/api/render-map/${key}`)).json();
     const [box] = boxesOf(areas, title.id);
     assert.ok(box, 'the title has a box');
     const [page, , x, y, w, h] = box;
@@ -77,6 +77,6 @@ describe('Element positions of a PDF render', () => {
     // A browser refuses local files: the images are in the page
     assert.match(html, /<img[^>]+src="data:image\//);
     assert.doesNotMatch(html, /src="file:/);
-    assert.notEqual((await fetch(`${stack.bridgeUrl}/api/render-map/nope`)).status, 200);
+    assert.notEqual((await stack.bridgeFetch('/api/render-map/nope')).status, 200);
   });
 });

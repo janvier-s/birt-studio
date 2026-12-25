@@ -3,7 +3,8 @@ import Editor, { useMonaco, type OnMount } from '@monaco-editor/react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from 'lucide-react';
 import { api, type ApiError } from '../api';
 import type { Messages } from '../i18n';
-import { buildDeclarations, insertSnippet, isSingleReference } from '../lib/expression';
+import { fill } from '../lib/data-text';
+import { buildDeclarations, insertSnippet, isSingleReference, unknownNames } from '../lib/expression';
 import type { ExpressionCheck, ExpressionContext, ExpressionType } from '../types';
 import type { ExpressionRequest } from './ExpressionBuilder';
 import { Modal } from './Modal';
@@ -95,6 +96,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; failed?: boolean } | null>(null);
   const [computing, setComputing] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const editorRef = useRef<CodeEditor | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const textRef = useRef(initial);
@@ -168,7 +170,16 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
         .filter((s) => s.rows.length > 0)
     : sections;
 
+  const unknown = context && !isConstant ? unknownNames(text, context) : [];
+
+  /** Escape and the close buttons must not lose what was typed. */
+  function requestClose() {
+    if (textRef.current === initial || leaving) onClose();
+    else setLeaving(true);
+  }
+
   function changeText(next: string) {
+    setLeaving(false);
     textRef.current = next;
     setText(next);
     setResult(null);
@@ -312,7 +323,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
   );
 
   return (
-    <Modal label={t.exprTitle} onClose={onClose} onKey={onKey} closeOnBackdrop={false} className="z-[70]">
+    <Modal label={t.exprTitle} onClose={leaving ? () => setLeaving(false) : requestClose} onKey={onKey} closeOnBackdrop={false} className="z-[70]">
       <div
         ref={bodyRef}
         className="flex h-[min(660px,90vh)] w-full max-w-[1040px] flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float"
@@ -341,7 +352,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
               />
             </span>
           )}
-          <IconButton label={t.cancel} onClick={onClose}>
+          <IconButton label={t.cancel} onClick={requestClose}>
             <X aria-hidden />
           </IconButton>
         </div>
@@ -413,6 +424,13 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
 
         <div className="shrink-0 border-t border-border py-2.5 pl-5 pr-4 text-dense">
           {error && <div role="alert" className="pb-2 text-destructive">{error}</div>}
+          {leaving && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 pb-2">
+              <span className="font-medium">{t.data.discardText}</span>
+              <Button variant="outline" size="sm" onClick={onClose}>{t.data.discard}</Button>
+              <Button autoFocus variant="outline" size="sm" onClick={() => { setLeaving(false); editorRef.current?.focus(); }}>{t.data.keepEditing}</Button>
+            </div>
+          )}
           <div className="flex min-h-8 flex-wrap items-center justify-end gap-2">
             <div className="flex min-w-[280px] flex-1 items-center gap-2" role="status">
               {check && !check.valid ? (
@@ -422,7 +440,13 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
                 </span>
               ) : (
                 <>
-                  {check?.valid && (
+                  {check?.valid && unknown.length > 0 && (
+                    <span title={t.data.unknownNamesTip} className="flex min-w-0 items-center gap-1.5 text-warning">
+                      <AlertTriangle aria-hidden className="size-3.5 shrink-0" />
+                      {fill(t.data.unknownNames, { names: unknown.join(', ') })}
+                    </span>
+                  )}
+                  {check?.valid && unknown.length === 0 && (
                     <Badge tone="success">
                       <Check aria-hidden className="size-3" />
                       {t.exprSyntaxOk}
@@ -449,7 +473,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
                   {computing ? t.exprComputing : t.exprCompute}
                 </Button>
               )}
-              <Button variant="ghost" onClick={onClose}>
+              <Button variant="ghost" onClick={requestClose}>
                 {t.cancel} <kbd className="font-mono text-detail opacity-70">Esc</kbd>
               </Button>
               <Button variant="primary" disabled={busy || !context} onClick={() => apply()}>

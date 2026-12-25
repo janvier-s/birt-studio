@@ -25,8 +25,10 @@ import {
   X,
 } from 'lucide-react';
 import { api, type ApiError } from './api';
+import type { VersionChoice, VersionNeed } from './api';
 import { getMessages, type Lang } from './i18n';
 import type {
+  Approval,
   BindTableColumnPayload,
   CreateDataSetPayload,
   CreateDataSourcePayload,
@@ -49,23 +51,29 @@ import { Tooltip } from './components/ui/tooltip';
 import { cn, FOCUS_RING } from './lib/cn';
 import { startDrag } from './lib/drag';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
+import { ReportRow } from './components/ReportRow';
 import { VisualBuilder, type TableOpPayload, findNodeInReport } from './components/VisualBuilder';
 import { PreviewPanel, type OutputFormat, type PreviewState } from './components/PreviewPanel';
 import { elementReference } from './lib/element-ref';
+import { ApprovalCard } from './components/ApprovalCard';
 import { AiChatPanel } from './components/AiChatPanel';
 import { aiSelection } from './lib/ai-context';
+import { elementName } from './lib/element-name';
+import { fill, queryReason } from './lib/data-text';
+import { fitPanels, NARROW_PANELS, PANEL_KEYS, readPanels, shownPanels, togglePanel as toggled, writePanels, type PanelKey, type Panels } from './lib/panels';
+import { isEngineDown, openProblem } from './lib/plain-error';
+import { EmptyState, LoadingState } from './components/ui/empty';
+import { InlineAlert } from './components/ui/inline-alert';
+import { undoName } from './lib/undo-name';
+import { REPORT_EXT_RE, withReportExtension } from './lib/report-path';
+import { Spinner } from './components/ui/spinner';
 
 const DEFAULT_DIR = '/Users/Janvier/Work/50-59-tools/54-eclipse';
 const AXELOR_REPORTS_DIR =
   '/Users/Janvier/Work/80-89-reference/81-third-party-repos/81.03-axelor-open-suite/modules/axelor-open-suite/axelor-account/src/main/resources/reports';
-const DEFAULT_REPORT =
-  '/Users/Janvier/Work/50-59-tools/54-eclipse/BIRT Sample Reports/Website Templates/ClassicModelsTopSellingProducts.rptdesign';
-const REPORT_EXT_RE = /\.(rptdesign|rpttemplate|rptlibrary)$/i;
 
 const FORMAT_KEY = 'birt-studio-preview-format';
 const AUTO_RENDER_KEY = 'birt-studio-auto-render';
-
-type PanelKey = 'code' | 'visual' | 'preview' | 'ai';
 
 /** Under this window width, the sidebar stays closed until asked for, then lies over the panels */
 const NARROW_WINDOW = '(max-width: 1099px)';
@@ -82,25 +90,7 @@ const DEFAULT_WEIGHTS: Record<PanelKey, number> = {
   ai: 0.85,
 };
 
-function getInitialPanels(): Record<PanelKey, boolean> {
-  try {
-    const raw = localStorage.getItem('birt-studio-panels-v1');
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && Object.values(parsed).some(Boolean)) {
-        return {
-          code: Boolean(parsed.code),
-          visual: Boolean(parsed.visual),
-          preview: Boolean(parsed.preview),
-          ai: Boolean(parsed.ai),
-        };
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return { code: true, visual: true, preview: false, ai: false };
-}
+const PANELS_KEY = 'birt-studio-panels-v1';
 
 function getInitialWeights(): Record<PanelKey, number> {
   try {
@@ -127,6 +117,24 @@ function getRecentFiles(): string[] {
     return [];
   }
 }
+
+/** The part of the open dialog a report was opened from */
+type OpenedFrom = 'recent' | 'path' | 'list';
+
+const RECENT_DATES_KEY = 'birt-studio-recent-dates';
+
+function getRecentDates(): Record<string, number> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RECENT_DATES_KEY) ?? '{}');
+    return saved && typeof saved === 'object' ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+const folderOf = (path: string) => path.split('/').slice(0, -1).join('/');
+/** The end of a folder path says more than its start */
+const shortFolder = (dir: string) => (dir.split('/').length > 4 ? `…/${dir.split('/').slice(-3).join('/')}` : dir);
 
 function getInitialLang(): Lang {
   const saved = localStorage.getItem('birt-studio-lang');
@@ -172,6 +180,8 @@ export default function App() {
   const [inspector, setInspector] = useState<ElementInspector | null>(null);
   const [renderVersion, setRenderVersion] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
+  // Until a report is open: what the start is waiting for
+  const [start, setStart] = useState<'loading' | 'down' | 'none'>('loading');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [birtVersion, setBirtVersion] = useState('4.26');
@@ -202,19 +212,31 @@ export default function App() {
   const sidebarShown = narrowWindow ? openedWhenNarrow : sidebarOpen;
   const showSidebar = (open: boolean) => (narrowWindow ? setOpenedWhenNarrow : setSidebarOpen)(open);
 
-  const [visible, setVisible] = useState<Record<PanelKey, boolean>>(getInitialPanels);
+  const [panels, setPanels] = useState<Panels>(() => fitPanels({ open: readPanels(localStorage.getItem(PANELS_KEY)), aside: [] }, narrowWindow));
+  useEffect(() => setPanels((prev) => fitPanels(prev, narrowWindow)), [narrowWindow]);
+  useEffect(() => localStorage.setItem(PANELS_KEY, writePanels(panels.open)), [panels]);
+  const shownKeys = shownPanels(panels, narrowWindow);
+  const visible = Object.fromEntries(PANEL_KEYS.map((k) => [k, shownKeys.includes(k)])) as Record<PanelKey, boolean>;
   const [panelWeights, setPanelWeights] = useState<Record<PanelKey, number>>(getInitialWeights);
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [saveAsPath, setSaveAsPath] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
+  // A save that would erase another file, or what another program wrote. `next` is the report to open after it.
+  const [versionAsk, setVersionAsk] = useState<{ need: VersionNeed; path?: string; force: boolean; next?: string } | null>(null);
+  const [overwrite, setOverwrite] = useState<{ code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string; next?: string } | null>(null);
   const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState(DEFAULT_DIR);
   const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_DIR);
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
   const [scannedDir, setScannedDir] = useState('');
   const [fileFilter, setFileFilter] = useState('');
   const [recentFiles, setRecentFiles] = useState<string[]>(getRecentFiles);
+  const [recentDates, setRecentDates] = useState<Record<string, number>>(getRecentDates);
+  /** Why the last report clicked did not open, shown next to it */
+  const [openError, setOpenError] = useState<{ path: string; at: OpenedFrom; text: string; detail: string } | null>(null);
+  const [folderError, setFolderError] = useState('');
 
   const isDirty = Boolean(report?.needsSave || codeDirty || codeDrafts.length > 0);
 
@@ -231,6 +253,11 @@ export default function App() {
     setRecentFiles((prev) => {
       const next = [filePath, ...prev.filter((p) => p !== filePath)].slice(0, 8);
       localStorage.setItem('birt-studio-recent', JSON.stringify(next));
+      return next;
+    });
+    setRecentDates((prev) => {
+      const next = { ...prev, [filePath]: Date.now() };
+      localStorage.setItem(RECENT_DATES_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
@@ -285,7 +312,7 @@ export default function App() {
   const scanDirectory = useCallback(async (rawDir: string) => {
     const dir = rawDir.trim().replace(/^['"]|['"]$/g, '');
     if (!dir) return;
-    setErrorMsg(null);
+    setFolderError('');
     setWorkspaceDir(dir);
     setFileFilter('');
     try {
@@ -295,13 +322,14 @@ export default function App() {
     } catch (e: any) {
       setFiles([]);
       setScannedDir('');
-      setErrorMsg(e.message || 'Failed to scan directory');
+      setFolderError(isEngineDown(String(e?.message)) ? t.engineDown : t.pickerBadFolder);
     }
-  }, []);
+  }, [t]);
 
   const openPath = useCallback(
-    async (path: string) => {
+    async (path: string, at: OpenedFrom = 'path') => {
       setErrorMsg(null);
+      setOpenError(null);
       setStatusMsg(`${t.opening} ${path.split('/').pop()}...`);
       try {
         const snap = await api.openReport(path);
@@ -319,17 +347,20 @@ export default function App() {
         recordRecent(snap.path);
         setPickerOpen(false);
       } catch (e: any) {
-        setErrorMsg(String(e?.message || 'Failed to open report'));
+        const message = String(e?.message || '');
+        setStatusMsg('');
+        setStart(isEngineDown(message) ? 'down' : 'none');
+        setOpenError({ path, at, text: openProblem(message, t), detail: message });
       }
     },
-    [changeDrafts, markSelected, loadInspector, recordRecent, t.opening],
+    [changeDrafts, markSelected, loadInspector, recordRecent, t],
   );
 
   // Opening another report drops the unsaved changes of the current one: ask first
   const requestOpen = useCallback(
-    async (path: string) => {
+    async (path: string, at: OpenedFrom = 'path') => {
       if (isDirty) setPendingOpen(path);
-      else await openPath(path);
+      else await openPath(path, at);
     },
     [isDirty, openPath],
   );
@@ -378,10 +409,14 @@ export default function App() {
     }
   }, [reselect, markSelected]);
 
-  useEffect(() => {
-    (async () => {
+  const connect = useCallback(async () => {
+      setStart('loading');
+      setErrorMsg(null);
+      setStatusMsg(t.connecting);
+      let answered = false;
       try {
         const h = await api.health();
+        answered = true;
         if (h.birtVersion) setBirtVersion(h.birtVersion);
         if (h.defaultDir) {
           setDefaultWorkspaceDir(h.defaultDir);
@@ -396,19 +431,32 @@ export default function App() {
           recordRecent(snap.path);
           setStatusMsg('');
         } else {
-          await openPath(DEFAULT_REPORT);
+          const last = getRecentFiles()[0];
+          if (last) await openPath(last);
+          else {
+            setStatusMsg('');
+            setStart('none');
+          }
         }
       } catch (e: any) {
-        setErrorMsg(e.message || 'Cannot reach BIRT Studio backend');
+        setStatusMsg('');
+        setStart(!answered || isEngineDown(String(e?.message)) ? 'down' : 'none');
       }
-    })();
-  }, []);
+  }, [handleSelect, openPath, recordRecent, t.connecting]);
 
+  useEffect(() => void connect(), []);
+
+  const [outsideAsks, setOutsideAsks] = useState<Approval[]>([]);
   useEffect(() => {
     const es = new EventSource('/api/events');
     es.addEventListener('report-updated', () => {
       refreshFromDaemon();
     });
+    // Questions about an agent outside the chat panel
+    es.addEventListener('approval', (e) => setOutsideAsks((all) => [...all, JSON.parse(e.data)]));
+    es.addEventListener('approval-done', (e) => setOutsideAsks((all) => all.filter((a) => a.id !== JSON.parse(e.data).id)));
+    // The bridge restarted: its questions are gone
+    es.addEventListener('error', () => setOutsideAsks([]));
     return () => es.close();
   }, [refreshFromDaemon]);
 
@@ -464,6 +512,7 @@ export default function App() {
   });
 
   async function openPicker() {
+    setOpenError(null);
     setPickerOpen(true);
     await scanDirectory(scannedDir || defaultWorkspaceDir);
   }
@@ -512,23 +561,27 @@ export default function App() {
         if (inspector && ['Grid', 'Table', 'Row'].includes(inspector.type)) {
           parentId = inspector.id;
         } else {
-          setErrorMsg('Select a Grid, Table, or Row to insert a Row.');
+          setErrorMsg(t.insertRowWhere);
           return;
         }
       } else if (inspector && ['ReportDesign', 'Cell', 'SimpleMasterPage'].includes(inspector.type)) {
         parentId = inspector.id;
       }
     }
+    // BIRT prints a page number only in the header or the footer of the page
+    const page = type === 'AutoText' ? report.masterPages[0] : undefined;
+    const toFooter = !!page && parentId !== page.id && !findNodeInReport({ ...report, body: [] }, parentId);
     try {
       const res = await api.addElement({
-        parentId,
+        parentId: toFooter ? page.id : parentId,
         type,
-        ...(opts?.slotName ? { slotName: opts.slotName } : {}),
-        ...(opts?.text ? { text: opts.text } : {}),
+        ...(toFooter ? { slotName: 'pageFooter' } : opts?.slotName ? { slotName: opts.slotName } : {}),
+        ...(opts?.text ? { text: opts.text } : type === 'Label' ? { text: t.newLabelText } : {}),
       });
       setReport(res.report);
       setRenderVersion((v) => v + 1);
       handleSelect(res.newId);
+      if (toFooter) setStatusMsg(t.pageNumberInFooter);
     } catch (e: any) {
       setErrorMsg(e.message);
     }
@@ -601,6 +654,7 @@ export default function App() {
   async function handleCreateDataSet(payload: CreateDataSetPayload) {
     setErrorMsg(null);
     const res = await api.createDataSet(payload);
+    if (res.columnsError) setErrorMsg(fill(t.data.columnsUnread, { reason: queryReason(res.columnsError) }));
     setReport(res.report);
     setRenderVersion((v) => v + 1);
     const createdId =
@@ -627,6 +681,8 @@ export default function App() {
     }
   }
 
+  const groupMessage = (e: ApiError) => (e.code === 'GROUP_USED' ? t.groupUsed.replace('{list}', () => e.detail ?? '') : e.message);
+
   async function handleManageTableGroup(tableId: number, payload: ManageTableGroupPayload) {
     try {
       setErrorMsg(null);
@@ -635,6 +691,7 @@ export default function App() {
       setRenderVersion((v) => v + 1);
       await loadInspector(selectedRef.current);
     } catch (e: any) {
+      e.message = groupMessage(e);
       setErrorMsg(e.message);
       throw e;
     }
@@ -648,7 +705,7 @@ export default function App() {
       setRenderVersion((v) => v + 1);
       handleSelect(report.id);
     } catch (e: any) {
-      setErrorMsg(e.message);
+      setErrorMsg(groupMessage(e));
     }
   }
 
@@ -726,8 +783,15 @@ export default function App() {
     setAiInsert({ id: Date.now(), text: reference });
   }
 
-  async function handleSave(targetPath?: string): Promise<boolean> {
+  async function handleSave(
+    typedPath?: string,
+    { force = false, version, next }: { force?: boolean; version?: VersionChoice; next?: string } = {},
+  ): Promise<boolean> {
     if (!report) return false;
+    const targetPath = typedPath && withReportExtension(typedPath);
+    setOverwrite(null);
+    setVersionAsk(null);
+    setSaveError(null);
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -740,10 +804,12 @@ export default function App() {
         }
       }
       const left = await applyDrafts();
-      const res = await api.save(targetPath);
+      const res = await api.save(targetPath, force, version);
       if (report) changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path));
       const snap = await api.getReport();
       setReport(snap);
+      // The preview belongs to one file: under its new name it is rendered again
+      if (res.path !== report.path) setRenderVersion((v) => v + 1);
       recordRecent(res.path);
       setSaveAsOpen(false);
       setStatusMsg(`${t.saved} ${snap.fileName}`);
@@ -755,7 +821,10 @@ export default function App() {
       }
       return left.length === 0;
     } catch (e: any) {
-      setErrorMsg(e.message);
+      if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') setOverwrite({ code: e.code, path: targetPath, next });
+      else if (e.code === 'VERSION') setVersionAsk({ need: e.detail, path: targetPath, force, next });
+      else if (targetPath) setSaveError(t.saveBadFolder.replace('{dir}', () => folderOf(targetPath) || targetPath));
+      else setErrorMsg(e.message);
       return false;
     } finally {
       setSaving(false);
@@ -765,22 +834,17 @@ export default function App() {
   function openSaveAs() {
     if (!report) return;
     setSaveAsPath(report.path);
+    setSaveError(null);
     setSaveAsOpen(true);
   }
 
   function togglePanel(key: PanelKey) {
-    setVisible((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      if (!Object.values(next).some(Boolean)) return prev;
-      localStorage.setItem('birt-studio-panels-v1', JSON.stringify(next));
-      return next;
-    });
+    setPanels((prev) => toggled(prev, key, narrowWindow));
+    if (narrowWindow && !visible[key] && shownKeys.length >= NARROW_PANELS) setStatusMsg(t.narrowPanels);
   }
 
   function applyPreset(keys: PanelKey[]) {
-    const next = { code: keys.includes('code'), visual: keys.includes('visual'), preview: keys.includes('preview'), ai: keys.includes('ai') };
-    localStorage.setItem('birt-studio-panels-v1', JSON.stringify(next));
-    setVisible(next);
+    setPanels({ open: keys, aside: [] });
   }
 
   function startPanelResize(leftKey: PanelKey, rightKey: PanelKey, e: React.PointerEvent<HTMLElement>) {
@@ -813,25 +877,25 @@ export default function App() {
     setRenderAsked(true);
   }
 
-  const panels = [
+  const panelItems = [
     { key: 'code' as PanelKey, label: t.panelCode, icon: FileCode },
     { key: 'visual' as PanelKey, label: t.panelVisual, icon: LayoutPanelTop },
     { key: 'preview' as PanelKey, label: t.panelPreview, icon: FileText },
     { key: 'ai' as PanelKey, label: t.panelAi, icon: Sparkles },
   ];
   const otherLang = () => setLang((l) => (l === 'en' ? 'fr' : 'en'));
-  const undoLabel = report?.undoLabel ? `${t.undo}: ${report.undoLabel}` : t.undo;
+  const undone = undoName(report?.undoLabel, t.undoNames);
+  const undoLabel = undone ? `${t.undo}: ${undone}` : t.undo;
   const redoLabel = report?.redoLabel ? `${t.redo}: ${report.redoLabel}` : t.redo;
   const downloadLabel = `${t.download} ${format}`;
   const layoutEntries: MenuEntry[] = [
-    ...PRESETS.map((keys, i) => ({
+    ...PRESETS.filter((keys) => !narrowWindow || keys.length <= NARROW_PANELS).map((keys, i) => ({
       id: keys.join('+'),
       group: i === 0 ? t.layoutPanels : undefined,
-      label: keys.map((k) => panels.find((p) => p.key === k)!.label).join(' + '),
-      checked: panels.every((p) => visible[p.key] === keys.includes(p.key)),
+      label: keys.map((k) => panelItems.find((p) => p.key === k)!.label).join(' + '),
+      checked: panelItems.every((p) => visible[p.key] === keys.includes(p.key)),
       onSelect: () => applyPreset(keys),
     })),
-    { id: 'sidebar', label: t.layoutSidebar, checked: sidebarShown, dividerBefore: true, onSelect: () => showSidebar(!sidebarShown) },
   ];
   // The icons that a narrow window moves into a menu
   const narrowEntries: MenuEntry[] = [
@@ -847,13 +911,13 @@ export default function App() {
   const separator = <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:hidden" />;
 
   // Under Visual when it is open, else in the footer of Code, else along the window
-  const renderState = preview?.error ? (
+  const renderState = preview?.busy ? (
+    <span className="shrink-0">{t.rendering}</span>
+  ) : preview?.error ? (
     <span className="flex shrink-0 items-center gap-1.5">
-      <AlertTriangle aria-hidden className="size-[13px] text-warning" />
+      <AlertTriangle aria-hidden className={cn('size-[13px]', preview.rendered ? 'text-warning' : 'text-destructive')} />
       {t.renderFailed}
     </span>
-  ) : preview?.busy ? (
-    <span className="shrink-0">{t.rendering}</span>
   ) : preview?.rendered ? (
     <span className="flex shrink-0 items-center gap-1.5">
       <CircleCheck aria-hidden className="size-[13px] text-success" />
@@ -938,10 +1002,10 @@ export default function App() {
 
         {/* Adapted from Oleafly (src/components/ui/toggle-track.tsx and tab-indicator.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio. */}
         <nav aria-label={t.panelsBar} className="flex h-9 shrink-0 items-stretch gap-0.5 rounded-lg border-4 border-transparent bg-fill">
-          <IconButton label={t.layoutSidebar} side="bottom" pressed={sidebarShown} className={trackItem(sidebarShown)} onClick={() => showSidebar(!sidebarShown)}>
+          <IconButton label={t.sidebarOutline} side="bottom" pressed={sidebarShown} className={trackItem(sidebarShown)} onClick={() => showSidebar(!sidebarShown)}>
             <PanelLeft aria-hidden />
           </IconButton>
-          {panels.map(({ key, label, icon: Icon }) => (
+          {panelItems.map(({ key, label, icon: Icon }) => (
             <IconButton key={key} label={label} side="bottom" pressed={visible[key]} className={trackItem(visible[key])} onClick={() => togglePanel(key)}>
               <Icon aria-hidden />
             </IconButton>
@@ -959,8 +1023,8 @@ export default function App() {
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
           <div className="flex shrink-0">
-            <Button variant="primary" size="sm" className="rounded-r-none max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (Cmd+Enter)`} disabled={preview?.busy} onClick={askRender}>
-              <RefreshCw aria-hidden className={preview?.busy ? 'animate-spin' : ''} />
+            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (Cmd+Enter)`} aria-busy={preview?.busy} disabled={preview?.busy} onClick={askRender}>
+              {preview?.busy ? <Spinner /> : <RefreshCw aria-hidden />}
               <span className="max-[1100px]:hidden">{t.render}</span>
             </Button>
             <Menu
@@ -1007,6 +1071,16 @@ export default function App() {
         </div>
       )}
 
+      {report && openError && !pickerOpen && (
+        <InlineAlert
+          title={openError.text}
+          className="m-2 shrink-0"
+          actions={<Button variant="outline" size="sm" onClick={() => setOpenError(null)}>{t.closeDialog}</Button>}
+        >
+          {openError.path}
+        </InlineAlert>
+      )}
+
       {lostDrafts.length > 0 && (
         <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-border bg-warning/10 px-3 py-1 text-dense text-warning">
           <AlertTriangle aria-hidden className="size-4 shrink-0" />
@@ -1023,7 +1097,28 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1">
       <div ref={setSidebarSlot} className="flex min-h-0 shrink-0 select-text" />
       <main ref={mainRef} className="flex-1 min-h-0 min-w-0 flex select-text overflow-hidden">
-        {mountedPanels.map((key) => {
+        {!report && (
+          <div className="flex min-w-0 flex-1 items-center justify-center bg-desk">
+            {start === 'loading' && <LoadingState label={statusMsg || t.connecting} />}
+            {start === 'down' && (
+              <EmptyState alert icon={<AlertTriangle />} title={t.engineDown} description={t.engineDownHint}>
+                <Button variant="primary" onClick={() => void connect()}>
+                  <RefreshCw aria-hidden />
+                  {t.retry}
+                </Button>
+              </EmptyState>
+            )}
+            {start === 'none' && (
+              <EmptyState alert={!!openError} icon={<FolderOpen />} title={openError?.text ?? t.noReportOpen} description={openError?.path ?? t.noReportOpenHint}>
+                <Button variant="primary" onClick={openPicker}>
+                  <FolderOpen aria-hidden />
+                  {t.openAReport}
+                </Button>
+              </EmptyState>
+            )}
+          </div>
+        )}
+        {report && mountedPanels.map((key) => {
           const idx = activePanels.indexOf(key);
           const shown = idx >= 0;
           return (
@@ -1042,7 +1137,7 @@ export default function App() {
                     ref={codePanelRef}
                     nameOf={(id) => {
                       const node = findNodeInReport(report, id);
-                      return node?.displayLabel || node?.name;
+                      return node && elementName(t, node);
                     }}
                     report={report.path}
                     xml={report.xml}
@@ -1055,14 +1150,13 @@ export default function App() {
                     onDraftsChange={changeDrafts}
                     onApplyDraft={applyDraft}
                     onDirtyChange={setCodeDirty}
+                    onReplaced={() => !visible.code && togglePanel('code')}
                     status={codeStatus}
                     // An element just typed is not in the report until its XML is applied
                     onSelect={(id) => elementSpot(report.xml, id) !== null && handleSelect(id)}
                     version={!visible.visual && version}
                   />
-                ) : (
-                  <EmptyState text={t.openXmlPrompt} />
-                ))}
+                ) : null)}
 
               {key === 'visual' &&
                 (report ? (
@@ -1096,9 +1190,7 @@ export default function App() {
                     onBindTableColumn={handleBindTableColumn}
                     onManageTableGroup={handleManageTableGroup}
                   />
-                ) : (
-                  shown && <EmptyState text={t.loadingVisual} />
-                ))}
+                ) : null)}
 
               {key === 'preview' && (
                 <PreviewPanel
@@ -1113,6 +1205,13 @@ export default function App() {
                   reportPath={report?.path}
                   reportName={report?.fileName}
                   parameters={report?.parameters || []}
+                  dataSets={report?.dataSets || []}
+                  nameOf={(id) => {
+                    if (!report) return null;
+                    if (id === report.id) return t.reportRoot;
+                    const node = findNodeInReport(report, id);
+                    return node && elementName(t, node);
+                  }}
                   selectedId={selectedId}
                   onSelect={handleSelect}
                   onCopyReference={handleCopyReference}
@@ -1146,41 +1245,30 @@ export default function App() {
             {recentFiles.length > 0 && (
               <section className="flex flex-col gap-1.5">
                 <h3 className={cn(SECTION_TITLE_CLASS, 'text-muted-foreground')}>{t.recentFiles}</h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {recentFiles.map((rp) => (
-                    <Button key={rp} variant="outline" size="sm" className="max-w-[240px] rounded-full" title={rp} onClick={() => requestOpen(rp)}>
-                      <FileText aria-hidden />
-                      <span className="truncate">{rp.split('/').pop()}</span>
-                    </Button>
+                <div className="max-h-44 overflow-y-auto rounded-card border border-border p-1">
+                  {recentFiles.map((path) => (
+                    <ReportRow
+                      key={path}
+                      name={path.split('/').pop()!}
+                      folder={shortFolder(folderOf(path))}
+                      path={path}
+                      time={recentDates[path]}
+                      lang={lang}
+                      error={openError?.path === path && openError.at === 'recent' ? openError.text : undefined}
+                      detail={openError?.detail}
+                      onOpen={() => requestOpen(path, 'recent')}
+                    />
                   ))}
                 </div>
               </section>
             )}
 
             <section className="flex flex-col gap-1.5">
-              <h3 className={cn(SECTION_TITLE_CLASS, 'text-muted-foreground')}>{t.pickerStep1}</h3>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { label: t.folderEclipseWorkspace, dir: defaultWorkspaceDir },
-                  { label: t.folderAxelorInvoices, dir: AXELOR_REPORTS_DIR },
-                ].map((qf) => (
-                  <Button
-                    key={qf.dir}
-                    variant={scannedDir === qf.dir ? 'primary' : 'secondary'}
-                    size="sm"
-                    className="rounded-full"
-                    aria-pressed={scannedDir === qf.dir}
-                    title={qf.dir}
-                    onClick={() => scanDirectory(qf.dir)}
-                  >
-                    <FolderOpen aria-hidden />
-                    {qf.label}
-                  </Button>
-                ))}
-              </div>
+              <h3 className={cn(SECTION_TITLE_CLASS, 'text-muted-foreground')}>{t.pickerFolder}</h3>
               <div className="flex gap-2">
                 <Input
                   type="text"
+                  list="report-folders"
                   aria-label={t.pickerFolderPlaceholder}
                   value={workspaceDir}
                   onChange={(e) => setWorkspaceDir(e.target.value)}
@@ -1192,18 +1280,25 @@ export default function App() {
                     }
                   }}
                   placeholder={t.pickerFolderPlaceholder}
-                  className="flex-1 font-mono"
+                  className="flex-1"
                 />
-                <Button variant="primary" size="sm" disabled={!workspaceDir.trim()} onClick={() => submitPickerPath(workspaceDir)}>
+                <datalist id="report-folders">
+                  {[...new Set([defaultWorkspaceDir, AXELOR_REPORTS_DIR, ...recentFiles.map(folderOf)])].map((dir) => (
+                    <option key={dir} value={dir} />
+                  ))}
+                </datalist>
+                <Button variant="outline" size="sm" disabled={!workspaceDir.trim()} onClick={() => submitPickerPath(workspaceDir)}>
+                  <FolderOpen aria-hidden />
                   {REPORT_EXT_RE.test(workspaceDir.trim()) ? t.open : t.scan}
                 </Button>
               </div>
-              {errorMsg && <div className="rounded-control bg-destructive/10 px-2 py-1 text-detail text-destructive">{errorMsg}</div>}
+              {folderError && <p role="alert" className="text-detail text-destructive">{folderError}</p>}
+              {openError?.at === 'path' && <p role="alert" title={openError.detail} className="text-detail text-destructive">{openError.text}</p>}
             </section>
 
             <section className="flex flex-col gap-1.5">
               <h3 className={cn(SECTION_TITLE_CLASS, 'flex items-center gap-1.5 text-muted-foreground')}>
-                {t.pickerStep2}
+                {t.pickerReports}
                 {files.length > 0 && <Badge>{shownFiles.length}</Badge>}
               </h3>
               <Input
@@ -1212,35 +1307,26 @@ export default function App() {
                 value={fileFilter}
                 onChange={(e) => setFileFilter(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && shownFiles.length === 1) requestOpen(shownFiles[0].path);
+                  if (e.key === 'Enter' && shownFiles.length === 1) requestOpen(shownFiles[0].path, 'list');
                 }}
                 placeholder={t.pickerFilterPlaceholder}
               />
-              {scannedDir && files.length > 0 && (
-                <div title={scannedDir} className="text-detail text-muted-foreground">
-                  {(fileFilter.trim() ? t.pickerCountFiltered : t.pickerCount)
-                    .replace('{shown}', String(shownFiles.length))
-                    .replace('{n}', String(files.length))
-                    .replace('{dir}', scannedDir.split('/').filter(Boolean).slice(-1)[0] || scannedDir)}
-                </div>
-              )}
               <div className="max-h-60 overflow-y-auto rounded-card border border-border p-1">
                 {shownFiles.map((f) => (
-                  <button
-                    type="button"
+                  <ReportRow
                     key={f.path}
-                    onClick={() => requestOpen(f.path)}
-                    className={cn('flex w-full cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-left hover:bg-selected', FOCUS_RING, 'focus-visible:-outline-offset-2')}
-                  >
-                    <FileText aria-hidden className="size-4 shrink-0 text-primary" />
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-dense font-medium">{f.name}</span>
-                      <span className="truncate font-mono text-detail text-muted-foreground">{f.relPath}</span>
-                    </span>
-                  </button>
+                    name={f.name}
+                    folder={folderOf(f.relPath)}
+                    path={f.path}
+                    time={f.modified}
+                    lang={lang}
+                    error={openError?.path === f.path && openError.at === 'list' ? openError.text : undefined}
+                    detail={openError?.detail}
+                    onOpen={() => requestOpen(f.path, 'list')}
+                  />
                 ))}
                 {shownFiles.length === 0 && (
-                  <div className="p-4 text-center text-dense text-muted-foreground">{files.length > 0 ? t.pickerNoMatch : t.noFilesFound}</div>
+                  <EmptyState compact icon={<FolderOpen />} title={files.length > 0 ? t.pickerNoMatch : t.noFilesFound} />
                 )}
               </div>
             </section>
@@ -1279,7 +1365,7 @@ export default function App() {
                 disabled={saving}
                 onClick={async () => {
                   const next = pendingOpen;
-                  const ok = await handleSave();
+                  const ok = await handleSave(undefined, { next });
                   setPendingOpen(null);
                   if (ok) await openPath(next);
                 }}
@@ -1293,7 +1379,104 @@ export default function App() {
         </Dialog>
       )}
 
-      {saveAsOpen && (
+      {/* A save that would erase a file: the "save as" window comes back after "cancel" */}
+      {overwrite && report && (
+        <Dialog
+          title={overwrite.code === 'FILE_CHANGED' ? t.fileChangedTitle : t.fileExistsTitle}
+          closeLabel={t.closeDialog}
+          onClose={() => setOverwrite(null)}
+          closeOnBackdrop={false}
+          className="max-w-md"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => setOverwrite(null)}>
+                {t.cancel}
+              </Button>
+              {overwrite.code === 'FILE_CHANGED' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive"
+                  onClick={() => {
+                    setOverwrite(null);
+                    setSaveAsOpen(false);
+                    openPath(report.path);
+                  }}
+                >
+                  {t.reloadFromDisk}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                disabled={saving}
+                onClick={async () => {
+                  const { path, next } = overwrite;
+                  if ((await handleSave(path, { force: true })) && next) await openPath(next);
+                }}
+              >
+                {overwrite.code === 'FILE_CHANGED' ? t.overwrite : t.replace}
+              </Button>
+            </>
+          }
+        >
+          <p className="break-words">
+            {(overwrite.code === 'FILE_CHANGED' ? t.fileChangedPrompt : t.fileExistsPrompt).replace(
+              '{name}',
+              () => (overwrite.path ?? report.path).split('/').pop()!,
+            )}
+          </p>
+          {overwrite.code === 'FILE_CHANGED' && <p className="mt-2 text-muted-foreground">{t.reloadLosesChanges}</p>}
+        </Dialog>
+      )}
+
+      {/* The report needs a later BIRT than the one its file was made for */}
+      {versionAsk && report && (
+        <Dialog
+          title={t.versionTitle}
+          closeLabel={t.closeDialog}
+          onClose={() => setVersionAsk(null)}
+          closeOnBackdrop={false}
+          className="max-w-md"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => setVersionAsk(null)}>
+                {t.cancel}
+              </Button>
+              {(versionAsk.need.keepable ? (['keep', 'raise'] as const) : (['raise'] as const)).map((version) => (
+                <Button
+                  key={version}
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={async () => {
+                    const { path, force, next } = versionAsk;
+                    if ((await handleSave(path, { force, version, next })) && next) await openPath(next);
+                  }}
+                >
+                  {(version === 'keep' ? t.versionKeep : t.versionRaise).replace(
+                    '{version}',
+                    version === 'keep' ? versionAsk.need.from : versionAsk.need.to,
+                  )}
+                </Button>
+              ))}
+            </>
+          }
+        >
+          <p className="break-words">
+            {(versionAsk.need.features.length > 0 ? t.versionFeatures : t.versionTooOld)
+              .replace('{list}', () => versionAsk.need.features.join(', '))
+              .replace('{from}', versionAsk.need.from || '?')}
+          </p>
+          <p className="mt-2 text-muted-foreground">
+            {t.versionRaiseEffect.replace('{version}', versionAsk.need.to).replace('{birt}', versionAsk.need.birt)}
+            {versionAsk.need.keepable && ` ${t.versionKeepEffect.replace('{version}', versionAsk.need.from)}`}
+          </p>
+        </Dialog>
+      )}
+
+      {saveAsOpen && !overwrite && !versionAsk && (
         <Dialog
           title={t.saveAsTitle}
           closeLabel={t.closeDialog}
@@ -1321,7 +1504,22 @@ export default function App() {
             placeholder={t.saveAsPlaceholder}
             className="font-mono"
           />
+          {saveError && <InlineAlert className="mt-2" title={saveError} />}
         </Dialog>
+      )}
+      {outsideAsks[0] && (
+        <div className="fixed bottom-10 right-4 z-[70] w-96 max-w-[calc(100vw-2rem)] space-y-1 rounded-card border border-border bg-background p-2 shadow-lg">
+          <div className="px-1 text-detail text-muted-foreground">{t.aiAskExternal}</div>
+          <ApprovalCard
+            key={outsideAsks[0].id}
+            approval={outsideAsks[0]}
+            t={t}
+            onAnswer={(decision) => {
+              const { id } = outsideAsks[0];
+              api.chatApprove(id, decision).catch(() => {}).finally(() => setOutsideAsks((all) => all.filter((a) => a.id !== id)));
+            }}
+          />
+        </div>
       )}
     </div>
     </ExpressionBuilder>
@@ -1329,7 +1527,3 @@ export default function App() {
 }
 
 const describeDrafts = (drafts: CodeDraft[]) => drafts.map((d) => `#${d.id} ${d.name}`).join(', ');
-
-function EmptyState({ text }: { text: string }) {
-  return <div className="flex items-center justify-center h-full text-dense text-muted-foreground">{text}</div>;
-}

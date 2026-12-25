@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Database,
-  Info,
   Loader2,
   RefreshCw,
   Search,
@@ -10,6 +9,9 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { fill, queryReason } from '../lib/data-text';
+import { InlineAlert } from './ui/inline-alert';
+import { cleanNumber } from '../lib/numbers';
 import type { Messages } from '../i18n';
 import type { DataPreviewResult, ElementNode } from '../types';
 import { Modal } from './Modal';
@@ -27,6 +29,8 @@ interface Props {
 }
 
 type PreviewMode = 'auto' | 'live' | 'mock';
+
+const NO_ROWS: NonNullable<DataPreviewResult['rows']> = [];
 
 const NUMERIC_TYPES = new Set(['integer', 'decimal', 'float', 'double', 'number']);
 
@@ -82,7 +86,23 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
   }, [mode, maxRows, runPreview]);
 
   const columns = result?.columns ?? [];
-  const allRows = result?.rows ?? [];
+  // Made-up rows look real: after a failed query they are shown only on demand
+  const failed = result?.ok && result.mode === 'mock' ? result.fallbackReason : null;
+  const allRows = failed ? NO_ROWS : result?.rows ?? NO_ROWS;
+  const [keeping, setKeeping] = useState(false);
+  const queryColumns = result?.mode === 'live' ? columns.filter((c) => !(c as { isComputed?: boolean }).isComputed) : [];
+  const listed = (dataSet.columns ?? []).filter((c) => !c.isComputed).map((c) => c.name);
+  const differs = queryColumns.length > 0 && queryColumns.map((c) => c.name).join('\n') !== listed.join('\n');
+  async function keepColumns() {
+    setKeeping(true);
+    try {
+      await api.keepColumns(dataSet.id, queryColumns);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setKeeping(false);
+    }
+  }
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -174,7 +194,7 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
         </div>
 
         {/* Status / Metadata Strip */}
-        {result && result.ok && (
+        {result && result.ok && !failed && (
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-5 py-1.5 text-dense">
             <Badge tone={result.mode === 'live' ? 'success' : 'accent'}>
               {result.mode === 'live' ? t.previewModeLive : t.previewModeMock}
@@ -192,17 +212,24 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
         )}
 
         {/* Auto Fallback Notice */}
-        {result && result.ok && result.fallbackReason && (
-          <div className="flex shrink-0 items-center gap-2 border-b border-border bg-primary/10 px-5 py-2 text-dense">
-            <Info aria-hidden className="size-4 shrink-0 text-link" />
-            <span>
-              <strong>{t.previewFallbackPrefix}</strong> {result.fallbackReason}
-            </span>
+        {failed && (
+          <InlineAlert
+            className="m-4"
+            title={fill(t.data.previewFailed, { reason: queryReason(failed) })}
+            actions={<Button variant="outline" size="sm" onClick={() => setMode('mock')}>{t.data.showSample}</Button>}
+          />
+        )}
+        {result?.ok && result.mode === 'mock' && !failed && (
+          <p className="shrink-0 border-b border-border px-5 py-1.5 text-dense text-warning">{t.data.sampleRows}</p>
+        )}
+        {differs && (
+          <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-1.5 text-dense">
+            <span className="min-w-0 flex-1">{t.data.keepColumnsHint}</span>
+            <Button variant="outline" size="sm" disabled={keeping} onClick={keepColumns}>{t.data.keepColumns}</Button>
           </div>
         )}
-
         {/* Warning Notices (non-blocking) */}
-        {extraWarnings.length > 0 && (
+        {!failed && extraWarnings.length > 0 && (
           <div className="shrink-0 space-y-1 border-b border-border bg-warning/10 px-5 py-2 text-dense">
             {extraWarnings.map((w, idx) => (
               <div key={idx} className="flex items-start gap-2">
@@ -252,7 +279,7 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
               <Loader2 className="w-5 h-5 animate-spin text-link" />
               <span>{t.previewLoading}</span>
             </div>
-          ) : isDdlBlocked || error ? null : columns.length === 0 || allRows.length === 0 ? (
+          ) : isDdlBlocked || error || failed ? null : columns.length === 0 || allRows.length === 0 ? (
             <div className="flex items-center justify-center h-64 text-dense text-muted-foreground">
               {t.previewNoRows}
             </div>
@@ -307,7 +334,7 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
                           }`}
                           title={isNull ? 'null' : formatCellValue(val)}
                         >
-                          {isNull ? 'null' : formatCellValue(val)}
+                          {isNull ? 'null' : isNumeric ? cleanNumber(val) : formatCellValue(val)}
                         </td>
                       );
                     })}

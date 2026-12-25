@@ -20,6 +20,23 @@ const SINGLE_REFERENCE = new RegExp(
 /** True for an expression that only reads one column, parameter or variable. */
 export const isSingleReference = (expression: string) => SINGLE_REFERENCE.test(expression);
 
+/** The columns and parameters the text reads and the report does not have in this place. */
+export function unknownNames(text: string, context: Pick<ExpressionContext, 'columns' | 'parameters'>): string[] {
+  const code = text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/g, (whole, quoted) => quoted ?? ' ');
+  const reference = new RegExp(String.raw`(?<![\w$.])(dataSetRow|row(?:\._outer)*|params)\[\s*(${QUOTED})\s*\]`, 'g');
+  const known = new Set([
+    ...context.columns.map((c) => `${c.insert.slice(0, c.insert.indexOf('['))} ${c.name}`),
+    ...context.parameters.map((p) => `params ${p.name}`),
+  ]);
+  const out = new Set<string>();
+  for (const [, scope, quoted] of code.matchAll(reference)) {
+    const name = quoted.slice(1, -1).replace(/\\(.)/g, '$1');
+    // The row number is there without being a column
+    if (name !== '__rownum' && !known.has(`${scope} ${name}`)) out.add(name);
+  }
+  return [...out];
+}
+
 export interface ValueOfPart {
   expression: string;
   start: number;

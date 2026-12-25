@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { printPdf } from '../lib/print-pdf';
-import { AlertTriangle, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, Contrast,
-  Search, PanelLeft, Printer } from 'lucide-react';
+import { printPdf, type PrintResult } from '../lib/print-pdf';
+import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, Contrast,
+  Search, PanelLeft, Printer, Zap, Link2, ListTree, MessageSquarePlus } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
+import { Select } from './ui/select';
 import { SegmentedControl } from './ui/segmented-control';
 import { Menu, type MenuEntry } from './ui/menu';
+import { EmptyState } from './ui/empty';
+import { InlineAlert } from './ui/inline-alert';
+import { Spinner } from './ui/spinner';
+import { cn, FOCUS_RING } from '../lib/cn';
+import { renderProblem } from '../lib/plain-error';
+import { explainProblem, failedDataSet, type RenderProblem } from '../lib/render-problems';
 import { api } from '../api';
 import { ContextMenu } from './ContextMenu';
 import { PdfViewer, type PdfHandle } from './PdfViewer';
@@ -42,6 +49,9 @@ interface Props {
   reportPath?: string;
   reportName?: string;
   parameters: ElementNode[];
+  /** The name shown for an element, or null when the report no longer has it */
+  nameOf: (id: number) => string | null;
+  dataSets: ElementNode[];
   selectedId: number | null;
   onSelect: (id: number) => void;
   onCopyReference: (id: number) => void;
@@ -49,12 +59,52 @@ interface Props {
   t: Messages;
 }
 
-export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, selectedId, onSelect, onCopyReference, onSendReference, t }: Props) {
+/** The field of a parameter. A password is hidden until asked for. */
+function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
+  id: string;
+  secret: boolean;
+  value: string;
+  onChange: (text: string) => void;
+  placeholder: string;
+  missing: boolean;
+  t: Messages;
+}) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="relative flex min-w-0">
+      <Input
+        id={id}
+        type={secret && !shown ? 'password' : 'text'}
+        autoComplete="off"
+        className={cn('font-mono', secret && 'pr-8')}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-invalid={missing || undefined}
+      />
+      {secret && (
+        <IconButton label={shown ? t.hidePassword : t.showPassword} className="absolute right-0.5 top-0.5 size-6" onClick={() => setShown((v) => !v)}>
+          {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+        </IconButton>
+      )}
+    </span>
+  );
+}
+
+export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, selectedId, onSelect, onCopyReference, onSendReference, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
   const [renderMs, setRenderMs] = useState<number | null>(null);
   const [errors, setErrors] = useState<string>('');
+  const [problems, setProblems] = useState<RenderProblem[]>([]);
+  // The last render failed: the pages on screen are those of the one before
+  const [failed, setFailed] = useState(false);
+  const [detail, setDetail] = useState(false);
+  const [renderedAt, setRenderedAt] = useState<Date | null>(null);
+  // The parameters the report was missing. They stay in place while they are typed.
+  const [needed, setNeeded] = useState<string[]>([]);
+  const [otherParams, setOtherParams] = useState(false);
   const [pdf, setPdf] = useState<{ url: string; areas: PdfArea[] } | null>(null);
   const pdfUrl = pdf?.url ?? null;
   const htmlFrame = useRef<HTMLIFrameElement>(null);
@@ -66,6 +116,13 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   const viewer = useRef<PdfHandle>(null);
   const [searching, setSearching] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem('birt-studio-pdf-dark') === 'on');
+  const [printNote, setPrintNote] = useState<Exclude<PrintResult, 'dialog'> | null>(null);
+  async function print() {
+    if (!pdfUrl) return;
+    setPrintNote(null);
+    const result = await printPdf(pdfUrl, (reportName || 'report').replace(/\.[^.]+$/, ''));
+    if (result !== 'dialog') setPrintNote(result);
+  }
   const [pageDraft, setPageDraft] = useState<string | null>(null);
   const toggleDark = () => {
     setDark(!dark);
@@ -111,6 +168,9 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     showPdf(null);
     setHtml(null);
     setErrors('');
+    setFailed(false);
+    setRenderedAt(null);
+    setNeeded([]);
     setRenderMs(null);
     setLoading(false);
   }, [parameters, reportPath]);
@@ -119,7 +179,6 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     const seq = ++renderSeq.current;
     clearTimeout(delayed.current);
     setLoading(true);
-    setErrors('');
     try {
       const res = await api.render(targetFormat, paramsRef.current);
       // A newer render has started: ignore this late answer
@@ -129,6 +188,15 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       }
       setRenderMs(res.renderMs);
       setErrors(res.errors);
+      setProblems(res.problems);
+      setFailed(false);
+      setDetail(false);
+      setRenderedAt(new Date());
+      // The form that opened by itself makes room for the pages
+      if (needed.length) {
+        setNeeded([]);
+        setShowParams(false);
+      }
       if (targetFormat === 'PDF') {
         showPdf(res.pdfUrl, res.areas);
         setHtml(null);
@@ -140,11 +208,14 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       if (seq !== renderSeq.current) return;
       const message = e.message || 'Render failed';
       setErrors(message);
-      // The pages on screen no longer match the report
-      showPdf(null);
-      setHtml(null);
+      setProblems([]);
+      setFailed(true);
       setRenderMs(null);
-      if (missingParameter(message)) setShowParams(true);
+      const missing = missingParameter(message);
+      if (missing) {
+        setNeeded(parameters.map((p) => p.name || '').filter((name) => name === missing || (!paramsRef.current[name] && parameters.some((p) => p.name === name && p.isRequired))));
+        setShowParams(true);
+      }
     } finally {
       if (seq === renderSeq.current) setLoading(false);
     }
@@ -256,7 +327,9 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     }
   }
 
-  const output = format === 'PDF' ? pdfUrl : html;
+  const shownOutput = format === 'PDF' ? pdfUrl : html;
+  // Pages left from an earlier render are to look at only
+  const output = failed ? null : shownOutput;
 
   useEffect(() => {
     onState({ busy: loading, error: errors, rendered: Boolean(output), download: output ? handleDownload : null });
@@ -271,17 +344,52 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     localStorage.setItem(THUMBS_KEY, thumbnails ? 'off' : 'on');
   };
   const paramsLabel = `${t.params} (${parameters.length})`;
+  const others = parameters.filter((p) => !needed.includes(p.name || ''));
+  const paramField = (p: ElementNode) => (
+    <Field
+      key={p.id}
+      inline
+      label={<span title={p.promptText || p.name || ''}>{p.name}{p.isRequired ? ' *' : ''}</span>}
+    >
+      {(id) => p.choices?.length ? (
+        <Select
+          id={id}
+          aria-invalid={(needed.includes(p.name || '') && !paramValues[p.name || '']) || undefined}
+          value={paramValues[p.name || ''] || ''}
+          onChange={(e) => updateParams({ ...paramsRef.current, [p.name || '']: e.target.value })}
+        >
+          <option value="">--</option>
+          {paramValues[p.name || ''] && !p.choices.some((c) => c.value === paramValues[p.name || '']) && (
+            <option value={paramValues[p.name || '']}>{paramValues[p.name || '']}</option>
+          )}
+          {p.choices.map((c) => (
+            <option key={c.value} value={c.value}>{c.label}</option>
+          ))}
+        </Select>
+      ) : (
+        <ParamInput
+          id={id}
+          secret={p.concealed || /password|passwd|pwd|mot.?de.?passe/i.test(p.name || '')}
+          value={paramValues[p.name || ''] || ''}
+          onChange={(text) => updateParams({ ...paramsRef.current, [p.name || '']: text })}
+          placeholder={p.dataType || 'value'}
+          missing={needed.includes(p.name || '') && !paramValues[p.name || '']}
+          t={t}
+        />
+      )}
+    </Field>
+  );
   const openTab = () => window.open(pdfUrl!, '_blank', 'noopener');
   // A narrow panel moves the icons of the header into the menu
   if (parameters.length > 0) {
     entries.push({ id: 'params', label: paramsLabel, icon: <SlidersHorizontal aria-hidden />, checked: showParams, onSelect: () => setShowParams((v) => !v) });
   }
-  if (format === 'PDF' && pdfUrl) {
+  if (format === 'PDF' && output) {
     entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: openTab });
   }
   if (format === 'PDF' && pdfUrl) {
     entries.push({ id: 'thumbnails', label: t.pdfThumbnails, icon: <PanelLeft aria-hidden />, checked: thumbnails, onSelect: toggleThumbnails });
-    entries.push({ id: 'print', label: t.pdfPrint, icon: <Printer aria-hidden />, shortcut: 'Cmd+P', onSelect: () => printPdf(pdfUrl) });
+    if (output) entries.push({ id: 'print', label: t.pdfPrint, icon: <Printer aria-hidden />, shortcut: 'Cmd+P', onSelect: () => void print() });
     entries.push({ id: 'search', label: t.pdfSearch, icon: <Search aria-hidden />, onSelect: () => setSearching(true) });
     entries.push({ id: 'dark', label: t.pdfDark, icon: <Contrast aria-hidden />, checked: dark, onSelect: toggleDark });
   }
@@ -294,7 +402,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     entries.push({ id: 'previous', label: t.pagePrevious, icon: <ChevronUp aria-hidden />, disabled: pages.current <= 1, onSelect: () => viewer.current?.goTo(pages.current - 1) });
     entries.push({ id: 'next', label: t.pageNext, icon: <ChevronDown aria-hidden />, disabled: pages.current >= pages.total, onSelect: () => viewer.current?.goTo(pages.current + 1) });
   }
-  entries.push({ id: 'auto', label: t.autoRender, checked: autoRender, dividerBefore: entries.length > 0, onSelect: () => onAutoRenderChange(!autoRender) });
+  entries.push({ id: 'auto', label: t.autoRender, icon: <Zap aria-hidden />, checked: autoRender, dividerBefore: entries.length > 0, onSelect: () => onAutoRenderChange(!autoRender) });
 
   return (
     <div
@@ -302,10 +410,10 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       tabIndex={-1}
       onKeyDown={(e) => {
         const key = e.key.toLowerCase();
-        if (!(e.metaKey || e.ctrlKey) || (key !== 'f' && key !== 'p') || format !== 'PDF' || !pdfUrl) return;
+        if (!(e.metaKey || e.ctrlKey) || (key !== 'f' && key !== 'p') || format !== 'PDF' || !pdfUrl || (key === 'p' && !output)) return;
         e.preventDefault();
         if (key === 'f') setSearching(true);
-        else printPdf(pdfUrl);
+        else void print();
       }}
     >
       <div role="toolbar" aria-label={t.previewBar} className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1 @min-[340px]:gap-1 @min-[340px]:px-2">
@@ -368,8 +476,8 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
             <Contrast aria-hidden />
           </IconButton>
         )}
-        {format === 'PDF' && pdfUrl && (
-          <IconButton label={`${t.pdfPrint} (Cmd+P)`} className="hidden @min-[480px]:inline-flex" onClick={() => printPdf(pdfUrl)}>
+        {format === 'PDF' && pdfUrl && output && (
+          <IconButton label={`${t.pdfPrint} (Cmd+P)`} className="hidden @min-[480px]:inline-flex" onClick={() => void print()}>
             <Printer aria-hidden />
           </IconButton>
         )}
@@ -385,7 +493,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
               <SlidersHorizontal aria-hidden />
             </IconButton>
           )}
-          {format === 'PDF' && pdfUrl && (
+          {format === 'PDF' && output && (
             <IconButton label={t.pdfOpenTab} onClick={openTab}>
               <ExternalLink aria-hidden />
             </IconButton>
@@ -403,49 +511,103 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
 
       {showParams && parameters.length > 0 && (
         <form
-          className="flex flex-col border-b border-border bg-background shrink-0 max-h-[60%]"
+          className="flex max-h-[70%] shrink-0 flex-col border-b border-border bg-background"
           onSubmit={(e) => {
             e.preventDefault();
             runRender(format);
           }}
         >
-          <div className="flex min-h-0 flex-col gap-1.5 overflow-auto p-3 pb-2">
-            {parameters.map((p) => (
-              <Field key={p.id} inline label={<span title={p.promptText || p.name || ''}>{p.name}{p.isRequired ? ' *' : ''}</span>}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    className="font-mono"
-                    value={paramValues[p.name || ''] || ''}
-                    onChange={(e) => updateParams({ ...paramsRef.current, [p.name || '']: e.target.value })}
-                    placeholder={p.dataType || 'value'}
-                    aria-invalid={missingParam === p.name || undefined}
-                  />
+          <div className="flex min-h-0 flex-col gap-2 overflow-auto p-3 pb-2">
+            {needed.length > 0 && (
+              <>
+                <InlineAlert tone="warning" title={needed.length === 1 ? t.paramsToFillOne : t.paramsToFill.replace('{n}', String(needed.length))}>
+                  {t.paramsToFillHint}
+                </InlineAlert>
+                {parameters.filter((p) => needed.includes(p.name || '')).map(paramField)}
+                {others.length > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={otherParams}
+                    onClick={() => setOtherParams((v) => !v)}
+                    className={cn('flex h-7 cursor-pointer items-center gap-1 self-start rounded-control pr-2 text-dense text-link hover:bg-fill', FOCUS_RING)}
+                  >
+                    {otherParams ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
+                    {others.length === 1 ? t.paramsOtherOne : t.paramsOther.replace('{n}', String(others.length))}
+                  </button>
                 )}
-              </Field>
-            ))}
+              </>
+            )}
+            {(needed.length === 0 || otherParams) && others.map(paramField)}
           </div>
           <div className="flex shrink-0 justify-end px-3 pb-2 pt-1">
-            <Button type="submit" variant="outline" size="sm">
+            <Button type="submit" variant={needed.length ? 'primary' : 'outline'} size="sm">
               {t.applyAndRender}
             </Button>
           </div>
         </form>
       )}
 
-      {errors && (
-        <div role="alert" className="flex items-start gap-2 px-3 py-2 text-dense bg-warning/10 text-warning border-b border-border shrink-0">
-          <AlertTriangle aria-hidden className="size-4 shrink-0 mt-0.5" />
-          <span className="min-w-0 break-words">{missingParam ? t.previewMissingParam.replace('{name}', missingParam) : errors}</span>
-        </div>
+      {printNote && (
+        <InlineAlert tone="warning" title={t.pdfPrintNotes[printNote]} actions={<Button variant="ghost" size="sm" onClick={() => setPrintNote(null)}>{t.closeDialog}</Button>} />
+      )}
+
+      {errors && !(missingParam && showParams && needed.length > 0) && (
+        <InlineAlert
+          tone={failed ? 'destructive' : 'warning'}
+          title={missingParam ? t.previewMissingParam.replace('{name}', missingParam) : failed ? renderProblem(errors, t) : t.renderWithErrors}
+          className="m-2 max-h-[60%] shrink-0 overflow-auto"
+          actions={
+            <>
+              {failed && (
+                <Button variant="outline" size="sm" disabled={loading} onClick={() => runRender(format)}>
+                  {loading ? <Spinner /> : <RefreshCw aria-hidden />}
+                  {t.retry}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" aria-expanded={detail} onClick={() => setDetail((v) => !v)}>
+                {detail ? t.hideDetail : t.showDetail}
+              </Button>
+            </>
+          }
+        >
+          {problems.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {problems.map((problem, i) => {
+                const dataSet = failedDataSet(problem.message);
+                const id = dataSets.find((d) => d.name === dataSet)?.id ?? problem.elementId;
+                const name = id == null ? null : nameOf(id);
+                return (
+                  <li key={i}>
+                    {explainProblem(problem.message, t.renderCauses)}
+                    {problem.count > 1 && ` (× ${problem.count})`}
+                    {id != null && name && (
+                      <button type="button" onClick={() => onSelect(id)} className={cn('ml-1.5 cursor-pointer rounded text-link underline underline-offset-2', FOCUS_RING)}>
+                        {t.renderShowElement.replace('{name}', name)}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {detail && <p className="whitespace-pre-wrap font-mono text-detail">{errors}</p>}
+        </InlineAlert>
+      )}
+      {failed && shownOutput && renderedAt && (
+        <p className="shrink-0 px-3 pb-1.5 text-detail text-muted-foreground">
+          {t.lastGoodRender.replace('{time}', renderedAt.toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' }))}
+        </p>
       )}
 
       <div className="flex-1 min-h-0 bg-desk relative">
         {loading && (
-          <div role="status" className="absolute top-2 right-4 z-10 px-2.5 py-1 text-detail rounded-full bg-raised border border-border text-link shadow-float">
+          <div role="status" className="absolute right-4 top-2 z-10 flex items-center gap-1.5 rounded-full border border-border bg-raised px-2.5 py-1 text-detail text-link shadow-float">
+            <Spinner className="size-3.5" />
             {t.rendering}
           </div>
         )}
+        {/* Faded while they are not the pages of the report as it is now */}
+        <div className={cn('h-full transition-opacity', (loading || failed) && 'opacity-50')}>
         {format === 'PDF' && pdf && (
           <PdfViewer
             dark={dark}
@@ -463,6 +625,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           />
         )}
         {format === 'HTML' && html && (
+          <div className="h-full p-4">
           <iframe
             ref={htmlFrame}
             srcDoc={html}
@@ -470,14 +633,13 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
             sandbox="allow-same-origin"
             title="BIRT HTML Preview"
             onLoad={(e) => watchHtml(e.currentTarget)}
-            className="w-full h-full border-0 bg-paper"
+            className="size-full border-0 bg-paper shadow"
           />
-        )}
-        {!pdfUrl && !html && !loading && !errors && (
-          <div className="flex flex-col items-center justify-center gap-3 h-full text-dense text-muted-foreground p-6 text-center">
-            <FileText aria-hidden className="size-8 opacity-50" />
-            <p className="max-w-64">{t.renderEmptyHint}</p>
           </div>
+        )}
+        </div>
+        {!pdfUrl && !html && !loading && !errors && (
+          <EmptyState icon={<FileText />} title={t.renderEmptyHint} className="absolute inset-0" />
         )}
       </div>
 
@@ -487,9 +649,9 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           y={menu.y}
           title={`#${menu.id}`}
           items={[
-            { label: t.copyReference, onClick: () => onCopyReference(menu.id) },
-            { label: t.sendToAi, onClick: () => onSendReference(menu.id) },
-            { label: t.selectInOutline, onClick: () => onSelect(menu.id) },
+            { label: t.copyReference, icon: <Link2 aria-hidden />, onClick: () => onCopyReference(menu.id) },
+            { label: t.sendToAi, icon: <MessageSquarePlus aria-hidden />, onClick: () => onSendReference(menu.id) },
+            { label: t.selectInOutline, icon: <ListTree aria-hidden />, onClick: () => onSelect(menu.id) },
           ]}
           onClose={() => setMenu(null)}
         />

@@ -2,6 +2,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import * as Primitive from '@radix-ui/react-dropdown-menu';
 import { Check } from 'lucide-react';
+import { keysText, MenuKeys } from './kbd';
 import { usePortalContainer } from './portal';
 import { cn, FROSTED } from '../../lib/cn';
 
@@ -9,16 +10,22 @@ export interface MenuEntry {
   id: string;
   label: string;
   icon?: ReactNode;
+  /** "Cmd+K Cmd+J", shown as keys on the right */
   shortcut?: string;
   /** Given for an entry that switches something on and off */
   checked?: boolean;
   disabled?: boolean;
   danger?: boolean;
   dividerBefore?: boolean;
+  /** One line of explanation under the label */
+  hint?: string;
   /** Heading shown above this entry */
   group?: string;
   onSelect: () => void;
 }
+
+/** The name of a button that also has a menu entry: its tooltip carries the shortcut */
+export const withKeys = ({ label, shortcut }: Pick<MenuEntry, 'label' | 'shortcut'>) => (shortcut ? `${label} (${keysText(shortcut)})` : label);
 
 const ITEM =
   'flex min-h-7 cursor-pointer select-none items-center gap-2 rounded-control px-2 py-1 text-dense text-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 data-[highlighted]:bg-selected data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0';
@@ -35,8 +42,11 @@ export function Menu({ trigger, entries, align = 'end', side }: { trigger: React
             const body = (
               <>
                 {entry.icon}
-                <span className="flex-1 truncate">{entry.label}</span>
-                {entry.shortcut && <span className="font-mono text-detail text-muted-foreground">{entry.shortcut}</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{entry.label}</span>
+                  {entry.hint && <span className="block max-w-72 whitespace-normal text-detail text-muted-foreground">{entry.hint}</span>}
+                </span>
+                {entry.shortcut && <MenuKeys keys={entry.shortcut} />}
               </>
             );
             return (

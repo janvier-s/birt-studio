@@ -62,7 +62,7 @@ defineTheme('birt-dark', 'vs-dark', {
 
 /** Shared by the editors and the comparison */
 export const EDITOR_OPTIONS = {
-  // A wrapped line starts at the left: deep XML stays readable in a narrow panel
+  // A wrapped line starts at the left: deep XML stays readable in a narrow panel. CodePanel keeps the indent of a wide one.
   wrappingIndent: 'none' as const,
   minimap: { enabled: false },
   fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace",
@@ -100,6 +100,23 @@ monaco.languages.registerFoldingRangeProvider('xml', {
       }
     }
     return ranges;
+  },
+});
+
+// The tags of a BIRT report. The words of the text itself are not proposed: most come from embedded pictures.
+const BIRT_TAGS = (
+  'action auto-text base body cell cascading-parameter-group column columns data data-sets data-sources detail encrypted-property ex-property expression extended-item footer free-form grid group header hyperlink ' +
+  'html-text image label list list-property master-page method oda-data-set oda-data-source page-footer page-header page-setup parameter-group parameters property report row scalar-parameter script-data-set ' +
+  'script-data-source simple-master-page simple-property-list structure style styles table text text-data text-property value value-of xml-property'
+).split(' ');
+monaco.languages.registerCompletionItemProvider('xml', {
+  triggerCharacters: ['<', '/'],
+  provideCompletionItems(model, position) {
+    const before = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+    const typed = before.match(/<\/?([\w-]*)$/);
+    if (!typed) return { suggestions: [] };
+    const range = new monaco.Range(position.lineNumber, position.column - typed[1].length, position.lineNumber, position.column);
+    return { suggestions: BIRT_TAGS.map((tag) => ({ label: tag, kind: monaco.languages.CompletionItemKind.Property, insertText: tag, range })) };
   },
 });
 loader.config({ monaco });

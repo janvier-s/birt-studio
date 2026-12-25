@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 
 final class DataService {
     private static final Pattern DDL_PATTERN = Pattern.compile(
-        "\\b(DROP|CREATE|ALTER|INSERT|UPDATE|DELETE|TRUNCATE)\\b",
+        "\\b(DROP|CREATE|ALTER|INSERT|UPDATE|DELETE|TRUNCATE|MERGE|CALL|EXEC|EXECUTE|GRANT|REVOKE)\\b",
         Pattern.CASE_INSENSITIVE
     );
 
@@ -373,11 +373,8 @@ final class DataService {
                 throw new IllegalArgumentException("Unsupported DataSet kind: " + kind);
             }
 
-            if (!rawCols.isEmpty()) {
-                populateDataSetColumns(created, rawCols);
-            }
-
             design.getDataSets().add(created);
+            if (!rawCols.isEmpty()) populateDataSetColumns(created, rawCols);
             cs.commit();
             return created.getID();
         } catch (Exception e) {
@@ -406,7 +403,8 @@ final class DataService {
         CachedMetaData cmd = StructureFactory.createCachedMetaData();
         CachedMetaDataHandle cmdh = dsh.setCachedMetaData(cmd);
         MemberHandle cachedRs = cmdh.getResultSet();
-        PropertyHandle hintsProp = dsh.getPropertyHandle(DataSetHandle.RESULT_SET_HINTS_PROP);
+        // An SQL data set learns its columns from the query: as in Eclipse, only what was read is kept
+        PropertyHandle hintsProp = dsh instanceof OdaDataSetHandle ? null : dsh.getPropertyHandle(DataSetHandle.RESULT_SET_HINTS_PROP);
 
         int pos = 1;
         for (Object item : rawCols) {
@@ -430,6 +428,100 @@ final class DataService {
             }
             pos++;
         }
+    }
+
+    /** The query could not run: the data set can still be created, without its columns. */
+    static final class Unread extends Exception {
+        Unread(String message) {
+            super(message);
+        }
+    }
+
+    static boolean needsColumns(Map<String, Object> body) {
+        return "oda".equalsIgnoreCase(str(body.get("kind"), "oda"))
+            && !str(body.get("queryText"), "").isBlank()
+            && !(body.get("columns") instanceof List<?> l && !l.isEmpty());
+    }
+
+    /** The columns the query gives, tried on a copy of the report. */
+    static List<Map<String, Object>> readColumns(
+        IDesignEngine designEngine, byte[] designXmlBytes, String baseName, Map<String, Object> body
+    ) throws Exception {
+        if (hasDdlStatements(str(body.get("queryText"), null))) throw new Unread("This query changes the database: it was not run.");
+        ReportDesignHandle copy = designEngine.newSessionHandle(ULocale.ENGLISH)
+            .openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
+        try {
+            // BIRT changes a name that is taken
+            String name = copy.getElementByID(createDataSet(copy, body)).getName();
+            java.io.ByteArrayOutputStream xml = new java.io.ByteArrayOutputStream();
+            copy.serialize(xml);
+            PreviewResult result = previewDataSet(designEngine, xml.toByteArray(), baseName, 0, name,
+                false, List.of(), Map.of("mode", "live", "maxRows", 1));
+            if (result.status() != 200) throw new Unread(String.valueOf(result.payload().get("error")));
+            List<Map<String, Object>> columns = new ArrayList<>();
+            for (Object c : (List<?>) result.payload().get("columns")) {
+                @SuppressWarnings("unchecked") Map<String, Object> column = (Map<String, Object>) c;
+                columns.add(column);
+            }
+            return columns;
+        } finally {
+            copy.close();
+        }
+    }
+
+    /** Replaces the known columns by those a preview read. Titles, aliases and computed columns stay. */
+    static void keepColumns(ReportDesignHandle design, DataSetHandle dsh, Object columns) throws Exception {
+        List<Map<?, ?>> read = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        if (columns instanceof List<?> l) {
+            for (Object o : l) {
+                if (!(o instanceof Map<?, ?> c) || Boolean.TRUE.equals(c.get("isComputed"))) continue;
+                read.add(c);
+                names.add(str(c.get("name"), ""));
+            }
+        }
+        if (read.isEmpty()) throw new IllegalArgumentException("No column to keep.");
+        CommandStack cs = design.getCommandStack();
+        cs.startTrans("Keep columns");
+        try {
+            for (String prop : List.of(DataSetHandle.RESULT_SET_PROP, DataSetHandle.RESULT_SET_HINTS_PROP)) {
+                PropertyHandle list = dsh.getPropertyHandle(prop);
+                if (list == null || list.getListValue() == null) continue;
+                for (int i = list.getListValue().size() - 1; i >= 0; i--) {
+                    if (list.getAt(i) instanceof ResultSetColumnHandle c && !names.contains(c.getColumnName())) list.removeItem(i);
+                }
+            }
+            populateDataSetColumns(dsh, read);
+            cs.commit();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    /** The values a parameter with a fixed list accepts. */
+    static List<Map<String, Object>> choicesOf(ScalarParameterHandle param) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Iterator<?> it = param.choiceIterator(); it != null && it.hasNext();) {
+            if (!(it.next() instanceof SelectionChoiceHandle choice) || choice.getValue() == null) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("value", choice.getValue());
+            m.put("label", choice.getLabel() == null ? choice.getValue() : choice.getLabel());
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** Is the program that talks to this kind of database installed? */
+    static Map<String, Object> describeDriver(String className) {
+        boolean installed;
+        try {
+            Class.forName(className, false, DataService.class.getClassLoader());
+            installed = true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            installed = false;
+        }
+        return Map.of("installed", installed, "folder", System.getProperty("birt.drivers.dir", "drivers"));
     }
 
     @SuppressWarnings("unchecked")
@@ -483,7 +575,7 @@ final class DataService {
                 designEngine, designXmlBytes, baseName, dataSetId, dataSetName,
                 cachedColumns, rows, params, t0, warnings, body
             );
-            return body.get("expression") == null ? live.call() : ComputeRunner.run(live);
+            return body.get("expression") == null ? ScriptLimit.run(live) : ComputeRunner.run(live);
         } catch (Exception e) {
             String msg = rootErrorMessage(e);
             if ("live".equals(mode)) {
@@ -823,6 +915,8 @@ final class DataService {
         }
         String aggregateFunction = str(body.get("aggregateFunction"), null);
         if (aggregateFunction != null && aggregateFunction.isBlank()) aggregateFunction = null;
+        // The usual name of the average, which BIRT does not know
+        if ("AVG".equalsIgnoreCase(aggregateFunction)) aggregateFunction = "AVE";
         String aggregateOn = str(body.get("aggregateOn"), null);
         if (aggregateOn != null && aggregateOn.isBlank()) aggregateOn = null;
         String filterExpr = str(body.get("filterExpr"), null);
@@ -875,11 +969,20 @@ final class DataService {
                 if (aggregateFunction != null) cc.setAggregateFunction(aggregateFunction);
                 if (aggregateOn != null) cc.setAggregateOn(aggregateOn);
                 if (filterExpr != null) cc.setFilterExpression(filterExpr);
-                table.addColumnBinding(cc, false);
+                // Forced: BIRT would otherwise keep only a binding of another name that computes the same, and the cell would stay empty
+                table.addColumnBinding(cc, true);
             }
 
             Long dataItemId = null;
             Long headerLabelId = null;
+
+            // Asked to show the column without saying where: the first empty cell of the repeated rows
+            if (targetCellId == null && createHeaderLabel && aggregateFunction == null) {
+                targetCellId = new TableGrid(table.getDetail()).spots.stream()
+                    .filter(s -> s.cell().getContent().getCount() == 0)
+                    .min(Comparator.comparingInt(TableGrid.Spot::row).thenComparingInt(TableGrid.Spot::col))
+                    .map(s -> s.cell().getID()).orElse(null);
+            }
 
             if (targetCellId != null) {
                 DesignElementHandle cellObj = design.getElementByID(targetCellId);
@@ -934,7 +1037,9 @@ final class DataService {
         cs.startTrans("Rename group");
         try {
             group.setName(name);
-            if (old != null && !old.equals(name)) renameInTotals(group.getContainer(), old, name);
+            if (old != null && !old.equals(name)) {
+                for (DesignElementHandle h : inScope(group.getContainer(), old)) renameInTotals(h, old, name);
+            }
             cs.commit();
         } catch (Exception e) {
             cs.rollback();
@@ -953,13 +1058,44 @@ final class DataService {
                 }
             }
         }
+        ExpressionService.renameGroup(h, old, name);
+    }
+
+    /** The element and all it holds, where `group` means the same group. */
+    private static List<DesignElementHandle> inScope(DesignElementHandle h, String group) {
+        List<DesignElementHandle> out = new ArrayList<>(List.of(h));
         for (int i = 0; i < h.getDefn().getSlotCount(); i++) {
             for (DesignElementHandle child : h.getSlot(i).getContents()) {
                 // A table inside this one may have a group of the same name
-                if (child instanceof ListingHandle inner && hasGroup(inner, old)) continue;
-                renameInTotals(child, old, name);
+                if (child instanceof ListingHandle inner && hasGroup(inner, group)) continue;
+                out.addAll(inScope(child, group));
             }
         }
+        return out;
+    }
+
+    /** Without its group, a total makes BIRT refuse the whole table. What the group holds goes with it. */
+    static void requireUnused(GroupHandle group) {
+        String name = group.getName();
+        if (name == null) return;
+        Set<String> users = new LinkedHashSet<>();
+        Set<Long> own = new HashSet<>();
+        for (DesignElementHandle h : inScope(group, name)) own.add(h.getID());
+        for (DesignElementHandle h : inScope(group.getContainer(), name)) {
+            if (own.contains(h.getID())) continue;
+            if (h instanceof ReportItemHandle item) {
+                for (Iterator<?> it = item.columnBindingsIterator(); it.hasNext();) {
+                    if (it.next() instanceof ComputedColumnHandle c && c.getAggregateOnList().contains(name)) {
+                        users.add(ExpressionService.label(c));
+                    }
+                }
+            }
+            users.addAll(ExpressionService.groupUsers(h, name));
+        }
+        if (users.isEmpty()) return;
+        String list = String.join(", ", users);
+        throw new ExpressionService.Conflict("GROUP_USED",
+            "The group \"" + name + "\" was not removed: totals use it: " + list + ". Change or remove them first.", list);
     }
 
     private static boolean hasGroup(ListingHandle list, String name) {
@@ -1045,6 +1181,7 @@ final class DataService {
             }
             case "remove" -> {
                 TableGroupHandle grp = findTableGroup(design, table, groupId, name);
+                requireUnused(grp);
                 long removedId = grp.getID();
                 cs.startTrans("Remove table group");
                 try {

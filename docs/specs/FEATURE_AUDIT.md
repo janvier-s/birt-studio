@@ -75,7 +75,7 @@ BIRT Studio already has the core loop: edit (canvas, properties, code), render w
 | Plan mode | The agent proposes a plan to approve or revise, then counts tasks | missing | medium | M | ai-chat |
 | Approval modes and rules | Ask, approve for me, full access, custom file, allow once or always, deny | missing (agents run with tools pre-allowed); Axelor 9 | medium | L | ai-chat |
 | Turn and step limits | Stops a runaway agent | missing; Axelor 9 | low | S | ai-chat |
-| Changed files card | Per file revert, reapply, revert all, open diff | partly (Edit app mode only, revert all) | high | M | ai-chat |
+| Changed files card | Per file revert, reapply, revert all, open diff | partly (Developer mode only, revert all) | high | M | ai-chat |
 | Review AI changes on the PDF | Shows what a turn changed on the page | planned, DESIGN_FORK extra 3 (before and after slider) | high | M | pdf-preview |
 | Restore code to before a reply | Rewind the project from the chat | partly (Cmd+Z step by step); Axelor 4 | high | M | ai-chat |
 | Chat works in its own copy | Apply or discard the agent's work at the end | missing | medium | L | ai-chat |

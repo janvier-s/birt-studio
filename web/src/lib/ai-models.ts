@@ -103,7 +103,7 @@ export function sortModels(models: readonly ChatModelOption[], sort: 'recommende
 
 /** An agent that can answer inside the panel, free of charge if possible. */
 export function inlineAlternative(providers: ChatProvider[]): { provider: string; model: string } | null {
-  const usable = providers.filter((p) => p.available && !p.terminalOnly);
+  const usable = providers.filter((p) => p.available && !p.terminalOnly && !p.hidden);
   const sources = usable.find((p) => p.id === 'opencode')?.sources;
   const model = sources?.free.defaultModel || sources?.go.defaultModel;
   if (model) return { provider: 'opencode', model };

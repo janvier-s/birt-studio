@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownAZ,
   ArrowUpAZ,
@@ -13,10 +13,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { api } from '../api';
 import type { Messages } from '../i18n';
 import type {
   BindTableColumnPayload,
   BoundColumnInfo,
+  DataSetColumn,
   ElementNode,
   ExpressionEdit,
   FilterCondInfo,
@@ -26,11 +28,14 @@ import type {
   TableGroupInfo,
 } from '../types';
 import { ExpressionButton, ExpressionField } from './ExpressionField';
+import { elementName, typeName } from '../lib/element-name';
+import { bindingUses, hasEmptyDetailCell, unboundColumns } from '../lib/table-bindings';
 import { Modal } from './Modal';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { CONTROL_CLASS, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
+import { InlineAlert } from './ui/inline-alert';
 import { SegmentedControl } from './ui/segmented-control';
 import { Select } from './ui/select';
 import { Tabs } from './ui/tabs';
@@ -42,6 +47,7 @@ interface Props {
   onClose: () => void;
   onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
   onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
+  onSetDataSet: (tableId: number, name: string) => Promise<void>;
   onMutateStructure: (
     id: number,
     name: string,
@@ -52,7 +58,7 @@ interface Props {
 
 type TabKey = 'bindings' | 'groups' | 'sorting' | 'filtering';
 
-const AGG_FUNCTIONS = ['SUM', 'COUNT', 'AVG', 'MIN', 'MAX', 'RUNNINGSUM'] as const;
+const AGG_FUNCTIONS = ['SUM', 'COUNT', 'AVE', 'MIN', 'MAX', 'RUNNINGSUM'] as const;
 const DATA_TYPES = ['string', 'integer', 'decimal', 'float', 'date', 'date-time', 'boolean'];
 const PAGE_BREAK_BEFORE_OPTS = ['auto', 'always', 'always-excluding-first', 'avoid'];
 const PAGE_BREAK_AFTER_OPTS = ['auto', 'always', 'always-excluding-last', 'avoid'];
@@ -84,6 +90,7 @@ export function TableDataWorkbench({
   onClose,
   onBindTableColumn,
   onManageTableGroup,
+  onSetDataSet,
   onMutateStructure,
 }: Props) {
   const [tab, setTab] = useState<TabKey>('bindings');
@@ -100,7 +107,43 @@ export function TableDataWorkbench({
     return report.dataSets.find((ds) => ds.name === table.dataSet) || null;
   }, [report.dataSets, table.dataSet]);
 
-  const dataSetCols = linkedDataSet?.columns || [];
+  // Many reports do not keep the columns of a data set: ask the database, without writing anything in the report
+  const [readCols, setReadCols] = useState<{ id: number; columns: DataSetColumn[] } | null>(null);
+  const askId = linkedDataSet && !linkedDataSet.columns?.length && !linkedDataSet.hasDdlStatements ? linkedDataSet.id : null;
+  useEffect(() => {
+    if (askId == null) return;
+    let gone = false;
+    api
+      .previewDataSet(askId, { mode: 'live', maxRows: 1 })
+      .then((res) => !gone && res.ok && setReadCols({ id: askId, columns: res.columns }))
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [askId]);
+  const dataSetCols: DataSetColumn[] = askId != null ? (readCols?.id === askId ? readCols.columns : []) : linkedDataSet?.columns || [];
+
+  /** row["X"] only works once X is linked to the table: link the columns of the data set that an expression needs */
+  async function bindMissing(...expressions: string[]) {
+    for (const col of unboundColumns(expressions, boundColumns, dataSetCols)) {
+      await onBindTableColumn(table.id, { columnName: col.name, displayName: col.displayName || col.name, dataType: col.dataType });
+    }
+  }
+
+  const exampleColumn = boundColumns.find((b) => !b.aggregateFunction)?.name ?? dataSetCols[0]?.name;
+  const rowExample = exampleColumn ? `row[${JSON.stringify(exampleColumn)}]` : 'row["..."]';
+  const emptyDetailCell = hasEmptyDetailCell(table);
+  // The linked column whose removal waits for an answer
+  const [removing, setRemoving] = useState<{ index: number; name: string; uses: string[] } | null>(null);
+
+  // The form that adds an entry stays folded until asked for
+  const [adding, setAdding] = useState(false);
+  const addButton = (label: string) => (
+    <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+      <Plus aria-hidden />
+      {label}
+    </Button>
+  );
 
   // Bindings / Aggregation form state
   const [bindingMode, setBindingMode] = useState<'column' | 'aggregation'>('column');
@@ -120,7 +163,7 @@ export function TableDataWorkbench({
   const [grpSortDir, setGrpSortDir] = useState<'asc' | 'desc'>('asc');
   const [grpHeader, setGrpHeader] = useState(true);
   const [grpFooter, setGrpFooter] = useState(true);
-  const [grpRepeatHeader, setGrpRepeatHeader] = useState(false);
+  const [grpRepeatHeader, setGrpRepeatHeader] = useState(true);
   const [grpBreakBefore, setGrpBreakBefore] = useState('auto');
   const [grpBreakAfter, setGrpBreakAfter] = useState('auto');
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
@@ -186,7 +229,7 @@ export function TableDataWorkbench({
         dataType,
         expression: expression.trim() || `dataSetRow[${JSON.stringify(resolvedCol)}]`,
         ...(table.dataSet ? { dataSetName: table.dataSet } : {}),
-        ...(createHeaderLabel ? { createHeaderLabel: true } : {}),
+        ...(createHeaderLabel && emptyDetailCell && bindingMode === 'column' ? { createHeaderLabel: true } : {}),
       };
       if (bindingMode === 'aggregation') {
         payload.aggregateFunction = aggFunc;
@@ -199,6 +242,7 @@ export function TableDataWorkbench({
       setDisplayName('');
       setExpression('');
       setAggFilterExpr('');
+      setAdding(false);
     });
   }
 
@@ -206,6 +250,7 @@ export function TableDataWorkbench({
     e.preventDefault();
     if (!grpName.trim() || !grpKeyExpr.trim()) return;
     await runAction(async () => {
+      await bindMissing(grpKeyExpr);
       await onManageTableGroup(table.id, {
         action: 'add',
         name: grpName.trim(),
@@ -219,6 +264,7 @@ export function TableDataWorkbench({
       });
       setGrpName('');
       setGrpKeyExpr('');
+      setAdding(false);
     });
   }
 
@@ -257,10 +303,12 @@ export function TableDataWorkbench({
     e.preventDefault();
     if (!sortKey.trim()) return;
     await runAction(async () => {
+      await bindMissing(sortKey);
       await onMutateStructure(table.id, 'sort', 'add', {
         item: { key: sortKey.trim(), direction: sortDir },
       });
       setSortKey('');
+      setAdding(false);
     });
   }
 
@@ -278,10 +326,12 @@ export function TableDataWorkbench({
       if (RANGE_OPS.has(filterOp) && filterVal2.trim()) {
         item.value2 = filterVal2.trim();
       }
+      await bindMissing(filterExpr, filterVal1, filterVal2);
       await onMutateStructure(table.id, 'filter', 'add', { item });
       setFilterExpr('');
       setFilterVal1('');
       setFilterVal2('');
+      setAdding(false);
     });
   }
 
@@ -294,19 +344,39 @@ export function TableDataWorkbench({
 
   return (
     <Modal label={t.workbenchTitle} onClose={onClose}>
-      <div className="flex h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float">
+      <div className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float">
         {/* Header */}
         <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border pl-5 pr-3">
           <Table2 aria-hidden className="size-4 shrink-0 text-link" />
           <h2 className="truncate text-ui font-semibold">{t.workbenchTitle}</h2>
           <Badge className="font-mono">
-            Table #{table.id}
+            {typeName(t, table.type)} #{table.id}
             {table.name ? ` · ${table.name}` : ''}
           </Badge>
-          <Badge className="min-w-0 shrink">
-            <Database aria-hidden className="size-3 shrink-0" />
-            <span className="truncate">{table.dataSet || t.workbenchNoDataSet}</span>
-          </Badge>
+          {table.dataSet || report.dataSets.length === 0 ? (
+            <Badge className="min-w-0 shrink">
+              <Database aria-hidden className="size-3 shrink-0" />
+              <span className="truncate">{table.dataSet || t.workbenchNoDataSet}</span>
+            </Badge>
+          ) : (
+            <Select
+              value=""
+              aria-label={t.workbenchPickDataSet}
+              disabled={busy}
+              onChange={(e) => {
+                const name = e.target.value;
+                if (name) void runAction(() => onSetDataSet(table.id, name));
+              }}
+              className="w-56"
+            >
+              <option value="">{t.workbenchPickDataSet}</option>
+              {report.dataSets.map((ds) => (
+                <option key={ds.id} value={ds.name || ''}>
+                  {ds.name}
+                </option>
+              ))}
+            </Select>
+          )}
           <span className="flex-1" />
           <IconButton label={t.cancel} onClick={onClose}>
             <X aria-hidden />
@@ -319,6 +389,7 @@ export function TableDataWorkbench({
           value={tab}
           onValueChange={(key) => {
             setTab(key);
+            setAdding(false);
             setError(null);
           }}
           className="h-9 shrink-0 border-b border-border px-3"
@@ -389,11 +460,11 @@ export function TableDataWorkbench({
                         </div>
                         <IconButton
                           disabled={busy}
-                          onClick={() =>
-                            runAction(() =>
-                              onMutateStructure(table.id, 'boundDataColumns', 'remove', { index: idx }),
-                            )
-                          }
+                          onClick={() => {
+                            const uses = bindingUses(table, bc.name).map((u) => (typeof u === 'string' ? t.workbenchUses[u] : elementName(t, u)));
+                            if (uses.length > 0) setRemoving({ index: idx, name: bc.name, uses });
+                            else void runAction(() => onMutateStructure(table.id, 'boundDataColumns', 'remove', { index: idx }));
+                          }}
                           label={t.removeEntry}
                           className="hover:text-destructive"
                         >
@@ -405,7 +476,37 @@ export function TableDataWorkbench({
                 )}
               </div>
 
+              {removing && boundColumns[removing.index]?.name === removing.name && (
+                <InlineAlert
+                  tone="warning"
+                  title={t.workbenchStillUsed.replace('{name}', () => removing.name)}
+                  actions={
+                    <>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setRemoving(null);
+                          void runAction(() => onMutateStructure(table.id, 'boundDataColumns', 'remove', { index: removing.index }));
+                        }}
+                      >
+                        {t.workbenchRemoveAnyway}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setRemoving(null)}>
+                        {t.cancel}
+                      </Button>
+                    </>
+                  }
+                >
+                  {removing.uses.slice(0, 5).join(', ')}
+                  {removing.uses.length > 5 ? ` (+ ${removing.uses.length - 5})` : ''}
+                </InlineAlert>
+              )}
+
               {/* Add Binding or Aggregation Form */}
+              {!adding && addButton(t.workbenchAddBinding)}
+              {adding && (
               <form
                 onSubmit={handleAddBinding}
                 className="space-y-3 rounded-card border border-border bg-background p-3.5"
@@ -457,7 +558,7 @@ export function TableDataWorkbench({
                       >
                         {AGG_FUNCTIONS.map((fn) => (
                           <option key={fn} value={fn}>
-                            {fn}
+                            {fn === 'AVE' ? 'AVG' : fn}
                           </option>
                         ))}
                       </Select>
@@ -569,15 +670,20 @@ export function TableDataWorkbench({
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
-                  <label className="inline-flex items-center gap-1.5 text-muted-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={createHeaderLabel}
-                      onChange={(e) => setCreateHeaderLabel(e.target.checked)}
-                      className="accent-primary"
-                    />
-                    {t.workbenchCreateHeader}
-                  </label>
+                  {bindingMode === 'column' && emptyDetailCell && (
+                    <label className="inline-flex items-center gap-1.5 text-muted-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={createHeaderLabel}
+                        onChange={(e) => setCreateHeaderLabel(e.target.checked)}
+                        className="accent-primary"
+                      />
+                      {t.workbenchCreateHeader}
+                    </label>
+                  )}
+                  <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAdding(false)}>
+                    {t.cancel}
+                  </Button>
                   <Button
                     variant="primary"
                     size="sm"
@@ -593,6 +699,7 @@ export function TableDataWorkbench({
                   </Button>
                 </div>
               </form>
+              )}
             </>
           )}
 
@@ -624,12 +731,12 @@ export function TableDataWorkbench({
                             </Badge>
                             {g.pageBreakBefore && g.pageBreakBefore !== 'auto' && (
                               <Badge>
-                                before:{g.pageBreakBefore}
+                                {t.workbenchPageBreakBefore}: {t.workbenchBreaks[g.pageBreakBefore] || g.pageBreakBefore}
                               </Badge>
                             )}
                             {g.pageBreakAfter && g.pageBreakAfter !== 'auto' && (
                               <Badge>
-                                after:{g.pageBreakAfter}
+                                {t.workbenchPageBreakAfter}: {t.workbenchBreaks[g.pageBreakAfter] || g.pageBreakAfter}
                               </Badge>
                             )}
                           </div>
@@ -729,6 +836,8 @@ export function TableDataWorkbench({
               </div>
 
               {/* Add Group Form */}
+              {!adding && addButton(t.workbenchAddGroup)}
+              {adding && (
               <form
                 onSubmit={handleAddGroup}
                 className="space-y-3 rounded-card border border-border bg-background p-3.5"
@@ -781,7 +890,7 @@ export function TableDataWorkbench({
                       value={grpKeyExpr}
                       onChange={setGrpKeyExpr}
                       onApply={(edit) => setGrpKeyExpr(edit.value)}
-                      placeholder='row["PRODUCTLINE"]'
+                      placeholder={rowExample}
                     />
                   </div>
                   <div className="space-y-1">
@@ -809,7 +918,7 @@ export function TableDataWorkbench({
                     >
                       {PAGE_BREAK_BEFORE_OPTS.map((o) => (
                         <option key={o} value={o}>
-                          {o}
+                          {t.workbenchBreaks[o] || o}
                         </option>
                       ))}
                     </Select>
@@ -824,7 +933,7 @@ export function TableDataWorkbench({
                     >
                       {PAGE_BREAK_AFTER_OPTS.map((o) => (
                         <option key={o} value={o}>
-                          {o}
+                          {t.workbenchBreaks[o] || o}
                         </option>
                       ))}
                     </Select>
@@ -862,6 +971,9 @@ export function TableDataWorkbench({
                     </label>
                   </div>
 
+                  <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAdding(false)}>
+                    {t.cancel}
+                  </Button>
                   <Button
                     variant="primary"
                     size="sm"
@@ -873,6 +985,7 @@ export function TableDataWorkbench({
                   </Button>
                 </div>
               </form>
+              )}
             </>
           )}
 
@@ -927,6 +1040,8 @@ export function TableDataWorkbench({
                 )}
               </div>
 
+              {!adding && addButton(t.workbenchAddSort)}
+              {adding && (
               <form
                 onSubmit={handleAddSort}
                 className="space-y-2.5 rounded-card border border-border bg-background p-3.5"
@@ -979,6 +1094,9 @@ export function TableDataWorkbench({
                       <option value="desc">{t.workbenchSortDesc}</option>
                     </Select>
                   </div>
+                  <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAdding(false)}>
+                    {t.cancel}
+                  </Button>
                   <Button
                     variant="primary"
                     size="sm"
@@ -990,6 +1108,7 @@ export function TableDataWorkbench({
                   </Button>
                 </div>
               </form>
+              )}
             </>
           )}
 
@@ -1046,6 +1165,8 @@ export function TableDataWorkbench({
                 )}
               </div>
 
+              {!adding && addButton(t.workbenchAddFilter)}
+              {adding && (
               <form
                 onSubmit={handleAddFilter}
                 className="space-y-2.5 rounded-card border border-border bg-background p-3.5"
@@ -1135,6 +1256,9 @@ export function TableDataWorkbench({
                 )}
 
                 <div className="flex justify-end">
+                  <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAdding(false)}>
+                    {t.cancel}
+                  </Button>
                   <Button
                     variant="primary"
                     size="sm"
@@ -1146,6 +1270,7 @@ export function TableDataWorkbench({
                   </Button>
                 </div>
               </form>
+              )}
             </>
           )}
         </div>

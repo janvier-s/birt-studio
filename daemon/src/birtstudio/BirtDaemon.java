@@ -50,10 +50,13 @@ public final class BirtDaemon {
     private static final int MAX_XML_UNDO = 20;
     /** Content at the last open or save. BIRT's own needsSave() is reset by every serialization. */
     private static byte[] savedXml = new byte[0];
+    private static ReportVersion fileVersion;
+    /** The file itself at the last open or save: Eclipse or git may have changed it since. */
+    private static byte[] fileAtOpen = new byte[0];
     private static final Pattern LOCAL_HOST =
         Pattern.compile("(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?", Pattern.CASE_INSENSITIVE);
     private static final Pattern REPORT_FILE =
-        Pattern.compile(".*\\.(rptdesign|rpttemplate|rptlibrary)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+        Pattern.compile(".*\\.(rptdesign|rpttemplate)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final String DEFAULT_WORKSPACE_DIR = System.getProperty(
         "birt.workspace.dir",
         System.getenv().getOrDefault("BIRT_WORKSPACE_DIR", "/Users/Janvier/Work/50-59-tools/54-eclipse")
@@ -91,6 +94,7 @@ public final class BirtDaemon {
             engineConfig.setBIRTHome(birtHome);
         }
         engineConfig.setLogConfig(null, Level.WARNING);
+        FontService.configure(engineConfig);
         Platform.startup(engineConfig);
 
         IDesignEngineFactory dFactory = (IDesignEngineFactory) Platform.createFactoryObject(
@@ -103,12 +107,15 @@ public final class BirtDaemon {
             IReportEngineFactory.EXTENSION_REPORT_ENGINE_FACTORY);
         reportEngine = rFactory.createReportEngine(engineConfig);
 
+        FontService.start();
+
         long bootMs = System.currentTimeMillis() - t0;
         System.out.println("[birt-daemon] Ready in " + bootMs + "ms on http://127.0.0.1:" + port);
 
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.setExecutor(Executors.newCachedThreadPool());
         server.createContext("/api/", BirtDaemon::handleApi);
+        key = writeKey(port);
         server.start();
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -119,9 +126,43 @@ public final class BirtDaemon {
         }));
     }
 
+    /** Only the bridge may give orders: it reads this key, new at each start, from a file of the user. */
+    private static String key;
+
+    private static String writeKey(int port) throws IOException {
+        byte[] random = new byte[32];
+        new java.security.SecureRandom().nextBytes(random);
+        String text = HexFormat.of().formatHex(random);
+        String home = System.getenv("BIRT_STUDIO_HOME");
+        Path run = (home == null || home.isBlank() ? Path.of(System.getProperty("user.home"), ".birt-studio") : Path.of(home)).resolve("run");
+        var ownerOnly = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
+        Files.createDirectories(run, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(ownerOnly));
+        Path file = run.resolve("daemon-" + port + ".key");
+        Files.deleteIfExists(file);
+        Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+        Files.writeString(file, text);
+        return text;
+    }
+
+    private static boolean hasKey(HttpExchange ex) {
+        String given = ex.getRequestHeaders().getFirst("X-Birt-Key");
+        return given != null && java.security.MessageDigest.isEqual(
+            given.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8));
+    }
+
     private static void handleApi(HttpExchange ex) throws IOException {
         if (!isLocalProgram(ex)) {
             sendError(ex, 403, "Origin not allowed");
+            return;
+        }
+        if (!hasKey(ex)) {
+            // The start scripts only need to know that it runs
+            if ("GET".equals(ex.getRequestMethod()) && "/api/health".equals(ex.getRequestURI().getPath())) {
+                sendJson(ex, 200, Map.of("ok", true));
+            } else {
+                sendError(ex, 401, "Only BIRT Studio may call this address. Use http://127.0.0.1:4171");
+            }
             return;
         }
         if ("OPTIONS".equalsIgnoreCase(ex.getRequestMethod())) {
@@ -139,6 +180,14 @@ public final class BirtDaemon {
                 res.put("openPath", currentPath);
                 res.put("defaultDir", DEFAULT_WORKSPACE_DIR);
                 sendJson(ex, 200, res);
+                return;
+            }
+            if ("GET".equals(method) && "/api/fonts".equals(path)) {
+                sendJson(ex, 200, FontService.describe());
+                return;
+            }
+            if ("GET".equals(method) && "/api/data/drivers".equals(path)) {
+                sendJson(ex, 200, DataService.describeDriver(parseQuery(ex.getRequestURI().getRawQuery()).getOrDefault("class", "")));
                 return;
             }
             if ("GET".equals(method) && "/api/files".equals(path)) {
@@ -334,12 +383,47 @@ public final class BirtDaemon {
             }
             if ("POST".equals(method) && "/api/data/dataset".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
+                String unread = null;
+                if (DataService.needsColumns(body)) {
+                    byte[] xmlBytes;
+                    String baseName;
+                    synchronized (LOCK) {
+                        requireOpen();
+                        xmlBytes = serializeDesignBytes();
+                        baseName = currentPath;
+                    }
+                    takeSlowPlace();
+                    try {
+                        body.put("columns", DataService.readColumns(designEngine, xmlBytes, baseName, body));
+                    } catch (DataService.Unread e) {
+                        unread = e.getMessage();
+                    } finally {
+                        SLOW_WORK.release();
+                    }
+                }
                 synchronized (LOCK) {
                     requireOpen();
                     long createdId = DataService.createDataSet(currentDesign, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
+                    if (unread != null) out.put("columnsError", unread);
                     out.put("id", createdId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/data/dataset/") && path.endsWith("/columns")) {
+                long id = parseId(path.substring("/api/data/dataset/".length(), path.length() - "/columns".length()));
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    if (!(findElement(id) instanceof DataSetHandle dsh)) {
+                        throw new IllegalArgumentException("Element #" + id + " is not a DataSet.");
+                    }
+                    DataService.keepColumns(currentDesign, dsh, body.get("columns"));
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
                     out.put("report", buildReportSnapshot());
                     sendJson(ex, 200, out);
                 }
@@ -496,15 +580,18 @@ public final class BirtDaemon {
                 String saveAs = body.get("path") != null ? String.valueOf(body.get("path")) : null;
                 synchronized (LOCK) {
                     requireOpen();
+                    boolean force = Boolean.TRUE.equals(body.get("force"));
                     if (saveAs != null && !saveAs.isBlank()) {
                         if (!REPORT_FILE.matcher(saveAs).matches()) {
-                            throw new IllegalArgumentException("The file name must end in .rptdesign, .rpttemplate or .rptlibrary.");
+                            throw new IllegalArgumentException("The file name must end in .rptdesign or .rpttemplate.");
                         }
                         // A bare name goes next to the open report, not into the folder of the daemon
                         String target = Path.of(currentPath).resolveSibling(saveAs).normalize().toString();
+                        if (!force) requireNothingLost(Path.of(target));
                         String before = currentDesign.getFileName();
                         try {
-                            currentDesign.saveAs(target);
+                            currentDesign.setFileName(target);
+                            writeReport(Path.of(target), body.get("version"));
                         } catch (Exception e) {
                             // BIRT keeps the refused name: every later save would fail too
                             currentDesign.setFileName(before);
@@ -512,8 +599,10 @@ public final class BirtDaemon {
                         }
                         currentPath = target;
                     } else {
-                        currentDesign.save();
+                        if (!force) requireNothingLost(Path.of(currentPath));
+                        writeReport(Path.of(currentPath), body.get("version"));
                     }
+                    fileAtOpen = Files.readAllBytes(Path.of(currentPath));
                     savedXml = serializeDesignBytes();
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -549,18 +638,30 @@ public final class BirtDaemon {
             }
             sendError(ex, 404, "Not found: " + method + " " + path);
         } catch (ExpressionService.Conflict e) {
-            sendJson(ex, 409, Map.of("error", e.getMessage(), "code", e.code));
+            sendJson(ex, 409, Map.of("error", e.getMessage(), "code", e.code, "detail", e.detail));
+        } catch (ReportVersion.Choice e) {
+            sendJson(ex, 409, Map.of("error", e.getMessage(), "code", "VERSION", "detail", e.detail));
         } catch (Throwable e) {
             // Errors too, such as a stack overflow: the client would wait forever for an answer
-            e.printStackTrace();
-            sendError(ex, 400, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            sendError(ex, 400, messageOf(e));
         }
+    }
+
+    /** BIRT fails while writing the message of some of its own errors. */
+    private static String messageOf(Throwable e) {
+        try {
+            e.printStackTrace();
+            if (e.getMessage() != null) return e.getMessage();
+        } catch (RuntimeException unreadable) {
+            for (StackTraceElement at : e.getStackTrace()) System.err.println("\tat " + at);
+        }
+        return e.getClass().getSimpleName();
     }
 
     private static void takeSlowPlace() throws InterruptedException {
         if (!SLOW_WORK.tryAcquire(SLOW_WORK_WAIT_SECONDS, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Earlier previews are still running: a script or a query may never end. "
-                + "You can save the report. Restart BIRT Studio to stop them.");
+                + "You can save the report. A script is stopped after a while; for a query, restart BIRT Studio.");
         }
     }
 
@@ -570,15 +671,39 @@ public final class BirtDaemon {
         }
     }
 
+    /** Saving must not erase what another program wrote, unless the user agreed. */
+    private static void requireNothingLost(Path target) throws IOException {
+        if (!Files.isRegularFile(target)) return;
+        Path current = Path.of(currentPath);
+        if (!Files.exists(current) || !Files.isSameFile(target, current)) {
+            throw new ExpressionService.Conflict("FILE_EXISTS", "Not saved: " + target
+                + " already exists. Choose another name, or send force: true to replace it.");
+        }
+        if (!Arrays.equals(Files.readAllBytes(target), fileAtOpen)) {
+            throw new ExpressionService.Conflict("FILE_CHANGED", "Not saved: " + target
+                + " changed on disk since it was opened. Send force: true to overwrite it, or open it again to load it (unsaved changes are lost).");
+        }
+    }
+
     private static void openFile(String path) throws Exception {
         Path p = Path.of(path).toAbsolutePath().normalize();
         if (!Files.isRegularFile(p)) {
             throw new FileNotFoundException("Report not found: " + p);
         }
+        if (p.toString().toLowerCase(Locale.ROOT).endsWith(".rptlibrary")) {
+            throw new ExpressionService.Conflict("LIBRARY", "This is a library, not a report. Open a report that uses it instead: " + p);
+        }
+        byte[] file = Files.readAllBytes(p);
+        ReportDesignHandle opened = session.openDesign(p.toString());
+        // Writing a report changes the version BIRT gives: read it first
+        ReportVersion version = new ReportVersion(opened.getModule().getVersionManager().getVersion(), serialize(opened));
+        // Only now: a file that does not open must leave the report on screen as it was
         if (currentDesign != null) {
             currentDesign.close();
         }
-        currentDesign = session.openDesign(p.toString());
+        currentDesign = opened;
+        fileVersion = version;
+        fileAtOpen = file;
         currentPath = p.toString();
         XML_UNDO.clear();
         XML_REDO.clear();
@@ -611,9 +736,19 @@ public final class BirtDaemon {
     }
 
     private static byte[] serializeDesignBytes() throws IOException {
+        return fileVersion.apply(serialize(currentDesign));
+    }
+
+    private static byte[] serialize(ReportDesignHandle design) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
-        currentDesign.serialize(baos);
+        design.serialize(baos);
         return baos.toByteArray();
+    }
+
+    /** Not BIRT's own save, which writes its latest version in every file. */
+    private static void writeReport(Path target, Object versionChoice) throws IOException {
+        fileVersion.prepareSave(serialize(currentDesign), versionChoice == null ? null : String.valueOf(versionChoice));
+        Files.write(target, serializeDesignBytes());
     }
 
     private static DesignElementHandle findElement(long id) {
@@ -635,6 +770,7 @@ public final class BirtDaemon {
                         item.put("name", p.getFileName().toString());
                         item.put("path", p.toString());
                         item.put("relPath", root.relativize(p).toString());
+                        item.put("modified", attrs.lastModifiedTime().toMillis());
                         files.add(item);
                     }
                     return FileVisitResult.CONTINUE;
@@ -723,6 +859,8 @@ public final class BirtDaemon {
                 || "file".equalsIgnoreCase(src)
                 || ("url".equalsIgnoreCase(src) && ih.getURI() != null && ih.getURI().startsWith("http"));
             node.put("hasPreviewImage", hasPreview);
+            node.put("width", safeStr(ih.getStringProperty("width")));
+            node.put("height", safeStr(ih.getStringProperty("height")));
         } else if (h instanceof AutoTextHandle ath) {
             node.put("autoTextType", ath.getAutoTextType());
         } else if (h instanceof CellHandle ch) {
@@ -739,6 +877,8 @@ public final class BirtDaemon {
             node.put("promptText", sph.getPromptText());
             node.put("defaultValue", sph.getDefaultValue());
             node.put("isRequired", sph.isRequired());
+            node.put("choices", DataService.choicesOf(sph));
+            if (sph.isConcealValue()) node.put("concealed", true);
         } else if (h instanceof OdaDataSourceHandle odsrc) {
             String extId = odsrc.getExtensionID();
             node.put("extensionId", extId != null ? extId : "");
@@ -961,14 +1101,11 @@ public final class BirtDaemon {
                         members.add(mm);
                     }
                     pMap.put("structName", sd.getName());
+                    pMap.put("canAdd", StructureService.canCreate(sd.getName()));
                     pMap.put("structMembers", members);
                 }
                 List<Map<String, Object>> items = new ArrayList<>();
-                Iterator<?> it = ph.iterator();
-                while (it != null && it.hasNext()) {
-                    Object item = it.next();
-                    if (item instanceof StructureHandle sh) items.add(ExpressionService.describeEntry(sh));
-                }
+                for (StructureHandle entry : StructureService.entries(ph)) items.add(ExpressionService.describeEntry(entry));
                 pMap.put("value", items);
             } else if (pd.isList()) {
                 List<?> lv = ph.getListValue();
@@ -1280,24 +1417,17 @@ public final class BirtDaemon {
         if (ph == null) throw new IllegalArgumentException("Unknown property: " + propName);
 
         if ("remove".equals(action)) {
-            int idx = ((Number) body.get("index")).intValue();
-            ph.removeItem(idx);
+            StructureService.remove(h, ph, ((Number) body.get("index")).intValue());
             return;
         }
         Map<String, Object> fields = body.get("item") instanceof Map<?, ?> m
             ? (Map<String, Object>) m : Collections.emptyMap();
 
         if ("add".equals(action)) {
-            Structure struct = (Structure) createStructure(ph.getDefn().getStructDefn().getName());
-            // Set before adding: BIRT refuses a filter without its expression or a sort without its key
-            for (Map.Entry<String, Object> e : fields.entrySet()) {
-                if (struct.getMemberDefn(e.getKey()) == null || isBlank(e.getValue())) continue;
-                struct.setProperty(e.getKey(), ExpressionService.newValue(struct.getMemberDefn(e.getKey()), e.getValue()));
-            }
-            ph.addItem(struct);
+            StructureService.add(h, ph, fields);
         } else if ("update".equals(action)) {
             int idx = ((Number) body.get("index")).intValue();
-            StructureHandle sh = ph.getAt(idx);
+            StructureHandle sh = StructureService.at(ph, idx);
             if (sh == null) throw new ExpressionService.Conflict("CHANGED", "Invalid structure index: " + idx);
             // The last value of a list first: clearing one moves the next ones
             List<Map.Entry<String, Object>> edits = new ArrayList<>(fields.entrySet());
@@ -1305,8 +1435,8 @@ public final class BirtDaemon {
             for (Map.Entry<String, Object> e : edits) {
                 ExpressionService.Place expression = ExpressionService.find(sh, e.getKey());
                 MemberHandle mh = sh.getMember(e.getKey());
-                if (expression != null) ExpressionService.write(expression, e.getValue());
-                else if (mh != null) mh.setValue(isBlank(e.getValue()) ? null : e.getValue());
+                if (expression != null) ExpressionService.write(expression, StructureService.linkValue(sh.getStructure(), e.getKey(), e.getValue()));
+                else if (mh != null) mh.setValue(isBlank(e.getValue()) ? null : StructureService.stored(sh.getStructure(), e.getKey(), e.getValue()));
             }
         }
     }
@@ -1319,20 +1449,6 @@ public final class BirtDaemon {
 
     private static boolean isBlank(Object value) {
         return value == null || String.valueOf(value).isEmpty();
-    }
-
-    private static IStructure createStructure(String structName) {
-        return switch (structName) {
-            case "HideRule" -> StructureFactory.createHideRule();
-            case "HighlightRule" -> StructureFactory.createHighlightRule();
-            case "MapRule" -> StructureFactory.createMapRule();
-            case "ComputedColumn" -> StructureFactory.createComputedColumn();
-            case "FilterCondition" -> StructureFactory.createFilterCond();
-            case "SortKey" -> StructureFactory.createSortKey();
-            case "ParamBinding" -> StructureFactory.createParamBinding();
-            case "PropertyBinding" -> new PropertyBinding();
-            default -> throw new IllegalArgumentException("Unsupported structure type: " + structName);
-        };
     }
 
     private static String typeCodeName(int tc) {
@@ -1559,6 +1675,7 @@ public final class BirtDaemon {
         } else {
             int dest = Math.max(0, Math.min(count, requested));
             if (el instanceof RowHandle) requireNoMerge(targetSlot, dest);
+            if (el instanceof GroupHandle group) DataService.requireUnused(group);
             sourceSlot.move(el, targetParent, targetSlot.getSlotID(), dest);
         }
     }
@@ -1992,6 +2109,7 @@ public final class BirtDaemon {
                 throw e;
             }
         } else {
+            if (h instanceof GroupHandle group) DataService.requireUnused(group);
             h.drop();
         }
     }
@@ -2148,6 +2266,7 @@ public final class BirtDaemon {
 
     private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params) throws Exception {
         long t0 = System.currentTimeMillis();
+        FontService.waitFor(xmlBytes);
         IReportRunnable runnable = reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes));
         IRunAndRenderTask task = reportEngine.createRunAndRenderTask(runnable);
         try {
@@ -2184,7 +2303,10 @@ public final class BirtDaemon {
                 task.setRenderOption(opt);
             }
 
-            task.run();
+            ScriptLimit.run(() -> {
+                task.run();
+                return null;
+            });
             long elapsed = System.currentTimeMillis() - t0;
             List<?> errors = task.getErrors();
             String errSummary = "";
@@ -2204,6 +2326,10 @@ public final class BirtDaemon {
             ex.getResponseHeaders().set("X-Render-Ms", String.valueOf(elapsed));
             // Encoded: a header refuses most characters, and one accent would lose the whole preview
             ex.getResponseHeaders().set("X-Render-Errors", URLEncoder.encode(errSummary, StandardCharsets.UTF_8).replace("+", "%20"));
+            if (!errSummary.isEmpty()) {
+                ex.getResponseHeaders().set("X-Render-Problems",
+                    URLEncoder.encode(Json.stringify(RenderProblems.of(errors)), StandardCharsets.UTF_8).replace("+", "%20"));
+            }
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
             ex.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = ex.getResponseBody()) {

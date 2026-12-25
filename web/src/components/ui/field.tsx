@@ -8,7 +8,7 @@ export function Input({ className, ...props }: ComponentProps<'input'>) {
   return <input className={cn(CONTROL_CLASS, className)} {...props} />;
 }
 
-/** A label with its control. `inline` puts them on one row. */
+/** A label with its control. `inline` puts them on one row, when the container (`@container`) is wide enough. */
 export function Field({ label, hint, inline = false, className, children }: {
   label: ReactNode;
   hint?: ReactNode;
@@ -19,10 +19,10 @@ export function Field({ label, hint, inline = false, className, children }: {
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
   return (
-    <div className={cn(inline ? 'grid grid-cols-[minmax(80px,140px)_1fr] items-center gap-x-2 gap-y-0.5' : 'flex flex-col gap-1', className)}>
+    <div className={cn(inline ? 'grid items-center gap-x-2 gap-y-1 @min-[320px]:grid-cols-[minmax(80px,140px)_1fr] @min-[320px]:gap-y-0.5' : 'flex flex-col gap-1', className)}>
       <label htmlFor={id} className="truncate text-dense font-medium text-foreground">{label}</label>
       {children(id, hintId)}
-      {hint && <p id={hintId} className={cn('text-detail text-muted-foreground', inline && 'col-start-2')}>{hint}</p>}
+      {hint && <p id={hintId} className={cn('text-detail text-muted-foreground', inline && '@min-[320px]:col-start-2')}>{hint}</p>}
     </div>
   );
 }

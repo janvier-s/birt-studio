@@ -24,11 +24,12 @@ describe('AI process', () => {
       bridgePort: 4320,
       bridgeEnv: {
         BIRT_CLI_OPENCODE: path.join(ROOT_DIR, 'scripts', 'tests', '_fake-opencode.mjs'),
+        BIRT_CLI_CLAUDE: path.join(ROOT_DIR, 'scripts', 'tests', '_fake-opencode.mjs'),
         BIRT_APP_ROOT: dir,
         FAKE_OPENCODE_MODELS: MODEL,
-        FAKE_PID_FILE: pidFile,
       },
     });
+    await stack.bridgeFetch('/api/settings/ai', { method: 'POST', json: { appMode: true } });
     await stack.bridgeFetch('/api/chat/providers');
   });
   after(async () => {
@@ -37,7 +38,7 @@ describe('AI process', () => {
   });
 
   const chat = (message, turnId, { signal, mode = 'help' } = {}) =>
-    stack.bridgeFetch('/api/chat', { method: 'POST', signal, json: { provider: 'opencode', model: MODEL, mode, message, turnId } });
+    stack.bridgeFetch('/api/chat', { method: 'POST', signal, json: { provider: mode === 'app' ? 'claude' : 'opencode', model: MODEL, mode, message: `${message} PID=${pidFile}`, turnId } });
   const stop = async (turnId) => (await stack.bridgeFetch('/api/chat/stop', { method: 'POST', json: { turnId } })).json();
   const events = (text) =>
     text.split('\n\n').filter(Boolean).map((b) => ({ type: b.match(/^event: (.*)$/m)[1], data: JSON.parse(b.match(/^data: (.*)$/m)[1]) }));
@@ -93,6 +94,7 @@ describe('AI process', () => {
   });
 
   test('the render tool of the agents says why a preview failed', async () => {
+    await stack.bridgeFetch('/api/settings/ai', { method: 'POST', json: { externalLevel: 'apply' } });
     const file = path.join(dir, 'p.rptdesign');
     writeFileSync(file, `<?xml version="1.0" encoding="UTF-8"?>
 <report xmlns="http://www.eclipse.org/birt/2005/design" version="3.2.23" id="1"><parameters><scalar-parameter name="annee" id="5"><property name="dataType">integer</property></scalar-parameter></parameters><page-setup><simple-master-page name="P" id="2"/></page-setup></report>`);

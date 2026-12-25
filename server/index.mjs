@@ -2,12 +2,14 @@
 import http from 'node:http';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import {
+  APP_AGENTS,
   OPENCODE_SETUP_HINT,
+  agentEnvironment,
   buildCommand,
   buildPrompt,
   classifyCliError,
@@ -15,7 +17,14 @@ import {
   explainCliError,
   openCodeSource,
   pickOpenCodeDefaultModel,
+  questionTime,
 } from './ai-plan.mjs';
+import { createGate } from './ai-gate.mjs';
+import { checkLock } from './ai-locks.mjs';
+import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
+import {
+  newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey,
+} from './studio-home.mjs';
 import { sortOpenCodeModels } from './model-ranking.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
 
@@ -23,11 +32,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const MCP_SCRIPT = path.join(__dirname, 'mcp-stdio.mjs');
 const DIST_DIR = process.env.BIRT_WEB_DIST || path.join(ROOT, 'web', 'dist');
-// Repository edited by the AI "Edit App" mode
+// Repository edited by the Developer mode
 const APP_ROOT = process.env.BIRT_APP_ROOT || ROOT;
 
 const PORT = Number(process.env.BIRT_BRIDGE_PORT || 4171);
 const DAEMON_URL = process.env.BIRT_DAEMON_URL || 'http://127.0.0.1:4170';
+const DAEMON_PORT = new URL(DAEMON_URL).port;
+
+// The daemon answers the bridge only. Its key is read at each request: the daemon may have restarted
+const daemonHeaders = () => ({ 'X-Birt-Key': readDaemonKey(DAEMON_PORT) });
+const daemonFetch = (url, opts = {}) => fetch(`${DAEMON_URL}${url}`, { ...opts, headers: { ...daemonHeaders(), ...opts.headers } });
+async function daemonJson(url) {
+  const res = await daemonFetch(url);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
 
 let selectedElementId = null;
 const sseClients = new Set();
@@ -59,7 +79,7 @@ const PROVIDERS = [
   {
     id: 'claude',
     label: 'Claude Code',
-    bin: findBin('claude'),
+    bin: process.env.BIRT_CLI_CLAUDE || findBin('claude'),
     models: [
       { id: 'sonnet', label: 'Claude Sonnet (latest)' },
       { id: 'opus', label: 'Claude Opus (latest)' },
@@ -70,7 +90,7 @@ const PROVIDERS = [
   {
     id: 'codex',
     label: 'OpenAI Codex',
-    bin: findBin('codex'),
+    bin: process.env.BIRT_CLI_CODEX || findBin('codex'),
     models: [
       { id: 'gpt-5.4', label: 'GPT-5.4' },
       { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
@@ -83,7 +103,7 @@ const PROVIDERS = [
   {
     id: 'antigravity',
     label: 'Antigravity',
-    bin: findBin('agy', 'antigravity'),
+    bin: process.env.BIRT_CLI_ANTIGRAVITY || findBin('agy', 'antigravity'),
     models: [
       {
         id: 'gemini-4-neon',
@@ -123,7 +143,7 @@ const PROVIDERS = [
   {
     id: 'mistral',
     label: 'Mistral Vibe',
-    bin: findBin('vibe', 'mistral'),
+    bin: process.env.BIRT_CLI_MISTRAL || findBin('vibe', 'mistral'),
     models: [
       { id: 'devstral-2', label: 'Devstral 2' },
       { id: 'devstral-small', label: 'Devstral Small' },
@@ -134,7 +154,7 @@ const PROVIDERS = [
   {
     id: 'copilot',
     label: 'GitHub Copilot',
-    bin: findBin('copilot'),
+    bin: process.env.BIRT_CLI_COPILOT || findBin('copilot'),
     models: [
       { id: 'auto', label: 'Auto' },
       { id: 'claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
@@ -155,7 +175,7 @@ const PROVIDERS = [
   {
     id: 'kilocode',
     label: 'Kilo Code',
-    bin: findBin('kilocode', 'kilo'),
+    bin: process.env.BIRT_CLI_KILOCODE || findBin('kilocode', 'kilo'),
     models: [],
     efforts: ['minimal', 'low', 'medium', 'high', 'max'],
   },
@@ -374,68 +394,66 @@ function getProvider(id) {
   return PROVIDERS.find((p) => p.id === id) || null;
 }
 
-function prepareAgentWorkspace(mode) {
-  // One folder per bridge and mode: concurrent sessions must not share an MCP config
-  const agentDir = path.join(os.tmpdir(), `birt-studio-agent-${PORT}`, mode);
-  mkdirSync(agentDir, { recursive: true });
-
-  const mcpEntry = {
-    command: process.execPath,
-    args: [MCP_SCRIPT],
-    env: {
-      BIRT_DAEMON_URL: DAEMON_URL,
-      BIRT_BRIDGE_URL: `http://127.0.0.1:${PORT}`,
-      ...(mode === 'help' ? { BIRT_READ_ONLY: '1' } : {}),
-    },
-  };
-
+/** A private folder for one answer: its key is in `session.json`, never on a command line or in the environment. */
+function prepareAgentWorkspace(key) {
+  const agentDir = mkdtempSync(path.join(os.tmpdir(), 'birt-studio-agent-')); // Readable by the user only
+  const sessionPath = path.join(agentDir, 'session.json');
+  const mcpEntry = { command: process.execPath, args: [MCP_SCRIPT, '--session', sessionPath], env: {} };
   // Standard MCP JSON (Claude, Copilot)
   const mcpJsonPath = path.join(agentDir, 'mcp.json');
-  writeFileSync(mcpJsonPath, JSON.stringify({ mcpServers: { 'birt-studio': mcpEntry } }, null, 2));
-
-  // OpenCode & Kilo Code project config
-  const opencodeJsonPath = path.join(agentDir, 'opencode.json');
-  writeFileSync(
-    opencodeJsonPath,
-    JSON.stringify(
-      {
-        $schema: 'https://opencode.ai/config.json',
-        mcp: {
-          'birt-studio': {
-            type: 'local',
-            command: [process.execPath, MCP_SCRIPT],
-            environment: mcpEntry.env,
-            enabled: true,
-          },
-        },
-      },
-      null,
-      2,
-    ),
-  );
-
-  return { agentDir, mcpJsonPath, mcpEntry };
+  const write = (name, text) => {
+    mkdirSync(path.dirname(path.join(agentDir, name)), { recursive: true });
+    writeFileSync(path.join(agentDir, name), text, { mode: 0o600 });
+  };
+  if (key) write('session.json', JSON.stringify({ bridge: `http://127.0.0.1:${PORT}`, key }));
+  write('mcp.json', JSON.stringify({ mcpServers: { 'birt-studio': { ...mcpEntry, timeout: 600000 } } }, null, 2));
+  return { agentDir, mcpJsonPath, mcpEntry, write };
 }
+
+const removeWorkspace = (dir) => dir && rmSync(dir, { recursive: true, force: true });
+
+// ---- AI permissions ----
+
+let aiSettings = readAiSettings();
+const externalKey = newSecret();
+
+connectTools({
+  headers: daemonHeaders,
+  notify: (reason) => broadcast('report-updated', { reason }),
+  selected: () => selectedElementId,
+});
+const gate = createGate({
+  tools: TOOLS,
+  run: runTool,
+  report: () => daemonJson('/api/report'),
+  element: (id) => daemonJson(`/api/element/${id}`),
+  selected: () => selectedElementId,
+  workspace: async () => (await daemonJson('/api/health')).defaultDir,
+  settings: () => aiSettings,
+});
+// Agents started outside BIRT Studio: their questions are shown in the page
+const externalTurn = gate.open({ mode: 'external', emit: (type, data) => broadcast(type, data), waitMs: questionTime('external'), key: externalKey });
+
+const APP_OFF = {
+  fr: 'Le mode Développeur est désactivé. Activez-le dans les permissions de l\'IA.',
+  en: 'Developer mode is off. Turn it on in the AI permissions.',
+};
+const lockText = async (prov, lang) => {
+  const problem = await checkLock(prov.id, prov.bin);
+  return problem && `${prov.label} : ${problem[lang]}`;
+};
 
 const shellQuote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
-// Opens a terminal on a fixed command: the agent itself (terminal-only agents) or its sign-in
+// Opens a terminal on a fixed command: the sign-in of an agent
 async function handleOpenTerminal(req, res) {
   const { provider, action, dryRun } = await readJson(req);
   const prov = getProvider(provider);
-  let args;
-  if (action === 'login') args = LOGIN_ARGS[prov?.id];
-  const { agentDir, mcpEntry } = prepareAgentWorkspace('report');
-  if (action === 'chat' && prov?.terminalOnly) {
-    mkdirSync(path.join(agentDir, '.agents'), { recursive: true });
-    writeFileSync(
-      path.join(agentDir, '.agents', 'mcp.json'),
-      JSON.stringify({ mcpServers: { 'birt-studio': mcpEntry } }, null, 2),
-    );
-    args = ['--cwd', agentDir, '--trust-agents'];
-  }
+  // Only the sign-in: in a terminal of its own, an agent would be out of BIRT Studio's control
+  const args = action === 'login' ? LOGIN_ARGS[prov?.id] : undefined;
   if (!prov?.bin || !args) return sendJson(res, 400, { ok: false, error: 'Unknown agent or action' });
 
+  const { agentDir } = prepareAgentWorkspace();
   const command = [prov.bin, ...args].map(shellQuote).join(' ');
   const script = path.join(agentDir, `${prov.id}-${action}.command`);
   writeFileSync(script, `#!/bin/sh\ncd ${shellQuote(agentDir)}\n${command}\n`);
@@ -507,12 +525,12 @@ const stripAnsi = (s) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
 async function describeOpenReport() {
   let context = '';
   try {
-    const repRes = await fetch(`${DAEMON_URL}/api/report`);
+    const repRes = await daemonFetch('/api/report');
     if (!repRes.ok) return context;
     const rep = await repRes.json();
     context += `Open BIRT report: ${rep.path} (units: ${rep.units || 'default'})\n`;
     if (selectedElementId == null) return context;
-    const elRes = await fetch(`${DAEMON_URL}/api/element/${selectedElementId}`);
+    const elRes = await daemonFetch(`/api/element/${selectedElementId}`);
     if (!elRes.ok) return context;
     const el = await elRes.json();
     const setProps = (el.properties || [])
@@ -532,12 +550,21 @@ const terminalOnlyMessage = (prov, lang) =>
     : `${prov.label} only works in a terminal and cannot answer in this panel.`;
 
 // Resolves a chat request into everything needed to spawn the CLI
-async function planChat(body, { rawPrompt } = {}) {
+/** `emit`: a real answer, with a key for the tools. Without it, only the command is built. */
+async function planChat(body, { rawPrompt, emit } = {}) {
   const prov = getProvider(body.provider || 'claude');
   if (!prov?.bin) throw new Error(`CLI provider not installed: ${body.provider}`);
   const mode = ['report', 'help', 'app'].includes(body.mode) ? body.mode : 'report';
   const lang = body.lang === 'fr' ? 'fr' : 'en';
   if (prov.terminalOnly) throw new Error(terminalOnlyMessage(prov, lang));
+  if (emit) {
+    const problem = await lockText(prov, lang);
+    if (problem) throw new Error(problem);
+    if (mode === 'app' && !aiSettings.appMode) throw new Error(APP_OFF[lang]);
+    if (mode === 'app' && !APP_AGENTS.includes(prov.id)) {
+      throw new Error(lang === 'fr' ? `Le mode Développeur n'accepte pas ${prov.label}.` : `Developer mode does not accept ${prov.label}.`);
+    }
+  }
   const model = typeof body.model === 'string' ? body.model.trim() : '';
   const effort = typeof body.effort === 'string' ? body.effort.trim() : '';
   if (prov.id === 'opencode' && !model) {
@@ -547,7 +574,13 @@ async function planChat(body, { rawPrompt } = {}) {
     }
   }
 
-  const { agentDir, mcpJsonPath, mcpEntry } = prepareAgentWorkspace(mode);
+  // Developer mode never gets a key for the report
+  const permits = emit && mode !== 'app' ? gate.open({ mode, emit, waitMs: questionTime(prov.id) }) : null;
+  const { agentDir, mcpJsonPath, mcpEntry, write } = prepareAgentWorkspace(permits?.key);
+  const release = () => {
+    gate.end(permits);
+    removeWorkspace(agentDir);
+  };
   const cwd = mode === 'app' ? APP_ROOT : agentDir;
   const prompt =
     rawPrompt ||
@@ -560,19 +593,23 @@ async function planChat(body, { rawPrompt } = {}) {
       root: APP_ROOT,
       port: PORT,
     });
-  const { args, stdin } = buildCommand({ prov, model, effort, mode, prompt, cwd, mcpEntry, mcpJsonPath });
-  return { prov, mode, lang, model, effort, cwd, prompt, args, stdin };
+  try {
+    const level = mode === 'help' ? 'read' : aiSettings.reportLevel;
+    const { args, stdin, files = {} } = buildCommand({
+      prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, cwd, mcpEntry, mcpJsonPath,
+    });
+    for (const [name, text] of Object.entries(files)) write(name, text);
+    return { prov, mode, lang, model, effort, cwd, prompt, args, stdin, files, permits, release };
+  } catch (err) {
+    release();
+    throw err;
+  }
 }
 
 function spawnPlan(plan) {
   const child = spawn(plan.prov.bin, plan.args, {
     cwd: plan.cwd,
-    env: {
-      ...process.env,
-      BIRT_DAEMON_URL: DAEMON_URL,
-      BIRT_BRIDGE_URL: `http://127.0.0.1:${PORT}`,
-      NO_COLOR: '1',
-    },
+    env: agentEnvironment(plan.prov.id, process.env),
     stdio: [plan.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
   if (plan.stdin) child.stdin.end(`${plan.stdin}\n`);
@@ -585,6 +622,8 @@ const KILL_AFTER_MS = 4000;
 
 function stopTurn(turn) {
   turn.stopped = true;
+  // At once: its key is dead and its question is refused, even if the agent takes time to leave
+  gate.end(turn.permits);
   if (!turn.child) return;
   turn.child.kill('SIGTERM');
   setTimeout(() => {
@@ -605,6 +644,19 @@ function rememberAppTurn(turnId, turn) {
   }
 }
 
+// Undoing a turn needs `appTurns`, gone with the bridge: its copies are then of no use. The copy of a turn that is
+// still running stays, as the only trace of the files before it.
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    for (const { before, after } of appTurns.values()) {
+      if (after) for (const snap of [before, after]) rmSync(snap.dir, { recursive: true, force: true });
+    }
+    process.kill(process.pid, signal);
+  });
+}
+
+const PERMISSION_CODE = /^(server\/(ai-|index\.mjs|mcp-stdio|studio-home|open-link)|daemon\/src\/birtstudio\/BirtDaemon\.java|scripts\/)/;
+
 async function finishAppTurn(turnId, turn) {
   turn.after = await takeSnapshot(APP_ROOT);
   const files = await diffSnapshots(turn.before, turn.after);
@@ -613,6 +665,8 @@ async function finishAppTurn(turnId, turn) {
     turnId,
     files,
     areas: { web: touches('web/'), server: touches('server/'), daemon: touches('daemon/') },
+    // The user must look at a change of the protections themselves
+    permissions: files.some((f) => PERMISSION_CODE.test(f.path)),
   };
 }
 
@@ -635,17 +689,21 @@ async function handleChat(req, res) {
   const turn = { child: null, stopped: false };
   runningTurns.set(turnId, turn);
   try {
-    plan = await planChat(body);
+    // Sent once the answer is open: no question can come before the agent runs
+    plan = await planChat(body, { emit: (type, data) => emit(type, data) });
+    turn.permits = plan.permits;
     if (plan.mode === 'app') appTurn = { before: await takeSnapshot(APP_ROOT), after: null, card: null };
     if (turn.stopped || res.destroyed) {
       runningTurns.delete(turnId);
       disposeSnapshot(appTurn?.before);
+      plan.release();
       return res.destroyed ? undefined : endStoppedTurn(res);
     }
     child = spawnPlan(plan);
   } catch (err) {
     runningTurns.delete(turnId);
     disposeSnapshot(appTurn?.before);
+    plan?.release();
     return sendJson(res, 400, { ok: false, error: err.message });
   }
   turn.child = child;
@@ -669,12 +727,14 @@ async function handleChat(req, res) {
 
   let stderrBuf = '';
   let finished = false;
+  let answered = false;
   // Decoded as a stream: a chunk can end in the middle of an accented letter
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
     const clean = stripAnsi(chunk);
     if (clean) emit('chunk', { text: clean });
+    if (clean.trim()) answered = true;
   });
   child.stderr.on('data', (chunk) => {
     stderrBuf += stripAnsi(chunk);
@@ -685,8 +745,17 @@ async function handleChat(req, res) {
   child.on('close', async (code, signal) => {
     finished = true;
     runningTurns.delete(turnId);
+    plan.release();
+    if (plan.permits && plan.permits.applied.length + plan.permits.refused.length > 0) {
+      emit('permissions', { applied: plan.permits.applied, refused: plan.permits.refused });
+    }
     if (code !== 0 && !signal && !turn.stopped) {
       emit('error', { message: explainCliError(stderrBuf, code, plan.lang) });
+    } else if (code === 0 && !answered && !appTurn && !turn.stopped) {
+      // Antigravity leaves like this after a refused tool, and advises on stderr to lift its limits: not shown
+      emit('error', { message: plan.lang === 'fr'
+        ? 'L\'agent s\'est arrêté sans répondre, peut-être après avoir essayé un outil interdit. Reformulez la demande.'
+        : 'The agent stopped without an answer, maybe after trying a forbidden tool. Ask in another way.' });
     }
     if (appTurn) {
       let card;
@@ -698,8 +767,6 @@ async function handleChat(req, res) {
       resolveCard(card);
       emit('app-changes', card);
     }
-    // Always refresh the UI in report mode in case the CLI edited via REST curl
-    if (plan.mode === 'report') broadcast('report-updated', { reason: `chat:${plan.prov.id}` });
     emit('done', { code });
     res.end();
   });
@@ -737,6 +804,8 @@ async function handleChatTest(req, res) {
     });
 
   if (prov.terminalOnly) return fail(terminalOnlyMessage(prov, body.lang), undefined, 'terminal');
+  const problem = await lockText(prov, body.lang === 'fr' ? 'fr' : 'en');
+  if (problem) return fail(problem, await checkLock(prov.id, prov.bin), 'hidden');
 
   await discoverCliModels(true);
   if (prov.setupHint) return fail('No OpenCode model available', prov.setupHint);
@@ -747,9 +816,12 @@ async function handleChatTest(req, res) {
   }
 
   let child;
+  let plan;
   try {
-    child = spawnPlan(await planChat({ ...body, mode: 'help' }, { rawPrompt: 'Reply with exactly: OK' }));
+    plan = await planChat({ ...body, mode: 'help' }, { rawPrompt: 'Reply with exactly: OK', emit: () => {} });
+    child = spawnPlan(plan);
   } catch (err) {
+    plan?.release();
     return fail(err.message);
   }
   let out = '';
@@ -762,6 +834,7 @@ async function handleChatTest(req, res) {
   child.on('error', (err) => { errOut += err.message; });
   child.on('close', (code, signal) => {
     clearTimeout(timer);
+    plan.release();
     if (signal) return fail('No answer after 60 s');
     const reply = stripAnsi(out).trim();
     if (code !== 0 || !reply) {
@@ -770,6 +843,21 @@ async function handleChatTest(req, res) {
     }
     return sendJson(res, 200, { ok: true, ms: Date.now() - started, reply: reply.slice(-200) });
   });
+}
+
+// Where the browser cannot print, the PDF opens in the program of the system, which can
+const PDF_DIR = path.join(os.tmpdir(), `birt-studio-print-${PORT}`);
+const OPEN_COMMAND = process.env.BIRT_OPEN_COMMAND || { darwin: 'open', linux: 'xdg-open' }[process.platform];
+
+async function handleOpenPdf(req, res, url) {
+  const pdf = await readBody(req);
+  if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') return sendJson(res, 400, { ok: false, error: 'Not a PDF' });
+  const name = (url.searchParams.get('name') || '').replace(/[^\p{L}\p{N} ._-]/gu, '_').replace(/^[.\s-]+/, '').slice(0, 100) || 'report';
+  mkdirSync(PDF_DIR, { recursive: true, mode: 0o700 });
+  const file = path.join(PDF_DIR, `${name}.pdf`);
+  writeFileSync(file, pdf, { mode: 0o600 });
+  const opened = Boolean(OPEN_COMMAND) && (await new Promise((resolve) => execFile(OPEN_COMMAND, [file], { timeout: 10000 }, (err) => resolve(!err))));
+  return sendJson(res, 200, { ok: true, opened });
 }
 
 async function handleAppRollback(req, res) {
@@ -801,6 +889,49 @@ const MIME = {
   '.ttf': 'font/ttf',
 };
 
+// ---- Who is calling ----
+
+const COOKIE = `birt_studio_${PORT}`; // Cookies are shared by all the ports of an address
+const pages = pageSessions(PORT);
+const cookieOf = (req) => (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+const LINK_COMMAND = `node ${shellQuote(path.join(__dirname, 'open-link.mjs'))} ${PORT}`;
+const SIGN_IN_TEXT = `Ce navigateur n'est pas relié à BIRT Studio (this browser is not connected). Terminal : ${LINK_COMMAND}`;
+
+function sendSignInPage(req, res) {
+  if (req.headers['sec-fetch-site'] === 'cross-site') {
+    // The browser keeps the cookie back when the user comes from another site: asked again by this page, it sends it
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end('<!doctype html><meta http-equiv="refresh" content="0;url=/">');
+  }
+  const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>BIRT Studio</title>
+<body style="font:16px/1.5 system-ui;max-width:40rem;margin:15vh auto;padding:0 1rem">
+<h1 style="font-size:1.4rem">Ce navigateur n'est pas encore relié à BIRT Studio</h1>
+<p>Dans un terminal, lancez cette commande. BIRT Studio s'ouvre dans votre navigateur, qui reste ensuite relié.</p>
+<pre style="background:#8882;padding:.8rem;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere">${LINK_COMMAND}</pre>
+<p>Avec <code>--print</code>, elle affiche le lien : pour un autre navigateur, collez-le dans sa barre d'adresse. Un lien sert une fois, pendant 5 minutes.</p>
+<p lang="en" style="color:#777">This browser is not connected to BIRT Studio yet. Run the command above, or add <code>--print</code> to get a link for another browser.</p></body></html>`;
+  res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(html);
+}
+
+async function handleAiTool(req, res, pathname) {
+  // The agent left, or gave up on this call: its question goes away
+  const gone = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) gone.abort(); });
+  try {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'POST only' });
+    const key = req.headers['x-birt-ai-key'];
+    const { name, arguments: args } = await readJson(req);
+    if (pathname === '/api/ai/tools') return sendJson(res, 200, { ok: true, tools: gate.allowedTools(gate.turnOf(key)) });
+    return sendJson(res, 200, { ok: true, result: await gate.call(key, name, args, gone.signal) });
+  } catch (err) {
+    if (!res.destroyed) sendJson(res, err.status || 400, { ok: false, error: err.message });
+  }
+}
+
+// Long, or without effect on the report: the AI does not wait for them
+const NO_CHANGE = /^\/api\/(render|expression\/check|data\/dataset\/\d+\/preview)$/;
+
 async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const pathname = url.pathname;
@@ -819,6 +950,44 @@ async function handleRequest(req, res) {
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     return res.end();
+  }
+
+  // The browser gets its cookie here, once, from a link made by the start command (open-link.mjs)
+  if (req.method === 'GET' && pathname === '/api/session') {
+    removeOldLinks(PORT);
+    if (!useLink(PORT, url.searchParams.get('k'))) return sendSignInPage(res);
+    res.writeHead(303, {
+      Location: '/',
+      'Set-Cookie': `${COOKIE}=${pages.add()}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000`,
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+    });
+    return res.end();
+  }
+
+  // The only routes for an agent. Its key opens nothing else
+  if (pathname === '/api/ai/tools' || pathname === '/api/ai/tool') return handleAiTool(req, res, pathname);
+
+  const signedIn = pages.has(cookieOf(req));
+  if (pathname === '/api/health' && !signedIn) return sendJson(res, 200, { ok: (await fetch(`${DAEMON_URL}/api/health`)).ok });
+  if (pathname.startsWith('/api/') && (!signedIn || req.headers['x-birt-ai-key'])) {
+    return sendJson(res, 401, { ok: false, code: 'SIGN_IN', error: SIGN_IN_TEXT });
+  }
+  if (!pathname.startsWith('/api/') && !signedIn && !path.extname(pathname)) return sendSignInPage(req, res);
+
+  if (pathname === '/api/settings/ai') {
+    if (req.method === 'POST') {
+      const change = await readJson(req);
+      const allowed = ['reportLevel', 'externalLevel', 'appMode'];
+      aiSettings = saveAiSettings(Object.fromEntries(Object.entries(change).filter(([k]) => allowed.includes(k))));
+      gate.levelChanged();
+    }
+    return sendJson(res, 200, { ok: true, ...aiSettings });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/chat/approve') {
+    const { id, decision } = await readJson(req);
+    return sendJson(res, 200, { ok: gate.answer(id, decision) });
   }
 
   if (req.method === 'GET' && pathname === '/api/events') {
@@ -856,6 +1025,7 @@ async function handleRequest(req, res) {
     const refresh = url.searchParams.get('refresh') === '1';
     // Each CLI lookup has its own 8 s timeout
     await discoverCliModels(refresh);
+    const problems = new Map(await Promise.all(PROVIDERS.filter((p) => p.bin).map(async (p) => [p.id, await checkLock(p.id, p.bin)])));
     return sendJson(res, 200, {
       providers: PROVIDERS.map((p) => ({
         id: p.id,
@@ -875,6 +1045,9 @@ async function handleRequest(req, res) {
         ...(p.setupHint ? { setupHint: p.setupHint } : {}),
         ...(p.sources ? { sources: p.sources } : {}),
         ...(p.terminalOnly ? { terminalOnly: true } : {}),
+        // Hidden: BIRT Studio cannot promise that it stays away from the files and the terminal
+        ...(problems.get(p.id) ? { hidden: problems.get(p.id) } : {}),
+        ...(APP_AGENTS.includes(p.id) ? { appMode: true } : {}),
       })),
       mcpCommand: `${process.execPath} ${MCP_SCRIPT}`,
     });
@@ -888,8 +1061,9 @@ async function handleRequest(req, res) {
       if (req.method === 'POST' && pathname === '/api/chat/app-rollback') return await handleAppRollback(req, res);
       if (req.method === 'POST' && pathname === '/api/chat/dry-run') {
         const plan = await planChat(await readJson(req));
+        plan.release();
         const args = plan.args.map((a) => (a === plan.prompt ? '<prompt>' : a));
-        return sendJson(res, 200, { ok: true, provider: plan.prov.id, mode: plan.mode, cwd: plan.cwd, args, prompt: plan.prompt });
+        return sendJson(res, 200, { ok: true, provider: plan.prov.id, mode: plan.mode, cwd: plan.cwd, args, files: plan.files, prompt: plan.prompt });
       }
       if (req.method === 'POST' && pathname === '/api/chat/stop') {
         const turn = runningTurns.get((await readJson(req)).turnId);
@@ -906,22 +1080,29 @@ async function handleRequest(req, res) {
     }
   }
 
+  if (req.method === 'POST' && pathname === '/api/open-pdf') return await handleOpenPdf(req, res, url);
+
   // Proxy all other /api/* requests to Java BIRT daemon
   if (pathname.startsWith('/api/')) {
     try {
       const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : undefined;
-      const upstream = await fetch(`${DAEMON_URL}${pathname}${url.search}`, {
-        method: req.method,
-        headers: body ? { 'Content-Type': req.headers['content-type'] || 'application/json' } : undefined,
-        body,
-      });
-      const buf = Buffer.from(await upstream.arrayBuffer());
+      const send = async () => {
+        const answer = await daemonFetch(`${pathname}${url.search}`, {
+          method: req.method,
+          headers: body ? { 'Content-Type': req.headers['content-type'] || 'application/json' } : undefined,
+          body,
+        });
+        return [answer, Buffer.from(await answer.arrayBuffer())];
+      };
+      const changes = req.method !== 'GET' && !NO_CHANGE.test(pathname);
+      const [upstream, buf] = await (changes ? gate.fromPage(send) : send());
       const headers = {
         'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
         'Content-Length': buf.length,
       };
       if (upstream.headers.has('x-render-ms')) headers['X-Render-Ms'] = upstream.headers.get('x-render-ms');
       if (upstream.headers.has('x-render-errors')) headers['X-Render-Errors'] = upstream.headers.get('x-render-errors');
+      if (upstream.headers.has('x-render-problems')) headers['X-Render-Problems'] = upstream.headers.get('x-render-problems');
       if (upstream.headers.has('x-render-map')) headers['X-Render-Map'] = upstream.headers.get('x-render-map');
       res.writeHead(upstream.status, headers);
       return res.end(buf);
@@ -953,6 +1134,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
+  writeExternalKey(PORT, externalKey);
   const found = PROVIDERS.filter((p) => p.bin).map((p) => p.id).join(', ');
   console.log(`[birt-bridge] Listening on http://127.0.0.1:${PORT} -> daemon ${DAEMON_URL}`);
   console.log(`[birt-bridge] Available CLIs (${PROVIDERS.filter((p) => p.bin).length}/${PROVIDERS.length}): ${found || 'none'}`);

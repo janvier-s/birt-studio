@@ -18,7 +18,7 @@ Typing `/` at the start of a message opens a list above the box. It filters whil
 | `/agent` | chooses the agent |
 | `/model` | chooses the model |
 | `/effort` | chooses the effort level |
-| `/mode` | Rapport, Aide or Éditer l'app |
+| `/mode` | Modifier, Aide or Développeur (when it is turned on) |
 | `/aide` | lists the commands |
 
 **2. Commands of the chosen agent:** the user's own commands and skills for that agent, with their description. Picking one puts `/name` in the box, so text can be added before sending.

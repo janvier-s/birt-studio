@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { MenuKeys } from './ui/kbd';
 
 export interface ContextMenuItem {
   label: string;
+  icon?: ReactNode;
   shortcut?: string;
   danger?: boolean;
   disabled?: boolean;
@@ -31,15 +33,16 @@ export function ContextMenu({ x, y, title, items, onClose }: Props) {
     };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onClose, true);
+    // Not on "scroll": the panels scroll by themselves to the element just selected
+    window.addEventListener('wheel', onClose, true);
     return () => {
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onClose, true);
+      window.removeEventListener('wheel', onClose, true);
     };
   }, [onClose]);
 
-  const maxW = 220;
+  const maxW = 280;
   const estH = Math.min(400, items.length * 28 + 34);
   const clampedX = Math.max(8, Math.min(window.innerWidth - maxW - 8, x));
   const clampedY = Math.max(8, Math.min(window.innerHeight - estH - 8, y));
@@ -48,7 +51,7 @@ export function ContextMenu({ x, y, title, items, onClose }: Props) {
     <div
       ref={menuRef}
       style={{ left: clampedX, top: clampedY }}
-      className="fixed z-50 min-w-[205px] max-w-[250px] p-1 rounded-card border border-border bg-raised text-foreground shadow-float text-dense select-none"
+      className="fixed z-50 min-w-[205px] max-w-[280px] p-1 rounded-card border border-border bg-raised text-foreground shadow-float text-dense select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
       {title && (
@@ -65,18 +68,17 @@ export function ContextMenu({ x, y, title, items, onClose }: Props) {
               onClose();
               item.onClick();
             }}
-            className={`w-full flex items-center justify-between gap-3 rounded-control px-2 py-1 min-h-7 cursor-pointer text-left transition-colors disabled:opacity-40 disabled:pointer-events-none ${
+            className={`w-full flex items-center justify-between gap-3 rounded-control px-2 py-1 min-h-7 [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer text-left transition-colors disabled:opacity-40 disabled:pointer-events-none ${
               item.danger
                 ? 'text-destructive hover:bg-fill'
                 : 'text-foreground hover:bg-selected'
             }`}
           >
-            <span className="truncate">{item.label}</span>
-            {item.shortcut && (
-              <span className="text-detail font-mono text-muted-foreground shrink-0">
-                {item.shortcut}
-              </span>
-            )}
+            <span className="flex min-w-0 items-center gap-2">
+              {item.icon}
+              <span className="truncate">{item.label}</span>
+            </span>
+            {item.shortcut && <MenuKeys keys={item.shortcut} className="ml-0" />}
           </button>
         </div>
       ))}

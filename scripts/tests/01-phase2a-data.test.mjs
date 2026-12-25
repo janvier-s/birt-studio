@@ -25,7 +25,7 @@ describe('Milestone 2A: Data Explorer, Preview, Bindings, and Table Groups', () 
       existsSync(CLASSIC_MODELS_REPORT),
       `Sample report not found at ${CLASSIC_MODELS_REPORT}`,
     );
-    stack = await startTestStack({ daemonPort: 4181, bridgePort: 4180 });
+    stack = await startTestStack({ daemonPort: 4181, bridgePort: 4180, externalLevel: 'apply' });
     const res = await stack.bridgeFetch('/api/open', {
       method: 'POST',
       json: { path: CLASSIC_MODELS_REPORT },

@@ -136,10 +136,10 @@ Added to each agent card of the first version:
 | Règles gardées | Answers given with "Toujours", with a button to remove each | Empty |
 | Agents externes | The same three choices for agents used outside BIRT Studio. Today they can change the report | Question 2 |
 | Laisser l'IA voir les pages | The rendered pages can show client data. Today the agent receives the place of the PDF and may open it | Question 2 |
-| Masquer « Éditer l'app » | This mode lets an AI change the app's own code. Must be possible before giving the app to colleagues | Off |
+| Mode Développeur | This mode lets an AI change the app's own code. Exists in the "..." menu of the chat | Off |
 
 - **The server must refuse**, not only hide a button. The natural place is BIRT Studio's MCP program, which every agent uses to change the report. It already has a read-only mode (used by **Aide**).
-- **Limit found in today's code:** in **Rapport** mode, only Claude is started with BIRT Studio's tools alone. Antigravity, Mistral, Copilot and OpenCode are started with automatic approval of all their own tools, so a permission on the report would not protect other files. Codex and Kilo Code follow their own settings. This must be solved for each agent, or said clearly on its card.
+- **Solved (2026-12-25):** every agent is started with BIRT Studio's tools alone, or stays hidden. See PERMISSIONS.md.
 
 ### IA, tab Outils (MCP settings)
 

@@ -28,7 +28,7 @@ Worse, the properties panel shows every property that has named choices as a **c
 | Icon | Label | What it does | Shortcut | State |
 |---|---|---|---|---|
 | report name | Nom du rapport | Opens the open dialog. A dot means unsaved changes | | exists |
-| `PanelLeft` | Volet latéral | First icon of the panel pill. Shows or hides the outline and data sidebar (the only such button). Does not count as a panel | | exists |
+| `PanelLeft` | Structure | First icon of the panel pill. Shows or hides the outline and data sidebar (the only such button). Does not count as a panel | | exists |
 | `Code2` `LayoutPanelLeft` `Eye` `Sparkles` | Code, Visuel, Aperçu, IA | In the pill, icons only, label as tooltip. An open panel is underlined. The last open one cannot be closed | | exists (`togglePanel`) |
 | `LayoutGrid` | Disposition des panneaux | Last in the pill, after a thin separator. Menu of panel combinations | | exists |
 | `Undo2` | Annuler | Undoes the last change to the report, whoever made it. The tooltip names it | `Cmd+Z` | exists |
@@ -43,6 +43,9 @@ Worse, the properties panel shows every property that has named choices as a **c
 - `Cmd+Enter` with the cursor in the code editor means **Appliquer** (section 4). In a dialog it keeps its present meaning.
 - Messages such as "Lien copié" or "Enregistré" show in the status bar, at every width. Today they are hidden under 1536px.
 - **Narrow window:** the panel pill never changes (icons only). First the "BIRT Studio" text, then into "...": theme, Ouvrir. At 800px everything else is still visible.
+- **Under 1100px, two panels at most.** Opening a third replaces the one opened first, and the status bar says so. The choice is kept: the others come back when the window is wide again. Layouts of three or four panels are left out of the menu meanwhile (`lib/panels.ts`).
+- **Ouvrir:** recent reports with their folder and date, one folder field with **Parcourir**, then the reports of that folder. A file that cannot be opened says why on its own line, and the dialog stays.
+- **Rendre** shows a spinner in its icon while it works.
 
 ## 2. Sidebar (`VisualBuilder.tsx`, `DataExplorer.tsx`)
 
@@ -60,6 +63,10 @@ In the title line of each section:
 | Structure, Données | `Search` | Filter field, always visible under the title | exists |
 | Données | `Plus` | Nouvelle source de données, Nouveau jeu de données (one on each title) | exists |
 | Données, on a data set | `Eye` | Aperçu des données | exists |
+
+- **Several sections can be open together.** Each has its title line, a click folds it, and a divider between two open sections moves their border.
+- Kinds have their French or English name and a colour each. Rows and cells show their first content in grey, and the columns of a table are one folded group at its end.
+- A filter that finds nothing says so, with **Effacer le filtre**.
 
 The sidebar is 190 to 460px wide, so nothing folds. The "Rechercher" icon of the mockup is dropped: each section already has its filter field.
 
@@ -92,6 +99,12 @@ The sidebar is 190 to 460px wide, so nothing folds. The "Rechercher" icon of the
 
 **Zoom, floating pill at the bottom right:** `Minus`, percentage, `Plus`. The percentage opens a menu: Ajuster à la largeur, 50, 75, 100, 125, 150, 200 %. Exists with four values, extended.
 
+**Menus** (right-click and "..."): every action has an icon, and its shortcut on the right. The insert menu has short names (Label, Texte, Donnée); the tooltips of the icons say "Insérer : Label". Scrolling closes the right-click menu.
+
+**Bordures:** icons for the sides, samples for the lines, swatches for the colours.
+
+**Buttons drawn on the page** (Données & Groupes, + Label) keep the same size at every zoom.
+
 **Folding order:** Insérer, then Tableau, then Format. Approximate widths needed: all open 860px, Insérer folded 700px, Tableau folded too 590px. **At 350px:** `Insérer v` `Format v` `Tableau v` on the left, `Dupliquer` `Supprimer` `...` on the right.
 
 **How formatting behaves**
@@ -107,12 +120,15 @@ The sidebar is 190 to 460px wide, so nothing folds. The "Rechercher" icon of the
 |---|---|---|---|---|
 | segmented | XML, Scripts (1/9), SQL | Chooses the text. Scripts and SQL only show when the element has them. A star marks text not applied | | exists |
 | menu | Script name, for example `onCreate` | Chooses the script. A dot marks those that have code, a star those not applied | | exists as a second row of buttons |
-| `Search` | Rechercher et remplacer | Opens the editor's own search | `Cmd+F` | new (hidden in Monaco today) |
+| `Search` | Rechercher et remplacer | The find bar of the PDF search, with case, whole word, regular expression and replace | `Cmd+F`, replace `Cmd+Alt+F` | exists |
 | `LocateFixed` | Sélectionner l'élément sous le curseur | XML only: selects the innermost element around the cursor everywhere | | new |
 | `WrapText` | Retour à la ligne | Wraps long lines, on or off | | new |
 | `RotateCcw` | Abandonner le texte non appliqué | Goes back to the text of the report | | exists for scripts and SQL, new for XML |
 | `Check` | **Appliquer** (filled when there is something to apply) | Applies the text to the report | `Cmd+Enter` | exists, one label instead of three |
 
+- **Application automatique** is an icon that stays pressed (`Zap`), not a checkbox.
+- **Keyboard:** `Tab` writes in the editor. After `Escape`, `Tab` leaves it, and the status line says so.
+- Suggestions in the XML are BIRT's tags only, not words taken from the text.
 - The bar that offers a choice when the report changed meanwhile (Garder mon texte, Prendre le rapport) stays.
 - **Folding order into "...":** Retour à la ligne, Sélectionner l'élément, Rechercher. **At 350px:** the text choice, the script menu, `Appliquer` as an icon, `...`.
 
@@ -129,6 +145,9 @@ The sidebar is 190 to 460px wide, so nothing folds. The "Rechercher" icon of the
 | `ExternalLink` | Ouvrir dans un onglet | For printing | | exists (in the zoom pill) |
 | `Download` | Télécharger | Saves the PDF or HTML shown | | exists |
 
+- **When a render fails**, the last good PDF stays, faded, with its time. Above it, one sentence says what went wrong, with **Réessayer** and **Voir le détail** (the words of BIRT).
+- **Parameters:** those to fill in come first, the others are folded. A password is hidden, with a button to show it.
+- The HTML lies on the same grey desk as the PDF.
 - **Zoom pill:** as in Visual, plus **Page entière**. The zoom is remembered, which it is not today.
 - **Dark pages** use a simple colour inversion that keeps hues. Logos and photos look a little different: the tooltip says so.
 - In HTML, the page field, search and dark pages are hidden (the browser's own search works there).
@@ -139,17 +158,17 @@ The sidebar is 190 to 460px wide, so nothing folds. The "Rechercher" icon of the
 
 | Where | Icon | Label | What it does | State |
 |---|---|---|---|---|
-| Bar | `Sparkles` | Chat IA | Title, with the amber badge in "Éditer l'app" mode | exists |
+| Bar | `Sparkles` | Chat IA | Title, with the amber badge in "Développeur" mode | exists |
 | Bar | `Wand2` | Actions rapides | Menu with the four ready-made requests of the current mode, among them **Renommer le corps** | exists, but three disappear once a chat has begun |
 | Bar | `Trash2` | Effacer la conversation | Clears the messages | exists |
 | Bar | `Ellipsis` | Plus | Tester la connexion (`Wifi`), Se connecter (`Terminal`), Actualiser les modèles (`RefreshCw`), Copier la commande MCP (`Cpu`) | exists, copying is new |
 | Message box | menu | Agent et modèle | One menu: agent, OpenCode source, model filter, models, custom model | exists as four fields |
 | Message box | menu | Effort | Levels accepted by the model | exists |
-| Message box | menu | Mode | Rapport, Aide, Éditer l'app | exists as a separate row |
+| Message box | menu | Mode | Modifier, Aide, Développeur | exists as a separate row |
 | Message box | `ArrowUp` / `Square` | Envoyer / Arrêter (filled) | `Enter` sends, `Shift+Enter` adds a line | exists |
 | Under the box | text | Sélection : Label #19 | What the AI receives as context | exists |
 
-- This turns the four rows above the messages into one bar. Connection messages, the sign-in button and the "Éditer l'app" warning still show above the messages when needed.
+- This turns the four rows above the messages into one bar. Connection messages, the sign-in button and the "Développeur" warning still show above the messages when needed.
 - **At 350px** the bar fits as it is. In the message box the agent and model name is shortened, never the send button.
 
 ## 7. Properties (`RomInspector.tsx`), below the canvas
@@ -160,11 +179,12 @@ The sidebar is 190 to 460px wide, so nothing folds. The "Rechercher" icon of the
 | pill | Label #19 | Selected element | exists |
 | `Link2` | Copier le lien pour l'IA | Copies a link to the element | exists |
 | tabs | Tout, Général, Police & Texte, Bordures, ... | Groups of properties, with counts | exists |
-| `ListFilter` | Modifiés uniquement | Only what is set on this element | exists (checkbox) |
+| `ListFilter` | Modifiés uniquement | Only what is set on this element | exists (icon that stays pressed) |
 | `Search` | Filtrer les champs | Searches all groups | exists |
 
 - **Fix, same commit:** a property that has choices *and* accepts free values (`fontFamily`, all sizes and widths, all colours) becomes a field with suggestions. Colours get their picker back. Only properties of type `choice` keep a closed list.
-- **Narrow:** the tabs that do not fit go into "...", in their usual order, and the open tab always stays visible. The search field becomes an icon under 450px.
+- **Narrow:** the tabs that do not fit go into "...", in their usual order, and the open tab always stays visible. The search field becomes an icon under 560px.
+- Long sizes are rounded on screen (`27,68 cm`); the full value shows while editing. The technical name of a property is in its tooltip.
 
 ## Oleafly buttons left out
 

@@ -1,10 +1,12 @@
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
-import { AArrowDown, AArrowUp, ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, WrapText } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, WrapText, Zap } from 'lucide-react';
 import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import type { ElementInspector } from '../types';
 import type { Messages } from '../i18n';
+import { checkXml } from '../lib/xml-problem';
 import { CodeDiff } from './CodeDiff';
+import { CodeFind } from './CodeFind';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { SegmentedControl } from './ui/segmented-control';
@@ -14,6 +16,7 @@ import { Menu, type MenuEntry } from './ui/menu';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { EDITOR_OPTIONS } from '../monacoSetup';
 import { AUTO_APPLY_DELAY, shouldAutoApply } from '../lib/auto-apply';
+import { typeName } from '../lib/element-name';
 import { CODE_FONT, codeFontSize, codeLineHeight } from '../lib/code-font';
 
 const AUTO_APPLY_KEY = 'birt-studio-auto-apply';
@@ -43,6 +46,8 @@ interface Props {
   onApplyDraft: (draft: CodeDraft) => Promise<void>;
   /** XML typed but not applied */
   onDirtyChange?: (dirty: boolean) => void;
+  /** The typed XML gave way to a change made elsewhere: the panel offers it back */
+  onReplaced?: () => void;
   /** The status of the window, in the footer when no other bar shows it */
   status?: ReactNode;
   version?: ReactNode;
@@ -66,8 +71,12 @@ function pathTo(xml: string, id: number): { id: number; type: string }[] {
   return path;
 }
 
+const TextSizeIcon = ({ sign }: { sign: string }) => (
+  <span aria-hidden className="text-[13px] font-semibold leading-none">A{sign}</span>
+);
+
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, status, version, onSelect, nameOf },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -77,6 +86,11 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const [error, setError] = useState<string | null>(null);
   const [activeScript, setActiveScript] = useState<string>('');
   const editorRef = useRef<any>(null);
+  // The editor on screen, for the find bar
+  const [editor, setEditor] = useState<any>(null);
+  const [finding, setFinding] = useState<'find' | 'replace' | null>(null);
+  // After Escape, Tab leaves the editor
+  const [tabLeaves, setTabLeaves] = useState(false);
   const markRef = useRef<{ clear: () => void } | null>(null);
 
   const sqlProp = inspector?.properties.find((p) => p.name === 'queryText');
@@ -88,18 +102,30 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const savedCode = String((tab === 'sql' ? sqlProp : scripts.find((s) => s.name === activeScript))?.value || '');
   const codeDraft = findDraft(drafts, place);
   const outdated = codeDraft !== undefined && isOutdated(codeDraft, place.type, savedCode);
+  // The first mistake the editor sees in the script on screen, and whether applying it waits for an answer
+  const [mistake, setMistake] = useState<{ key: string; line: number; column: number; message: string } | null>(null);
+  const [warned, setWarned] = useState(false);
+  const scriptProblem = tab === 'script' && !outdated && mistake?.key === codeKey ? mistake : null;
+  useEffect(() => setWarned(false), [codeKey, codeDraft?.text]);
+  function showPlace({ line, column }: { line: number; column: number }) {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.revealLineInCenter(line);
+    editor.setPosition({ lineNumber: line, column });
+    editor.focus();
+  }
   const hasDraft = (name: string) => findDraft(drafts, { ...place, name }) !== undefined;
   const monacoTheme = theme === 'dark' ? 'birt-dark' : 'birt-light';
   const [cursor, setCursor] = useState({ lineNumber: 1, column: 1 });
   const path = useMemo(() => (selectedId ? pathTo(xml, selectedId) : []), [xml, selectedId]);
-  const wellFormed = useMemo(
-    () => new DOMParser().parseFromString(draftXml, 'application/xml').getElementsByTagName('parsererror').length === 0,
-    [draftXml],
-  );
+  const xmlProblem = useMemo(() => checkXml(draftXml), [draftXml]);
+  const wellFormed = xmlProblem === null;
+  // Typed XML that a change made elsewhere has replaced, until the user takes it back or drops it
+  const [replaced, setReplaced] = useState<string | null>(null);
 
   useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
+    onDirtyChange?.(dirty || replaced !== null);
+  }, [dirty, replaced, onDirtyChange]);
 
   const [autoApply, setAutoApply] = useState(() => localStorage.getItem(AUTO_APPLY_KEY) !== 'off');
   const root = useRef<HTMLDivElement>(null);
@@ -126,6 +152,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     if (own) return;
     // Cmd+Z then brings back typed text that was not applied, instead of undoing the typing with it
     if (tab === 'xml') editorRef.current?.pushUndoStop();
+    if (dirty && textRef.current !== xml) {
+      setReplaced(textRef.current);
+      onReplaced?.();
+    }
     setDraftXml(xml);
     setDirty(false);
     setError(null);
@@ -164,6 +194,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     setFontSize(next);
     localStorage.setItem(FONT_KEY, String(next));
   };
+  // A narrow panel has no room for the indentation of wrapped lines
+  const layout = { wrappingIndent: width > 500 ? ('same' as const) : ('none' as const), ariaLabel: t.codeEditorLabel };
   const textSize = { fontSize, lineHeight: codeLineHeight(fontSize) };
 
   function selectAtCursor() {
@@ -182,8 +214,32 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
   function onMount(ed: any) {
     editorRef.current = ed;
+    setEditor(ed);
+    // The Tab key writes in the editor. Without the mouse, Escape gives it back to the page.
+    let leaves = false;
+    const leaveWithTab = (on: boolean) => {
+      leaves = on;
+      setTabLeaves(on);
+    };
+    ed.onDidBlurEditorText(() => leaveWithTab(false));
+    ed.onMouseDown(() => leaveWithTab(false));
     // Cmd+Enter in the editor applies the text; it does not render
     ed.onKeyDown((e: any) => {
+      const { key, code, metaKey, ctrlKey, altKey } = e.browserEvent;
+      // The first Escape closes the suggestions, when there are some
+      if (key === 'Escape') {
+        if (!document.querySelector('.suggest-widget.visible')) leaveWithTab(true);
+      } else if (key === 'Tab' && leaves) {
+        // Hidden from the editor, the key does what it does in a page
+        e.stopPropagation();
+        return;
+      } else if (key !== 'Tab' && key !== 'Shift') leaveWithTab(false);
+      if ((metaKey || (ctrlKey && !navigator.platform.startsWith('Mac'))) && code === 'KeyF') {
+        e.preventDefault();
+        e.stopPropagation();
+        setFinding(altKey ? 'replace' : 'find');
+        return;
+      }
       if (e.browserEvent.key !== 'Enter' || !(e.browserEvent.metaKey || e.browserEvent.ctrlKey)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -269,8 +325,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     return run;
   }
 
-  async function handleApplyCode() {
+  async function handleApplyCode(anyway = false) {
     if (!codeDraft) return;
+    if (scriptProblem && !anyway) return setWarned(true);
+    setWarned(false);
     setApplying(true);
     setError(null);
     try {
@@ -295,12 +353,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     },
   }));
 
-  const typeName = (type: string) => (t.canvasTypes as Record<string, string>)[type] || type;
   const hasEditor = tab === 'xml' || (!!inspector && !outdated);
-  const find = () => {
-    editorRef.current?.focus();
-    editorRef.current?.getAction('actions.find')?.run();
-  };
+  const find = () => setFinding((open) => (open ? null : 'find'));
   const run = (action: string) => () => {
     editorRef.current?.focus();
     editorRef.current?.getAction(action)?.run();
@@ -314,7 +368,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     editorRef.current?.setScrollTop(0);
   };
   const tools = [
-    { id: 'find', label: `${t.codeFind} (Cmd+F)`, icon: <Search aria-hidden />, disabled: !hasEditor, onSelect: find },
+    { id: 'find', label: t.codeFind, shortcut: 'Cmd+F', icon: <Search aria-hidden />, pressed: finding !== null, disabled: !hasEditor, onSelect: find },
     {
       id: 'wrap',
       label: t.codeWrap,
@@ -325,10 +379,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         localStorage.setItem(WRAP_KEY, wrap ? 'off' : 'on');
       },
     },
-    { id: 'fold', label: `${t.codeFoldAll} `, icon: <ChevronsDownUp aria-hidden />, disabled: !hasEditor, onSelect: foldOutline },
-    { id: 'unfold', label: `${t.codeUnfoldAll} (Cmd+K Cmd+J)`, icon: <ChevronsUpDown aria-hidden />, disabled: !hasEditor, onSelect: run('editor.unfoldAll') },
-    { id: 'smaller', label: t.codeSmaller, icon: <AArrowDown aria-hidden />, disabled: fontSize <= CODE_FONT.min, onSelect: () => resizeText(-1) },
-    { id: 'larger', label: t.codeLarger, icon: <AArrowUp aria-hidden />, disabled: fontSize >= CODE_FONT.max, onSelect: () => resizeText(1) },
+    { id: 'fold', label: t.codeFoldAll, icon: <ChevronsDownUp aria-hidden />, disabled: !hasEditor, onSelect: foldOutline },
+    { id: 'unfold', label: t.codeUnfoldAll, shortcut: 'Cmd+K Cmd+J', icon: <ChevronsUpDown aria-hidden />, disabled: !hasEditor, onSelect: run('editor.unfoldAll') },
+    { id: 'smaller', label: t.codeSmaller, icon: <TextSizeIcon sign="−" />, disabled: fontSize <= CODE_FONT.min, onSelect: () => resizeText(-1) },
+    { id: 'larger', label: t.codeLarger, icon: <TextSizeIcon sign="+" />, disabled: fontSize >= CODE_FONT.max, onSelect: () => resizeText(1) },
   ];
   const localScripts = scripts.filter((s) => s.isLocal).length;
   const tabs: { value: CodeTab; label: string; tooltip?: string }[] = [{ value: 'xml', label: 'XML' }];
@@ -371,8 +425,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   };
 
   const menu: MenuEntry[] = !endInMenu ? [] : [
-    ...(canSave ? [{ id: 'discard', label: t.discardDraft, disabled: applying, onSelect: () => discard() }] : []),
-    ...(tab === 'xml' ? [{ id: 'auto', label: t.codeAuto, checked: autoApply, onSelect: toggleAuto }] : []),
+    ...(canSave ? [{ id: 'discard', label: t.discardDraft, icon: <RotateCcw aria-hidden />, disabled: applying, onSelect: () => discard() }] : []),
+    ...(tab === 'xml' ? [{ id: 'auto', label: t.codeAutoApply, icon: <Zap aria-hidden />, checked: autoApply, onSelect: toggleAuto }] : []),
   ];
 
   return (
@@ -425,16 +479,9 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
               </IconButton>
             )}
             {tab === 'xml' && !endInMenu && (
-              <label title={t.codeAutoHint} className="flex shrink-0 cursor-pointer items-center gap-1 text-detail text-muted-foreground">
-                <input
-                  type="checkbox"
-                  aria-label={t.codeAuto}
-                  className="accent-primary"
-                  checked={autoApply}
-                  onChange={toggleAuto}
-                />
-                <span>{t.codeAuto}</span>
-              </label>
+              <IconButton label={t.codeAutoHint} pressed={autoApply} className={cn(autoApply && 'text-primary')} onClick={toggleAuto}>
+                <Zap aria-hidden />
+              </IconButton>
             )}
             <Button
               size="sm"
@@ -469,7 +516,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
                     FOCUS_RING,
                   )}
                 >
-                  {named || `${typeName(step.type)} #${step.id}`}
+                  {named || `${typeName(t, step.type)} #${step.id}`}
                 </button>
               </Fragment>
             );
@@ -484,7 +531,61 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         </div>
       )}
 
-      <div className="min-h-0 flex-1">
+      {warned && scriptProblem && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-warning/10 px-3 py-1.5 text-dense text-warning">
+          <span className="min-w-40 flex-1">{t.scriptMistake.replace('{n}', String(scriptProblem.line))}</span>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              setWarned(false);
+              showPlace(scriptProblem);
+            }}
+          >
+            {t.scriptMistakeShow}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void handleApplyCode(true)}>
+            {t.scriptMistakeApply}
+          </Button>
+        </div>
+      )}
+
+      {replaced !== null && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-warning/10 px-3 py-1.5 text-dense text-warning">
+          <span className="min-w-40 flex-1">{t.xmlReplaced}</span>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              // Not applied by itself: it would undo the change made elsewhere without a word
+              failedRef.current = replaced;
+              setTab('xml');
+              setDraftXml(replaced);
+              setDirty(true);
+              setReplaced(null);
+            }}
+          >
+            {t.xmlRestore}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setReplaced(null)}>
+            {t.xmlForget}
+          </Button>
+        </div>
+      )}
+
+      <div className="relative min-h-0 flex-1">
+        {finding && editor && hasEditor && (
+          <CodeFind
+            editor={editor}
+            replacing={finding === 'replace'}
+            onReplacing={(open) => setFinding(open ? 'replace' : 'find')}
+            onClose={() => {
+              setFinding(null);
+              editorRef.current?.focus();
+            }}
+            t={t}
+          />
+        )}
         {tab === 'xml' && (
           <Editor
             height="100%"
@@ -499,7 +600,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
               setDraftXml(val ?? '');
               setDirty(true);
             }}
-            options={{ ...EDITOR_OPTIONS, ...textSize, lineNumbers: 'on', wordWrap: wrap ? 'on' : 'off', tabSize: 4 }}
+            options={{ ...EDITOR_OPTIONS, ...textSize, ...layout, wordBasedSuggestions: 'off', lineNumbers: 'on', wordWrap: wrap ? 'on' : 'off', tabSize: 4 }}
           />
         )}
         {tab !== 'xml' && inspector && outdated && codeDraft && (
@@ -526,7 +627,12 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             value={codeDraft?.text ?? savedCode}
             onMount={onMount}
             onChange={handleCodeChange}
-            options={{ ...EDITOR_OPTIONS, ...textSize, wordWrap: wrap ? 'on' : 'off' }}
+            onValidate={(markers) => {
+              // 8: an error, not a hint
+              const first = markers.filter((m) => m.severity === 8).sort((a, b) => a.startLineNumber - b.startLineNumber)[0];
+              setMistake(first ? { key: codeKey, line: first.startLineNumber, column: first.startColumn, message: first.message } : null);
+            }}
+            options={{ ...EDITOR_OPTIONS, ...textSize, ...layout, wordWrap: wrap ? 'on' : 'off' }}
           />
         )}
       </div>
@@ -540,9 +646,31 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             ) : (
               <AlertCircle aria-hidden className="size-3.5 text-destructive" />
             )}
-            {wellFormed ? t.codeXmlOk : t.codeXmlBad}
+            {xmlProblem ? (
+              <button
+                type="button"
+                className={cn('cursor-pointer rounded underline underline-offset-2 hover:text-foreground', FOCUS_RING)}
+                onClick={() => showPlace(xmlProblem)}
+              >
+                {t.codeXmlBadAt.replace('{n}', String(xmlProblem.line))}
+              </button>
+            ) : (
+              t.codeXmlOk
+            )}
           </span>
         )}
+        {scriptProblem && (
+          <button
+            type="button"
+            title={scriptProblem.message}
+            className={cn('flex cursor-pointer items-center gap-1.5 rounded underline underline-offset-2 hover:text-foreground', FOCUS_RING)}
+            onClick={() => showPlace(scriptProblem)}
+          >
+            <AlertCircle aria-hidden className="size-3.5 text-destructive" />
+            {t.codeScriptBadAt.replace('{n}', String(scriptProblem.line))}
+          </button>
+        )}
+        {tabLeaves && <span role="status">{t.codeTabLeaves}</span>}
         {status}
         <span className="ml-auto">{tab === 'xml' ? 'XML' : tab === 'sql' ? 'SQL' : 'JavaScript'}</span>
         {version}

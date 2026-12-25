@@ -17,19 +17,24 @@ import {
   Square,
   Tag,
   Terminal,
-  Trash2,
+  Eraser,
   Undo2,
   Compass,
   Gauge,
+  Shield,
   SlidersHorizontal,
   Wand2,
-  Wifi,
   X,
+  Wifi,
 } from 'lucide-react';
 import { api } from '../api';
 import { answerAuthor, filterModels, groupModels, inlineAlternative, sourceOf } from '../lib/ai-models';
+import { ApprovalCard, PermissionList } from './ApprovalCard';
 import type {
+  AiLevel,
+  AiSettings,
   AppChanges,
+  ApprovalDecision,
   ChatMessage,
   ChatProvider,
   ChatSource,
@@ -63,6 +68,10 @@ function getInitialAiMode(): AiChatMode {
   }
   return 'report';
 }
+
+const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
+// Until the bridge has answered: the least
+const NO_SETTINGS: AiSettings = { reportLevel: 'read', externalLevel: 'read', appMode: false };
 
 const SOURCES: ChatSource[] = ['go', 'free', 'api'];
 // Above this many models, a text filter is shown
@@ -102,20 +111,23 @@ const INPUT_KEY = 'birt-studio-ai-input';
 function getInitialMessages(): ChatMessage[] {
   try {
     const saved = JSON.parse(sessionStorage.getItem(MESSAGES_KEY) || '[]');
-    return Array.isArray(saved) ? saved.map((m: ChatMessage) => ({ ...m, status: undefined })) : [];
+    return Array.isArray(saved) ? saved.map((m: ChatMessage) => ({ ...m, status: undefined, approvals: undefined })) : [];
   } catch {
     return [];
   }
 }
 
 export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInserted }: Props) {
-  const [mode, setMode] = useState<AiChatMode>(getInitialAiMode);
+  const [chosenMode, setMode] = useState<AiChatMode>(getInitialAiMode);
+  const [settings, setSettings] = useState<AiSettings>(NO_SETTINGS);
+  // Developer mode is off until it is turned on in the menu
+  const mode: AiChatMode = chosenMode === 'app' && !settings.appMode ? 'report' : chosenMode;
   const [providers, setProviders] = useState<ChatProvider[]>([]);
   const [provider, setProvider] = useState<string>('claude');
   const [model, setModel] = useState<string>('');
   const [source, setSource] = useState<ChatSource>('go');
   const [modelQuery, setModelQuery] = useState('');
-  const [terminal, setTerminal] = useState<{ action: 'chat' | 'login'; opened: boolean; command: string } | null>(null);
+  const [terminal, setTerminal] = useState<{ opened: boolean; command: string } | null>(null);
   const [customModelMode, setCustomModelMode] = useState(false);
   const [effort, setEffort] = useState<string>('');
   const [refreshingModels, setRefreshingModels] = useState(false);
@@ -157,10 +169,14 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
   );
   const setupHint = activeProvider?.sources ? sourceInfo?.hint : activeProvider?.setupHint;
   // Never let OpenCode choose by itself: it could pick a billed model
-  const canSend = Boolean(activeProvider && !activeProvider.terminalOnly && (!activeProvider.sources || model.trim()));
+  const wrongAgent = mode === 'app' && activeProvider != null && !activeProvider.appMode;
+  const hiddenReason = activeProvider?.available ? activeProvider.hidden?.[lang] : undefined;
+  const canSend = Boolean(
+    activeProvider?.available && !hiddenReason && !wrongAgent && !activeProvider.terminalOnly && (!activeProvider.sources || model.trim()),
+  );
   const offerSignIn =
     (setupHint && source !== 'free') || (testResult && !testResult.ok && ['auth', 'other'].includes(testResult.kind || ''));
-  const alternative = activeProvider?.terminalOnly ? inlineAlternative(providers) : null;
+  const alternative = hiddenReason || activeProvider?.terminalOnly ? inlineAlternative(providers) : null;
   const alternativeProvider = providers.find((p) => p.id === alternative?.provider) || null;
 
   function loadProviderPrefs(id: string, list: ChatProvider[], wantedSource?: ChatSource) {
@@ -191,8 +207,8 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
       setMcpCmd(res.mcpCommand);
       if (!refresh) {
         const saved = localStorage.getItem('birt-studio-ai-provider');
-        const match = res.providers.find((p) => p.id === saved && p.available);
-        const avail = match || res.providers.find((p) => p.available);
+        const match = res.providers.find((p) => p.id === saved && p.available && !p.hidden);
+        const avail = match || res.providers.find((p) => p.available && !p.hidden);
         const chosen = avail?.id || 'claude';
         setProvider(chosen);
         loadProviderPrefs(chosen, res.providers);
@@ -208,7 +224,24 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
 
   useEffect(() => {
     fetchProviders(false);
+    api.aiSettings().then(setSettings).catch(() => {});
   }, []);
+
+  async function saveSettings(change: Partial<Omit<AiSettings, 'problem'>>) {
+    try {
+      setSettings(await api.saveAiSettings(change));
+    } catch (e: any) {
+      setTestResult({ ok: false, error: e.message });
+    }
+  }
+
+  function answerApproval(messageId: string, id: string, decision: ApprovalDecision) {
+    // The answer of the bridge removes the card; a question already gone is removed here
+    api.chatApprove(id, decision).catch(() => {}).finally(() => dropApproval(messageId, id));
+  }
+
+  const dropApproval = (messageId: string, id: string) =>
+    patchMessage(messageId, (m) => ({ approvals: m.approvals?.filter((a) => a.id !== id) }));
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -236,7 +269,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch(m) } : m)));
   }
 
-  // The page reloaded during an "Edit App" turn: collect its result once the agent is done
+  // The page reloaded during a Developer turn: collect its result once the agent is done
   useEffect(() => {
     for (const m of messages) {
       if (!m.awaitingChanges || !m.turnId) continue;
@@ -305,11 +338,11 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     changeProvider(alternative.provider);
   }
 
-  async function openTerminal(action: 'chat' | 'login') {
+  async function openTerminal() {
     try {
-      const res = await api.chatOpenTerminal(provider, action);
+      const res = await api.chatOpenTerminal(provider);
       setTestResult(null);
-      setTerminal({ action, opened: res.opened, command: res.command });
+      setTerminal({ opened: res.opened, command: res.command });
     } catch (e: any) {
       setTestResult({ ok: false, error: e.message });
     }
@@ -409,13 +442,16 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
             if (evType === 'chunk') return { status: undefined, content: m.content + payload.text };
             if (evType === 'error') return { status: undefined, error: payload.message };
             if (evType === 'app-changes') return { changes: payload, awaitingChanges: false };
-            if (evType === 'done') return { status: undefined };
+            if (evType === 'approval') return { approvals: [...(m.approvals || []), payload] };
+            if (evType === 'approval-done') return { approvals: m.approvals?.filter((a) => a.id !== payload.id) };
+            if (evType === 'permissions') return { permissions: payload };
+            if (evType === 'done') return { status: undefined, approvals: undefined };
             return {};
           });
         }
       }
     } catch (e: any) {
-      patchMessage(assistantId, () => ({ status: undefined, error: e.message, awaitingChanges: false }));
+      patchMessage(assistantId, () => ({ status: undefined, approvals: undefined, error: e.message, awaitingChanges: false }));
     } finally {
       turnIdRef.current = null;
       setStreaming(false);
@@ -434,8 +470,6 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
 
   const commandHelp: Record<ChatCommand, string> = { clear: t.aiCmdClear };
   const accentAt = t.aiWelcome.lastIndexOf(t.aiWelcomeAccent);
-  const modeIntroDesc =
-    mode === 'help' ? t.aiHelpIntroDesc : mode === 'app' ? t.aiAppIntroDesc : t.aiIntroDesc;
   const modePlaceholder =
     mode === 'help' ? t.aiHelpPlaceholder : mode === 'app' ? t.aiAppPlaceholder : t.aiPlaceholder;
   const modeQuickPrompts =
@@ -451,6 +485,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
     : inspector
     ? `${(t.canvasTypes as Record<string, string>)[inspector.type] || inspector.type}${inspector.displayLabel || inspector.name ? ` · ${inspector.displayLabel || inspector.name}` : ''} #${inspector.id}`
     : t.reportRoot;
+  const modeHints = { report: t.aiIntroDesc, help: t.aiHelpIntroDesc, app: t.aiAppIntroDesc };
   const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
   const agentLabel = activeProvider?.label ?? t.aiAgent;
   const modelLabel = sourceModels.find((m) => m.id === model)?.label || model || t.aiModelDefault;
@@ -482,8 +517,9 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
       providers.map((p) => ({
         id: `agent:${p.id}`,
         label: `${p.label}${p.available ? '' : ` ${t.notInstalled}`}`,
+        hint: p.available && p.hidden ? `${t.aiHidden} : ${p.hidden[lang]}` : undefined,
         checked: provider === p.id,
-        disabled: !p.available,
+        disabled: !p.available || Boolean(p.hidden) || (mode === 'app' && !p.appMode),
         onSelect: () => changeProvider(p.id),
       })),
     ),
@@ -498,8 +534,23 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
   );
   const modeEntries = headed(
     t.aiMode,
-    (['report', 'help', 'app'] as AiChatMode[]).map((m) => ({ id: `mode:${m}`, label: modeNames[m], checked: mode === m, onSelect: () => changeMode(m) })),
+    (['report', 'help', ...(settings.appMode ? ['app'] : [])] as AiChatMode[]).map((m) => ({ id: `mode:${m}`, label: modeNames[m], hint: modeHints[m], checked: mode === m, onSelect: () => changeMode(m) })),
   );
+  const levelNames = { read: t.aiLevelRead, ask: t.aiLevelAsk, apply: t.aiLevelApply };
+  const levelHints = { read: t.aiLevelReadHint, ask: t.aiLevelAskHint, apply: t.aiLevelApplyHint };
+  const levelShort = { read: t.aiLevelRead, ask: t.aiLevelAskShort, apply: t.aiLevelApplyShort };
+  // Help never changes anything; Developer mode never touches the report
+  const level: AiLevel = mode === 'help' ? 'read' : settings.reportLevel;
+  const levelEntries: MenuEntry[] =
+    mode === 'app'
+      ? []
+      : headed(
+          t.aiLevel,
+          LEVELS.map((l) => ({
+            id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, disabled: mode === 'help' && l !== 'read',
+            onSelect: () => { if (mode === 'report') void saveSettings({ reportLevel: l }); },
+          })),
+        );
   const canTest = Boolean(activeProvider?.available && !activeProvider.terminalOnly);
   const moreEntries: MenuEntry[] = [
     {
@@ -513,19 +564,22 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
       ? [{ id: 'test', label: t.aiTest, icon: <Wifi aria-hidden />, disabled: testing || streaming || !canSend, onSelect: testConnection }]
       : []),
     ...(activeProvider?.available
-      ? [{ id: 'login', label: t.aiSignIn, icon: <Terminal aria-hidden />, onSelect: () => void openTerminal('login') }]
+      ? [{ id: 'login', label: t.aiSignIn, icon: <Terminal aria-hidden />, onSelect: () => void openTerminal() }]
       : []),
     ...(mcpCmd
       ? [{ id: 'mcp', label: t.aiCopyMcp, icon: <Cpu aria-hidden />, onSelect: () => void navigator.clipboard.writeText(mcpCmd) }]
       : []),
+    ...headed(
+      t.aiExternal,
+      LEVELS.map((l): MenuEntry => ({ id: `external:${l}`, label: levelNames[l], checked: settings.externalLevel === l, onSelect: () => void saveSettings({ externalLevel: l }) })),
+    ),
     {
-      id: 'clear',
-      label: t.aiClear,
-      icon: <Trash2 aria-hidden />,
-      disabled: messages.length === 0,
-      danger: true,
+      id: 'app-mode',
+      label: t.aiModeAppBadge,
+      hint: t.aiModeAppDesc,
       dividerBefore: true,
-      onSelect: clearChat,
+      checked: settings.appMode,
+      onSelect: () => void saveSettings({ appMode: !settings.appMode }),
     },
   ];
   const statusOk = testResult?.ok && !testing;
@@ -538,23 +592,16 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
           <span className="relative flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-dense text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary">
             <Sparkles aria-hidden className="size-3.5 shrink-0 text-primary" />
             <span className="max-w-52 truncate" title={title}>{title}</span>
-            {messages.length > 0 && (
-              <button
-                type="button"
-                onClick={clearChat}
-                aria-label={t.aiClear}
-                title={t.aiClear}
-                className={cn('shrink-0 cursor-pointer rounded-control text-muted-foreground hover:text-foreground', FOCUS_RING)}
-              >
-                <X aria-hidden className="size-3.5" />
-              </button>
-            )}
           </span>
         </div>
         <IconButton label={t.aiNewChat} disabled={messages.length === 0} onClick={clearChat}>
           <Plus aria-hidden />
         </IconButton>
         <span className="flex-1" />
+        <Button variant="ghost" size="sm" title={`${t.aiClear} (/clear)`} disabled={messages.length === 0} onClick={clearChat} className="shrink-0 gap-1 px-1.5 text-muted-foreground">
+          <Eraser aria-hidden />
+          {t.aiClear}
+        </Button>
         {(refreshingModels || testing) && (
           <RefreshCw role="img" aria-label={testing ? t.aiTesting : t.aiRefreshModels} className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
         )}
@@ -586,7 +633,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
                 {t.aiWelcome.slice(0, accentAt)}
                 <span className="bg-gradient-to-r from-foreground/70 via-primary to-primary bg-clip-text text-transparent">{t.aiWelcomeAccent}</span>
               </h2>
-              <p className="text-dense text-muted-foreground">{modeIntroDesc}</p>
+              <p className="text-dense text-muted-foreground">{modeHints[mode]}</p>
             </div>
             <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
               {modeQuickPrompts.map((q) => (
@@ -631,6 +678,8 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
                   {m.error}
                 </div>
               )}
+              {m.approvals?.map((a) => <ApprovalCard key={a.id} approval={a} t={t} onAnswer={(decision) => answerApproval(m.id, a.id, decision)} />)}
+              {m.permissions && <PermissionList {...m.permissions} t={t} />}
               {m.changes && <AppChangesCard message={m} changes={m.changes} t={t} onRollback={() => rollback(m)} />}
             </div>
           ),
@@ -651,7 +700,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
         )}
 
         {/* Connection status: setup hint or last test result */}
-        {(setupHint || testResult || terminal || activeProvider?.terminalOnly) && (
+        {(setupHint || testResult || terminal || hiddenReason || wrongAgent || settings.problem) && (
           <div
             role="status"
             className={cn(
@@ -668,26 +717,20 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
               </span>
             ) : (
               [
-                activeProvider?.terminalOnly && t.aiTerminalOnly.replace('{agent}', activeProvider.label),
+                settings.problem && t.aiSettingsProblem,
+                hiddenReason && `${activeProvider?.label} · ${t.aiHidden} : ${hiddenReason}`,
+                wrongAgent && t.aiAppNeedsAgent,
                 testResult && `${t.aiTestFailed} : ${testResult.error || ''}`,
                 (testResult?.setupHint || setupHint)?.[lang],
                 terminal &&
                   (!terminal.opened
                     ? `${t.aiRunCommand}\n${terminal.command}`
-                    : terminal.action === 'login'
-                      ? t.aiOpenedLogin
-                      : t.aiOpenedChat.replace('{agent}', activeProvider?.label || provider)),
+                    : t.aiOpenedLogin),
               ]
                 .filter(Boolean)
                 .join('\n')
             )}
             <div className="mt-2 flex flex-wrap gap-1.5 whitespace-normal empty:hidden">
-              {activeProvider?.terminalOnly && (
-                <Button variant="outline" size="sm" onClick={() => openTerminal('chat')}>
-                  <Terminal aria-hidden />
-                  {t.aiOpenInTerminal.replace('{agent}', activeProvider.label)}
-                </Button>
-              )}
               {alternative && (
                 <Button variant="outline" size="sm" className="h-auto min-h-7 whitespace-normal py-1" onClick={switchToAlternative}>
                   <Bot aria-hidden />
@@ -695,7 +738,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
                 </Button>
               )}
               {offerSignIn && (
-                <Button variant="outline" size="sm" onClick={() => openTerminal('login')}>
+                <Button variant="outline" size="sm" onClick={() => openTerminal()}>
                   <Terminal aria-hidden />
                   {t.aiSignIn}
                 </Button>
@@ -822,7 +865,7 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
                 className={cn('shrink-0', mode === 'app' && 'font-semibold text-warning')}
                 icon={<Compass aria-hidden />}
                 label={`${t.aiMode} : ${modeNames[mode]}`}
-                title={`${t.aiMode} : ${modeNames[mode]}`}
+                title={`${t.aiMode} : ${modeNames[mode]}. ${modeHints[mode]}`}
                 entries={modeEntries}
               />
             </div>
@@ -836,6 +879,16 @@ export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInse
                 entries={[...agentEntries, ...effortEntries.map((e, i) => (i ? e : { ...e, dividerBefore: true })), ...modeEntries.map((e, i) => (i ? e : { ...e, dividerBefore: true }))]}
               />
             </div>
+            {/* Always in sight, whatever the width */}
+            {levelEntries.length > 0 && (
+              <PickMenu
+                className="shrink-0"
+                icon={<Shield aria-hidden />}
+                label={levelShort[level]}
+                title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`}
+                entries={levelEntries}
+              />
+            )}
           </div>
 
           {mode === 'report' && (
@@ -930,6 +983,7 @@ function AppChangesCard({
             </>
           ) : (
             <>
+              {changes.permissions && <div className="font-medium text-warning">{t.aiChangesPermissions}</div>}
               {changes.areas.web && <div>{t.aiChangesWeb}</div>}
               {changes.areas.server && <div>{t.aiChangesServer}</div>}
               {changes.areas.daemon && <div>{t.aiChangesDaemon}</div>}

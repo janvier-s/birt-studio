@@ -22,7 +22,6 @@ import {
   Image as ImageIcon,
   List,
   ListTree,
-  MoreHorizontal,
   PanelBottom,
   PanelTop,
   Pencil,
@@ -41,6 +40,17 @@ import {
   Trash2,
   X,
   Baseline,
+  ArrowDown,
+  ArrowUp,
+  ArrowLeftFromLine,
+  ArrowUpFromLine,
+  ClipboardPaste,
+  Link2,
+  MessageSquarePlus,
+  Paintbrush,
+  PaintRoller,
+  RemoveFormatting,
+  TableCellsMerge,
 } from 'lucide-react';
 import type {
   BindTableColumnPayload,
@@ -63,22 +73,27 @@ import {
   canMergeDown,
   birtToCss,
   cellStartColumns,
+  cellHolding,
   cellPlace,
   PAPER_THEME,
 } from '../lib/canvas';
+import { imageDpi } from '../lib/image-dpi';
 import { RomInspector } from './RomInspector';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { DataExplorer } from './DataExplorer';
 import { DataPreviewModal } from './DataPreviewModal';
 import { TableDataWorkbench } from './TableDataWorkbench';
 import { formatting, useFormat, ValueField } from './FormatTools';
+import { useFonts } from '../lib/fonts';
 import { clearChanges, pasteChanges } from '../lib/format';
 import { Popover } from './ui/popover';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { Input } from './ui/field';
 import { Menu, type MenuEntry } from './ui/menu';
-import { SectionTitle } from './ui/section-title';
+import { EmptyState } from './ui/empty';
+import { SectionStack } from './ui/section-stack';
+import { elementName, firstContent, typeName } from '../lib/element-name';
 import { Toolbar, type ToolbarItem } from './ui/toolbar';
 import { TreeRow } from './ui/tree-row';
 import { ZoomBar } from './ui/zoom-bar';
@@ -166,6 +181,18 @@ const TINY_CANVAS = 460;
 
 type SidebarSection = 'structure' | 'data' | 'resources';
 
+const SECTIONS_KEY = 'birt-studio-sidebar-sections';
+
+function getInitialSections(): SidebarSection[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? 'null');
+    if (Array.isArray(saved)) return (['structure', 'data', 'resources'] as const).filter((id) => saved.includes(id));
+  } catch {
+    // Not ours: the usual section
+  }
+  return ['structure'];
+}
+
 function getInitialZoom(): ZoomMode {
   const saved = Number(localStorage.getItem('birt-studio-canvas-zoom'));
   return ZOOM_LEVELS.includes(saved) ? saved : 'fit';
@@ -228,7 +255,6 @@ function getNodeLabel(node: ElementNode): { custom: string | null; fallback: str
     (node.text ? node.text.replace(/<[^>]+>/g, '').trim().slice(0, 40) : '') ||
     (node.resultSetColumn ? `[${node.resultSetColumn}]` : '') ||
     (node.autoTextType ? `[${node.autoTextType}]` : '') ||
-    (node.dataSet && node.type !== 'Chart' ? `[${node.dataSet}]` : '') ||
     '';
   return { custom, fallback };
 }
@@ -244,20 +270,20 @@ function nodeMatchesFilter(node: ElementNode, q: string): boolean {
 }
 
 const TYPE_ICON: Record<string, [typeof Tag, string]> = {
-  Grid: [Grid3x3, 'text-link'],
-  Table: [Table, 'text-success'],
+  Grid: [Grid3x3, 'text-kind-layout'],
+  Table: [Table, 'text-kind-layout'],
   Row: [Rows2, 'text-muted-foreground'],
   Cell: [Square, 'text-muted-foreground'],
   Column: [Columns3, 'text-muted-foreground'],
-  Label: [Tag, 'text-warning'],
-  Text: [AlignLeft, 'text-warning'],
-  TextData: [AlignLeft, 'text-warning'],
-  Data: [Braces, 'text-success'],
-  Image: [ImageIcon, 'text-link'],
-  AutoText: [Hash, 'text-link'],
-  ExtendedItem: [PieChart, 'text-destructive'],
-  Chart: [PieChart, 'text-destructive'],
-  List: [List, 'text-success'],
+  Label: [Tag, 'text-kind-text'],
+  Text: [AlignLeft, 'text-kind-text'],
+  TextData: [AlignLeft, 'text-kind-text'],
+  Data: [Braces, 'text-kind-data'],
+  Image: [ImageIcon, 'text-kind-media'],
+  AutoText: [Hash, 'text-kind-text'],
+  ExtendedItem: [PieChart, 'text-kind-media'],
+  Chart: [PieChart, 'text-kind-media'],
+  List: [List, 'text-kind-layout'],
   SimpleMasterPage: [FileText, 'text-muted-foreground'],
 };
 
@@ -265,9 +291,9 @@ function typeIcon(type: string) {
   const [Icon, tone] =
     TYPE_ICON[type] ||
     (type.includes('DataSource')
-      ? [Server, 'text-success']
+      ? [Server, 'text-kind-data']
       : type.includes('DataSet')
-        ? [Database, 'text-link']
+        ? [Database, 'text-kind-data']
         : type.includes('Parameter')
           ? [SlidersHorizontal, 'text-link']
           : type.includes('Style')
@@ -276,10 +302,10 @@ function typeIcon(type: string) {
   return <Icon className={tone} />;
 }
 
-function typeName(t: Messages, node: ElementNode): string {
-  if (node.type === 'ExtendedItem' && node.extensionName !== 'Chart') return node.extensionName || node.type;
-  return (t.canvasTypes as Record<string, string>)[node.type] || node.type;
-}
+const kindOf = (t: Messages, node: ElementNode) => typeName(t, node.type, node.extensionName);
+
+/** "group header" and the like, in the language of the interface */
+const bandName = (t: Messages, band: string) => t.canvasBands[band] || band;
 
 /** The elements from the top of the tree down to `id` */
 function findPath(nodes: ElementNode[], id: number): ElementNode[] | null {
@@ -392,7 +418,8 @@ export function VisualBuilder({
   narrowWindow,
   sidebarSlot,
 }: Props) {
-  const [section, setSection] = useState<SidebarSection | null>('structure');
+  const [openSections, setOpenSections] = useState<SidebarSection[]>(getInitialSections);
+  useEffect(() => localStorage.setItem(SECTIONS_KEY, JSON.stringify(openSections)), [openSections]);
   const [outlineWidth, setOutlineWidth] = useState(() => Number(localStorage.getItem(SIDEBAR_WIDTH_KEY)) || 270);
   const [inspectorHeight, setInspectorHeight] = useState(() => Number(localStorage.getItem(PROPERTIES_HEIGHT_KEY)) || 290);
   const [propertiesOpen, setPropertiesOpen] = useState(() => localStorage.getItem('birt-studio-properties-open') !== 'off');
@@ -413,7 +440,34 @@ export function VisualBuilder({
   const canvasRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const sidebarBoxRef = useRef<HTMLDivElement>(null);
   const [selectionTag, setSelectionTag] = useState<{ top: number; left: number } | null>(null);
+
+  const reportRef = useRef(report);
+  reportRef.current = report;
+
+  // In a narrow window the sidebar lies over the page: Escape or a click elsewhere closes it
+  useEffect(() => {
+    if (!narrowWindow || !showOutline) return;
+    const isOverlay = (el: Element) => el.closest('[role="menu"], [role="dialog"], [data-radix-popper-content-wrapper]') !== null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('[role="menu"], [role="dialog"]') || (e.target as Element).matches?.('input, textarea, select')) return;
+      setShowOutline(false);
+    };
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as Element;
+      // The button in the header closes it by itself
+      if (sidebarBoxRef.current?.contains(el) || el.closest('header') || isOverlay(el)) return;
+      setShowOutline(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [narrowWindow, showOutline, setShowOutline]);
 
   // A selection made in the preview or the code comes into view in the outline and on the page
   useEffect(() => {
@@ -421,6 +475,19 @@ export function VisualBuilder({
     // After the closed branches of the outline have opened
     const frame = requestAnimationFrame(() => {
       const found = [rootRef, sidebarRef].flatMap((ref) => [...(ref.current?.querySelectorAll(`[data-element-id="${selectedId}"]`) || [])]);
+      // A group or a table part has no box of its own on the page: show the first thing it holds
+      const inside = (node: ElementNode): Element | null => {
+        for (const child of (node.slots || []).flatMap((s) => s.children)) {
+          const el = pageRef.current?.querySelector(`[data-element-id="${child.id}"]`) ?? inside(child);
+          if (el) return el;
+        }
+        return null;
+      };
+      const node = findNodeInReport(reportRef.current, selectedId);
+      if (node && pageRef.current && !found.some((el) => pageRef.current!.contains(el))) {
+        const el = inside(node);
+        if (el) found.push(el);
+      }
       for (const el of found) {
         el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
@@ -539,21 +606,24 @@ export function VisualBuilder({
 
     items.push({
       label: t.rename,
+      icon: <Pencil aria-hidden />,
       shortcut: 'F2',
       onClick: () => startRename(node),
     });
-    items.push({ label: t.copyReference, onClick: () => onCopyReference(node.id) });
-    items.push({ label: t.sendToAi, onClick: () => onSendReference(node.id) });
+    items.push({ label: t.copyReference, icon: <Link2 aria-hidden />, onClick: () => onCopyReference(node.id) });
+    items.push({ label: t.sendToAi, icon: <MessageSquarePlus aria-hidden />, onClick: () => onSendReference(node.id) });
 
     if (isDraggable) {
       items.push({
         label: t.duplicate,
-        shortcut: '⌘D',
+        icon: <Copy aria-hidden />,
+        shortcut: 'Cmd+D',
         onClick: () => onDuplicateElement(node.id),
       });
       items.push({
         label: t.copy,
-        shortcut: '⌘C',
+        icon: <Copy aria-hidden />,
+        shortcut: 'Cmd+C',
         onClick: () => onCopyElement(node.id),
       });
     }
@@ -561,7 +631,8 @@ export function VisualBuilder({
     if (clipboardId != null && (isContainer || isDraggable)) {
       items.push({
         label: `${t.paste} (#${clipboardId})`,
-        shortcut: '⌘V',
+        icon: <ClipboardPaste aria-hidden />,
+        shortcut: 'Cmd+V',
         onClick: () => onPasteElement(node.id),
       });
     }
@@ -569,6 +640,7 @@ export function VisualBuilder({
     if (parentCtx && isDraggable && parentCtx.siblingCount > 1) {
       items.push({
         label: t.moveUp,
+        icon: <ArrowUp aria-hidden />,
         dividerBefore: true,
         disabled: parentCtx.index <= 0,
         onClick: () =>
@@ -580,6 +652,7 @@ export function VisualBuilder({
       });
       items.push({
         label: t.moveDown,
+        icon: <ArrowDown aria-hidden />,
         disabled: parentCtx.index >= parentCtx.siblingCount - 1,
         onClick: () =>
           onMoveElement(node.id, {
@@ -595,44 +668,53 @@ export function VisualBuilder({
       items.push(
         {
           label: t.mergeRight,
+          icon: <TableCellsMerge aria-hidden />,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'mergeCells', cellId: node.id, direction: 'right' }),
         },
         {
           label: t.mergeDown,
+          icon: <TableCellsMerge aria-hidden />,
           disabled: !canMergeDown([...report.body, ...report.masterPages], node.id),
           onClick: () => onTableOp(node.id, { op: 'mergeCells', cellId: node.id, direction: 'down' }),
         },
         {
           label: t.splitCell,
+          icon: <TableCellsSplit aria-hidden />,
           disabled: !canSplit,
           onClick: () => onTableOp(node.id, { op: 'splitCell', cellId: node.id }),
         },
         {
           label: t.insertRowAbove,
+          icon: <ArrowUpFromLine aria-hidden />,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'insertRow', direction: 'above' }),
         },
         {
           label: t.insertRowBelow,
+          icon: <ArrowDownFromLine aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertRow', direction: 'below' }),
         },
         {
           label: t.insertColLeft,
+          icon: <ArrowLeftFromLine aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertColumn', direction: 'left' }),
         },
         {
           label: t.insertColRight,
+          icon: <ArrowRightFromLine aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertColumn', direction: 'right' }),
         },
         {
           label: t.deleteRow,
+          icon: <Trash2 aria-hidden />,
           danger: true,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'deleteRow' }),
         },
         {
           label: t.deleteCol,
+          icon: <Trash2 aria-hidden />,
           danger: true,
           onClick: () => onTableOp(node.id, { op: 'deleteColumn' }),
         },
@@ -641,15 +723,18 @@ export function VisualBuilder({
       items.push(
         {
           label: t.insertRowAbove,
+          icon: <ArrowUpFromLine aria-hidden />,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'insertRow', direction: 'above' }),
         },
         {
           label: t.insertRowBelow,
+          icon: <ArrowDownFromLine aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertRow', direction: 'below' }),
         },
         {
           label: t.deleteRow,
+          icon: <Trash2 aria-hidden />,
           danger: true,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'deleteRow' }),
@@ -659,19 +744,23 @@ export function VisualBuilder({
       items.push(
         {
           label: t.addHeaderRow,
+          icon: <PanelTop aria-hidden />,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'insertRow', slotName: 'header' }),
         },
         {
           label: t.addDetailRow,
+          icon: <Rows3 aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertRow', slotName: 'detail' }),
         },
         {
           label: t.addFooterRow,
+          icon: <PanelBottom aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertRow', slotName: 'footer' }),
         },
         {
           label: t.insertColRight,
+          icon: <ArrowRightFromLine aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertColumn', direction: 'right' }),
         },
       );
@@ -679,11 +768,13 @@ export function VisualBuilder({
       items.push(
         {
           label: t.insertRowBelow,
+          icon: <ArrowDownFromLine aria-hidden />,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'insertRow', direction: 'below' }),
         },
         {
           label: t.insertColRight,
+          icon: <ArrowRightFromLine aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertColumn', direction: 'right' }),
         },
       );
@@ -691,15 +782,18 @@ export function VisualBuilder({
       items.push(
         {
           label: t.insertColLeft,
+          icon: <ArrowLeftFromLine aria-hidden />,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'insertColumn', direction: 'left' }),
         },
         {
           label: t.insertColRight,
+          icon: <ArrowRightFromLine aria-hidden />,
           onClick: () => onTableOp(node.id, { op: 'insertColumn', direction: 'right' }),
         },
         {
           label: t.deleteCol,
+          icon: <Trash2 aria-hidden />,
           danger: true,
           dividerBefore: true,
           onClick: () => onTableOp(node.id, { op: 'deleteColumn' }),
@@ -711,6 +805,7 @@ export function VisualBuilder({
     if (nodeEnclosingTable) {
       items.push({
         label: t.dataAndGroups,
+        icon: <FolderTree aria-hidden />,
         dividerBefore: true,
         onClick: () => setWorkbenchTableId(nodeEnclosingTable.id),
       });
@@ -719,7 +814,8 @@ export function VisualBuilder({
     if (node.id !== report.id && node.type !== 'Cell' && node.type !== 'Row' && node.type !== 'Column') {
       items.push({
         label: `${t.deleteSelected} #${node.id}`,
-        shortcut: '⌫',
+        icon: <Trash2 aria-hidden />,
+        shortcut: 'Delete',
         danger: true,
         dividerBefore: true,
         onClick: () => onDeleteElement(node.id),
@@ -745,6 +841,7 @@ export function VisualBuilder({
   }, [selectedId, editingId, inlineEditId, report]);
 
   const filterLower = outlineFilter.trim().toLowerCase();
+  const shownBody = report.body.filter((n) => nodeMatchesFilter(n, filterLower));
   const masterPage = report.masterPages[0];
   const masterHeaderSlot = masterPage?.slots?.find((s) => s.name === 'pageHeader');
   const masterFooterSlot = masterPage?.slots?.find((s) => s.name === 'pageFooter');
@@ -792,13 +889,10 @@ export function VisualBuilder({
     if (next !== undefined) changeZoom(next);
   }
 
-  function openSection(next: SidebarSection) {
-    setShowOutline(true);
-    setSection(next);
-  }
+  const toggleSection = (id: SidebarSection) => setOpenSections((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   function focusFilter() {
-    if (section !== 'data') setSection('structure');
+    if (!openSections.includes('structure') && !openSections.includes('data')) toggleSection('structure');
     requestAnimationFrame(() => sidebarRef.current?.querySelector('input')?.focus());
   }
 
@@ -813,7 +907,6 @@ export function VisualBuilder({
   const tinyCanvas = folded(TINY_CANVAS);
   const canDuplicate = !!(selectedId && selectedNode && DRAGGABLE_TYPES.has(selectedNode.type));
   const canDelete = !!selectedId && selectedId !== report.id;
-  const duplicateLabel = `${t.duplicate} (Cmd+D)`;
   const deleteLabel = canDelete ? `${t.deleteSelected} #${selectedId}` : t.deleteSelected;
   const inserts = [
     { type: 'Label', icon: Tag },
@@ -825,11 +918,13 @@ export function VisualBuilder({
     { type: 'AutoText', icon: Hash, text: 'page-number' },
   ].map(({ type, icon: Icon, text }) => ({
     id: type,
-    label: text ? t.canvasInsertPageNum : `${t.canvasInsert} : ${(t.canvasTypes as Record<string, string>)[type]}`,
+    label: text ? t.canvasPageNumber : typeName(t, type),
     icon: <Icon aria-hidden />,
     onSelect: () => void onAddElement(type, text ? { text } : undefined),
   }));
 
+  // The canvas is drawn again when the fonts of the PDF are known
+  useFonts();
   const format = useFormat({ inspector, xml: report.xml, t, onSetProperty });
   const resizeElement = (id: number, name: 'width' | 'height', value: string) => format.run(onSetProperty(id, name, value));
   // Both columns in one change: one undo step, or none if a width is refused
@@ -837,11 +932,17 @@ export function VisualBuilder({
     format.run(api.setProperties(widths[0].id, widths.map(({ id, width }) => ({ id, name: 'width', value: width }))));
   const [copiedFormat, setCopiedFormat] = useState<Record<string, string> | null>(null);
 
-  const kind = inspector && inspector.id === selectedId ? inspector.type : null;
+  const ownKind = inspector && inspector.id === selectedId ? inspector.type : null;
+  const allNodes = [...report.body, ...report.masterPages];
+  // With an item inside a cell, the row, column and cell commands are those of that cell
+  const cellAround = ownKind && !['Table', 'Grid', 'Row', 'Cell'].includes(ownKind) ? cellHolding(allNodes, inspector!.id) : null;
+  const kind = cellAround ? 'Cell' : ownKind;
+  const tableTarget = cellAround ?? (ownKind ? selectedNode : null);
+  const tableTargetId = cellAround?.id ?? inspector?.id ?? 0;
   const inTable = kind === 'Table' || kind === 'Grid' || kind === 'Row' || kind === 'Cell';
-  const place = kind === 'Cell' ? cellPlace([...report.body, ...report.masterPages], inspector!.id) : null;
-  const rowId = kind === 'Row' ? inspector!.id : place?.rowId;
-  const tableOp = (op: TableOpPayload) => void onTableOp(inspector!.id, op);
+  const place = kind === 'Cell' ? cellPlace(allNodes, tableTargetId) : null;
+  const rowId = kind === 'Row' ? tableTargetId : place?.rowId;
+  const tableOp = (op: TableOpPayload) => void onTableOp(tableTargetId, op);
   type Op = [string, TableOpPayload, boolean?];
   const rowOps: Op[] =
     kind === 'Table'
@@ -868,12 +969,12 @@ export function VisualBuilder({
   const cellOps: Op[] =
     kind === 'Cell'
       ? [
-          [t.mergeRight, { op: 'mergeCells', cellId: inspector!.id, direction: 'right' }],
-          [t.mergeDown, { op: 'mergeCells', cellId: inspector!.id, direction: 'down' }],
-          ...((selectedNode?.colSpan || 1) > 1 || (selectedNode?.rowSpan || 1) > 1 ? [[t.splitCell, { op: 'splitCell', cellId: inspector!.id }] as Op] : []),
+          [t.mergeRight, { op: 'mergeCells', cellId: tableTargetId, direction: 'right' }],
+          [t.mergeDown, { op: 'mergeCells', cellId: tableTargetId, direction: 'down' }],
+          ...((tableTarget?.colSpan || 1) > 1 || (tableTarget?.rowSpan || 1) > 1 ? [[t.splitCell, { op: 'splitCell', cellId: tableTargetId }] as Op] : []),
         ]
       : [];
-  const noRowBelow = kind === 'Cell' && !canMergeDown([...report.body, ...report.masterPages], inspector!.id);
+  const noRowBelow = kind === 'Cell' && !canMergeDown(allNodes, tableTargetId);
   const opList = (ops: Op[], close: () => void) =>
     ops.map(([label, op, danger]) => (
       <Button key={label} variant="ghost" size="sm" disabled={label === t.mergeDown && noRowBelow} className={cn('justify-start', danger && 'text-destructive')} onClick={() => { tableOp(op); close(); }}>
@@ -914,8 +1015,8 @@ export function VisualBuilder({
   // The key deletes neither cells, rows, columns nor the master page
   const deleteKey = canDelete && !!inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type);
   const actions: ToolbarItem[] = [
-    { id: 'duplicate', label: duplicateLabel, icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
-    { id: 'delete', label: deleteKey ? `${deleteLabel} (⌫)` : deleteLabel, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
+    { id: 'duplicate', label: t.duplicate, shortcut: 'Cmd+D', icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
+    { id: 'delete', label: deleteLabel, shortcut: deleteKey ? 'Delete' : undefined, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
   ];
   const parentCtx = selectedNode ? findParentContext(report, selectedNode.id) : null;
   const movable = !!(parentCtx && canDuplicate && parentCtx.siblingCount > 1);
@@ -924,22 +1025,22 @@ export function VisualBuilder({
   const canPaste = clipboardId != null && !!selectedNode && (canDuplicate || selectedNode.type === 'Cell' || selectedNode.type === 'SimpleMasterPage');
   const ownFormat = inspector && inspector.id === selectedId ? formatting(inspector) : null;
   const moreMenu: MenuEntry[] = [
-    { id: 'rename', label: t.rename, shortcut: 'F2', disabled: !selectedNode, onSelect: () => selectedNode && startRename(selectedNode) },
-    { id: 'copy', label: t.copy, shortcut: '⌘C', disabled: !canDuplicate, onSelect: () => onCopyElement(selectedId!) },
-    { id: 'paste', label: t.paste, shortcut: '⌘V', disabled: !canPaste, onSelect: () => void onPasteElement(selectedId!) },
-    { id: 'up', label: t.moveUp, disabled: !movable || parentCtx!.index <= 0, onSelect: () => moveTo(parentCtx!.index - 1) },
-    { id: 'down', label: t.moveDown, disabled: !movable || parentCtx!.index >= parentCtx!.siblingCount - 1, onSelect: () => moveTo(parentCtx!.index + 2) },
-    { id: 'link', label: t.copyReference, disabled: !canDelete, onSelect: () => onCopyReference(selectedId!) },
-    { id: 'copyFormat', label: t.fmt.copy, dividerBefore: true, disabled: !ownFormat, onSelect: () => setCopiedFormat(ownFormat!.local) },
-    { id: 'pasteFormat', label: t.fmt.paste, disabled: !ownFormat || !copiedFormat, onSelect: () => format.setMany(pasteChanges(copiedFormat!, ownFormat!)) },
-    { id: 'clearFormat', label: t.fmt.clear, disabled: !ownFormat, onSelect: () => format.setMany(clearChanges(ownFormat!)) },
+    { id: 'rename', label: t.rename, icon: <Pencil aria-hidden />, shortcut: 'F2', disabled: !selectedNode, onSelect: () => selectedNode && startRename(selectedNode) },
+    { id: 'copy', label: t.copy, icon: <Copy aria-hidden />, shortcut: 'Cmd+C', disabled: !canDuplicate, onSelect: () => onCopyElement(selectedId!) },
+    { id: 'paste', label: t.paste, icon: <ClipboardPaste aria-hidden />, shortcut: 'Cmd+V', disabled: !canPaste, onSelect: () => void onPasteElement(selectedId!) },
+    { id: 'up', label: t.moveUp, icon: <ArrowUp aria-hidden />, disabled: !movable || parentCtx!.index <= 0, onSelect: () => moveTo(parentCtx!.index - 1) },
+    { id: 'down', label: t.moveDown, icon: <ArrowDown aria-hidden />, disabled: !movable || parentCtx!.index >= parentCtx!.siblingCount - 1, onSelect: () => moveTo(parentCtx!.index + 2) },
+    { id: 'link', label: t.copyReference, icon: <Link2 aria-hidden />, disabled: !canDelete, onSelect: () => onCopyReference(selectedId!) },
+    { id: 'copyFormat', label: t.fmt.copy, icon: <Paintbrush aria-hidden />, dividerBefore: true, disabled: !ownFormat, onSelect: () => setCopiedFormat(ownFormat!.local) },
+    { id: 'pasteFormat', label: t.fmt.paste, icon: <PaintRoller aria-hidden />, disabled: !ownFormat || !copiedFormat, onSelect: () => format.setMany(pasteChanges(copiedFormat!, ownFormat!)) },
+    { id: 'clearFormat', label: t.fmt.clear, icon: <RemoveFormatting aria-hidden />, disabled: !ownFormat, onSelect: () => format.setMany(clearChanges(ownFormat!)) },
   ];
   const zoomMenu: MenuEntry[] = [
     { id: 'fit', label: t.fmt.zoomWidth, checked: zoomMode === 'fit', onSelect: () => changeZoom('fit') },
     ...ZOOM_LEVELS.map((level) => ({ id: String(level), label: `${level * 100} %`, checked: zoomMode === level, onSelect: () => changeZoom(level) })),
   ];
 
-  const structureMenu: MenuEntry[] = [
+  const structureActions = [
     {
       id: 'expand',
       label: t.expandAll,
@@ -951,14 +1052,6 @@ export function VisualBuilder({
       label: t.collapseAll,
       icon: <ChevronsDownUp aria-hidden />,
       onSelect: () => setExpandSignal((s) => ({ mode: 'collapse', seq: (s?.seq || 0) + 1 })),
-    },
-    {
-      id: 'rename',
-      label: t.rename,
-      shortcut: 'F2',
-      icon: <Pencil aria-hidden />,
-      disabled: !selectedNode,
-      onSelect: () => selectedNode && startRename(selectedNode),
     },
   ];
   const resourceRows = {
@@ -975,7 +1068,7 @@ export function VisualBuilder({
   };
 
   const sidebar = showOutline ? (
-        <div className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
+        <div ref={sidebarBoxRef} className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
           <div ref={sidebarRef} style={{ width: outlineWidth }} className="flex min-h-0 max-w-[60vw] shrink-0 flex-col">
             <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-hidden border-b border-border px-2">
               {(
@@ -989,11 +1082,11 @@ export function VisualBuilder({
                   key={id}
                   label={label}
                   side="bottom"
-                  pressed={section === id}
-                  onClick={() => openSection(id)}
+                  pressed={openSections.includes(id)}
+                  onClick={() => toggleSection(id)}
                   className={cn(
                     'relative aria-pressed:bg-transparent',
-                    section === id && 'after:absolute after:inset-x-1 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary',
+                    openSections.includes(id) && 'after:absolute after:inset-x-1 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary',
                   )}
                 >
                   <Icon aria-hidden />
@@ -1004,33 +1097,23 @@ export function VisualBuilder({
               </IconButton>
             </div>
 
-            <SectionTitle
-              icon={<ListTree aria-hidden className="text-muted-foreground" />}
-              open={section === 'structure'}
-              onToggle={() => setSection((v) => (v === 'structure' ? null : 'structure'))}
-              className="border-b border-border"
-              actions={
-                <>
-                {structureMenu.slice(0, 2).map((entry) => (
-                  <IconButton key={entry.id} label={entry.label} onClick={entry.onSelect}>
-                    {entry.icon}
-                  </IconButton>
-                ))}
-                <Menu
-                  entries={structureMenu.slice(2)}
-                  trigger={
-                    <IconButton label={t.canvasMore}>
-                      <MoreHorizontal aria-hidden />
+            <SectionStack<SidebarSection>
+              open={openSections}
+              onToggle={toggleSection}
+              dividerLabel={t.sidebarDivider}
+              storageKey="birt-studio-sidebar-shares"
+              sections={[
+                {
+                  id: 'structure',
+                  title: t.sidebarOutline,
+                  icon: <ListTree aria-hidden className="text-muted-foreground" />,
+                  actions: structureActions.map((action) => (
+                    <IconButton key={action.id} label={action.label} onClick={action.onSelect}>
+                      {action.icon}
                     </IconButton>
-                  }
-                />
-                </>
-              }
-            >
-              {t.sidebarOutline}
-            </SectionTitle>
-            {section === 'structure' && (
-              <div className="flex min-h-0 flex-1 flex-col">
+                  )),
+                  body: (
+                    <>
                 <SidebarFilter value={outlineFilter} onChange={setOutlineFilter} placeholder={t.filterOutline} title={t.renameHint} />
                 <div
                   role="tree"
@@ -1048,9 +1131,7 @@ export function VisualBuilder({
                     handleDropTarget(dragId, report.id, 'body');
                   }}
                 >
-                  {report.body
-                    .filter((n) => nodeMatchesFilter(n, filterLower))
-                    .map((n, idx) => (
+                  {shownBody.map((n, idx) => (
                       <BodyTreeNode
                         key={n.id}
                         {...resourceRows}
@@ -1074,20 +1155,21 @@ export function VisualBuilder({
                         onDropMove={handleDropTarget}
                       />
                     ))}
+                  {shownBody.length === 0 && filterLower && (
+                    <EmptyState compact icon={<Search />} title={t.filterNoMatch}>
+                      <Button variant="outline" size="sm" onClick={() => setOutlineFilter('')}>{t.filterClear}</Button>
+                    </EmptyState>
+                  )}
                 </div>
-              </div>
-            )}
-
-            <SectionTitle
-              icon={<Database aria-hidden className="text-muted-foreground" />}
-              count={report.dataSets.length}
-              open={section === 'data'}
-              onToggle={() => setSection((v) => (v === 'data' ? null : 'data'))}
-              className={cn('border-t border-border', section === 'data' && 'border-b')}
-            >
-              {t.sidebarData}
-            </SectionTitle>
-            {section === 'data' && (
+                    </>
+                  ),
+                },
+                {
+                  id: 'data',
+                  title: t.sidebarData,
+                  icon: <Database aria-hidden className="text-muted-foreground" />,
+                  count: report.dataSources.length + report.dataSets.length + report.parameters.length,
+                  body: (
               <DataExplorer
                 report={report}
                 selectedId={selectedId}
@@ -1097,18 +1179,14 @@ export function VisualBuilder({
                 onCreateDataSource={onCreateDataSource}
                 onCreateDataSet={onCreateDataSet}
               />
-            )}
-
-            <SectionTitle
-              icon={<Folder aria-hidden className="text-muted-foreground" />}
-              count={resourceCount}
-              open={section === 'resources'}
-              onToggle={() => setSection((v) => (v === 'resources' ? null : 'resources'))}
-              className={cn('border-t border-border', section === 'resources' && 'border-b')}
-            >
-              {t.canvasResources}
-            </SectionTitle>
-            {section === 'resources' && (
+                  ),
+                },
+                {
+                  id: 'resources',
+                  title: t.canvasResources,
+                  icon: <Folder aria-hidden className="text-muted-foreground" />,
+                  count: resourceCount,
+                  body: (
               <div role="tree" aria-label={t.reportResources} onKeyDown={onTreeArrows} className="min-h-0 flex-1 overflow-y-auto py-0.5">
                 <TreeRow
                   depth={0}
@@ -1119,13 +1197,16 @@ export function VisualBuilder({
                   meta={`#${report.id}`}
                   onClick={() => onSelect(report.id)}
                 />
-                <ResourceSubGroup {...resourceRows} title={t.dataSources} icon={<Server className="text-success" />} nodes={report.dataSources} />
-                <ResourceSubGroup {...resourceRows} title={t.dataSets} icon={<Database className="text-link" />} nodes={report.dataSets} />
+                <ResourceSubGroup {...resourceRows} title={t.dataSources} icon={<Server className="text-kind-data" />} nodes={report.dataSources} />
+                <ResourceSubGroup {...resourceRows} title={t.dataSets} icon={<Database className="text-kind-data" />} nodes={report.dataSets} />
                 <ResourceSubGroup {...resourceRows} title={t.parameters} icon={<SlidersHorizontal className="text-link" />} nodes={report.parameters} />
                 <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} />
                 <ResourceSubGroup {...resourceRows} title={t.masterPages} icon={<FileText className="text-muted-foreground" />} nodes={report.masterPages} />
               </div>
-            )}
+                  ),
+                },
+              ]}
+            />
           </div>
 
           {/* Width of the sidebar */}
@@ -1172,7 +1253,7 @@ export function VisualBuilder({
                 />
               ) : (
                 inserts.map((item) => (
-                  <IconButton key={item.id} label={item.label} side="bottom" onClick={item.onSelect}>
+                  <IconButton key={item.id} label={t.canvasInsertOne.replace('{name}', item.label)} side="bottom" onClick={item.onSelect}>
                     {item.icon}
                   </IconButton>
                 ))
@@ -1238,7 +1319,7 @@ export function VisualBuilder({
                 >
                   {!node
                     ? t.reportRoot
-                    : node.displayLabel || node.name || (last && getNodeLabel(node).fallback) || `${typeName(t, node)} #${node.id}`}
+                    : elementName(t, node)}
                 </button>
               </Fragment>
             );
@@ -1267,7 +1348,7 @@ export function VisualBuilder({
               style={{ top: selectionTag.top, left: selectionTag.left }}
               className="pointer-events-none absolute z-10 -translate-x-full -translate-y-full whitespace-nowrap rounded-t bg-primary px-1.5 text-detail font-medium text-primary-foreground"
             >
-              {typeName(t, selectedNode)} #{selectedNode.id}
+              {kindOf(t, selectedNode)} #{selectedNode.id}
             </span>
           )}
           <div
@@ -1313,13 +1394,14 @@ export function VisualBuilder({
               >
                 <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
                   <span>{t.pageHeader}</span>
-                  <div className="flex items-center gap-1.5">
+                  {/* The zoom of the page is taken off: 24px at every zoom */}
+                  <div style={{ zoom: 1 / zoom }} className="flex items-center gap-1 text-detail">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onAddElement('Label', { parentId: masterPage.id, slotName: 'pageHeader', text: 'Header' });
                       }}
-                      className="cursor-pointer rounded px-1 hover:bg-fill hover:text-foreground"
+                      className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
                     >
                       +Label
                     </button>
@@ -1332,7 +1414,7 @@ export function VisualBuilder({
                           text: 'page-number',
                         });
                       }}
-                      className="cursor-pointer rounded px-1 hover:bg-fill hover:text-foreground"
+                      className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
                     >
                       {t.addPageNum}
                     </button>
@@ -1471,13 +1553,14 @@ export function VisualBuilder({
               >
                 <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
                   <span>{t.pageFooter}</span>
-                  <div className="flex items-center gap-1.5">
+                  {/* The zoom of the page is taken off: 24px at every zoom */}
+                  <div style={{ zoom: 1 / zoom }} className="flex items-center gap-1 text-detail">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onAddElement('Label', { parentId: masterPage.id, slotName: 'pageFooter', text: 'Footer' });
                       }}
-                      className="cursor-pointer rounded px-1 hover:bg-fill hover:text-foreground"
+                      className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
                     >
                       +Label
                     </button>
@@ -1490,7 +1573,7 @@ export function VisualBuilder({
                           text: 'page-number',
                         });
                       }}
-                      className="cursor-pointer rounded px-1 hover:bg-fill hover:text-foreground"
+                      className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
                     >
                       {t.addPageNum}
                     </button>
@@ -1579,6 +1662,7 @@ export function VisualBuilder({
             localStorage.setItem('birt-studio-properties-open', propertiesOpen ? 'off' : 'on');
           }}
           inspector={inspector}
+          kind={selectedNode ? kindOf(t, selectedNode) : inspector ? typeName(t, inspector.type) : ''}
           t={t}
           onSetProperty={onSetProperty}
           onMutateStructure={onMutateStructure}
@@ -1593,7 +1677,7 @@ export function VisualBuilder({
         <ContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
-          title={`${contextMenu.node.type} #${contextMenu.node.id}${contextMenu.node.displayLabel ? ` · ${contextMenu.node.displayLabel}` : ''}`}
+          title={`${kindOf(t, contextMenu.node)} #${contextMenu.node.id}${contextMenu.node.displayLabel ? ` · ${contextMenu.node.displayLabel}` : ''}`}
           items={buildContextMenuItems(contextMenu.node)}
           onClose={() => setContextMenu(null)}
         />
@@ -1617,6 +1701,7 @@ export function VisualBuilder({
           onClose={() => setWorkbenchTableId(null)}
           onBindTableColumn={onBindTableColumn}
           onManageTableGroup={onManageTableGroup}
+          onSetDataSet={(id, name) => onSetProperty(id, 'dataSet', name)}
           onMutateStructure={onMutateStructure}
         />
       )}
@@ -1707,6 +1792,13 @@ function BodyTreeNode({
   const isEditing = editingId === node.id;
   const isDraggable = DRAGGABLE_TYPES.has(node.type) && Boolean(onDragStartNode);
   const { custom, fallback } = getNodeLabel(node);
+  // Rows and cells look alike: their first content tells them apart
+  const hint = custom ? '' : node.type === 'Row' || node.type === 'Cell' ? firstContent(node) || t.emptyCell : !fallback && node.type !== 'Chart' ? node.dataSet : '';
+  const columnEntries = childEntries.filter((entry) => entry.child.type === 'Column');
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  useEffect(() => {
+    if (selectedId != null && columnEntries.some((entry) => entry.child.id === selectedId)) setColumnsOpen(true);
+  }, [selectedId]);
   const expanded = childEntries.length > 0 ? open || Boolean(filter) : undefined;
 
   const isDropBefore = dropIndicator?.targetId === node.id && dropIndicator.mode === 'before';
@@ -1777,7 +1869,7 @@ function BodyTreeNode({
           e.stopPropagation();
           onStartRename(node);
         }}
-        title={custom || fallback || `${typeName(t, node)} #${node.id}`}
+        title={`${kindOf(t, node)} #${node.id}${custom || fallback ? ` · ${custom || fallback}` : ''}`}
         className={cn(
           'group',
           isDropBefore && 'border-t-2 border-primary',
@@ -1826,7 +1918,10 @@ function BodyTreeNode({
               </button>
             </span>
           ) : (
-            custom || fallback || typeName(t, node)
+            <>
+              {custom || fallback || kindOf(t, node)}
+              {hint && <span className="ml-1.5 text-muted-foreground">{hint}</span>}
+            </>
           )
         }
         meta={
@@ -1844,7 +1939,7 @@ function BodyTreeNode({
               >
                 <Pencil className="size-3" />
               </button>
-              {slotLabel && <span className="group-hover:hidden">{slotLabel}</span>}#{node.id}
+              {slotLabel && <span className="group-hover:hidden">{bandName(t, slotLabel)}</span>}#{node.id}
             </span>
           )
         }
@@ -1852,7 +1947,25 @@ function BodyTreeNode({
 
       {(open || filter) && childEntries.length > 0 && (
         <div role="group" className="space-y-px pt-px">
-          {childEntries.map(({ child, slotName, rawSlotName, indexInSlot }) => (
+          {[...childEntries.filter((entry) => entry.child.type !== 'Column'), null, ...(columnsOpen || filter ? columnEntries : [])].map((entry) => {
+            if (!entry) {
+              return (
+                columnEntries.length > 0 && (
+                  <TreeRow
+                    key="columns"
+                    depth={depth + 1}
+                    icon={typeIcon('Column')}
+                    label={t.treeColumns}
+                    meta={columnEntries.length}
+                    expanded={columnsOpen || Boolean(filter)}
+                    onToggle={() => setColumnsOpen((v) => !v)}
+                    onClick={() => setColumnsOpen((v) => !v)}
+                  />
+                )
+              );
+            }
+            const { child, slotName, rawSlotName, indexInSlot } = entry;
+            return (
             <BodyTreeNode
               key={child.id}
               node={child}
@@ -1867,7 +1980,7 @@ function BodyTreeNode({
               expandSignal={expandSignal}
               dragId={dragId}
               dropIndicator={dropIndicator}
-              depth={depth + 1}
+              depth={depth + (child.type === 'Column' ? 2 : 1)}
               t={t}
               onSelect={onSelect}
               onStartRename={onStartRename}
@@ -1881,7 +1994,8 @@ function BodyTreeNode({
               onDropMove={onDropMove}
               onContextMenuNode={onContextMenuNode}
             />
-          ))}
+          );
+          })}
         </div>
       )}
     </div>
@@ -1976,6 +2090,8 @@ function ResourceSubGroup({
   );
 }
 
+const cssLength = (value?: string | null) => (value?.trim().endsWith('%') ? value : (lengthToPx(value) ?? undefined));
+
 function ImageCanvasBox({
   node,
   renderVersion,
@@ -2001,6 +2117,22 @@ function ImageCanvasBox({
         ? `/api/image/${node.id}?v=${renderVersion}`
         : null;
 
+  // The PDF prints a picture at the density written in its file, which browsers ignore
+  const [dpi, setDpi] = useState(96);
+  useEffect(() => {
+    setDpi(96);
+    if (!imgSrc?.startsWith('/')) return;
+    let gone = false;
+    fetch(imgSrc)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((data) => !gone && data && setDpi(imageDpi(new Uint8Array(data)) ?? 96))
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [imgSrc]);
+  const [pixels, setPixels] = useState(0);
+
   return (
     <div
       onClick={onClick}
@@ -2017,7 +2149,12 @@ function ImageCanvasBox({
           src={imgSrc}
           alt={node.displayLabel || node.imageName || 'BIRT Image'}
           onError={() => setBroken(true)}
-          className="max-w-full max-h-[260px] object-contain rounded"
+          onLoad={(e) => setPixels(e.currentTarget.naturalWidth)}
+          style={{
+            width: cssLength(node.width) ?? (node.height ? undefined : pixels ? (pixels * 96) / dpi : undefined),
+            height: cssLength(node.height),
+          }}
+          className="max-w-full"
         />
       ) : (
         <>
@@ -2249,7 +2386,7 @@ function CanvasNode({
             // a merged cell's width is not the width of one column, and a repeated column has no border of its own
             const colHandle = span === 1 && columns[cellStartCol + 1] && columns[cellStartCol + 1].id !== columns[cellStartCol].id ? columns[cellStartCol] : undefined;
             const conditionalCol = columns[cellStartCol]?.visibilitySummary;
-            const cellTag = `${bandLabel ? `${bandLabel} · ` : ''}${cell.displayLabel || `cell #${cell.id}`}${
+            const cellTag = `${bandLabel ? `${bandLabel} · ` : ''}${cell.displayLabel || `${kindOf(t, cell)} #${cell.id}`}${
               span > 1 || (cell.rowSpan || 1) > 1 ? ` (${span}×${cell.rowSpan || 1})` : ''
             }`;
             const cellDropInside = dropIndicator?.targetId === cell.id && dropIndicator.mode === 'inside';
@@ -2383,7 +2520,7 @@ function CanvasNode({
                 {colHandle && (
                   <div
                     onPointerDown={(e) => startColumnResize(cellStartCol, e)}
-                    title={`Resize column #${colHandle.id}${colHandle.width ? ` (${colHandle.width})` : ''}`}
+                    title={`${t.resizeColumn}${colHandle.width ? ` (${colHandle.width})` : ''}`}
                     className="absolute top-0 right-0 bottom-0 w-1.5 touch-none cursor-col-resize hover:bg-primary/50 transition"
                   />
                 )}
@@ -2430,11 +2567,12 @@ function CanvasNode({
         onClick={handleClick}
         onContextMenu={handleContext}
         title={tip(
-          `${node.type}${titleLabel ? ` · ${titleLabel}` : ''} #${node.id}`,
+          `${kindOf(t, node)}${titleLabel ? ` · ${titleLabel}` : ''} #${node.id}`,
           node.dataSet && `[${node.dataSet}]`,
           columns.length > 0 && `${columns.length} ${t.cols}`,
         )}
-        className={`@container min-w-0 border border-dashed border-border ${node.type === 'Table' || !isNested ? 'mt-2 pt-1.5' : ''} ${
+        style={node.type === 'Table' || !isNested ? { marginTop: (node.type === 'Table' ? 20 : 12) / zoom, paddingTop: 8 / zoom } : undefined}
+        className={`min-w-0 border border-dashed border-border ${
           isTableDirectColumnDrop ? 'relative outline-2 outline-success bg-success/10' : ring
         }`}
       >
@@ -2442,9 +2580,10 @@ function CanvasNode({
         {/* Nested grids stay bare, like on paper; tables keep a one-line bar */}
         {(node.type === 'Table' || !isNested) && (
           // The name of the block sits on its top border
-          <div className="absolute -top-[9px] left-2 right-2 flex select-none items-center gap-1.5 font-mono text-[10.5px] font-normal leading-4 text-muted-foreground">
-            <span className="truncate bg-paper px-1">
-              {(t.canvasTypes as Record<string, string>)[node.type]}
+          // The zoom of the page is taken off, so that it can be read and clicked at every zoom
+          <div style={{ zoom: 1 / zoom }} className="absolute inset-x-2 bottom-full -mb-2 flex select-none items-center gap-1.5 font-mono text-detail font-normal text-muted-foreground @container">
+            <span className="truncate bg-paper px-1 leading-4">
+              {kindOf(t, node)}
               <span className="hidden @3xs:inline"> #{node.id}</span>
               {titleLabel ? ` · ${titleLabel}` : ''}
               <span className="hidden @xs:inline">{node.dataSet ? ` [${node.dataSet}]` : ''}</span>
@@ -2458,9 +2597,9 @@ function CanvasNode({
                   onOpenTableWorkbench(node.id);
                 }}
                 title={t.workbenchTitle}
-                className="hidden shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-paper px-1.5 font-sans text-[10px] font-medium hover:bg-fill hover:text-foreground @xs:inline-flex"
+                className="hidden h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-paper px-2 font-sans text-detail font-medium hover:bg-fill hover:text-foreground @[13rem]:inline-flex"
               >
-                <FolderTree className="size-2.5" />
+                <FolderTree className="size-3.5" />
                 {t.dataAndGroups}
               </button>
             )}
@@ -2480,7 +2619,7 @@ function CanvasNode({
           <tbody>
             {bands.map((b, i) => (
               <Fragment key={`${b.band}-${i}`}>
-                {((starts) => b.rows.map((row, r) => renderRow(row, b.band === 'rows' ? null : b.band, starts[r])))(
+                {((starts) => b.rows.map((row, r) => renderRow(row, b.band === 'rows' ? null : bandName(t, b.band), starts[r])))(
                   cellStartColumns(b.rows.map((row) => row.slots?.[0]?.children || [])),
                 )}
               </Fragment>
@@ -2568,7 +2707,7 @@ function CanvasNode({
             seg.kind === 'text' ? (
               <span key={i}>{seg.value}</span>
             ) : (
-              <span key={i} className="font-mono text-link">
+              <span key={i} title={seg.raw} className="inline-block max-w-full truncate align-bottom font-mono text-link">
                 {seg.label}
               </span>
             ),
@@ -2635,7 +2774,7 @@ function CanvasNode({
         className={`flex cursor-pointer items-center gap-2 px-2 py-3 text-xs text-muted-foreground ${ring}`}
       >
         <PieChart className="size-4" />
-        <span>{node.displayLabel || typeName(t, node)}</span>
+        <span>{node.displayLabel || kindOf(t, node)}</span>
         <span className="font-mono text-[10px]">#{node.id}</span>
       </div>
     );
@@ -2648,7 +2787,7 @@ function CanvasNode({
       onContextMenu={handleContext}
       className={`cursor-pointer border border-border px-2 py-1 text-xs ${ring}`}
     >
-      {node.type} #{node.id} {node.displayLabel || node.name || ''}
+      {kindOf(t, node)} #{node.id} {node.displayLabel || node.name || ''}
     </div>
   );
 }

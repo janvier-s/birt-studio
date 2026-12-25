@@ -7,10 +7,26 @@ import { borderChanges, fontSizeValue, FONT_SIZES, GENERIC_FONTS, isBold, unquot
 import { IconButton } from './ui/icon-button';
 import { Button } from './ui/button';
 import { Popover } from './ui/popover';
+import { useFonts } from '../lib/fonts';
+import { FontWarning } from './FontWarning';
 import { cn, FOCUS_RING } from '../lib/cn';
 
 const FIELD = cn('h-6 min-w-0 rounded-control border border-border bg-field px-1.5 text-dense text-foreground', FOCUS_RING);
 const STYLES = ['solid', 'dashed', 'dotted', 'double'];
+/** The sides of a cell, with the line that is drawn thick */
+function BorderIcon({ side }: { side: 'All' | 'Top' | 'Bottom' | 'Left' | 'Right' | 'None' }) {
+  const on = (s: string) => side === 'All' || side === s;
+  const line = (s: string, d: string) => <path d={d} strokeWidth={on(s) ? 2 : 1} strokeDasharray={on(s) ? undefined : '1 2'} opacity={on(s) ? 1 : 0.6} />;
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor">
+      {line('Top', 'M2 2.5H14')}
+      {line('Bottom', 'M2 13.5H14')}
+      {line('Left', 'M2.5 2V14')}
+      {line('Right', 'M13.5 2V14')}
+    </svg>
+  );
+}
+
 const WIDTHS = ['thin', 'medium', 'thick', '0.5pt', '1pt', '2pt'];
 
 export function formatting(inspector: ElementInspector): Formatting {
@@ -150,6 +166,7 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const installed = useFonts();
   const { fonts, colors } = useMemo(() => usedValues(xml), [xml]);
   function controls(): ReactNode {
     const aligns = [
@@ -163,7 +180,8 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
     return (
       <>
         <ValueField key={`font-${inspector?.id}`} label={t.fmt.font} listLabel={t.fmt.more} width="w-28" grey={grey('fontFamily')} value={unquote(value('fontFamily'))}
-          options={[...new Set([...fonts, ...GENERIC_FONTS])]} onCommit={(v) => set('fontFamily', v)} />
+          options={[...new Set([...fonts, ...GENERIC_FONTS, ...(installed ?? [])])]} onCommit={(v) => set('fontFamily', v)} />
+        <FontWarning value={value('fontFamily')} t={t} iconOnly />
         <ValueField key={`size-${inspector?.id}`} label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
           options={FONT_SIZES} onCommit={(v) => set('fontSize', fontSizeValue(v))} />
         <span className="flex shrink-0 items-center gap-0.5">
@@ -196,15 +214,35 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
           <Popover label={t.fmt.borders} icon={<Grid2x2Plus aria-hidden />}>
             {(close) => (
               <>
-                <span className="flex gap-1">
+                <span className="flex gap-0.5">
                   {([['All', t.fmt.all], ['Top', t.fmt.top], ['Bottom', t.fmt.bottom], ['Left', t.fmt.left], ['Right', t.fmt.right], ['None', t.fmt.none]] as const).map(([side, label]) => (
-                    <Button key={side} variant="outline" size="sm" className="px-1.5" onClick={() => { setMany(borderChanges(side, border.style, border.width, border.color)); close(); }}>{label}</Button>
+                    <IconButton key={side} label={label} onClick={() => { setMany(borderChanges(side, border.style, border.width, border.color)); close(); }}><BorderIcon side={side} /></IconButton>
                   ))}
                 </span>
-                <span className="flex gap-1">
-                  <ValueField label={t.fmt.style} listLabel={t.fmt.more} width="w-20" value={border.style} options={STYLES} onCommit={(style) => setBorder((b) => ({ ...b, style }))} />
+                <span role="group" aria-label={t.fmt.style} className="flex gap-0.5">
+                  {STYLES.map((style) => (
+                    <IconButton key={style} label={t.fmt.lines[style as keyof typeof t.fmt.lines]} pressed={border.style === style} className="w-10" onClick={() => setBorder((b) => ({ ...b, style }))}>
+                      <span aria-hidden className="w-6 border-foreground" style={{ borderTopStyle: style as 'solid', borderTopWidth: style === 'double' ? 4 : 2 }} />
+                    </IconButton>
+                  ))}
+                </span>
+                <span className="flex items-center gap-1.5">
                   <ValueField label={t.fmt.width} listLabel={t.fmt.more} width="w-20" value={border.width} options={WIDTHS} onCommit={(width) => setBorder((b) => ({ ...b, width }))} />
-                  <ValueField label={t.fmt.lineColor} listLabel={t.fmt.more} width="w-24" value={border.color} options={['black', 'gray', 'silver', ...colors]} onCommit={(color) => setBorder((b) => ({ ...b, color }))} />
+                  <ValueField label={t.fmt.lineColor} width="w-24" value={border.color} onCommit={(color) => setBorder((b) => ({ ...b, color: color || 'black' }))} />
+                </span>
+                <span role="group" aria-label={t.fmt.lineColor} className="flex max-w-52 flex-wrap gap-1">
+                  {[...new Set(['black', 'gray', 'silver', ...colors])].map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      title={color}
+                      aria-label={color}
+                      aria-pressed={border.color === color}
+                      onClick={() => setBorder((b) => ({ ...b, color }))}
+                      style={{ background: color }}
+                      className={cn('size-5 cursor-pointer rounded border border-border aria-pressed:ring-2 aria-pressed:ring-primary', FOCUS_RING)}
+                    />
+                  ))}
                 </span>
               </>
             )}

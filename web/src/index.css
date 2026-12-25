@@ -37,6 +37,11 @@
   --warning: #9a4807;
   --destructive: #c5221f;
   --destructive-foreground: #ffffff;
+  /* Kinds of elements: never a colour that means a state */
+  --kind-layout: #1650c8;
+  --kind-text: #6d28d9;
+  --kind-data: #0f766e;
+  --kind-media: #a21caf;
   --overlay: rgb(0 0 0 / 0.4);
   --scrollbar: rgb(128 128 128 / 0.35);
   --float-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.3);
@@ -60,8 +65,26 @@
   --warning: #f5b352;
   --destructive: #ff7b72;
   --destructive-foreground: #0d0d0d;
+  --kind-layout: #7ea6ff;
+  --kind-text: #c4b5fd;
+  --kind-data: #5eead4;
+  --kind-media: #f0abfc;
   --overlay: rgb(0 0 0 / 0.6);
   --float-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.8);
+}
+
+/* The user asked the system for more contrast: borders of at least 3:1, as Oleafly does */
+@media (prefers-contrast: more) {
+  :root {
+    --border: #8a8a8a;
+    --border-soft: #a8a8a8;
+    --muted-foreground: #404040;
+  }
+  .dark {
+    --border: #757575;
+    --border-soft: #5c5c5c;
+    --muted-foreground: #c8c8c8;
+  }
 }
 
 @theme inline {
@@ -84,6 +107,10 @@
   --color-warning: var(--warning);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-kind-layout: var(--kind-layout);
+  --color-kind-text: var(--kind-text);
+  --color-kind-data: var(--kind-data);
+  --color-kind-media: var(--kind-media);
   --color-overlay: var(--overlay);
   --shadow-float: var(--float-shadow);
 }
@@ -159,6 +186,13 @@ body,
 .xml-data-mark {
   background: var(--warning);
   z-index: 1;
+}
+.code-found {
+  background: color-mix(in srgb, var(--warning) 25%, transparent);
+}
+.code-found-current {
+  background: color-mix(in srgb, var(--warning) 50%, transparent);
+  outline: 1px solid var(--warning);
 }
 .xml-selected-id {
   background: color-mix(in srgb, var(--primary) 30%, transparent);

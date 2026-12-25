@@ -1,4 +1,4 @@
-// Before/after snapshots of a git working tree for the "Edit App" AI mode.
+// Before/after snapshots of a git working tree for the Developer mode.
 // Uses a throwaway git index and object store, so the user's index, stash and
 // history are never touched. Rollback targets the state right before the AI turn
 // (uncommitted and untracked work included), not HEAD.

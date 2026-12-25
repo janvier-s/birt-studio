@@ -1,5 +1,6 @@
 // Pure helpers behind the visual canvas (tested in scripts/tests/01d-canvas.test.mjs).
 import type { CSSProperties } from 'react';
+import { canvasFont } from './font-names.ts';
 
 export type TextSegment =
   | { kind: 'text'; value: string }
@@ -175,7 +176,7 @@ export function birtToCss(s?: Record<string, string>): CSSProperties {
   const css: CSSProperties = {};
   if (s.backgroundColor) css.backgroundColor = s.backgroundColor;
   if (s.color) css.color = s.color;
-  if (s.fontFamily) css.fontFamily = s.fontFamily;
+  if (s.fontFamily) css.fontFamily = canvasFont(s.fontFamily);
   if (s.fontSize) css.fontSize = s.fontSize;
   if (s.fontWeight) css.fontWeight = s.fontWeight as any;
   if (s.fontStyle) css.fontStyle = s.fontStyle as any;
@@ -260,6 +261,18 @@ export function cellPlace(nodes: CellNode[], cellId: number): { rowId: number; c
     }
     for (const slot of node.slots || []) {
       const hit = cellPlace(slot.children, cellId);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** The closest cell of a table or grid around an element. */
+export function cellHolding<T extends CellNode>(nodes: T[], id: number, cell: T | null = null): T | null {
+  for (const node of nodes) {
+    if (node.id === id) return cell;
+    for (const slot of node.slots || []) {
+      const hit = cellHolding(slot.children as T[], id, node.type === 'Cell' ? node : cell);
       if (hit) return hit;
     }
   }

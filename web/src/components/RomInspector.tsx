@@ -3,9 +3,14 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Link2, ListFilter, MessageSquarePlus, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal, ChevronRight } from 'lucide-react';
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
+import { shortSize } from '../lib/numbers';
 import type { ElementInspector, ExpressionEdit, RomChoice, RomProperty, RomStructMember } from '../types';
 import type { Messages } from '../i18n';
+import { fill } from '../lib/data-text';
+import { isValueFormat } from '../lib/value-format';
 import { ExpressionField } from './ExpressionField';
+import { FontWarning } from './FontWarning';
+import { ValueFormatField } from './ValueFormatField';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { CONTROL_CLASS, Input } from './ui/field';
@@ -21,6 +26,8 @@ interface Props {
   open?: boolean;
   onToggle?: () => void;
   inspector: ElementInspector | null;
+  /** What the element is, in the language of the interface */
+  kind: string;
   t: Messages;
   onSetProperty: (id: number, name: string, value: unknown, clear?: boolean) => Promise<void>;
   onMutateStructure: (
@@ -47,7 +54,7 @@ const GROUP_ORDER = [
   'Advanced',
 ];
 
-export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, onCopyReference, onSendReference, open = true, onToggle }: Props) {
+export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStructure, onCopyReference, onSendReference, open = true, onToggle }: Props) {
   const [group, setGroup] = useState<string>('General');
   const [search, setSearch] = useState('');
   // In a narrow panel the search is an icon that opens the field
@@ -55,6 +62,19 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
   const [onlyLocal, setOnlyLocal] = useState(false);
   const [busyProp, setBusyProp] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // The search and the error belong to the element they were made on
+  const [shownId, setShownId] = useState(inspector?.id);
+  if (inspector?.id !== shownId) {
+    setShownId(inspector?.id);
+    setSearch('');
+    setSearching(false);
+    setError(null);
+  }
+  function pickGroup(name: string) {
+    setGroup(name);
+    setSearch('');
+  }
 
   // Names in the language of the interface, for the rows, the search and the labels of the fields
   const properties = useMemo(
@@ -120,7 +140,8 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
     try {
       await onMutateStructure(inspector!.id, propName, ...change);
     } catch (e: any) {
-      setError(`${propName}: ${e.message}`);
+      const known = { FIELD_REQUIRED: t.data.fieldRequired, FILE_NOT_FOUND: t.data.fileNotFound }[String(e.code)];
+      setError(`${t.romLabels[propName] ?? propName}: ${known ? fill(known, { detail: e.detail || '' }) : e.message}`);
       throw e;
     }
   }
@@ -135,19 +156,19 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
   }
 
   const name = inspector.displayLabel || inspector.name;
-  const title = `${inspector.displayType || inspector.type}${name ? ` · ${name}` : ''}`;
+  const title = `${kind}${name ? ` · ${name}` : ''}`;
 
   return (
     <div className={cn('@container flex h-full flex-col overflow-y-auto bg-background text-foreground', !open && '[&>*:not(:first-child)]:hidden')}>
-      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-1.5 border-b border-border px-2 py-0.5">
+      <div className="flex h-9 shrink-0 items-center gap-x-1.5 border-b border-border px-2">
         <IconButton label={t.romProperties} aria-expanded={open} onClick={onToggle}>
           {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
         </IconButton>
-        <h3 className={cn('m-0 hidden @md:block', SECTION_TITLE_CLASS)}>{t.romProperties}</h3>
-        <Badge className="font-mono" title={`${title} · ${inspector.properties.length} ${t.romFields}`}>
-          {inspector.displayType || inspector.type} #{inspector.id}
+        <h3 className={cn('m-0 hidden @min-[560px]:block', SECTION_TITLE_CLASS)}>{t.romProperties}</h3>
+        <Badge className={cn('min-w-0 shrink truncate font-mono', searching && '@max-[560px]:hidden')} title={`${title} · ${inspector.properties.length} ${t.romFields}`}>
+          {kind} #{inspector.id}
         </Badge>
-        <div className="flex shrink-0 items-center">
+        <div className={cn('flex shrink-0 items-center', searching && '@max-[560px]:hidden')}>
           <IconButton label={t.copyReferenceTitle} onClick={() => onCopyReference(inspector.id)}>
             <Link2 aria-hidden />
           </IconButton>
@@ -155,13 +176,13 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
             <MessageSquarePlus aria-hidden />
           </IconButton>
         </div>
-        <span className="min-w-0 flex-1 truncate text-detail text-muted-foreground" title={title}>
+        <span className={cn('min-w-0 flex-1 truncate text-detail text-muted-foreground', searching && '@max-[560px]:hidden')} title={title}>
           {name}
         </span>
         <IconButton
           label={t.searchFields.replace('{n}', String(inspector.properties.length))}
           aria-expanded={searching}
-          className="@min-[450px]:hidden"
+          className="@min-[560px]:hidden"
           onClick={() => {
             setSearching((v) => !v);
             setSearch('');
@@ -169,7 +190,7 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
         >
           <Search aria-hidden />
         </IconButton>
-        <div className={cn('relative w-48 min-w-28 shrink @max-[450px]:w-full', !searching && !search && '@max-[450px]:hidden')}>
+        <div className={cn('relative w-48 min-w-28 shrink @max-[560px]:order-1 @max-[560px]:w-auto @max-[560px]:flex-1', !searching && !search && '@max-[560px]:hidden')}>
           <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
@@ -190,20 +211,8 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
       </div>
 
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-2">
-        <GroupBar groups={groups} value={search ? '' : effectiveGroup} onChange={setGroup} t={t} />
-        <button
-          type="button"
-          aria-pressed={onlyLocal}
-          onClick={() => setOnlyLocal((v) => !v)}
-          className={cn(
-            'hidden h-7 shrink-0 cursor-pointer whitespace-nowrap rounded-control px-2 text-detail @sm:block',
-            onlyLocal ? 'bg-selected font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
-            FOCUS_RING,
-          )}
-        >
-          {t.modifiedOnly}
-        </button>
-        <IconButton label={t.modifiedOnly} pressed={onlyLocal} onClick={() => setOnlyLocal((v) => !v)} className="@sm:hidden">
+        <GroupBar groups={groups} value={search ? '' : effectiveGroup} onChange={pickGroup} t={t} />
+        <IconButton label={t.modifiedOnly} pressed={onlyLocal} onClick={() => setOnlyLocal((v) => !v)} className={cn(onlyLocal && 'text-primary')}>
           <ListFilter aria-hidden />
         </IconButton>
       </div>
@@ -313,7 +322,7 @@ function GroupBar({
         <Menu
           entries={hidden.map((g) => ({ id: g.name, label: label(g.name), shortcut: String(g.count), onSelect: () => onChange(g.name) }))}
           trigger={
-            <IconButton label={t.moreActions}>
+            <IconButton label={t.moreGroups}>
               <MoreHorizontal aria-hidden />
             </IconButton>
           }
@@ -333,7 +342,7 @@ const OVERLAY_HOST =
   'absolute top-1/2 flex -translate-y-1/2 items-center justify-center rounded has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring';
 
 const ROW_CLASS =
-  'grid min-h-10 grid-cols-[min(210px,40%)_minmax(0,1fr)_28px] items-center gap-2.5 border-b border-border-soft px-3 py-1 text-dense @max-3xs:flex @max-3xs:flex-col @max-3xs:items-stretch @max-3xs:gap-1';
+  'grid min-h-9 grid-cols-[min(210px,40%)_minmax(0,1fr)_28px] items-center gap-2.5 border-b border-border-soft px-3 py-1 text-dense @max-3xs:flex @max-3xs:flex-col @max-3xs:items-stretch @max-3xs:gap-1';
 
 /** The BIRT colour names, to show them in the picker. */
 const COLOR_NAMES: Record<string, string> = {
@@ -351,9 +360,11 @@ function SuggestField({
   placeholder,
   inheritLabel,
   t,
+  warning,
   onChange,
   onCommit,
 }: {
+  warning?: React.ReactNode;
   value: string;
   choices: RomChoice[];
   isColor: boolean;
@@ -364,6 +375,7 @@ function SuggestField({
   onChange: (text: string) => void;
   onCommit?: (text: string) => void;
 }) {
+  const [editing, setEditing] = useState(false);
   const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const named = COLOR_NAMES[value.toLowerCase()];
   const known = /^#[0-9a-fA-F]{6}$/.test(value) ? value : named;
@@ -373,7 +385,7 @@ function SuggestField({
   };
 
   return (
-    <div className="relative min-w-0">
+    <div className="min-w-0"><div className="relative min-w-0">
       {isColor && (
         <span className={cn(OVERLAY_HOST, 'left-2 size-3.5 border border-border')} style={{ background: known }}>
           <input
@@ -396,10 +408,14 @@ function SuggestField({
       <Input
         type="text"
         disabled={disabled}
-        value={value}
+        value={editing ? value : shortSize(value, document.documentElement.lang)}
         placeholder={placeholder}
+        onFocus={() => setEditing(true)}
         onChange={(e) => onChange(e.target.value)}
-        onBlur={() => onCommit?.(value)}
+        onBlur={() => {
+          setEditing(false);
+          onCommit?.(value);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') onCommit?.(value);
         }}
@@ -420,12 +436,12 @@ function SuggestField({
           <option value="">{inheritLabel}</option>
           {choices.map((c) => (
             <option key={c.name} value={c.name}>
-              {c.label === c.name ? c.name : `${c.label} (${c.name})`}
+              {(t.romChoices[c.name] ?? c.label) === c.name ? c.name : `${t.romChoices[c.name] ?? c.label} (${c.name})`}
             </option>
           ))}
         </select>
       </span>
-    </div>
+    </div>{warning}</div>
   );
 }
 
@@ -454,12 +470,41 @@ function PropertyRow({
   const strVal = prop.value == null ? '' : typeof prop.value === 'string' ? prop.value : '';
   const [draft, setDraft] = useState(strVal);
   const [lastPropVal, setLastPropVal] = useState(strVal);
+  // A long size is shown rounded, and whole while it is edited
+  const [editing, setEditing] = useState(false);
 
   if (strVal !== lastPropVal) {
     setLastPropVal(strVal);
     setDraft(strVal);
   }
 
+  if (prop.type === 'struct' && isValueFormat(prop.structName)) {
+    const [entry] = Array.isArray(prop.value) ? (prop.value as Record<string, string>[]) : [];
+    return (
+      <div className={ROW_CLASS}>
+        <div className="flex min-w-0 items-center gap-1.5" title={`${prop.displayName} (${prop.name})`}>
+          {entry && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
+          <span className={cn('truncate', entry && 'font-medium')}>{prop.displayName}</span>
+        </div>
+        <ValueFormatField
+          structName={prop.structName!}
+          label={prop.displayName}
+          entry={entry}
+          disabled={prop.isReadOnly || busy}
+          t={t}
+          onSet={(item) => onMutateStructure('add', { item })}
+          onClear={() => onMutateStructure('remove', { index: 0 })}
+        />
+        <div className="flex justify-end">
+          {entry && prop.isLocal && (
+            <IconButton label={t.clearOverride} onClick={() => onMutateStructure('remove', { index: 0 }).catch(() => {})}>
+              <RotateCcw aria-hidden />
+            </IconButton>
+          )}
+        </div>
+      </div>
+    );
+  }
   if (prop.type === 'struct') {
     return <StructPropertyRow prop={prop} elementId={elementId} t={t} onMutateStructure={onMutateStructure} />;
   }
@@ -482,7 +527,6 @@ function PropertyRow({
             </Badge>
           )}
         </div>
-        <div className="truncate font-mono text-detail text-muted-foreground">{prop.name}</div>
       </div>
 
       <div className="min-w-0">
@@ -524,7 +568,7 @@ function PropertyRow({
             <option value="">{inheritLabel}</option>
             {prop.choices!.map((c) => (
               <option key={c.name} value={c.name}>
-                {c.label} ({c.name})
+                {t.romChoices[c.name] ?? c.label} ({c.name})
               </option>
             ))}
           </Select>
@@ -541,6 +585,7 @@ function PropertyRow({
             onCommit={(text) => {
               if (text !== strVal) onCommit(text, text === '');
             }}
+            warning={prop.name === 'fontFamily' && <FontWarning value={strVal} t={t} />}
           />
         ) : isMultiline ? (
           <div className="space-y-1">
@@ -576,17 +621,17 @@ function PropertyRow({
           </div>
         ) : (
           <Input
-            type="text"
+            type={prop.name === 'odaPassword' ? 'password' : 'text'}
+            autoComplete="off"
             aria-label={prop.displayName}
             disabled={prop.isReadOnly || busy}
-            value={draft}
-            placeholder={
-              prop.units?.length
-                ? `e.g. 10pt (${prop.units.slice(0, 5).join(', ')})`
-                : prop.defaultValue || ''
-            }
+            value={editing ? draft : shortSize(draft, document.documentElement.lang)}
+            title={prop.name === 'odaPassword' ? undefined : draft || undefined}
+            placeholder={prop.type === 'dimension' ? t.sizeExample : prop.defaultValue || ''}
+            onFocus={() => setEditing(true)}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => {
+              setEditing(false);
               if (draft !== strVal) onCommit(draft, draft === '');
             }}
             onKeyDown={(e) => {
@@ -605,6 +650,31 @@ function PropertyRow({
       </div>
     </div>
   );
+}
+
+const readFile = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+/** What each kind of link uses */
+const LINK_FIELDS: Record<string, string[]> = {
+  none: ['linkType'],
+  hyperlink: ['linkType', 'uri', 'targetWindow', 'toolTip'],
+  'bookmark-link': ['linkType', 'targetBookmark', 'toolTip'],
+};
+
+/** The fields worth showing for this entry */
+function usefulFields(structName: string | undefined, members: RomStructMember[], entry: Record<string, string>): RomStructMember[] {
+  if (structName === 'EmbeddedImage') return members.filter((m) => m.name !== 'libReference');
+  if (structName !== 'Action') return members;
+  const wanted = LINK_FIELDS[entry.linkType || 'hyperlink'];
+  const shown = wanted ? wanted.flatMap((name) => members.filter((m) => m.name === name)) : members;
+  // A field that has a value is never hidden
+  return [...shown, ...members.filter((m) => entry[m.name] && !shown.includes(m))];
 }
 
 /** The fields of a list entry. A field that holds several expressions has one "name.part" key for each. */
@@ -686,12 +756,25 @@ function StructPropertyRow({
     return (
       <div className="space-y-2 rounded-card border border-border bg-raised p-2">
         <div className="max-h-56 space-y-1.5 overflow-y-auto p-0.5">
-          {entryFields(members, values).map((m) => (
+          {entryFields(usefulFields(prop.structName, members, values), values).map((m) => ({ ...m, displayName: t.data.fields[m.name] ?? m.displayName })).map((m) => (
             <div key={m.name} className="grid grid-cols-[min(140px,38%)_minmax(0,1fr)] items-center gap-2">
               <span className="truncate text-dense text-muted-foreground" title={`${m.displayName} (${m.name})`}>
                 {m.displayName}
               </span>
-              {m.type === 'choice' && m.choices?.length ? (
+              {prop.structName === 'EmbeddedImage' && m.name === 'data' ? (
+                <input
+                  type="file"
+                  accept="image/*"
+                  aria-label={t.data.imageFile}
+                  className={cn('min-w-0 text-detail', FOCUS_RING)}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const data = await readFile(file);
+                    setValues((prev) => ({ ...prev, data, type: file.type, name: prev.name || file.name }));
+                  }}
+                />
+              ) : m.type === 'choice' && m.choices?.length ? (
                 <Select
                   value={values[m.name] || ''}
                   aria-label={m.displayName}
@@ -700,7 +783,7 @@ function StructPropertyRow({
                   <option value="">--</option>
                   {m.choices.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {t.romChoices[c] ? `${t.romChoices[c]} (${c})` : c}
                     </option>
                   ))}
                 </Select>
@@ -739,6 +822,9 @@ function StructPropertyRow({
             </div>
           ))}
         </div>
+        {prop.structName === 'HideRule' && (values.valueExpr ?? '').trim() === 'true' && (
+          <p className="text-detail text-warning">{t.hideRuleAlways}</p>
+        )}
         <div className="flex justify-end gap-1.5 border-t border-border-soft pt-2">
           <Button variant="ghost" size="sm" onClick={onCancel}>
             {t.cancel}
@@ -754,19 +840,19 @@ function StructPropertyRow({
   return (
     <div className="border-b border-border-soft px-3 py-1.5 text-dense">
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <div className="min-w-0">
+        <div className="min-w-0" title={`${prop.displayName} (${prop.name})`}>
           <div className="flex items-center gap-1.5">
             {items.length > 0 && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
             <span className="truncate font-medium">{prop.displayName}</span>
             <Badge>{items.length}</Badge>
           </div>
-          <div className="truncate font-mono text-detail text-muted-foreground">{prop.name}</div>
         </div>
-        <Button
+        {prop.canAdd !== false && <Button
           variant="secondary"
           size="sm"
           onClick={() => {
             setEditingIdx(null);
+            if (!adding && prop.structName === 'Action') setNewItem({ linkType: 'hyperlink' });
             // Without an expression, BIRT ignores the rule: start from one that hides everywhere
             if (!adding && prop.structName === 'HideRule') setNewItem({ format: 'all', valueExpr: 'true' });
             setAdding((v) => !v);
@@ -774,7 +860,7 @@ function StructPropertyRow({
         >
           <Plus aria-hidden />
           {t.add}
-        </Button>
+        </Button>}
       </div>
 
       {items.length > 0 && (
@@ -834,7 +920,7 @@ function StructPropertyRow({
           setNewItem,
           handleAdd,
           () => setAdding(false),
-          t.addRule,
+          /Rule$/.test(prop.structName || '') ? t.addRule : t.add,
           null,
         )}
     </div>

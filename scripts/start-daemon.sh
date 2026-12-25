@@ -25,6 +25,7 @@ exec "$ECLIPSE_JAVA" \
   -Djava.io.tmpdir="$TMPDIR_BIRT" \
   -Dorg.eclipse.datatools_workspacepath="$TMPDIR_BIRT/workspace_dtp" \
   -Dbirt.daemon.port="$PORT" \
+  -Dbirt.drivers.dir="$ROOT/drivers" \
   ${BIRT_HOME_ARG[@]+"${BIRT_HOME_ARG[@]}"} \
-  -cp "$BUILD_DIR:$BIRT_ENGINE/lib/*" \
+  -cp "$BUILD_DIR:$ROOT/drivers/*:$BIRT_ENGINE/lib/*" \
   birtstudio.BirtDaemon

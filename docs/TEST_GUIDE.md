@@ -18,15 +18,15 @@ node --test scripts/tests/*.test.mjs
 Résultat attendu : tous les tests passent (`0` échec), incluant l'ouverture, la création de Data Sources/Data Sets, la Garde DDL, l'aperçu Mock/Auto, le binding avec `Cmd+Z` atomique, les groupes de tableau et le rendu PDF préchauffé.
 
 ### 2. Lancer BIRT Studio en local
-- **Mode développement (recommandé pour le rechargement à chaud de l'interface et le mode IA *Éditer l'app*) :**
+- **Mode développement (recommandé pour le rechargement à chaud de l'interface et le mode IA *Développeur*) :**
   ```bash
   ./scripts/dev.sh
-  # Ouvrir http://localhost:4172
+  # Le navigateur s'ouvre sur http://localhost:4172
   ```
 - **Mode production (bundle compilé sur un seul port) :**
   ```bash
   ./scripts/start.sh
-  # Ouvrir http://127.0.0.1:4171
+  # Le navigateur s'ouvre sur http://127.0.0.1:4171
   ```
 
 ---
@@ -178,21 +178,25 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 
 ---
 
-## Partie 4 : Assistant IA (Chat, Q&R, Renommage auto, Mode Éditer l'app)
+## Partie 4 : Assistant IA (Chat, Q&R, Renommage auto, Mode Développeur)
 
 | Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
 |:---:|---|---|---|---|
 | [ ] | **4.1** | **Sélecteurs Agent / Modèle / Effort** | Ouvrez le panneau **Chat IA** et déroulez la liste **Agent**. | **Antigravity** s'affiche proprement (sans `(agy)`). Sélectionnez **OpenCode** : une liste propose **OpenCode Go**, **OpenCode gratuit** et **OpenCode API (autres fournisseurs)**. Dans **OpenCode Go**, **DeepSeek V4.1 Flash 1214** est sélectionné par défaut, **Kimi K3.2 Flash** juste en dessous, puis les autres par score décroissant. La liste **Effort** ne propose que les niveaux acceptés par ce modèle (`low`, `high`, `max`). |
-| [ ] | **4.2** | **Bouton `Renommer le corps`** | Ouvrez un rapport contenant des `Row`/`Cell` anonymes et cliquez sur l'icône baguette **Renommer le corps**, à côté du bouton d'envoi (mode **Rapport**). | L'IA appelle `birt_batch_rename`, met à jour toute la Structure en direct, et un seul `Cmd+Z` rétablit tous les anciens noms. |
-| [ ] | **4.3** | **Mode `Rapport` (édition MCP + question directe)** | 1) Demandez : *« Ajoute un groupe `ByProductLine` sur `row["PRODUCTLINE"]` avec en-tête et pied, puis crée une agrégation `SUM` sur `QUANTITYORDERED`. »*<br>2) Posez ensuite une simple question d'usage : *« Comment activer le mode Mock sur un jeu de données ? »* | 1) L'IA utilise les outils MCP (`birt_manage_table_group`, `birt_bind_column`) et le canevas se met à jour en direct via SSE (`Cmd+Z` annule).<br>2) Sur la question d'usage, l'IA répond clairement en français sans modifier le rapport. |
+| [ ] | **4.2** | **Bouton `Renommer le corps`** | Ouvrez un rapport contenant des `Row`/`Cell` anonymes et cliquez sur l'icône baguette **Renommer le corps**, à côté du bouton d'envoi (mode **Modifier**). | L'IA appelle `birt_batch_rename`, met à jour toute la Structure en direct, et un seul `Cmd+Z` rétablit tous les anciens noms. |
+| [ ] | **4.3** | **Mode `Modifier` (édition MCP + question directe)** | 1) Demandez : *« Ajoute un groupe `ByProductLine` sur `row["PRODUCTLINE"]` avec en-tête et pied, puis crée une agrégation `SUM` sur `QUANTITYORDERED`. »*<br>2) Posez ensuite une simple question d'usage : *« Comment activer le mode Mock sur un jeu de données ? »* | 1) L'IA utilise les outils MCP (`birt_manage_table_group`, `birt_bind_column`) et le canevas se met à jour en direct via SSE (`Cmd+Z` annule).<br>2) Sur la question d'usage, l'IA répond clairement en français sans modifier le rapport. |
 | [ ] | **4.4** | **Mode `Aide` (Q&R lecture seule)** | Basculez le sélecteur de mode sur **Aide** et demandez : *« Comment ajouter une agrégation SUM sur un tableau ? »* puis *« Comment éviter qu'une requête DROP s'exécute sur ma base ? »*. | L'assistant répond par étapes précises (accès à `Données & Groupes`, Garde DDL, mode Mock) sans jamais modifier le rapport ni aucun fichier source. |
-| [ ] | **4.5** | **Mode `Éditer l'app` (auto-édition de BIRT Studio)** | En mode `./scripts/dev.sh`, choisissez **Éditer l'app** et demandez une petite retouche (ex. *« Change l'infobulle du bouton Tester »*). Vérifiez la carte de fin, puis cliquez sur **Annuler ces modifications**. | La carte liste les fichiers modifiés avec `+` / `-` et indique s'il faut redémarrer. L'annulation remet les fichiers dans l'état exact d'avant la demande, travail non commité compris. Un fichier que vous avez retouché entre-temps est laissé tel quel et signalé. N'utilisez pas `git checkout` pour annuler : il effacerait aussi votre travail non commité. |
+| [ ] | **4.5** | **Mode `Développeur` (auto-édition de BIRT Studio)** | En mode `./scripts/dev.sh`, activez **Mode Développeur** dans le menu **...** du chat, choisissez le mode **Développeur** avec Claude Code et demandez une petite retouche (ex. *« Change l'infobulle du bouton Tester »*). Vérifiez la carte de fin, puis cliquez sur **Annuler ces modifications**. | La carte liste les fichiers modifiés avec `+` / `-` et indique s'il faut redémarrer. L'annulation remet les fichiers dans l'état exact d'avant la demande, travail non commité compris. Un fichier que vous avez retouché entre-temps est laissé tel quel et signalé. N'utilisez pas `git checkout` pour annuler : il effacerait aussi votre travail non commité. |
 | [ ] | **4.6** | **Bouton `Tester`** | Sélectionnez **OpenCode** (derrière le bouton de réglages si le panneau IA est étroit), puis **Tester** dans le menu **...** du panneau IA. | Bandeau vert : `Connecté : DeepSeek V4.1 Flash 1214 a répondu en ... s`. En cas d'échec, un bandeau ambre explique quoi faire. |
 | [ ] | **4.7** | **Modèle indisponible** | Dans la liste **Modèle**, choisissez **Modèle personnalisé**, saisissez `opencode-go/inexistant` et envoyez un message. | Une erreur claire s'affiche et vous invite à actualiser la liste. L'application ne reste pas bloquée. |
 | [ ] | **4.8** | **Bouton `Arrêter`** | Demandez une tâche longue, puis cliquez sur **Arrêter**. | La réponse s'interrompt aussitôt et l'agent cesse réellement de travailler. |
 | [ ] | **4.9** | **Nom sur les réponses** | Posez une question, changez de modèle, puis posez-en une autre. | Chaque réponse garde le nom du modèle qui l'a écrite. |
 | [ ] | **4.10** | **OpenCode API** | Choisissez la source **OpenCode API (autres fournisseurs)**, puis tapez `mistral large` dans **Filtrer**. | La liste se réduit. **Tester** et l'envoi restent désactivés tant qu'aucun modèle n'est choisi. |
-| [ ] | **4.11** | **Freebuff** | Choisissez l'agent **Freebuff**, cliquez sur **Ouvrir Freebuff dans le terminal**, puis demandez-lui le chemin du rapport ouvert. | Le terminal s'ouvre et Freebuff donne le bon chemin. |
+| [ ] | **4.11** | **Agents indisponibles** | Déroulez la liste **Agent**. | **Freebuff**, et tout agent pas encore prouvé, est grisé avec sa raison. |
+| [ ] | **4.12** | **Demander avant chaque changement** | En mode **Modifier**, demandez : *« Renomme ce label en Total et enregistre. »* Autorisez le premier changement, refusez l'enregistrement. | Une carte montre l'ancien et le nouveau nom. La deuxième montre le chemin du fichier, sans **Tout autoriser**. Le fichier ne change pas. La réponse finit par la liste **Fait** / **Refusé**. |
+| [ ] | **4.13** | **Lecture seule** | Cliquez sur le bouclier, choisissez **Lecture seule**, puis refaites la même demande. | Rien ne change et aucune question n'apparaît. |
+| [ ] | **4.14** | **Question sans réponse** | Refaites la demande 4.12, puis cliquez sur **Arrêter** pendant que la carte est affichée. | La carte disparaît et le rapport ne change pas. |
+| [ ] | **4.15** | **Autre navigateur** | Ouvrez `http://127.0.0.1:4171` dans un navigateur jamais relié. | Une page explique la commande à lancer. Le rapport n'est pas visible. |
 
 ---
 

@@ -1,17 +1,25 @@
 #!/usr/bin/env node
+// The BIRT tools: their definitions and what they do, used by the bridge (`TOOLS`, `runTool`), and the MCP program that
+// agents start. That program only talks to the bridge, which decides on each call (ai-gate.mjs).
 import { createInterface } from 'node:readline';
-import { writeFileSync } from 'node:fs';
-import { READ_ONLY_TOOLS } from './ai-plan.mjs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readExternalKey } from './studio-home.mjs';
 
 const DAEMON = process.env.BIRT_DAEMON_URL || 'http://127.0.0.1:4170';
-const BRIDGE = process.env.BIRT_BRIDGE_URL || 'http://127.0.0.1:4171';
-// Set by the bridge for the AI "Help" mode
-const READ_ONLY = process.env.BIRT_READ_ONLY === '1';
+
+/** How the bridge reaches the daemon, the page and the selection. Set by the bridge only. */
+let host = { headers: () => ({}), notify: () => {}, selected: () => null };
+export function connectTools(next) {
+  host = { ...host, ...next };
+}
 
 async function api(base, path, opts = {}) {
   const res = await fetch(`${base}${path}`, {
     method: opts.method || 'GET',
-    headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...host.headers(), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const text = await res.text();
@@ -28,24 +36,11 @@ async function api(base, path, opts = {}) {
 }
 
 async function notifyUi(reason) {
-  try {
-    await fetch(`${BRIDGE}/api/notify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason }),
-    });
-  } catch {
-    // Bridge may not be running in standalone MCP usage
-  }
+  host.notify(reason);
 }
 
 async function getSelectedId() {
-  try {
-    const s = await api(BRIDGE, '/api/selection');
-    return s.selectedElementId ?? null;
-  } catch {
-    return null;
-  }
+  return host.selected();
 }
 
 function summarizeTree(nodes, depth = 0) {
@@ -71,7 +66,7 @@ function summarizeTree(nodes, depth = 0) {
   });
 }
 
-const TOOLS = [
+export const TOOLS = [
   {
     name: 'birt_get_state',
     description:
@@ -323,7 +318,7 @@ const TOOLS = [
   {
     name: 'birt_preview_data',
     description:
-      'Preview rows from a DataSet in live mode, offline mock mode, or auto (live with mock fallback). Protected by the DDL Safety Guard unless allowDdl is true.',
+      'Preview rows from a DataSet in live mode, offline mock mode, or auto (live with mock fallback). The user is asked first when the query may write.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -335,10 +330,6 @@ const TOOLS = [
           description: 'Preview execution mode: auto, live, or mock',
         },
         maxRows: { type: 'number', description: 'Maximum number of rows to return (default 20)' },
-        allowDdl: {
-          type: 'boolean',
-          description: 'Set true to explicitly permit DDL/write statements in live mode (default false)',
-        },
       },
       required: ['id'],
     },
@@ -346,7 +337,7 @@ const TOOLS = [
   {
     name: 'birt_bind_column',
     description:
-      'Bind a dataset column or aggregation (SUM, COUNT, AVG, MIN, MAX, RUNNINGSUM) onto a Table, optionally inserting a bound Data item into targetCellId and a header Label in a single undoable transaction.',
+      'Bind a dataset column or aggregation (SUM, COUNT, AVE for the average, MIN, MAX, RUNNINGSUM) onto a Table, optionally inserting a bound Data item into targetCellId and a header Label in a single undoable transaction.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -364,7 +355,7 @@ const TOOLS = [
         },
         aggregateFunction: {
           type: 'string',
-          description: 'Optional aggregation function (SUM, COUNT, AVG, MIN, MAX, RUNNINGSUM)',
+          description: 'Optional aggregation function (SUM, COUNT, AVE for the average, MIN, MAX, RUNNINGSUM)',
         },
         aggregateOn: { type: 'string', description: 'Optional aggregation scope (table or group name)' },
         filterExpr: { type: 'string', description: 'Optional aggregation filter expression' },
@@ -438,12 +429,17 @@ const TOOLS = [
   },
   {
     name: 'birt_save',
-    description: 'Save the current report to disk.',
-    inputSchema: { type: 'object', properties: {} },
+    description: 'Save the current report to disk. Refused when another program changed the file since it was opened.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        force: { type: 'boolean', description: 'Overwrite the file even if another program changed it. Only when the user asked for it.' },
+      },
+    },
   },
 ];
 
-async function runTool(name, args = {}) {
+export async function runTool(name, args = {}) {
   switch (name) {
     case 'birt_get_state': {
       const [report, selectedElementId] = await Promise.all([
@@ -647,7 +643,8 @@ async function runTool(name, args = {}) {
     case 'birt_preview_data': {
       const body = { mode: args.mode || 'auto' };
       if (args.maxRows !== undefined) body.maxRows = args.maxRows;
-      if (args.allowDdl !== undefined) body.allowDdl = Boolean(args.allowDdl);
+      // Set by the bridge once the user agreed, never by the agent
+      if (args.allowDdl === true) body.allowDdl = true;
       return await api(DAEMON, `/api/data/dataset/${args.id}/preview`, {
         method: 'POST',
         body,
@@ -715,7 +712,7 @@ async function runTool(name, args = {}) {
       const format = (args.format || 'PDF').toUpperCase();
       const res = await fetch(`${DAEMON}/api/render`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...host.headers(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ format, params: args.params || {} }),
       });
       const buf = Buffer.from(await res.arrayBuffer());
@@ -729,8 +726,8 @@ async function runTool(name, args = {}) {
         }
         throw new Error(reason);
       }
-      const outFile = format === 'HTML' ? '/tmp/birt-studio-preview.html' : '/tmp/birt-studio-preview.pdf';
-      writeFileSync(outFile, buf);
+      const outFile = path.join(os.tmpdir(), `birt-studio-preview.${format === 'HTML' ? 'html' : 'pdf'}`);
+      writeFileSync(outFile, buf, { mode: 0o600 });
       return {
         ok: res.ok,
         format,
@@ -746,7 +743,7 @@ async function runTool(name, args = {}) {
       return { ok: true };
     }
     case 'birt_save': {
-      const res = await api(DAEMON, '/api/save', { method: 'POST', body: {} });
+      const res = await api(DAEMON, '/api/save', { method: 'POST', body: { force: args.force === true } });
       await notifyUi('save');
       return res;
     }
@@ -755,61 +752,88 @@ async function runTool(name, args = {}) {
   }
 }
 
-function send(msg) {
-  process.stdout.write(JSON.stringify(msg) + '\n');
+// ---- The program started by an agent ----
+
+/** The bridge and the key of this answer, from the file named by --session. Without it: an agent outside BIRT Studio. */
+function readSession() {
+  const at = process.argv.indexOf('--session');
+  if (at > 0) return JSON.parse(readFileSync(process.argv[at + 1], 'utf8'));
+  const bridge = process.env.BIRT_BRIDGE_URL || 'http://127.0.0.1:4171';
+  return { bridge, key: () => readExternalKey(new URL(bridge).port) };
 }
 
-const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-let chain = Promise.resolve();
-rl.on('line', (line) => {
-  chain = chain.then(() => handleLine(line));
-});
+function serve() {
+  const session = readSession();
+  const running = new Map(); // id of the request -> AbortController
 
-async function handleLine(line) {
-  if (!line.trim()) return;
-  let req;
-  try {
-    req = JSON.parse(line);
-  } catch {
-    return;
-  }
-  const { id, method, params } = req;
-  if (method === 'notifications/initialized') return;
-  try {
-    if (method === 'initialize') {
-      send({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          protocolVersion: '2024-11-05',
-          capabilities: { tools: {} },
-          serverInfo: { name: 'birt-studio', version: '0.1.0' },
-        },
+  async function ask(route, body, signal) {
+    let res;
+    try {
+      res = await fetch(`${session.bridge}/api/ai/${route}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Birt-Ai-Key': typeof session.key === 'function' ? session.key() : session.key },
+        body: JSON.stringify(body),
+        signal,
       });
-    } else if (method === 'tools/list') {
-      send({ jsonrpc: '2.0', id, result: { tools: READ_ONLY ? TOOLS.filter((x) => READ_ONLY_TOOLS.includes(x.name)) : TOOLS } });
-    } else if (method === 'tools/call') {
-      if (READ_ONLY && !READ_ONLY_TOOLS.includes(params?.name)) {
-        throw new Error(`${params?.name} is disabled: Help mode is read-only`);
+    } catch (err) {
+      throw new Error(signal?.aborted ? 'Cancelled' : `BIRT Studio is not running (${err.message})`);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 404) throw new Error('Restart BIRT Studio: this version of its AI tools is newer than the running app.');
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`);
+
+  async function handle({ id, method, params }, signal) {
+    try {
+      if (method === 'initialize') {
+        send({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            protocolVersion: '2024-11-05',
+            capabilities: { tools: {} },
+            serverInfo: { name: 'birt-studio', version: '0.1.0' },
+          },
+        });
+      } else if (method === 'tools/list') {
+        send({ jsonrpc: '2.0', id, result: { tools: (await ask('tools', {}, signal)).tools } });
+      } else if (method === 'tools/call') {
+        const { result } = await ask('tool', { name: params?.name, arguments: params?.arguments || {} }, signal);
+        send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      } else if (method === 'ping') {
+        send({ jsonrpc: '2.0', id, result: {} });
+      } else if (id !== undefined) {
+        send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
       }
-      const result = await runTool(params?.name, params?.arguments || {});
-      send({
-        jsonrpc: '2.0',
-        id,
-        result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
-      });
-    } else if (method === 'ping') {
-      send({ jsonrpc: '2.0', id, result: {} });
-    } else if (id !== undefined) {
-      send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
-    }
-  } catch (err) {
-    if (id !== undefined) {
-      send({
-        jsonrpc: '2.0',
-        id,
-        result: { isError: true, content: [{ type: 'text', text: `Error: ${err.message}` }] },
-      });
+    } catch (err) {
+      if (id !== undefined) {
+        send({
+          jsonrpc: '2.0',
+          id,
+          result: { isError: true, content: [{ type: 'text', text: `Error: ${err.message}` }] },
+        });
+      }
     }
   }
+
+  let chain = Promise.resolve();
+  createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line) => {
+    let req;
+    try {
+      req = JSON.parse(line);
+    } catch {
+      return;
+    }
+    // The agent gave up: its question must not stay on screen
+    if (req.method === 'notifications/cancelled') return running.get(req.params?.requestId)?.abort();
+    if (req.method?.startsWith('notifications/')) return;
+    const control = new AbortController();
+    running.set(req.id, control);
+    chain = chain.then(() => handle(req, control.signal)).finally(() => running.delete(req.id));
+  });
 }
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) serve();
