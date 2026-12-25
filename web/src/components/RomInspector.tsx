@@ -1,6 +1,6 @@
 // Layout adapted from Oleafly (commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Link2, ListFilter, MessageSquarePlus, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Link2, ListFilter, MessageSquarePlus, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal, ChevronRight } from 'lucide-react';
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
 import type { ElementInspector, ExpressionEdit, RomChoice, RomProperty, RomStructMember } from '../types';
@@ -17,6 +17,9 @@ import { Select } from './ui/select';
 import { cn, FOCUS_RING } from '../lib/cn';
 
 interface Props {
+  /** False: only the title line is shown */
+  open?: boolean;
+  onToggle?: () => void;
   inspector: ElementInspector | null;
   t: Messages;
   onSetProperty: (id: number, name: string, value: unknown, clear?: boolean) => Promise<void>;
@@ -44,7 +47,7 @@ const GROUP_ORDER = [
   'Advanced',
 ];
 
-export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, onCopyReference, onSendReference }: Props) {
+export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, onCopyReference, onSendReference, open = true, onToggle }: Props) {
   const [group, setGroup] = useState<string>('General');
   const [search, setSearch] = useState('');
   const [onlyLocal, setOnlyLocal] = useState(false);
@@ -122,9 +125,11 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
   const title = `${inspector.displayType || inspector.type}${name ? ` · ${name}` : ''}`;
 
   return (
-    <div className="@container flex h-full flex-col overflow-y-auto bg-background text-foreground">
+    <div className={cn('@container flex h-full flex-col overflow-y-auto bg-background text-foreground', !open && '[&>*:not(:first-child)]:hidden')}>
       <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-1.5 border-b border-border px-2 py-0.5">
-        <SlidersHorizontal aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <IconButton label={t.romProperties} aria-expanded={open} onClick={onToggle}>
+          {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+        </IconButton>
         <h3 className={cn('m-0 hidden @md:block', SECTION_TITLE_CLASS)}>{t.romProperties}</h3>
         <Badge className="font-mono" title={`${title} · ${inspector.properties.length} ${t.romFields}`}>
           {inspector.displayType || inspector.type} #{inspector.id}

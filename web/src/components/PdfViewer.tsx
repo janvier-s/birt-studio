@@ -6,6 +6,8 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/displa
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { boxesOf, elementAt, type PdfArea } from '../lib/pdf-areas';
 import type { Messages } from '../i18n';
+import { PdfSearch, type Mark } from './PdfSearch';
+import { cn } from '../lib/cn';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -13,6 +15,14 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 const POINT = 96 / 72;
 const MARGIN = 12;
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const ZOOM_KEY = 'birt-studio-pdf-zoom';
+
+type Zoom = number | 'fit' | 'page';
+
+function savedZoom(): Zoom {
+  const saved = localStorage.getItem(ZOOM_KEY);
+  return saved === 'page' ? 'page' : ZOOMS.includes(Number(saved)) ? Number(saved) : 'fit';
+}
 
 interface Loaded {
   doc: PDFDocumentProxy;
@@ -38,18 +48,29 @@ interface Props {
   t: Messages;
   /** Page navigation from the panel header */
   ref?: Ref<PdfHandle>;
+  /** Dark pages on screen; the file does not change */
+  dark?: boolean;
+  searching: boolean;
+  onCloseSearch: () => void;
 }
 
 export interface PdfHandle {
   goTo: (page: number) => void;
 }
 
-export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t, ref }: Props) {
+export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t, ref, dark, searching, onCloseSearch }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
-  const [zoom, setZoom] = useState<number | 'fit'>('fit');
+  const [zoom, setZoomState] = useState<Zoom>(savedZoom);
   const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
+  const [found, setFound] = useState<{ marks: Mark[]; current: Mark | null }>({ marks: [], current: null });
+
+  function setZoom(next: Zoom) {
+    setZoomState(next);
+    localStorage.setItem(ZOOM_KEY, String(next));
+  }
   const [current, setCurrent] = useState(1);
   /** The last element clicked here: the PDF must not move under the pointer */
   const clicked = useRef<number | null>(null);
@@ -90,7 +111,10 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
+    const measure = () => {
+      setWidth(el.clientWidth);
+      setHeight(el.clientHeight);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -98,7 +122,8 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
   }, []);
 
   const fit = loaded ? Math.max(0.2, (width - 2 * MARGIN) / loaded.width) : 1;
-  const scale = zoom === 'fit' ? fit : zoom * POINT;
+  const whole = loaded ? Math.max(0.2, Math.min(fit, (height - 2 * MARGIN) / loaded.height)) : 1;
+  const scale = zoom === 'fit' ? fit : zoom === 'page' ? whole : zoom * POINT;
   const percent = scale / POINT;
 
   // Zooming keeps the same part of the page on screen
@@ -124,6 +149,16 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
     const top = boxes[0].getBoundingClientRect().top - view.top;
     scroller.current!.scrollBy({ top: top - view.height / 3 });
   }, [selectedId]);
+
+  // The current match comes into view, also on a page not drawn yet
+  useEffect(() => {
+    const mark = found.current;
+    const el = scroller.current;
+    const page = mark && el?.querySelector<HTMLElement>(`[data-page="${mark.page}"]`);
+    if (!mark || !el || !page) return;
+    const top = page.getBoundingClientRect().top - el.getBoundingClientRect().top + mark.boxes[0][1] * scale;
+    el.scrollBy({ top: top - el.clientHeight / 3 });
+  }, [found.current]);
 
   function goTo(pageNumber: number) {
     scroller.current?.querySelector(`[data-page="${pageNumber}"]`)?.scrollIntoView({ block: 'start' });
@@ -176,6 +211,9 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
                 defaultSize={loaded}
                 root={scroller.current}
                 selectedId={selectedId}
+                dark={dark}
+                marks={found.marks}
+                current={found.current}
                 onSelect={(id) => {
                   clicked.current = id === selectedId ? null : id;
                   onSelect(id);
@@ -189,7 +227,15 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
       {failed && (
         <div className="absolute inset-0 flex items-center justify-center p-4 text-dense text-muted-foreground">{t.pdfViewerFailed}</div>
       )}
+      {searching && loaded && (
+        <PdfSearch doc={loaded.doc} t={t} onFound={(marks, current) => setFound({ marks, current })} onClose={onCloseSearch} />
+      )}
       <ZoomBar
+        menu={[
+          { id: 'fit', label: t.fmt.zoomWidth, checked: zoom === 'fit', onSelect: () => setZoom('fit') },
+          { id: 'page', label: t.fmt.zoomPage, checked: zoom === 'page', onSelect: () => setZoom('page') },
+          ...ZOOMS.map((z) => ({ id: String(z), label: `${z * 100} %`, checked: zoom === z, onSelect: () => setZoom(z) })),
+        ]}
         className="absolute bottom-3 right-4"
         value={percent}
         onStep={step}
@@ -211,9 +257,12 @@ interface PageProps {
   onSelect: (id: number) => void;
   onMenu: Props['onMenu'];
   onFollow: (dest: unknown) => void;
+  dark?: boolean;
+  marks: Mark[];
+  current: Mark | null;
 }
 
-function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onSelect, onMenu, onFollow }: PageProps) {
+function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onSelect, onMenu, onFollow, dark, marks, current }: PageProps) {
   const box = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -320,7 +369,7 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
         onMenu({ x: e.clientX, y: e.clientY, id });
       }}
     >
-      <div ref={picture} className="absolute inset-0" />
+      <div ref={picture} className={cn('absolute inset-0', dark && '[filter:invert(1)_hue-rotate(180deg)]')} />
       <div ref={text} className="absolute inset-0" />
       {boxesOf(areas, selectedId)
         .filter((area) => area[0] === number)
@@ -332,6 +381,18 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
             style={{ left: x * scale, top: y * scale, width: w * scale, height: h * scale }}
           />
         ))}
+      {marks
+        .filter((mark) => mark.page === number)
+        .flatMap((mark, m) =>
+          mark.boxes.map(([x, y, w, h], i) => (
+            <div
+              key={`${m}-${i}`}
+              data-pdf-found
+              className={cn('absolute pointer-events-none', mark === current ? 'bg-warning/50 outline-2 outline-warning' : 'bg-warning/25')}
+              style={{ left: x * scale, top: y * scale, width: w * scale, height: h * scale }}
+            />
+          )),
+        )}
       {links.map((link, i) => (
         <a
           key={i}

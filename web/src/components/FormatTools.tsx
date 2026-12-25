@@ -1,0 +1,200 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Grid2x2Plus, Italic, PaintBucket, Palette, Underline } from 'lucide-react';
+import { api } from '../api';
+import type { ElementInspector } from '../types';
+import type { Messages } from '../i18n';
+import { borderChanges, fontSizeValue, FONT_SIZES, GENERIC_FONTS, isBold, unquote, usedValues, type Change, type Formatting } from '../lib/format';
+import { IconButton } from './ui/icon-button';
+import { Button } from './ui/button';
+import { Popover } from './ui/popover';
+import { cn, FOCUS_RING } from '../lib/cn';
+
+const FIELD = cn('h-6 min-w-0 rounded-control border border-border bg-field px-1.5 text-dense text-foreground', FOCUS_RING);
+const STYLES = ['solid', 'dashed', 'dotted', 'double'];
+const WIDTHS = ['thin', 'medium', 'thick', '0.5pt', '1pt', '2pt'];
+
+export function formatting(inspector: ElementInspector): Formatting {
+  return {
+    supported: inspector.properties.map((p) => p.name),
+    local: Object.fromEntries(
+      inspector.properties.filter((p) => p.isLocal && (p.localValue ?? p.value) != null).map((p) => [p.name, String(p.localValue ?? p.value)]),
+    ),
+  };
+}
+
+/** A field that takes any value, with the usual ones in a list; written on Enter or on leaving */
+export function ValueField({ label, value, grey, options, width, listLabel, onCommit }: {
+  label: string;
+  value: string;
+  grey?: boolean;
+  options?: string[];
+  width: string;
+  listLabel?: string;
+  onCommit: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => draft !== value && onCommit(draft);
+  return (
+    <span className="relative inline-flex shrink-0 items-center">
+      <input
+        aria-label={label}
+        title={label}
+        placeholder={label}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && commit()}
+        className={cn(FIELD, width, options && 'pr-5', grey && 'text-muted-foreground')}
+      />
+      {options && (
+        <>
+          <ChevronDown aria-hidden className="pointer-events-none absolute right-1 size-3.5 text-muted-foreground" />
+          <select aria-label={`${listLabel}: ${label}`} value="?" onChange={(e) => onCommit(e.target.value)} className="absolute right-0 h-full w-5 cursor-pointer opacity-0">
+            <option value="?" hidden />
+            {options.map((o) => (
+              <option key={o} value={o}>{o}</option>
+            ))}
+          </select>
+        </>
+      )}
+    </span>
+  );
+}
+
+function ColorList({ value, used, t, onPick }: { value: string; used: string[]; t: Messages; onPick: (color: string) => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  // Dragging in the picker sends dozens of colours: keep one change, one undo step
+  useEffect(() => {
+    if (picked === null) return;
+    const timer = setTimeout(() => onPick(picked), 350);
+    return () => clearTimeout(timer);
+  }, [picked]);
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <input type="color" aria-label={t.fmt.picker} title={t.fmt.picker} value={picked ?? (/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000')} onChange={(e) => setPicked(e.target.value)} className="h-6 w-8 cursor-pointer" />
+        <ValueField label={t.fmt.hex} value={value} width="w-32" onCommit={onPick} />
+      </div>
+      {used.length > 0 && (
+        <div className="flex max-w-52 flex-wrap gap-1">
+          {used.map((color) => (
+            <button key={color} type="button" title={color} aria-label={color} onClick={() => onPick(color)} style={{ background: color }} className={cn('size-5 cursor-pointer rounded border border-border', FOCUS_RING)} />
+          ))}
+        </div>
+      )}
+      <Button variant="outline" size="sm" onClick={() => onPick('')}>{t.fmt.inherit}</Button>
+    </>
+  );
+}
+
+interface Options {
+  inspector: ElementInspector | null;
+  xml: string;
+  t: Messages;
+  onSetProperty: (id: number, name: string, value: unknown, clear?: boolean) => Promise<void>;
+}
+
+/** The Format group of the Visual bar, for any element that has a font. */
+export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
+  const [error, setError] = useState<string | null>(null);
+  const [border, setBorder] = useState({ style: 'solid', width: '1pt', color: 'black' });
+  const available = !!inspector?.properties.some((p) => p.name === 'fontFamily');
+  const prop = (name: string) => inspector?.properties.find((p) => p.name === name);
+  /** The value in force, also when inherited */
+  const value = (name: string) => String(prop(name)?.value ?? prop(name)?.defaultValue ?? '');
+  const grey = (name: string) => !prop(name)?.isLocal;
+
+  useEffect(() => setError(null), [inspector?.id]);
+  const run = (edit: Promise<unknown>) => {
+    setError(null);
+    edit.catch((e) => setError(e.message));
+  };
+  const set = (name: string, next: string) => inspector && run(onSetProperty(inspector.id, name, next, next === ''));
+  const setMany = (changes: Change[]) => inspector && changes.length && run(api.setProperties(inspector.id, changes));
+  const toggles = {
+    b: () => set('fontWeight', isBold(value('fontWeight')) ? 'normal' : 'bold'),
+    i: () => set('fontStyle', value('fontStyle') === 'italic' ? 'normal' : 'italic'),
+    u: () => set('textUnderline', value('textUnderline') === 'underline' ? 'none' : 'underline'),
+  };
+
+  useEffect(() => {
+    if (!available) return;
+    const onKey = (e: KeyboardEvent) => {
+      const at = document.activeElement as HTMLElement | null;
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || at?.closest('input, textarea, select, .monaco-editor, [contenteditable="true"]')) return;
+      const toggle = toggles[e.key.toLowerCase() as keyof typeof toggles];
+      if (!toggle) return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  function controls(): ReactNode {
+    const { fonts, colors } = usedValues(xml);
+    const aligns = [
+      ['left', t.fmt.left, AlignLeft],
+      ['center', t.fmt.center, AlignCenter],
+      ['right', t.fmt.right, AlignRight],
+      ['justify', t.fmt.justify, AlignJustify],
+    ] as const;
+    const current = aligns.find(([id]) => id === value('textAlign'))?.[2] ?? AlignLeft;
+    const Current = current;
+    return (
+      <>
+        <ValueField label={t.fmt.font} listLabel={t.fmt.more} width="w-28" grey={grey('fontFamily')} value={unquote(value('fontFamily'))}
+          options={[...new Set([...fonts, ...GENERIC_FONTS])]} onCommit={(v) => set('fontFamily', v)} />
+        <ValueField label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
+          options={FONT_SIZES} onCommit={(v) => set('fontSize', fontSizeValue(v))} />
+        <span className="flex shrink-0 items-center gap-0.5">
+          <IconButton label={`${t.fmt.bold} (Cmd+B)`} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.b}><Bold aria-hidden /></IconButton>
+          <IconButton label={`${t.fmt.italic} (Cmd+I)`} side="bottom" pressed={value('fontStyle') === 'italic'} onClick={toggles.i}><Italic aria-hidden /></IconButton>
+          <IconButton label={`${t.fmt.underline} (Cmd+U)`} side="bottom" pressed={value('textUnderline') === 'underline'} onClick={toggles.u}><Underline aria-hidden /></IconButton>
+          <Popover label={t.fmt.align} icon={<Current aria-hidden />}>
+            {(close) => (
+              <>
+                <span className="flex gap-0.5">
+                  {aligns.map(([id, label, Icon]) => (
+                    <IconButton key={id} label={label} pressed={value('textAlign') === id} onClick={() => { set('textAlign', id); close(); }}><Icon aria-hidden /></IconButton>
+                  ))}
+                </span>
+                {(inspector?.type === 'Cell' || inspector?.type === 'Row') && (
+                  <span className="flex gap-0.5">
+                    {(['top', 'middle', 'bottom'] as const).map((id) => (
+                      <Button key={id} variant="ghost" size="sm" aria-pressed={value('verticalAlign') === id} onClick={() => { set('verticalAlign', id); close(); }}>{t.fmt[id]}</Button>
+                    ))}
+                  </span>
+                )}
+              </>
+            )}
+          </Popover>
+          {([['color', t.fmt.color, Palette], ['backgroundColor', t.fmt.background, PaintBucket]] as const).map(([name, label, Icon]) => (
+            <Popover key={name} label={label} icon={<Icon aria-hidden style={{ borderBottom: `3px solid ${value(name) || 'transparent'}` }} />}>
+              {(close) => <ColorList value={prop(name)?.isLocal ? value(name) : ''} used={colors} t={t} onPick={(v) => { set(name, v); close(); }} />}
+            </Popover>
+          ))}
+          <Popover label={t.fmt.borders} icon={<Grid2x2Plus aria-hidden />}>
+            {(close) => (
+              <>
+                <span className="flex gap-1">
+                  {([['All', t.fmt.all], ['Top', t.fmt.top], ['Bottom', t.fmt.bottom], ['Left', t.fmt.left], ['Right', t.fmt.right], ['None', t.fmt.none]] as const).map(([side, label]) => (
+                    <Button key={side} variant="outline" size="sm" className="px-1.5" onClick={() => { setMany(borderChanges(side, border.style, border.width, border.color)); close(); }}>{label}</Button>
+                  ))}
+                </span>
+                <span className="flex gap-1">
+                  <ValueField label={t.fmt.style} listLabel={t.fmt.more} width="w-20" value={border.style} options={STYLES} onCommit={(style) => setBorder((b) => ({ ...b, style }))} />
+                  <ValueField label={t.fmt.width} listLabel={t.fmt.more} width="w-20" value={border.width} options={WIDTHS} onCommit={(width) => setBorder((b) => ({ ...b, width }))} />
+                  <ValueField label={t.fmt.lineColor} listLabel={t.fmt.more} width="w-24" value={border.color} options={['black', 'gray', 'silver', ...colors]} onCommit={(color) => setBorder((b) => ({ ...b, color }))} />
+                </span>
+              </>
+            )}
+          </Popover>
+        </span>
+      </>
+    );
+  }
+
+  return { available, controls, error, setMany };
+}

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, Contrast,
+  Search,
+} from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
@@ -60,6 +62,13 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   const renderSeq = useRef(0);
   const [pages, setPages] = useState<{ current: number; total: number } | null>(null);
   const viewer = useRef<PdfHandle>(null);
+  const [searching, setSearching] = useState(false);
+  const [dark, setDark] = useState(() => localStorage.getItem('birt-studio-pdf-dark') === 'on');
+  const [pageDraft, setPageDraft] = useState<string | null>(null);
+  const toggleDark = () => {
+    setDark(!dark);
+    localStorage.setItem('birt-studio-pdf-dark', dark ? 'off' : 'on');
+  };
   const delayed = useRef<number>(undefined);
   // The HTML page keeps its listeners while the app changes
   const selectRef = useRef(onSelect);
@@ -263,14 +272,26 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   if (format === 'PDF' && pdfUrl) {
     entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: openTab });
   }
+  if (format === 'PDF' && pdfUrl) {
+    entries.push({ id: 'search', label: t.pdfSearch, icon: <Search aria-hidden />, onSelect: () => setSearching(true) });
+    entries.push({ id: 'dark', label: t.pdfDark, icon: <Contrast aria-hidden />, checked: dark, onSelect: toggleDark });
+  }
   if (output) {
     entries.push({ id: 'download', label: `${t.download} ${format}`, icon: <Download aria-hidden />, onSelect: handleDownload });
   }
   entries.push({ id: 'auto', label: t.autoRender, checked: autoRender, dividerBefore: entries.length > 0, onSelect: () => onAutoRenderChange(!autoRender) });
 
   return (
-    <div className="flex flex-col h-full bg-background min-w-0 @container">
-      <div role="toolbar" aria-label={t.previewBar} className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-background px-2">
+    <div
+      className="flex flex-col h-full bg-background min-w-0 @container focus:outline-none"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f' || format !== 'PDF' || !pdfUrl) return;
+        e.preventDefault();
+        setSearching(true);
+      }}
+    >
+      <div role="toolbar" aria-label={t.previewBar} className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-background px-2 [scrollbar-width:none]">
         <SegmentedControl
           label={t.previewFormat}
           value={format}
@@ -281,7 +302,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           ]}
         />
         {renderMs !== null && (
-          <Badge tone="success" className="ml-1 hidden font-mono @min-[420px]:inline-flex">
+          <Badge tone={errors ? 'warning' : 'success'} className="ml-1 hidden font-mono @min-[420px]:inline-flex">
             {(renderMs / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s
           </Badge>
         )}
@@ -291,13 +312,44 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
             <IconButton label={t.pagePrevious} className="hidden @min-[340px]:inline-flex" disabled={pages.current <= 1} onClick={() => viewer.current?.goTo(pages.current - 1)}>
               <ChevronUp aria-hidden />
             </IconButton>
-            <span className="whitespace-nowrap px-1 font-mono text-detail" title={t.previewPage} data-testid="pdf-page-count">
-              {pages.current} / {pages.total}
+            <span className="flex items-center gap-1 whitespace-nowrap px-1 font-mono text-detail" data-testid="pdf-page-count">
+              <input
+                aria-label={t.previewPage}
+                title={t.previewPage}
+                inputMode="numeric"
+                className="h-6 w-8 rounded-control border border-border bg-field text-center focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring"
+                value={pageDraft ?? String(pages.current)}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setPageDraft(e.target.value.replace(/\D/g, ''))}
+                onBlur={() => setPageDraft(null)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  const page = Math.min(pages.total, Math.max(1, Number(pageDraft) || pages.current));
+                  viewer.current?.goTo(page);
+                  setPageDraft(null);
+                }}
+              />
+              <span className="hidden @min-[400px]:inline">/ {pages.total}</span>
             </span>
             <IconButton label={t.pageNext} className="hidden @min-[340px]:inline-flex" disabled={pages.current >= pages.total} onClick={() => viewer.current?.goTo(pages.current + 1)}>
               <ChevronDown aria-hidden />
             </IconButton>
           </div>
+        )}
+        {format === 'PDF' && pdfUrl && (
+          <IconButton label={t.pdfSearch} pressed={searching} onClick={() => setSearching((v) => !v)}>
+            <Search aria-hidden />
+          </IconButton>
+        )}
+        {format === 'PDF' && pdfUrl && (
+          <IconButton label={t.pdfDark} pressed={dark} className="hidden @min-[500px]:inline-flex" onClick={toggleDark}>
+            <Contrast aria-hidden />
+          </IconButton>
+        )}
+        {output && (
+          <IconButton label={`${t.download} ${format}`} className="hidden @min-[540px]:inline-flex" onClick={handleDownload}>
+            <Download aria-hidden />
+          </IconButton>
         )}
         <div className="hidden shrink-0 items-center gap-0.5 @min-[460px]:flex">
           {(parameters.length > 0 || pdfUrl) && <span aria-hidden className="mx-1 h-[18px] w-px bg-border" />}
@@ -369,6 +421,9 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
         )}
         {format === 'PDF' && pdf && (
           <PdfViewer
+            dark={dark}
+            searching={searching}
+            onCloseSearch={() => setSearching(false)}
             ref={viewer}
             url={pdf.url}
             areas={pdf.areas}

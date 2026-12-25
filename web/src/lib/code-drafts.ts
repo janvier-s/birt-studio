@@ -49,23 +49,55 @@ export const settleDraft = (drafts: CodeDrafts, applied: CodeDraft): CodeDrafts 
 export const moveDrafts = (drafts: CodeDrafts, from: string, to: string): CodeDrafts =>
   from === to ? drafts : drafts.map((d) => (d.report === from ? { ...d, report: to } : d));
 
+// Comments and CDATA are matched first so that tags inside them are skipped; a ">" may sit inside quotes
+const TAG = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([\w:-]+)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/g;
+const ownId = (attributes: string) => /\sid="(\d+)"/.exec(attributes)?.[1];
+
 /** Where an element is: its tag, its parent and its rank. Typed XML can give an ID to another element. */
 export function elementSpot(xml: string, id: number): string | null {
   const parents = [{ id: '', children: 0 }];
-  for (const [, end, tag, attributes, empty] of xml.matchAll(
-    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([\w:-]+)([^>]*?)(\/?)>/g,
-  )) {
+  for (const [, end, tag, attributes, empty] of xml.matchAll(TAG)) {
     if (!tag) continue;
     if (end) {
       parents.pop();
       continue;
     }
     const parent = parents[parents.length - 1];
-    const own = /\sid="(\d+)"/.exec(attributes)?.[1];
+    const own = ownId(attributes);
     if (own) parent.children++;
     if (own === String(id)) return `${tag} ${parent.children} of ${parent.id}`;
     if (!empty) parents.push({ id: own ?? parent.id, children: 0 });
   }
+  return null;
+}
+
+/** Offsets of every element that has an id, from "<" of its opening tag to ">" of its closing one. */
+function* blocks(xml: string): Generator<{ id: number; start: number; end: number }> {
+  const open: { id?: string; start: number }[] = [];
+  for (const match of xml.matchAll(TAG)) {
+    const [whole, end, tag, attributes, empty] = match;
+    if (!tag) continue;
+    const stop = match.index + whole.length;
+    if (end) {
+      const from = open.pop();
+      if (from?.id) yield { id: Number(from.id), start: from.start, end: stop };
+      continue;
+    }
+    const id = ownId(attributes);
+    if (!empty) open.push({ id, start: match.index });
+    else if (id) yield { id: Number(id), start: match.index, end: stop };
+  }
+}
+
+export function elementRange(xml: string, id: number): { start: number; end: number } | null {
+  for (const block of blocks(xml)) if (block.id === id) return { start: block.start, end: block.end };
+  return null;
+}
+
+/** The innermost element with an id around the offset */
+export function elementAt(xml: string, offset: number): number | null {
+  // Inner blocks are closed, so yielded, before the ones around them
+  for (const block of blocks(xml)) if (offset >= block.start && offset < block.end) return block.id;
   return null;
 }
 

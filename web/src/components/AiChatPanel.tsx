@@ -506,6 +506,12 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
     ...(canTest
       ? [{ id: 'test', label: t.aiTest, icon: <Wifi aria-hidden />, disabled: testing || streaming || !canSend, onSelect: testConnection }]
       : []),
+    ...(activeProvider?.available
+      ? [{ id: 'login', label: t.aiSignIn, icon: <Terminal aria-hidden />, onSelect: () => void openTerminal('login') }]
+      : []),
+    ...(mcpCmd
+      ? [{ id: 'mcp', label: t.aiCopyMcp, icon: <Cpu aria-hidden />, onSelect: () => void navigator.clipboard.writeText(mcpCmd) }]
+      : []),
     {
       id: 'clear',
       label: t.aiClear,
@@ -546,6 +552,14 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
         {(refreshingModels || testing) && (
           <RefreshCw role="img" aria-label={testing ? t.aiTesting : t.aiRefreshModels} className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
         )}
+        <Menu
+          entries={modeQuickPrompts.map((prompt, i) => ({ id: String(i), label: prompt, disabled: streaming || !canSend, onSelect: () => void send(prompt) }))}
+          trigger={
+            <IconButton label={t.aiQuickActions}>
+              <Wand2 aria-hidden />
+            </IconButton>
+          }
+        />
         <Menu
           entries={moreEntries}
           trigger={

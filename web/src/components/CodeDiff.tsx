@@ -7,10 +7,11 @@ interface Props {
   modified: string;
   language: string;
   theme: string;
+  wrap: boolean;
 }
 
 /** Read-only comparison of two versions of a script. */
-export function CodeDiff({ original, modified, language, theme }: Props) {
+export function CodeDiff({ original, modified, language, theme, wrap }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -19,6 +20,8 @@ export function CodeDiff({ original, modified, language, theme }: Props) {
       theme,
       readOnly: true,
       renderSideBySide: false,
+      wordWrap: wrap ? 'on' : 'off',
+      diffWordWrap: wrap ? 'on' : 'off',
     });
     const models = { original: monaco.editor.createModel(original, language), modified: monaco.editor.createModel(modified, language) };
     editor.setModel(models);
@@ -27,7 +30,7 @@ export function CodeDiff({ original, modified, language, theme }: Props) {
       models.original.dispose();
       models.modified.dispose();
     };
-  }, [original, modified, language, theme]);
+  }, [original, modified, language, theme, wrap]);
 
   return <div ref={ref} className="flex-1 min-h-0" />;
 }

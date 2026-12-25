@@ -204,6 +204,20 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/properties")) {
+                long id = parseId(path.substring("/api/element/".length(), path.length() - "/properties".length()));
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    changeProperties(findElement(id), body.get("changes"));
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("element", buildElementInspector(id));
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
             if ("POST".equals(method) && "/api/elements/rename-batch".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
@@ -1131,6 +1145,34 @@ public final class BirtDaemon {
             }
         }
         h.setProperty(propName, value);
+    }
+
+    /** Several properties in one transaction: one undo step, or no change at all if one is refused. */
+    private static void changeProperties(DesignElementHandle h, Object changes) throws Exception {
+        if (!(changes instanceof List<?> list) || list.isEmpty()) {
+            throw new IllegalArgumentException("No changes given");
+        }
+        CommandStack cs = currentDesign.getCommandStack();
+        cs.startTrans("Format");
+        try {
+            for (Object entry : list) {
+                if (!(entry instanceof Map<?, ?> change) || !(change.get("name") instanceof String name)) {
+                    throw new IllegalArgumentException("Each change needs a property name");
+                }
+                if (h.getPropertyDefn(name) == null) {
+                    throw new IllegalArgumentException("Unknown property: " + name);
+                }
+                if (Boolean.TRUE.equals(change.get("clear"))) {
+                    h.clearProperty(name);
+                } else {
+                    setSmartProperty(h, name, change.get("value"));
+                }
+            }
+            cs.commit();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
     }
 
     @SuppressWarnings("unchecked")

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { startDrag } from '../lib/drag';
 import { createPortal } from 'react-dom';
 import {
   AlignLeft,
@@ -23,8 +24,6 @@ import {
   MoreHorizontal,
   PanelBottom,
   PanelLeft,
-  Redo2,
-  Undo2,
   PanelTop,
   Pencil,
   Palette,
@@ -41,6 +40,7 @@ import {
   Tag,
   Trash2,
   X,
+  Baseline,
 } from 'lucide-react';
 import type {
   BindTableColumnPayload,
@@ -51,7 +51,6 @@ import type {
   ElementNode,
   ManageTableGroupPayload,
   ReportSnapshot,
-  ReportHistory,
 } from '../types';
 import type { Messages } from '../i18n';
 import {
@@ -64,6 +63,7 @@ import {
   resizeWidth,
   birtToCss,
   cellStartColumns,
+  cellPlace,
   PAPER_THEME,
 } from '../lib/canvas';
 import { RomInspector } from './RomInspector';
@@ -71,6 +71,9 @@ import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { DataExplorer } from './DataExplorer';
 import { DataPreviewModal } from './DataPreviewModal';
 import { TableDataWorkbench } from './TableDataWorkbench';
+import { formatting, useFormat, ValueField } from './FormatTools';
+import { clearChanges, pasteChanges } from '../lib/format';
+import { Popover } from './ui/popover';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { Input } from './ui/field';
@@ -89,6 +92,9 @@ export type TableOpPayload = {
   colIndex?: number;
   cellId?: number;
 };
+
+const SIDEBAR_WIDTH_KEY = 'birt-studio-sidebar-width';
+const PROPERTIES_HEIGHT_KEY = 'birt-studio-properties-height';
 
 interface Props {
   report: ReportSnapshot;
@@ -128,7 +134,6 @@ interface Props {
   setShowOutline: (open: boolean) => void;
   narrowWindow: boolean;
   sidebarSlot: HTMLElement | null;
-  history: ReportHistory;
 }
 
 interface ParentContext {
@@ -150,11 +155,14 @@ interface ColumnDropTarget {
 }
 
 type ZoomMode = 'fit' | number;
-const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5];
+const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const CANVAS_GUTTER = 32;
-/** Under this width of the canvas, the insert buttons fold into one menu with names */
-const NARROW_CANVAS = 470;
-const TINY_CANVAS = 300;
+/** Under these widths of the panel, Insert, then Table, then Format fold into one button each */
+const FOLD_INSERT = 930;
+const FOLD_TABLE = 780;
+const FOLD_FORMAT = 720;
+/** Under this one, the folded buttons lose their names */
+const TINY_CANVAS = 460;
 
 type SidebarSection = 'structure' | 'data' | 'resources';
 
@@ -383,11 +391,11 @@ export function VisualBuilder({
   setShowOutline,
   narrowWindow,
   sidebarSlot,
-  history,
 }: Props) {
   const [section, setSection] = useState<SidebarSection | null>('structure');
-  const [outlineWidth, setOutlineWidth] = useState(270);
-  const [inspectorHeight, setInspectorHeight] = useState(290);
+  const [outlineWidth, setOutlineWidth] = useState(() => Number(localStorage.getItem(SIDEBAR_WIDTH_KEY)) || 270);
+  const [inspectorHeight, setInspectorHeight] = useState(() => Number(localStorage.getItem(PROPERTIES_HEIGHT_KEY)) || 290);
+  const [propertiesOpen, setPropertiesOpen] = useState(() => localStorage.getItem('birt-studio-properties-open') !== 'off');
   const [outlineFilter, setOutlineFilter] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState('');
@@ -800,8 +808,8 @@ export function VisualBuilder({
         findPath(report.masterPages, selectedId) ||
         (selectedNode ? [selectedNode] : []);
 
-  const narrowCanvas = canvasWidth > 0 && canvasWidth < NARROW_CANVAS;
-  const tinyCanvas = canvasWidth > 0 && canvasWidth < TINY_CANVAS;
+  const folded = (under: number) => canvasWidth > 0 && canvasWidth < under;
+  const tinyCanvas = folded(TINY_CANVAS);
   const canDuplicate = !!(selectedId && selectedNode && DRAGGABLE_TYPES.has(selectedNode.type));
   const canDelete = !!selectedId && selectedId !== report.id;
   const duplicateLabel = `${t.duplicate} (Cmd+D)`;
@@ -821,41 +829,107 @@ export function VisualBuilder({
     onSelect: () => void onAddElement(type, text ? { text } : undefined),
   }));
 
-  const isCellSelected = inspector?.type === 'Cell';
-  const isTableSelected = inspector?.type === 'Table';
-  const isGridOrRowSelected = inspector?.type === 'Grid' || inspector?.type === 'Row';
-  const canSplitSelected =
-    isCellSelected && ((selectedNode?.colSpan || 1) > 1 || (selectedNode?.rowSpan || 1) > 1);
+  const format = useFormat({ inspector, xml: report.xml, t, onSetProperty });
+  const [copiedFormat, setCopiedFormat] = useState<Record<string, string> | null>(null);
 
-  const tableTools: ToolbarItem[] = [];
-  const tool = (id: string, label: string, Icon: typeof Tag, onSelect: () => void) =>
-    tableTools.push({ id, label, icon: <Icon aria-hidden />, onSelect });
-  if (enclosingTable) {
-    tool('workbench', t.dataAndGroups, FolderTree, () => setWorkbenchTableId(enclosingTable.id));
-  }
-  if (isTableSelected) {
-    for (const [slotName, label, icon] of [
-      ['header', t.addHeaderRow, PanelTop],
-      ['detail', t.addDetailRow, Rows3],
-      ['footer', t.addFooterRow, PanelBottom],
-    ] as const) {
-      tool(slotName, label, icon, () => void onTableOp(inspector!.id, { op: 'insertRow', slotName }));
-    }
-  } else if (isGridOrRowSelected || isCellSelected) {
-    tool('row', t.insertRowBelow, Rows3, () => void onTableOp(inspector!.id, { op: 'insertRow', direction: 'below' }));
-  }
-  if (isTableSelected || isGridOrRowSelected || isCellSelected) {
-    tool('column', t.addColumn, Columns3, () => void onTableOp(inspector!.id, { op: 'insertColumn', direction: 'right' }));
-  }
-  if (isCellSelected) {
-    const merge = (direction: 'right' | 'down') => () =>
-      void onTableOp(inspector!.id, { op: 'mergeCells', cellId: inspector!.id, direction });
-    tool('mergeRight', t.mergeRight, ArrowRightFromLine, merge('right'));
-    tool('mergeDown', t.mergeDown, ArrowDownFromLine, merge('down'));
-    if (canSplitSelected) {
-      tool('split', t.splitCell, TableCellsSplit, () => void onTableOp(inspector!.id, { op: 'splitCell', cellId: inspector!.id }));
-    }
-  }
+  const kind = inspector && inspector.id === selectedId ? inspector.type : null;
+  const inTable = kind === 'Table' || kind === 'Grid' || kind === 'Row' || kind === 'Cell';
+  const place = kind === 'Cell' ? cellPlace([...report.body, ...report.masterPages], inspector!.id) : null;
+  const rowId = kind === 'Row' ? inspector!.id : place?.rowId;
+  const tableOp = (op: TableOpPayload) => void onTableOp(inspector!.id, op);
+  type Op = [string, TableOpPayload, boolean?];
+  const rowOps: Op[] =
+    kind === 'Table'
+      ? [
+          [t.addHeaderRow, { op: 'insertRow', slotName: 'header' }],
+          [t.addDetailRow, { op: 'insertRow', slotName: 'detail' }],
+          [t.addFooterRow, { op: 'insertRow', slotName: 'footer' }],
+        ]
+      : kind === 'Grid'
+        ? [[t.insertRowBelow, { op: 'insertRow', direction: 'below' }]]
+        : [
+            [t.insertRowAbove, { op: 'insertRow', direction: 'above' }],
+            [t.insertRowBelow, { op: 'insertRow', direction: 'below' }],
+            [t.deleteRow, { op: 'deleteRow' }, true],
+          ];
+  const columnOps: Op[] =
+    kind === 'Cell'
+      ? [
+          [t.insertColLeft, { op: 'insertColumn', direction: 'left' }],
+          [t.insertColRight, { op: 'insertColumn', direction: 'right' }],
+          [t.deleteCol, { op: 'deleteColumn' }, true],
+        ]
+      : kind === 'Row' ? [] : [[t.insertColRight, { op: 'insertColumn', direction: 'right' }]];
+  const cellOps: Op[] =
+    kind === 'Cell'
+      ? [
+          [t.mergeRight, { op: 'mergeCells', cellId: inspector!.id, direction: 'right' }],
+          [t.mergeDown, { op: 'mergeCells', cellId: inspector!.id, direction: 'down' }],
+          ...((selectedNode?.colSpan || 1) > 1 || (selectedNode?.rowSpan || 1) > 1 ? [[t.splitCell, { op: 'splitCell', cellId: inspector!.id }] as Op] : []),
+        ]
+      : [];
+  const opList = (ops: Op[], close: () => void) =>
+    ops.map(([label, op, danger]) => (
+      <Button key={label} variant="ghost" size="sm" className={cn('justify-start', danger && 'text-destructive')} onClick={() => { tableOp(op); close(); }}>
+        {label}
+      </Button>
+    ));
+  const rowGroup = (close: () => void) => (
+    <>
+      {opList(rowOps, close)}
+      {rowId != null && (
+        <ValueField label={t.fmt.height} width="w-full" value={findNodeInReport(report, rowId)?.height ?? ''} onCommit={(v) => void onSetProperty(rowId, 'height', v, v === '')} />
+      )}
+    </>
+  );
+  const columnGroup = (close: () => void) => (
+    <>
+      {opList(columnOps, close)}
+      {place?.columnId != null && (
+        <ValueField label={t.fmt.columnWidth} width="w-full" value={findNodeInReport(report, place.columnId)?.width ?? ''} onCommit={(v) => void onSetProperty(place.columnId!, 'width', v, v === '')} />
+      )}
+    </>
+  );
+  const workbenchButton = enclosingTable && (
+    <IconButton label={t.dataAndGroups} side="bottom" onClick={() => setWorkbenchTableId(enclosingTable.id)}>
+      <FolderTree aria-hidden />
+    </IconButton>
+  );
+  const tableButtons = (
+    <>
+      {workbenchButton}
+      {inTable && rowOps.length > 0 && <Popover label={t.fmt.rows} icon={<Rows3 aria-hidden />}>{rowGroup}</Popover>}
+      {inTable && columnOps.length > 0 && <Popover label={t.fmt.columns} icon={<Columns3 aria-hidden />}>{columnGroup}</Popover>}
+      {cellOps.length > 0 && <Popover label={t.fmt.cells} icon={<TableCellsSplit aria-hidden />}>{(close) => opList(cellOps, close)}</Popover>}
+    </>
+  );
+  const hasTableGroup = inTable || !!enclosingTable;
+
+  const actions: ToolbarItem[] = [
+    { id: 'duplicate', label: duplicateLabel, icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
+    { id: 'delete', label: deleteLabel, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
+  ];
+  const parentCtx = selectedNode ? findParentContext(report, selectedNode.id) : null;
+  const movable = !!(parentCtx && canDuplicate && parentCtx.siblingCount > 1);
+  const moveTo = (position: number) =>
+    void onMoveElement(selectedId!, { targetParentId: parentCtx!.parentId, targetSlotName: parentCtx!.slotName, position });
+  const canPaste = clipboardId != null && !!selectedNode && (canDuplicate || selectedNode.type === 'Cell' || selectedNode.type === 'SimpleMasterPage');
+  const ownFormat = inspector && inspector.id === selectedId ? formatting(inspector) : null;
+  const moreMenu: MenuEntry[] = [
+    { id: 'rename', label: t.rename, shortcut: 'F2', disabled: !selectedNode, onSelect: () => selectedNode && startRename(selectedNode) },
+    { id: 'copy', label: t.copy, shortcut: '⌘C', disabled: !canDuplicate, onSelect: () => onCopyElement(selectedId!) },
+    { id: 'paste', label: t.paste, shortcut: '⌘V', disabled: !canPaste, onSelect: () => void onPasteElement(selectedId!) },
+    { id: 'up', label: t.moveUp, disabled: !movable || parentCtx!.index <= 0, onSelect: () => moveTo(parentCtx!.index - 1) },
+    { id: 'down', label: t.moveDown, disabled: !movable || parentCtx!.index >= parentCtx!.siblingCount - 1, onSelect: () => moveTo(parentCtx!.index + 2) },
+    { id: 'link', label: t.copyReference, disabled: !canDelete, onSelect: () => onCopyReference(selectedId!) },
+    { id: 'copyFormat', label: t.fmt.copy, dividerBefore: true, disabled: !ownFormat, onSelect: () => setCopiedFormat(ownFormat!.local) },
+    { id: 'pasteFormat', label: t.fmt.paste, disabled: !ownFormat || !copiedFormat, onSelect: () => format.setMany(pasteChanges(copiedFormat!, ownFormat!)) },
+    { id: 'clearFormat', label: t.fmt.clear, disabled: !ownFormat, onSelect: () => format.setMany(clearChanges(ownFormat!)) },
+  ];
+  const zoomMenu: MenuEntry[] = [
+    { id: 'fit', label: t.fmt.zoomWidth, checked: zoomMode === 'fit', onSelect: () => changeZoom('fit') },
+    ...ZOOM_LEVELS.map((level) => ({ id: String(level), label: `${level * 100} %`, checked: zoomMode === level, onSelect: () => changeZoom(level) })),
+  ];
 
   const structureMenu: MenuEntry[] = [
     {
@@ -932,14 +1006,21 @@ export function VisualBuilder({
               onToggle={() => setSection((v) => (v === 'structure' ? null : 'structure'))}
               className="border-b border-border"
               actions={
+                <>
+                {structureMenu.slice(0, 2).map((entry) => (
+                  <IconButton key={entry.id} label={entry.label} onClick={entry.onSelect}>
+                    {entry.icon}
+                  </IconButton>
+                ))}
                 <Menu
-                  entries={structureMenu}
+                  entries={structureMenu.slice(2)}
                   trigger={
                     <IconButton label={t.canvasMore}>
                       <MoreHorizontal aria-hidden />
                     </IconButton>
                   }
                 />
+                </>
               }
             >
               {t.sidebarOutline}
@@ -1045,20 +1126,15 @@ export function VisualBuilder({
 
           {/* Width of the sidebar */}
           <div
-            onMouseDown={(e) => {
-              const startX = e.clientX;
-              const startW = outlineWidth;
-              const onMove = (ev: MouseEvent) => {
-                setOutlineWidth(Math.max(190, Math.min(460, startW + (ev.clientX - startX))));
-              };
-              const onUp = () => {
-                window.removeEventListener('mousemove', onMove);
-                window.removeEventListener('mouseup', onUp);
-              };
-              window.addEventListener('mousemove', onMove);
-              window.addEventListener('mouseup', onUp);
+            onPointerDown={(e) => {
+              const startW = sidebarRef.current!.offsetWidth;
+              startDrag(e, (dx) => {
+                const next = Math.max(190, Math.min(460, startW + dx));
+                localStorage.setItem(SIDEBAR_WIDTH_KEY, String(next));
+                setOutlineWidth(next);
+              });
             }}
-            className="w-px shrink-0 cursor-col-resize bg-border transition hover:bg-primary"
+            className="relative z-10 w-px shrink-0 touch-none cursor-col-resize bg-border transition-colors after:absolute after:inset-y-0 after:-inset-x-[3px] after:content-[''] hover:bg-primary"
           />
         </div>
   ) : (
@@ -1087,14 +1163,7 @@ export function VisualBuilder({
                   <PanelLeft aria-hidden />
                 </IconButton>
               )}
-              <IconButton label={history.undoLabel} side="bottom" disabled={!history.canUndo} onClick={history.onUndo}>
-                <Undo2 aria-hidden />
-              </IconButton>
-              <IconButton label={history.redoLabel} side="bottom" disabled={!history.canRedo} onClick={history.onRedo}>
-                <Redo2 aria-hidden />
-              </IconButton>
-              <span aria-hidden className="mx-1 h-4 w-px bg-border" />
-              {narrowCanvas ? (
+              {folded(FOLD_INSERT) ? (
                 <Menu
                   align="start"
                   entries={inserts}
@@ -1118,31 +1187,54 @@ export function VisualBuilder({
                   </IconButton>
                 ))
               )}
-              {tableTools.length > 0 && <span aria-hidden className="mx-1 h-4 w-px bg-border" />}
+              {format.available && (
+                <>
+                  <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+                  {folded(FOLD_FORMAT) ? (
+                    <Popover label={t.fmt.group} icon={<Baseline aria-hidden />} text={tinyCanvas ? undefined : t.fmt.group}>
+                      {() => <div className="flex flex-wrap items-center gap-1">{format.controls()}</div>}
+                    </Popover>
+                  ) : (
+                    format.controls()
+                  )}
+                </>
+              )}
+              {hasTableGroup && (
+                <>
+                  <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+                  {folded(FOLD_TABLE) ? (
+                    <Popover label={t.fmt.table} icon={<Table aria-hidden />} text={tinyCanvas ? undefined : t.fmt.table}>
+                      {(close) => (
+                        <>
+                          {enclosingTable && (
+                            <Button variant="ghost" size="sm" className="justify-start" onClick={() => { setWorkbenchTableId(enclosingTable.id); close(); }}>
+                              <FolderTree aria-hidden />
+                              {t.dataAndGroups}
+                            </Button>
+                          )}
+                          {inTable && rowGroup(close)}
+                          {inTable && columnGroup(close)}
+                          {opList(cellOps, close)}
+                        </>
+                      )}
+                    </Popover>
+                  ) : (
+                    tableButtons
+                  )}
+                </>
+              )}
             </div>
           }
-          items={tableTools}
-          menu={
-            tinyCanvas
-              ? [
-                  { id: 'duplicate', label: duplicateLabel, icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => onDuplicateElement(selectedId!) },
-                  { id: 'delete', label: deleteLabel, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => onDeleteElement(selectedId!) },
-                ]
-              : []
-          }
-          end={
-            !tinyCanvas && (
-              <div className="flex shrink-0 items-center gap-0.5">
-                <IconButton label={duplicateLabel} side="bottom" disabled={!canDuplicate} onClick={() => onDuplicateElement(selectedId!)}>
-                  <Copy aria-hidden />
-                </IconButton>
-                <IconButton label={deleteLabel} side="bottom" disabled={!canDelete} onClick={() => onDeleteElement(selectedId!)}>
-                  <Trash2 aria-hidden />
-                </IconButton>
-              </div>
-            )
-          }
+          items={actions}
+          menu={moreMenu}
         />
+
+        {format.error && (
+          <div role="alert" className="shrink-0 truncate border-b border-border bg-destructive/10 px-3 py-1 text-dense text-destructive" title={format.error}>
+            {t.fmt.failed}
+            {format.error}
+          </div>
+        )}
 
         <nav aria-label={t.canvasBreadcrumb} className="flex h-7 shrink-0 items-center gap-0.5 overflow-hidden whitespace-nowrap border-b border-border px-2 text-dense text-muted-foreground">
           {[null, ...path].map((node, i) => {
@@ -1174,6 +1266,7 @@ export function VisualBuilder({
         <div className="relative min-h-0 flex-1">
           <ZoomBar
             value={zoom}
+            menu={zoomMenu}
             onStep={stepZoom}
             onReset={() => changeZoom('fit')}
             labels={{ bar: t.canvasZoom, zoomOut: t.canvasZoomOut, zoomIn: t.canvasZoomIn, reset: t.canvasZoomFit }}
@@ -1467,24 +1560,25 @@ export function VisualBuilder({
 
       {/* Drag handle to resize ROM Inspector */}
       <div
-        onMouseDown={(e) => {
-          const startY = e.clientY;
-          const startH = inspectorHeight;
-          const onMove = (ev: MouseEvent) => {
-            setInspectorHeight(Math.max(150, Math.min(560, startH + (startY - ev.clientY))));
-          };
-          const onUp = () => {
-            window.removeEventListener('mousemove', onMove);
-            window.removeEventListener('mouseup', onUp);
-          };
-          window.addEventListener('mousemove', onMove);
-          window.addEventListener('mouseup', onUp);
+        onPointerDown={(e) => {
+          const startH = (e.currentTarget.nextElementSibling as HTMLElement).offsetHeight;
+          const maxH = Math.min(560, e.currentTarget.parentElement!.clientHeight - 120);
+          startDrag(e, (_, dy) => {
+            const next = Math.max(150, Math.min(maxH, startH - dy));
+            localStorage.setItem(PROPERTIES_HEIGHT_KEY, String(next));
+            setInspectorHeight(next);
+          });
         }}
-        className="h-1 shrink-0 cursor-row-resize border-t border-border transition hover:bg-primary"
+        className="h-1 shrink-0 touch-none cursor-row-resize border-t border-border transition-colors hover:bg-primary"
       />
 
-      <div style={{ height: inspectorHeight }} className="shrink-0 min-h-0">
+      <div style={{ height: propertiesOpen ? inspectorHeight : undefined }} className="max-h-[70%] shrink-0 min-h-0">
         <RomInspector
+          open={propertiesOpen}
+          onToggle={() => {
+            setPropertiesOpen(!propertiesOpen);
+            localStorage.setItem('birt-studio-properties-open', propertiesOpen ? 'off' : 'on');
+          }}
           inspector={inspector}
           t={t}
           onSetProperty={onSetProperty}

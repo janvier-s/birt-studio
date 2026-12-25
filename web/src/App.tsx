@@ -7,7 +7,6 @@ import {
   Download,
   FileChartColumn,
   FileCode,
-  FilePlus2,
   FileText,
   FolderOpen,
   LayoutPanelLeft,
@@ -17,6 +16,7 @@ import {
   Redo2,
   RefreshCw,
   Save,
+  SaveAll,
   Sparkles,
   Sun,
   Undo2,
@@ -45,6 +45,7 @@ import { Menu, type MenuEntry } from './components/ui/menu';
 import { SECTION_TITLE_CLASS } from './components/ui/section-title';
 import { Tooltip } from './components/ui/tooltip';
 import { cn, FOCUS_RING } from './lib/cn';
+import { startDrag } from './lib/drag';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
 import { VisualBuilder, type TableOpPayload } from './components/VisualBuilder';
 import { PreviewPanel, type OutputFormat, type PreviewState } from './components/PreviewPanel';
@@ -58,10 +59,16 @@ const DEFAULT_REPORT =
   '/Users/Janvier/Work/50-59-tools/54-eclipse/BIRT Sample Reports/Website Templates/ClassicModelsTopSellingProducts.rptdesign';
 const REPORT_EXT_RE = /\.(rptdesign|rpttemplate|rptlibrary)$/i;
 
+const FORMAT_KEY = 'birt-studio-preview-format';
+const AUTO_RENDER_KEY = 'birt-studio-auto-render';
+
 type PanelKey = 'code' | 'visual' | 'preview' | 'ai';
 
 /** Under this window width, the sidebar stays closed until asked for, then lies over the panels */
 const NARROW_WINDOW = '(max-width: 1099px)';
+/** A panel is at least this wide, or this share of an equal split in a crowded window: there is always room to drag */
+const PANEL_MIN_PX = 240;
+const PANEL_MIN_SHARE = 0.8;
 /** The panel sets of the layout menu */
 const PRESETS: PanelKey[][] = [['code', 'visual'], ['visual', 'preview'], ['code', 'preview'], ['code', 'preview', 'ai'], ['code', 'visual', 'preview', 'ai']];
 
@@ -98,7 +105,8 @@ function getInitialWeights(): Record<PanelKey, number> {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return { ...DEFAULT_WEIGHTS, ...parsed };
+        const saved = Object.entries(parsed).filter(([, w]) => typeof w === 'number' && w > 0 && Number.isFinite(w));
+        return { ...DEFAULT_WEIGHTS, ...Object.fromEntries(saved) };
       }
     }
   } catch {
@@ -143,8 +151,8 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [birtVersion, setBirtVersion] = useState('4.26');
-  const [format, setFormat] = useState<OutputFormat>('PDF');
-  const [autoRender, setAutoRender] = useState(true);
+  const [format, setFormat] = useState<OutputFormat>(() => (localStorage.getItem(FORMAT_KEY) === 'HTML' ? 'HTML' : 'PDF'));
+  const [autoRender, setAutoRender] = useState(() => localStorage.getItem(AUTO_RENDER_KEY) !== 'off');
   const [renderAsked, setRenderAsked] = useState(false);
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [codeDirty, setCodeDirty] = useState(false);
@@ -202,6 +210,11 @@ export default function App() {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem(FORMAT_KEY, format);
+    localStorage.setItem(AUTO_RENDER_KEY, autoRender ? 'on' : 'off');
+  }, [format, autoRender]);
 
   // Apply light/dark class on <html>
   useEffect(() => {
@@ -378,6 +391,14 @@ export default function App() {
       }
 
       if (!(e.metaKey || e.ctrlKey)) return;
+      // The code editor, the chat and the dialogs give Cmd+Enter their own meaning
+      if (e.key === 'Enter') {
+        if (!e.defaultPrevented && !document.querySelector('[role="dialog"]')) {
+          e.preventDefault();
+          askRender();
+        }
+        return;
+      }
       const k = e.key.toLowerCase();
       if (k === 's') {
         e.preventDefault();
@@ -729,35 +750,29 @@ export default function App() {
     setVisible(next);
   }
 
-  function startPanelResize(leftKey: PanelKey, rightKey: PanelKey, e: React.MouseEvent) {
-    e.preventDefault();
-    const container = mainRef.current;
-    if (!container) return;
-    const startX = e.clientX;
-    const totalPx = container.getBoundingClientRect().width;
+  function startPanelResize(leftKey: PanelKey, rightKey: PanelKey, e: React.PointerEvent<HTMLElement>) {
+    const main = mainRef.current;
+    if (!main) return;
     const active = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
+    // Start from the widths on screen: a minimum width may hold a panel away from its weight
+    const widths = Object.fromEntries(
+      active.map((k) => [k, main.querySelector(`:scope > [data-panel="${k}"]`)!.getBoundingClientRect().width]),
+    );
+    const totalPx = active.reduce((acc, k) => acc + widths[k], 0);
     const totalWeight = active.reduce((acc, k) => acc + panelWeights[k], 0);
-    const startLeft = panelWeights[leftKey];
-    const startRight = panelWeights[rightKey];
-    const pairSum = startLeft + startRight;
+    const min = Math.min(PANEL_MIN_PX, (main.clientWidth * PANEL_MIN_SHARE) / active.length);
+    const pair = widths[leftKey] + widths[rightKey];
 
-    const onMove = (ev: MouseEvent) => {
-      const deltaWeight = ((ev.clientX - startX) / Math.max(300, totalPx)) * totalWeight;
-      const minW = Math.max(0.35, totalWeight * 0.14);
-      const nextLeft = Math.max(minW, Math.min(pairSum - minW, startLeft + deltaWeight));
-      const nextRight = pairSum - nextLeft;
+    startDrag(e, (dx) => {
+      const left = Math.max(min, Math.min(pair - min, widths[leftKey] + dx));
+      const px: Record<string, number> = { ...widths, [leftKey]: left, [rightKey]: pair - left };
       setPanelWeights((prev) => {
-        const next = { ...prev, [leftKey]: nextLeft, [rightKey]: nextRight };
+        const next = { ...prev };
+        for (const k of active) next[k] = (px[k] / totalPx) * totalWeight;
         localStorage.setItem('birt-studio-panel-weights', JSON.stringify(next));
         return next;
       });
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    });
   }
 
   function askRender() {
@@ -775,16 +790,6 @@ export default function App() {
   const undoLabel = report?.undoLabel ? `${t.undo}: ${report.undoLabel}` : t.undo;
   const redoLabel = report?.redoLabel ? `${t.redo}: ${report.redoLabel}` : t.redo;
   const downloadLabel = `${t.download} ${format}`;
-  const history = {
-    canUndo: Boolean(report?.canUndo),
-    canRedo: Boolean(report?.canRedo),
-    undoLabel,
-    redoLabel,
-    onUndo: () => void handleUndo(),
-    onRedo: () => void handleRedo(),
-  };
-  // Undo and redo are in the Code and Visual toolbars; the top bar has them only when both are closed
-  const topHistory = !visible.code && !visible.visual;
   const layoutEntries: MenuEntry[] = [
     ...PRESETS.map((keys, i) => ({
       id: keys.join('+'),
@@ -797,14 +802,8 @@ export default function App() {
   ];
   // The icons that a narrow window moves into a menu
   const narrowEntries: MenuEntry[] = [
-    { id: 'saveAs', label: t.saveAs, icon: <FilePlus2 aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
+    { id: 'saveAs', label: t.saveAs, icon: <SaveAll aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
     { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
-    ...(topHistory
-      ? [
-          { id: 'undo', label: undoLabel, icon: <Undo2 aria-hidden />, disabled: !report?.canUndo, onSelect: handleUndo },
-          { id: 'redo', label: redoLabel, icon: <Redo2 aria-hidden />, disabled: !report?.canRedo, onSelect: handleRedo },
-        ]
-      : []),
   ];
   const separator = <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:hidden" />;
 
@@ -870,7 +869,6 @@ export default function App() {
             <IconButton
               label={saving ? t.saving : isDirty ? `${t.save} (Cmd+S) · ${t.unsavedChanges}` : `${t.save} (Cmd+S)`}
               side="bottom"
-              className={cn(isDirty && 'text-foreground')}
               disabled={!report || saving}
               onClick={() => handleSave()}
             >
@@ -878,7 +876,7 @@ export default function App() {
             </IconButton>
             <div className="flex items-center gap-0.5 max-[960px]:hidden">
               <IconButton label={t.saveAs} side="bottom" disabled={!report || saving} onClick={openSaveAs}>
-                <FilePlus2 aria-hidden />
+                <SaveAll aria-hidden />
               </IconButton>
               <IconButton label={downloadLabel} side="bottom" disabled={!preview?.download} onClick={() => preview?.download?.()}>
                 <Download aria-hidden />
@@ -932,7 +930,7 @@ export default function App() {
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
           <div className="flex shrink-0">
-            <Button variant="primary" size="sm" className="rounded-r-none max-[1100px]:px-2" aria-label={t.render} disabled={preview?.busy} onClick={askRender}>
+            <Button variant="primary" size="sm" className="rounded-r-none max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (Cmd+Enter)`} disabled={preview?.busy} onClick={askRender}>
               <RefreshCw aria-hidden className={preview?.busy ? 'animate-spin' : ''} />
               <span className="max-[1100px]:hidden">{t.render}</span>
             </Button>
@@ -950,17 +948,15 @@ export default function App() {
             />
           </div>
           <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border" />
-          {topHistory && (
-            <div className="flex items-center gap-0.5 max-[960px]:hidden">
-              <IconButton label={undoLabel} side="bottom" disabled={!report?.canUndo} onClick={handleUndo}>
-                <Undo2 aria-hidden />
-              </IconButton>
-              <IconButton label={redoLabel} side="bottom" disabled={!report?.canRedo} onClick={handleRedo}>
-                <Redo2 aria-hidden />
-              </IconButton>
-              {separator}
-            </div>
-          )}
+          <div className="flex shrink-0 items-center gap-0.5">
+            <IconButton label={undoLabel} side="bottom" disabled={!report?.canUndo} onClick={handleUndo}>
+              <Undo2 aria-hidden />
+            </IconButton>
+            <IconButton label={redoLabel} side="bottom" disabled={!report?.canRedo} onClick={handleRedo}>
+              <Redo2 aria-hidden />
+            </IconButton>
+            {separator}
+          </div>
           <Tooltip label={t.switchLanguage} side="bottom">
             <Button variant="ghost" size="sm" className="shrink-0 px-1.5 font-semibold" aria-label={t.switchLanguage} onClick={otherLang}>
               {lang.toUpperCase()}
@@ -1004,8 +1000,9 @@ export default function App() {
           return (
           <Fragment key={key}>
             <div
+              data-panel={key}
               // Narrow windows share the width instead of pushing the last panel off screen
-              style={shown ? { flex: `${panelWeights[key] / totalWeight} 1 0%`, minWidth: `min(240px, ${100 / activePanels.length}% - 1px)` } : undefined}
+              style={shown ? { flex: `${panelWeights[key] / totalWeight} 1 0%`, minWidth: `min(${PANEL_MIN_PX}px, ${(PANEL_MIN_SHARE * 100) / activePanels.length}%)` } : undefined}
               className={shown ? 'flex min-h-0 flex-col overflow-hidden' : 'contents'}
             >
               <div className={shown ? 'min-h-0 flex-1' : 'contents'}>
@@ -1024,8 +1021,8 @@ export default function App() {
                     onDraftsChange={changeDrafts}
                     onApplyDraft={applyDraft}
                     onDirtyChange={setCodeDirty}
-                    history={history}
                     status={codeStatus}
+                    onSelect={handleSelect}
                     version={!visible.visual && version}
                   />
                 ) : (
@@ -1040,7 +1037,6 @@ export default function App() {
                     setShowOutline={showSidebar}
                     narrowWindow={narrowWindow}
                     sidebarSlot={sidebarSlot}
-                    history={history}
                     report={report}
                     selectedId={selectedId}
                     inspector={inspector}
@@ -1097,8 +1093,8 @@ export default function App() {
 
             {shown && idx < activePanels.length - 1 && (
               <div
-                onMouseDown={(e) => startPanelResize(key, activePanels[idx + 1], e)}
-                className="relative z-10 w-px shrink-0 cursor-col-resize bg-border transition-colors after:absolute after:inset-y-0 after:-inset-x-[3px] after:content-[''] hover:bg-primary"
+                onPointerDown={(e) => startPanelResize(key, activePanels[idx + 1], e)}
+                className="relative z-10 w-px shrink-0 touch-none cursor-col-resize bg-border transition-colors after:absolute after:inset-y-0 after:-inset-x-[3px] after:content-[''] hover:bg-primary"
               />
             )}
           </Fragment>

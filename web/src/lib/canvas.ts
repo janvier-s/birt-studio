@@ -235,3 +235,33 @@ export const PAPER_THEME = {
   color: '#0a0a0a',
   colorScheme: 'light',
 } as Record<string, string>;
+
+interface CellNode {
+  id: number;
+  type: string;
+  colSpan?: number;
+  rowSpan?: number;
+  repeat?: number;
+  slots?: { name: string; children: CellNode[] }[];
+}
+
+/** For a cell of a table or grid: its row, and the column element it starts in (merged cells counted). */
+export function cellPlace(nodes: CellNode[], cellId: number): { rowId: number; columnIndex: number; columnId: number | null } | null {
+  for (const node of nodes) {
+    if (node.type === 'Table' || node.type === 'Grid') {
+      const columns = expandColumns(node.slots?.find((s) => s.name === 'columns')?.children || []);
+      for (const { rows } of orderTableBands(node.slots || [])) {
+        const starts = cellStartColumns(rows.map((row) => row.slots?.[0]?.children || []));
+        for (const [r, row] of rows.entries()) {
+          const c = (row.slots?.[0]?.children || []).findIndex((cell) => cell.id === cellId);
+          if (c >= 0) return { rowId: row.id, columnIndex: starts[r][c], columnId: columns[starts[r][c]]?.id ?? null };
+        }
+      }
+    }
+    for (const slot of node.slots || []) {
+      const hit = cellPlace(slot.children, cellId);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
