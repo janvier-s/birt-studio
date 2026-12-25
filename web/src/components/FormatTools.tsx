@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Grid2x2Plus, Italic, PaintBucket, Palette, Underline } from 'lucide-react';
 import { api } from '../api';
 import type { ElementInspector } from '../types';
@@ -150,8 +150,8 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const { fonts, colors } = useMemo(() => usedValues(xml), [xml]);
   function controls(): ReactNode {
-    const { fonts, colors } = usedValues(xml);
     const aligns = [
       ['left', t.fmt.left, AlignLeft],
       ['center', t.fmt.center, AlignCenter],

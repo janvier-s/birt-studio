@@ -11,9 +11,9 @@ export interface Mark {
   boxes: [number, number, number, number][];
 }
 
-async function search(doc: PDFDocumentProxy, query: string): Promise<Mark[]> {
+async function search(doc: PDFDocumentProxy, query: string, cancelled: () => boolean): Promise<Mark[]> {
   const marks: Mark[] = [];
-  for (let number = 1; number <= doc.numPages; number++) {
+  for (let number = 1; number <= doc.numPages && !cancelled(); number++) {
     const page = await doc.getPage(number);
     const items = (await page.getTextContent()).items.filter((item) => 'str' in item);
     const viewport = page.getViewport({ scale: 1 });
@@ -46,7 +46,7 @@ export function PdfSearch({ doc, t, onFound, onClose }: {
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => {
-      search(doc, query).then(
+      search(doc, query, () => cancelled).then(
         (next) => {
           if (cancelled) return;
           setMarks(next);

@@ -457,7 +457,7 @@ public final class BirtDaemon {
                     CommandStack cs = currentDesign.getCommandStack();
                     if (cs.canRedo()) {
                         cs.redo();
-                    } else if (!XML_REDO.isEmpty()) {
+                    } else if (canRedoXml()) {
                         XML_UNDO.push(serializeDesignBytes());
                         reloadFromXmlBytes(XML_REDO.pop());
                     }
@@ -470,6 +470,10 @@ public final class BirtDaemon {
                 String xml = String.valueOf(body.getOrDefault("xml", ""));
                 synchronized (LOCK) {
                     requireOpen();
+                    // Typed for a report that another client has closed since
+                    if (body.get("report") != null && !currentPath.equals(body.get("report"))) {
+                        throw new IllegalStateException("Another report is open now. The XML was not applied.");
+                    }
                     applyRawXml(xml);
                     sendJson(ex, 200, buildReportSnapshot());
                 }
@@ -554,6 +558,12 @@ public final class BirtDaemon {
         currentDesign = reloaded;
     }
 
+    /** Undoing typed XML loads a report without edits: any edit since then would be lost by redoing it. */
+    private static boolean canRedoXml() {
+        CommandStack cs = currentDesign.getCommandStack();
+        return !XML_REDO.isEmpty() && !cs.canUndo() && !cs.canRedo();
+    }
+
     private static void applyRawXml(String xml) throws Exception {
         byte[] prev = serializeDesignBytes();
         byte[] next = xml.getBytes(StandardCharsets.UTF_8);
@@ -614,9 +624,9 @@ public final class BirtDaemon {
         byte[] xml = serializeDesignBytes();
         out.put("needsSave", !Arrays.equals(xml, savedXml));
         out.put("canUndo", cs.canUndo() || !XML_UNDO.isEmpty());
-        out.put("canRedo", cs.canRedo() || !XML_REDO.isEmpty());
+        out.put("canRedo", cs.canRedo() || canRedoXml());
         out.put("undoLabel", cs.canUndo() ? cs.getUndoLabel() : (!XML_UNDO.isEmpty() ? "Apply XML" : null));
-        out.put("redoLabel", cs.canRedo() ? cs.getRedoLabel() : (!XML_REDO.isEmpty() ? "Apply XML" : null));
+        out.put("redoLabel", cs.canRedo() ? cs.getRedoLabel() : (canRedoXml() ? "Apply XML" : null));
         out.put("masterPages", serializeSlot(currentDesign.getMasterPages()));
         out.put("body", serializeSlot(currentDesign.getBody()));
         out.put("dataSources", serializeSlot(currentDesign.getDataSources()));

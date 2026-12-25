@@ -502,7 +502,7 @@ export function VisualBuilder({
     setInlineEditId(null);
     if (val === (node.text || '')) return;
     const propName = node.type === 'Label' ? 'text' : 'content';
-    await onSetProperty(node.id, propName, val, false);
+    await format.run(onSetProperty(node.id, propName, val, false));
   }
 
   function canDropOn(sourceId: number | null, targetId: number): boolean {
@@ -832,6 +832,7 @@ export function VisualBuilder({
   }));
 
   const format = useFormat({ inspector, xml: report.xml, t, onSetProperty });
+  const resizeElement = (id: number, name: 'width' | 'height', value: string) => format.run(onSetProperty(id, name, value));
   const [copiedFormat, setCopiedFormat] = useState<Record<string, string> | null>(null);
 
   const kind = inspector && inspector.id === selectedId ? inspector.type : null;
@@ -1377,7 +1378,7 @@ export function VisualBuilder({
                         onInlineChange={setInlineDraft}
                         onCommitInlineEdit={commitInlineEdit}
                         onCancelInlineEdit={() => setInlineEditId(null)}
-                        onSetProperty={onSetProperty}
+                        onResize={resizeElement}
                         onDragStartNode={setDragId}
                         onDragEndNode={() => {
                           setDragId(null);
@@ -1433,7 +1434,7 @@ export function VisualBuilder({
                   onInlineChange={setInlineDraft}
                   onCommitInlineEdit={commitInlineEdit}
                   onCancelInlineEdit={() => setInlineEditId(null)}
-                  onSetProperty={onSetProperty}
+                  onResize={resizeElement}
                   onDragStartNode={setDragId}
                   onDragEndNode={() => {
                     setDragId(null);
@@ -1533,7 +1534,7 @@ export function VisualBuilder({
                         onInlineChange={setInlineDraft}
                         onCommitInlineEdit={commitInlineEdit}
                         onCancelInlineEdit={() => setInlineEditId(null)}
-                        onSetProperty={onSetProperty}
+                        onResize={resizeElement}
                         onDragStartNode={setDragId}
                         onDragEndNode={() => {
                           setDragId(null);
@@ -2061,7 +2062,7 @@ function CanvasNode({
   onInlineChange,
   onCommitInlineEdit,
   onCancelInlineEdit,
-  onSetProperty,
+  onResize,
   onDragStartNode,
   onDragEndNode,
   onSetDropIndicator,
@@ -2091,7 +2092,8 @@ function CanvasNode({
   onInlineChange: (val: string) => void;
   onCommitInlineEdit: (node: ElementNode) => void;
   onCancelInlineEdit: () => void;
-  onSetProperty: (id: number, name: string, value: unknown, clear?: boolean) => Promise<void>;
+  /** Resolves to false when the size is refused */
+  onResize: (id: number, name: 'width' | 'height', value: string) => Promise<boolean>;
   onDragStartNode: (id: number) => void;
   onDragEndNode: () => void;
   onSetDropIndicator: (ind: DropIndicator | null) => void;
@@ -2206,8 +2208,9 @@ function CanvasNode({
           cols.forEach((c, i) => (c.style.width = shares ? `${shares[i]}%` : widths[i] || ''));
         },
         () => {
-          if (width) onSetProperty(col.id, 'width', width, false);
-          else cols.forEach((c, i) => (c.style.width = before[i]));
+          const restore = () => cols.forEach((c, i) => (c.style.width = before[i]));
+          if (width) onResize(col.id, 'width', width).then((saved) => saved || restore());
+          else restore();
         },
       );
     }
@@ -2227,7 +2230,7 @@ function CanvasNode({
           tr.style.height = height ?? before;
         },
         () => {
-          if (height) onSetProperty(row.id, 'height', height, false);
+          if (height) onResize(row.id, 'height', height).then((saved) => saved || (tr.style.height = before));
         },
       );
     }
@@ -2372,7 +2375,7 @@ function CanvasNode({
                       onInlineChange={onInlineChange}
                       onCommitInlineEdit={onCommitInlineEdit}
                       onCancelInlineEdit={onCancelInlineEdit}
-                      onSetProperty={onSetProperty}
+                      onResize={onResize}
                       onDragStartNode={onDragStartNode}
                       onDragEndNode={onDragEndNode}
                       onSetDropIndicator={onSetDropIndicator}

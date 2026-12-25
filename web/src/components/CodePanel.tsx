@@ -44,7 +44,7 @@ interface Props {
   /** The status of the window, in the footer when no other bar shows it */
   status?: ReactNode;
   version?: ReactNode;
-  /** Selects an element everywhere: the button that does it shows only when given */
+  /** Selects the element clicked in the XML */
   onSelect?: (id: number) => void;
 }
 
@@ -100,7 +100,6 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   }, [dirty, onDirtyChange]);
 
   const [autoApply, setAutoApply] = useState(() => localStorage.getItem(AUTO_APPLY_KEY) !== 'off');
-  // What the editor holds now, also while an apply is on its way
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1000);
   useEffect(() => {
@@ -109,24 +108,36 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  // What the editor and the report hold now, also while an apply is on its way
   const textRef = useRef(draftXml);
   textRef.current = draftXml;
+  const xmlRef = useRef(xml);
+  xmlRef.current = xml;
   const inFlight = useRef<Promise<boolean> | null>(null);
   const failedRef = useRef<string | null>(null);
-  // The report XML that comes from an auto-apply: the typed text stays, so the cursor does not move
+  // The report XML that comes from this text: the typed text stays, so the cursor does not move
   const keepRef = useRef<string | null>(null);
 
   useEffect(() => {
     const own = keepRef.current === xml;
     keepRef.current = null;
     if (own) return;
+    // Cmd+Z then brings back typed text that was not applied, instead of undoing the typing with it
+    if (tab === 'xml') editorRef.current?.pushUndoStop();
     setDraftXml(xml);
     setDirty(false);
     setError(null);
   }, [xml]);
 
+  const toApply = () => shouldAutoApply({ enabled: autoApply, dirty, wellFormed, applying, text: draftXml, failed: failedRef.current });
+  // Before an edit made elsewhere, which would replace the typed text
+  const blurRef = useRef(() => {});
+  blurRef.current = () => {
+    if (tab === 'xml' && toApply()) void handleApplyXml(true);
+  };
+
   useEffect(() => {
-    if (!shouldAutoApply({ enabled: autoApply, dirty, wellFormed, applying, text: draftXml, failed: failedRef.current })) return;
+    if (!toApply()) return;
     const timer = setTimeout(() => void handleApplyXml(true), AUTO_APPLY_DELAY);
     return () => clearTimeout(timer);
   }, [autoApply, dirty, wellFormed, applying, draftXml, xml]);
@@ -171,6 +182,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     });
     setCursor(ed.getPosition() ?? { lineNumber: 1, column: 1 });
     ed.onMouseUp((e: any) => e.target.position && clickRef.current());
+    ed.onDidBlurEditorText(() => blurRef.current());
     ed.onDidChangeCursorPosition((e: any) => setCursor(e.position));
   }
 
@@ -227,14 +239,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
       setApplying(true);
       setError(null);
       try {
-        await onApplyXml(
-          sent,
-          auto
-            ? (next) => {
-                if (next !== xml) keepRef.current = next;
-              }
-            : undefined,
-        );
+        await onApplyXml(sent, (next) => {
+          const typing = auto || textRef.current !== sent;
+          if (typing && next !== xmlRef.current) keepRef.current = next;
+        });
         failedRef.current = null;
         // What was typed meanwhile is still to be applied
         setDirty(textRef.current !== sent);
@@ -314,7 +322,6 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
   const canSave = tab === 'xml' ? dirty : !!codeDraft && !outdated;
   const saveLabel = `${applying ? t.applying : t.codeApply} (Cmd+Enter)`;
-  const canDiscard = tab === 'xml' ? dirty : !!codeDraft && !outdated;
   const scriptName = tab === 'script' && scripts.length > 0;
   const { tabsAsMenu, endInMenu } = codeBarFold(width, tabs.length, scriptName);
   const scriptEntries = scripts.map((sc) => ({
@@ -339,7 +346,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   };
 
   const menu: MenuEntry[] = !endInMenu ? [] : [
-    ...(canDiscard ? [{ id: 'discard', label: t.discardDraft, disabled: applying, onSelect: () => discard() }] : []),
+    ...(canSave ? [{ id: 'discard', label: t.discardDraft, disabled: applying, onSelect: () => discard() }] : []),
     ...(tab === 'xml' ? [{ id: 'auto', label: t.codeAuto, checked: autoApply, onSelect: toggleAuto }] : []),
   ];
 
@@ -387,7 +394,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         menu={menu}
         end={
           <>
-            {canDiscard && !endInMenu && (
+            {canSave && !endInMenu && (
               <IconButton label={t.discardDraft} disabled={applying} onClick={discard}>
                 <RotateCcw aria-hidden />
               </IconButton>

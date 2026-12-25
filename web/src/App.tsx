@@ -144,6 +144,15 @@ export default function App() {
 
   const [report, setReport] = useState<ReportSnapshot | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  // An answer can arrive after another element was selected: it must not show under that one
+  const selectedRef = useRef<number | null>(null);
+  const markSelected = useCallback((id: number) => {
+    selectedRef.current = id;
+    setSelectedId(id);
+    api.setSelection(id);
+  }, []);
+  /** Counts the reports opened: each gets its own code editor, so that Cmd+Z never brings back the XML of another one */
+  const [opened, setOpened] = useState(0);
   const [clipboardId, setClipboardId] = useState<number | null>(null);
   const [inspector, setInspector] = useState<ElementInspector | null>(null);
   const [renderVersion, setRenderVersion] = useState(0);
@@ -244,19 +253,18 @@ export default function App() {
     }
     try {
       const el = await api.getElement(id);
-      setInspector(el);
+      if (selectedRef.current === id) setInspector(el);
     } catch {
-      setInspector(null);
+      if (selectedRef.current === id) setInspector(null);
     }
   }, []);
 
   const handleSelect = useCallback(
     (id: number) => {
-      setSelectedId(id);
-      api.setSelection(id);
+      markSelected(id);
       loadInspector(id);
     },
-    [loadInspector],
+    [markSelected, loadInspector],
   );
 
   const scanDirectory = useCallback(async (rawDir: string) => {
@@ -283,11 +291,11 @@ export default function App() {
       try {
         const snap = await api.openReport(path);
         setReport(snap);
+        setOpened((n) => n + 1);
         changeDrafts(() => []);
         setRenderVersion((v) => v + 1);
         const initialId = snap.body[0]?.id ?? snap.id;
-        setSelectedId(initialId);
-        api.setSelection(initialId);
+        markSelected(initialId);
         await loadInspector(initialId);
         setStatusMsg('');
         recordRecent(snap.path);
@@ -296,7 +304,7 @@ export default function App() {
         setErrorMsg(String(e?.message || 'Failed to open report'));
       }
     },
-    [changeDrafts, loadInspector, recordRecent, t.opening],
+    [changeDrafts, markSelected, loadInspector, recordRecent, t.opening],
   );
 
   // Opening another report drops the unsaved changes of the current one: ask first
@@ -323,16 +331,22 @@ export default function App() {
   // Reloads the selection after the whole report changed; an element that is gone leaves the report selected
   const reselect = useCallback(
     async (snap: ReportSnapshot) => {
-      if (selectedId == null) return;
-      if (selectedId !== snap.id && elementSpot(snap.xml, selectedId) === null) handleSelect(snap.id);
-      else await loadInspector(selectedId);
+      const id = selectedRef.current;
+      if (id == null) return;
+      if (id !== snap.id && elementSpot(snap.xml, id) === null) handleSelect(snap.id);
+      else await loadInspector(id);
     },
-    [selectedId, handleSelect, loadInspector],
+    [handleSelect, loadInspector],
   );
+
+  const pathRef = useRef<string | undefined>(undefined);
+  pathRef.current = report?.path;
 
   const refreshFromDaemon = useCallback(async () => {
     try {
       const snap = await api.getReport();
+      // Another client opened another report
+      if (pathRef.current !== snap.path) setOpened((n) => n + 1);
       setReport(snap);
       setRenderVersion((v) => v + 1);
       await reselect(snap);
@@ -383,7 +397,7 @@ export default function App() {
         (document.activeElement as HTMLElement)?.isContentEditable;
 
       if ((e.key === 'Backspace' || e.key === 'Delete') && !inEditable && selectedId && report && selectedId !== report.id) {
-        if (inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type)) {
+        if (inspector?.id === selectedId && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type)) {
           e.preventDefault();
           handleDeleteElement(selectedId);
         }
@@ -434,7 +448,7 @@ export default function App() {
   async function handleRenameElement(id: number, name: string) {
     const res = await api.renameElement(id, name);
     setReport(res.report);
-    if (selectedId === id) setInspector(res.element);
+    if (selectedRef.current === id) setInspector(res.element);
   }
 
   async function handleSetProperty(id: number, name: string, value: unknown, clear = false) {
@@ -443,11 +457,8 @@ export default function App() {
 
   async function showEdit(id: number, res: { report: ReportSnapshot; element: ElementInspector }) {
     setReport(res.report);
-    if (selectedId === id) {
-      setInspector(res.element);
-    } else if (selectedId != null) {
-      await loadInspector(selectedId);
-    }
+    if (selectedRef.current === id) setInspector(res.element);
+    else await loadInspector(selectedRef.current);
     setRenderVersion((v) => v + 1);
   }
 
@@ -457,14 +468,7 @@ export default function App() {
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
   ) {
-    const res = await api.mutateStructure(id, name, action, opts);
-    setReport(res.report);
-    if (selectedId === id) {
-      setInspector(res.element);
-    } else if (selectedId != null) {
-      await loadInspector(selectedId);
-    }
-    setRenderVersion((v) => v + 1);
+    await showEdit(id, await api.mutateStructure(id, name, action, opts));
   }
 
   async function handleAddElement(
@@ -584,8 +588,8 @@ export default function App() {
       setRenderVersion((v) => v + 1);
       if (typeof res.dataItemId === 'number') {
         handleSelect(res.dataItemId);
-      } else if (selectedId != null) {
-        await loadInspector(selectedId);
+      } else {
+        await loadInspector(selectedRef.current);
       }
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -599,9 +603,7 @@ export default function App() {
       const res = await api.manageTableGroup(tableId, payload);
       setReport(res.report);
       setRenderVersion((v) => v + 1);
-      if (selectedId != null) {
-        await loadInspector(selectedId);
-      }
+      await loadInspector(selectedRef.current);
     } catch (e: any) {
       setErrorMsg(e.message);
       throw e;
@@ -648,7 +650,7 @@ export default function App() {
 
   async function handleApplyXml(xml: string, onSnapshot?: (xml: string) => void) {
     const before = report?.xml ?? '';
-    const snap = await api.applyXml(xml);
+    const snap = await api.applyXml(xml, report?.path);
     onSnapshot?.(snap.xml);
     changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before));
     setReport(snap);
@@ -702,7 +704,8 @@ export default function App() {
       if (codePanelRef.current) {
         const ok = await codePanelRef.current.flushPending();
         if (!ok) {
-          setSaving(false);
+          // The reason is written there
+          if (!visible.code) togglePanel('code');
           return false;
         }
       }
@@ -843,7 +846,9 @@ export default function App() {
   // Shares of the width add up to 1 whatever is open: a lone panel fills it
   const totalWeight = activePanels.reduce((acc, k) => acc + panelWeights[k], 0);
   // Visual stays mounted when closed: it owns the sidebar, which is in every layout
-  const mountedPanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k] || k === 'visual');
+  // Code stays as long as its XML is not applied: closing it loses nothing
+  const mountedPanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k] || k === 'visual' || (k === 'code' && codeDirty));
+  const closedClass = (key: PanelKey) => (key === 'code' ? 'hidden' : 'contents');
 
   return (
     <ExpressionBuilder report={report?.path ?? ''} t={t}>
@@ -1003,12 +1008,13 @@ export default function App() {
               data-panel={key}
               // Narrow windows share the width instead of pushing the last panel off screen
               style={shown ? { flex: `${panelWeights[key] / totalWeight} 1 0%`, minWidth: `min(${PANEL_MIN_PX}px, ${(PANEL_MIN_SHARE * 100) / activePanels.length}%)` } : undefined}
-              className={shown ? 'flex min-h-0 flex-col overflow-hidden' : 'contents'}
+              className={shown ? 'flex min-h-0 flex-col overflow-hidden' : closedClass(key)}
             >
               <div className={shown ? 'min-h-0 flex-1' : 'contents'}>
               {key === 'code' &&
                 (report ? (
                   <CodePanel
+                    key={opened}
                     ref={codePanelRef}
                     nameOf={(id) => {
                       const node = findNodeInReport(report, id);
@@ -1026,7 +1032,8 @@ export default function App() {
                     onApplyDraft={applyDraft}
                     onDirtyChange={setCodeDirty}
                     status={codeStatus}
-                    onSelect={handleSelect}
+                    // An element just typed is not in the report until its XML is applied
+                    onSelect={(id) => elementSpot(report.xml, id) !== null && handleSelect(id)}
                     version={!visible.visual && version}
                   />
                 ) : (

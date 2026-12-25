@@ -31,7 +31,11 @@ function editReq<T>(url: string, body: unknown): Promise<T> {
   return edit;
 }
 
+/** Typed XML on its way replaces the whole report: a later request must not overtake it */
+let xmlApply: Promise<unknown> = Promise.resolve();
+
 async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
+  await xmlApply;
   const res = await fetch(url, {
     headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
     ...init,
@@ -206,8 +210,12 @@ export const api = {
     }),
   undo: () => jsonReq<ReportSnapshot>('/api/undo', { method: 'POST', body: '{}' }),
   redo: () => jsonReq<ReportSnapshot>('/api/redo', { method: 'POST', body: '{}' }),
-  applyXml: (xml: string) =>
-    jsonReq<ReportSnapshot>('/api/xml', { method: 'POST', body: JSON.stringify({ xml }) }),
+  /** Refused when `report`, the path it was typed for, is not the open one */
+  applyXml: (xml: string, report?: string) => {
+    const apply = jsonReq<ReportSnapshot>('/api/xml', { method: 'POST', body: JSON.stringify({ xml, report }) });
+    xmlApply = apply.catch(() => {});
+    return apply;
+  },
   save: (path?: string) =>
     jsonReq<{ ok: boolean; path: string }>('/api/save', {
       method: 'POST',

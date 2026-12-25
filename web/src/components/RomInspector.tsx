@@ -114,6 +114,17 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
     }
   }
 
+  /** A refused change of a list is shown here; the caller still gets the error, to keep its form open */
+  async function mutate(propName: string, ...change: [action: 'add' | 'update' | 'remove', opts: { index?: number; item?: Record<string, unknown> }]) {
+    setError(null);
+    try {
+      await onMutateStructure(inspector!.id, propName, ...change);
+    } catch (e: any) {
+      setError(`${propName}: ${e.message}`);
+      throw e;
+    }
+  }
+
   if (!inspector) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 bg-background p-4 text-dense text-muted-foreground">
@@ -214,7 +225,7 @@ export function RomInspector({ inspector, t, onSetProperty, onMutateStructure, o
             t={t}
             onCommit={(val, clear) => commit(prop.name, val, clear)}
             onApply={(edit) => onSetProperty(inspector.id, prop.name, edit)}
-            onMutateStructure={(action, opts) => onMutateStructure(inspector.id, prop.name, action, opts)}
+            onMutateStructure={(action, opts) => mutate(prop.name, action, opts)}
           />
         ))}
         {filtered.length === 0 && (
