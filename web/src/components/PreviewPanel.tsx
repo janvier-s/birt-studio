@@ -20,6 +20,7 @@ import { isOwnAddress } from '../lib/page-key';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { renderProblem } from '../lib/plain-error';
 import { explainProblem, failedDataSet, type RenderProblem } from '../lib/render-problems';
+import { RenderProgress } from './RenderProgress';
 import { api, type ApiError, type WritingQueries } from '../api';
 import { agreeToConnect, mayConnect } from '../lib/database';
 import { fill } from '../lib/data-text';
@@ -32,7 +33,7 @@ import { changeNotes } from '../lib/notes-store';
 import { nextNumber, noteRef, placeOf, spotOf, type Note, type Rect, type Spot } from '../lib/annotations';
 import type { ChatRef } from '../lib/chat-refs';
 import { NoteComposer, NotesPanel, useNotes } from './PdfNotes';
-import { isSecret, keepParams, keptParams, missingParameter, startingParams } from '../lib/preview';
+import { byGroup, isSecret, keepParams, keptParams, missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
 
@@ -120,6 +121,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [running, setRunning] = useState<{ id: string; since: number } | null>(null);
+  const runningId = useRef('');
   const [renderMs, setRenderMs] = useState<number | null>(null);
   const [errors, setErrors] = useState<string>('');
   const [problems, setProblems] = useState<RenderProblem[]>([]);
@@ -234,7 +237,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   selectRef.current = onSelect;
   const shownReport = useRef<string | undefined>(undefined);
   // Why a change was not rendered by itself
-  const [paused, setPaused] = useState<'pausedDatabase' | 'pausedWrites' | 'pausedTrust' | null>(null);
+  const [paused, setPaused] = useState<'pausedStopped' | 'pausedOff' | 'pausedDatabase' | 'pausedWrites' | 'pausedTrust' | null>(null);
   // Queries that change the database wait for an answer, at every render
   const [writes, setWrites] = useState<(WritingQueries & { format: OutputFormat }) | null>(null);
   // Read by the delayed render, which must not use the values of the previous report
@@ -274,6 +277,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     // Never leave the pages of another report on screen
     shownReport.current = reportPath;
     renderSeq.current++;
+    stop(runningId.current);
+    runningId.current = '';
     showPdf(null);
     setHtml(null);
     setErrors('');
@@ -292,14 +297,27 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     void runRender(format);
   }
 
+  /** Its work is not wanted any more: the engine is free for the next one */
+  function stop(id: string) {
+    if (id) void api.stopRender(id).catch(() => {});
+  }
+
+  /** What the last render was made from */
+  const rendered = useRef('');
+
   async function runRender(targetFormat = format, acceptWrites?: string, askedByUser = true) {
     const seq = ++renderSeq.current;
     clearTimeout(delayed.current);
+    stop(runningId.current);
+    const id = crypto.randomUUID();
+    runningId.current = id;
+    setRunning({ id, since: Date.now() });
     setLoading(true);
     setPaused(null);
     setWrites(null);
+    rendered.current = `${targetFormat} ${renderVersion}`;
     try {
-      const res = await api.render(targetFormat, paramsRef.current, acceptWrites);
+      const res = await api.render(targetFormat, paramsRef.current, acceptWrites, id);
       // A newer render has started: ignore this late answer
       if (seq !== renderSeq.current) {
         if (res.pdfUrl) URL.revokeObjectURL(res.pdfUrl);
@@ -332,6 +350,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         setPaused('pausedWrites');
         return;
       }
+      if (code === 'RENDER_STOPPED') {
+        setErrors('');
+        setPaused('pausedStopped');
+        return;
+      }
       if (code === 'REPORT_TRUST') {
         setErrors('');
         if (askedByUser) askTrust(e, () => void runRender(targetFormat, acceptWrites));
@@ -349,12 +372,17 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         setShowParams(true);
       }
     } finally {
+      if (runningId.current === id) runningId.current = '';
       if (seq === renderSeq.current) setLoading(false);
     }
   }
 
   useEffect(() => {
-    if (renderVersion === 0 || !autoRender) return;
+    if (renderVersion === 0) return;
+    if (!autoRender) {
+      if (rendered.current && rendered.current !== `${format} ${renderVersion}`) setPaused('pausedOff');
+      return;
+    }
     const why = dataSets.some((d) => d.hasDdlStatements) ? 'pausedWrites' : mayConnect(reportPath || '', databases) ? null : 'pausedDatabase';
     setPaused(why);
     if (why) return;
@@ -536,6 +564,14 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       )}
     </Field>
   );
+  const paramFields = (list: ElementNode[]) => byGroup(list).map((g) => (
+    g.id == null ? g.params.map(paramField) : (
+      <fieldset key={`${g.id}-${g.params[0].id}`} className="flex min-w-0 flex-col gap-2 border-l-2 border-border pl-2">
+        <legend className="float-left mb-1 text-detail font-medium text-muted-foreground">{g.label}</legend>
+        {g.params.map(paramField)}
+      </fieldset>
+    )
+  ));
   const openTab = () => window.open(pdfUrl!, '_blank', 'noopener');
   // A narrow panel moves the icons of the header into the menu
   if (parameters.length > 0) {
@@ -694,7 +730,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
                 <InlineAlert tone="warning" title={needed.length === 1 ? t.paramsToFillOne : t.paramsToFill.replace('{n}', String(needed.length))}>
                   {t.paramsToFillHint}
                 </InlineAlert>
-                {parameters.filter((p) => needed.includes(p.name || '')).map(paramField)}
+                {paramFields(parameters.filter((p) => needed.includes(p.name || '')))}
                 {others.length > 0 && (
                   <button
                     type="button"
@@ -708,7 +744,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
                 )}
               </>
             )}
-            {(needed.length === 0 || otherParams) && others.map(paramField)}
+            {(needed.length === 0 || otherParams) && paramFields(others)}
           </div>
           <div className="flex shrink-0 justify-end px-3 pb-2 pt-1">
             <Button type="submit" variant={needed.length ? 'primary' : 'outline'} size="sm">
@@ -780,12 +816,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       )}
 
       <div className="flex-1 min-h-0 bg-desk relative">
-        {loading && (
-          <div role="status" className="absolute right-4 top-2 z-10 flex items-center gap-1.5 rounded-full border border-border bg-raised px-2.5 py-1 text-detail text-link shadow-float">
-            <Spinner className="size-3.5" />
-            {t.rendering}
-          </div>
-        )}
+        {loading && running && <RenderProgress key={running.id} {...running} onStop={() => stop(running.id)} t={t} />}
         {/* Faded while they are not the pages of the report as it is now */}
         <div className={cn('h-full transition-opacity', (loading || failed) && 'opacity-50')}>
         {format === 'PDF' && pdf && (

@@ -17,6 +17,17 @@ function readKept(): Kept {
   }
 }
 
+/** Neighbours of the same group together, in the order of the report */
+export function byGroup<P extends { group?: { id: number; label: string } }>(params: P[]): { id: number | null; label: string; params: P[] }[] {
+  const out: { id: number | null; label: string; params: P[] }[] = [];
+  for (const p of params) {
+    const id = p.group?.id ?? null;
+    if (out.at(-1)?.id === id && out.length) out.at(-1)!.params.push(p);
+    else out.push({ id, label: p.group?.label ?? '', params: [p] });
+  }
+  return out;
+}
+
 /** The values typed for a report before the page was reloaded, without those of parameters it no longer has */
 export function keptParams(path: string | undefined, params: Param[]): Record<string, string> {
   const values = readKept().find(([p]) => p === path)?.[1] || {};

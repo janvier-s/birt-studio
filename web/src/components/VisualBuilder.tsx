@@ -1,3 +1,4 @@
+import { fill } from '../lib/data-text';
 import { accentVariables } from '../lib/color';
 import { getSetting, useSetting } from '../lib/settings';
 import { api } from '../api';
@@ -70,23 +71,40 @@ import {
   columnDrag, columnPercents,
   expandColumns,
   lengthToPx,
+  pxToLength,
   orderTableBands,
   pageSizePx,
   parseTextContent,
   canMergeDown,
   birtToCss,
   cellStartColumns,
-  cellHolding,
   cellPlace,
+  commandCell,
   PAPER_THEME,
   shownText,
   translationKey,
 } from '../lib/canvas';
 import { imageDpi } from '../lib/image-dpi';
+import {
+  canMove,
+  findEnclosingTable,
+  findNodeInList,
+  findNodeInReport,
+  findParentContext,
+  findParentContextInList,
+  findPath,
+  isDescendant,
+  slotChildEntries,
+  type ParentContext,
+} from '../lib/report-tree';
+// App.tsx imports these two from here; keep them reachable
+export { canMove, findNodeInReport };
+import { ImagePicker, notAPicture } from './ImagePicker';
 import { RomInspector } from './RomInspector';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { DataExplorer } from './DataExplorer';
 import { DataPreviewModal } from './DataPreviewModal';
+import { TextBlockDialog } from './TextBlockDialog';
 import { TableDataWorkbench } from './TableDataWorkbench';
 import { formatting, useFormat, ValueField } from './FormatTools';
 import { useFonts } from '../lib/fonts';
@@ -160,13 +178,6 @@ interface Props {
   sidebarSlot: HTMLElement | null;
 }
 
-interface ParentContext {
-  parentId: number;
-  slotName: string;
-  index: number;
-  siblingCount: number;
-}
-
 interface DropIndicator {
   targetId: number;
   mode: 'before' | 'after' | 'inside';
@@ -228,39 +239,6 @@ function parseDraggedColumn(e: React.DragEvent): DraggedColumnData | null {
   }
 }
 
-function findEnclosingTable(
-  nodes: ElementNode[],
-  targetId: number,
-  currentTable: ElementNode | null = null,
-): ElementNode | null {
-  for (const n of nodes) {
-    const nextTable = n.type === 'Table' ? n : currentTable;
-    if (n.id === targetId) return nextTable;
-    for (const s of n.slots || []) {
-      const hit = findEnclosingTable(s.children, targetId, nextTable);
-      if (hit) return hit;
-    }
-  }
-  return null;
-}
-
-const DRAGGABLE_TYPES = new Set([
-  'Label',
-  'Text',
-  'TextData',
-  'Data',
-  'Image',
-  'AutoText',
-  'Grid',
-  'Table',
-  'ExtendedItem',
-  'Chart',
-  'List',
-]);
-
-/** What can be moved, copied and duplicated: not the parts of a crosstab */
-export const canMove = (node: ElementNode) => DRAGGABLE_TYPES.has(node.type) && !node.fixed;
-
 function getNodeLabel(node: ElementNode): { custom: string | null; fallback: string } {
   const custom = node.displayLabel || node.name || node.comments || null;
   const fallback =
@@ -320,18 +298,6 @@ const kindOf = (t: Messages, node: ElementNode) => typeName(t, node.type, node.e
 /** "group header" and the like, in the language of the interface */
 const bandName = (t: Messages, band: string) => t.canvasBands[band] || band;
 
-/** The elements from the top of the tree down to `id` */
-function findPath(nodes: ElementNode[], id: number): ElementNode[] | null {
-  for (const n of nodes) {
-    if (n.id === id) return [n];
-    for (const s of n.slots || []) {
-      const hit = findPath(s.children, id);
-      if (hit) return [n, ...hit];
-    }
-  }
-  return null;
-}
-
 /** Up and down move between the rows of a tree */
 function onTreeArrows(e: React.KeyboardEvent<HTMLElement>) {
   if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || (e.target as HTMLElement).tagName === 'INPUT') return;
@@ -340,66 +306,6 @@ function onTreeArrows(e: React.KeyboardEvent<HTMLElement>) {
   if (!next) return;
   e.preventDefault();
   next.focus();
-}
-
-function findNodeInList(nodes: ElementNode[], id: number): ElementNode | null {
-  for (const n of nodes) {
-    if (n.id === id) return n;
-    for (const s of n.slots || []) {
-      const hit = findNodeInList(s.children, id);
-      if (hit) return hit;
-    }
-  }
-  return null;
-}
-
-export function findNodeInReport(report: ReportSnapshot, id: number): ElementNode | null {
-  return (
-    findNodeInList(report.body, id) ||
-    findNodeInList(report.masterPages, id) ||
-    findNodeInList(report.dataSources, id) ||
-    findNodeInList(report.dataSets, id) ||
-    findNodeInList(report.cubes, id) ||
-    findNodeInList(report.parameters, id) ||
-    findNodeInList(report.styles, id)
-  );
-}
-
-function findParentContextInList(
-  nodes: ElementNode[],
-  parentId: number,
-  slotName: string,
-  targetId: number,
-): ParentContext | null {
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    if (n.id === targetId) {
-      return { parentId, slotName, index: i, siblingCount: nodes.length };
-    }
-    for (const s of n.slots || []) {
-      const hit = findParentContextInList(s.children, n.id, s.name, targetId);
-      if (hit) return hit;
-    }
-  }
-  return null;
-}
-
-function findParentContext(report: ReportSnapshot, targetId: number): ParentContext | null {
-  return (
-    findParentContextInList(report.body, report.id, 'body', targetId) ||
-    findParentContextInList(report.masterPages, report.id, 'pageSetup', targetId)
-  );
-}
-
-function isDescendant(root: ElementNode | null, targetId: number): boolean {
-  if (!root) return false;
-  if (root.id === targetId) return true;
-  for (const s of root.slots || []) {
-    for (const c of s.children) {
-      if (isDescendant(c, targetId)) return true;
-    }
-  }
-  return false;
 }
 
 export function VisualBuilder({
@@ -447,6 +353,7 @@ export function VisualBuilder({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [inlineEditId, setInlineEditId] = useState<number | null>(null);
+  const [textBlock, setTextBlock] = useState<ElementNode | null>(null);
   const [inlineDraft, setInlineDraft] = useState('');
   const [expandSignal, setExpandSignal] = useState<{ mode: 'expand' | 'collapse'; seq: number } | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
@@ -590,7 +497,8 @@ export function VisualBuilder({
 
   function startInlineEdit(node: ElementNode) {
     const key = translationKey(node);
-    if (key == null && node.type !== 'Label' && node.type !== 'Text') return;
+    if (key == null && node.type === 'Text') return setTextBlock(node);
+    if (key == null && node.type !== 'Label') return;
     setInlineEditId(node.id);
     // The words come from a translation: its key is edited, not the code that reads it
     setInlineDraft(key ?? node.text ?? '');
@@ -710,60 +618,62 @@ export function VisualBuilder({
       });
     }
 
-    if (node.type === 'Cell') {
-      const canSplit = (node.colSpan || 1) > 1 || (node.rowSpan || 1) > 1;
+    // An item often fills its cell, and the cell cannot be reached: it has the commands of the cell too
+    const cell = commandCell([...report.body, ...report.masterPages], node);
+    if (cell) {
+      const canSplit = (cell.colSpan || 1) > 1 || (cell.rowSpan || 1) > 1;
       items.push(
         {
           label: t.mergeRight,
           icon: <TableCellsMerge aria-hidden />,
           dividerBefore: true,
-          onClick: () => onTableOp(node.id, { op: 'mergeCells', cellId: node.id, direction: 'right' }),
+          onClick: () => onTableOp(cell.id, { op: 'mergeCells', cellId: cell.id, direction: 'right' }),
         },
         {
           label: t.mergeDown,
           icon: <TableCellsMerge aria-hidden />,
-          disabled: !canMergeDown([...report.body, ...report.masterPages], node.id),
-          onClick: () => onTableOp(node.id, { op: 'mergeCells', cellId: node.id, direction: 'down' }),
+          disabled: !canMergeDown([...report.body, ...report.masterPages], cell.id),
+          onClick: () => onTableOp(cell.id, { op: 'mergeCells', cellId: cell.id, direction: 'down' }),
         },
         {
           label: t.splitCell,
           icon: <TableCellsSplit aria-hidden />,
           disabled: !canSplit,
-          onClick: () => onTableOp(node.id, { op: 'splitCell', cellId: node.id }),
+          onClick: () => onTableOp(cell.id, { op: 'splitCell', cellId: cell.id }),
         },
         {
           label: t.insertRowAbove,
           icon: <ArrowUpFromLine aria-hidden />,
           dividerBefore: true,
-          onClick: () => onTableOp(node.id, { op: 'insertRow', direction: 'above' }),
+          onClick: () => onTableOp(cell.id, { op: 'insertRow', direction: 'above' }),
         },
         {
           label: t.insertRowBelow,
           icon: <ArrowDownFromLine aria-hidden />,
-          onClick: () => onTableOp(node.id, { op: 'insertRow', direction: 'below' }),
+          onClick: () => onTableOp(cell.id, { op: 'insertRow', direction: 'below' }),
         },
         {
           label: t.insertColLeft,
           icon: <ArrowLeftFromLine aria-hidden />,
-          onClick: () => onTableOp(node.id, { op: 'insertColumn', direction: 'left' }),
+          onClick: () => onTableOp(cell.id, { op: 'insertColumn', direction: 'left' }),
         },
         {
           label: t.insertColRight,
           icon: <ArrowRightFromLine aria-hidden />,
-          onClick: () => onTableOp(node.id, { op: 'insertColumn', direction: 'right' }),
+          onClick: () => onTableOp(cell.id, { op: 'insertColumn', direction: 'right' }),
         },
         {
           label: t.deleteRow,
           icon: <Trash2 aria-hidden />,
           danger: true,
           dividerBefore: true,
-          onClick: () => onTableOp(node.id, { op: 'deleteRow' }),
+          onClick: () => onTableOp(cell.id, { op: 'deleteRow' }),
         },
         {
           label: t.deleteCol,
           icon: <Trash2 aria-hidden />,
           danger: true,
-          onClick: () => onTableOp(node.id, { op: 'deleteColumn' }),
+          onClick: () => onTableOp(cell.id, { op: 'deleteColumn' }),
         },
       );
     } else if (node.type === 'Row') {
@@ -981,7 +891,18 @@ export function VisualBuilder({
   // The canvas is drawn again when the fonts of the PDF are known
   useFonts();
   const format = useFormat({ inspector, xml: report.xml, t, onSetProperty });
-  const resizeElement = (id: number, name: 'width' | 'height', value: string) => format.run(onSetProperty(id, name, value));
+  const resizeElement = (id: number, name: 'width' | 'height', value: string) => {
+    // A drag measures pixels: written in the unit of the report, like its other sizes
+    const pixels = value.endsWith('px') ? lengthToPx(value) : null;
+    const stored = pixels == null ? value : pxToLength(pixels, report.units);
+    return format.run(onSetProperty(id, name, stored));
+  };
+  const pickImage = (id: number, picture: { name: string; data: string }) =>
+    format.run(
+      onMutateStructure(id, 'images', 'add', { item: picture }).catch((e) => {
+        throw e.code === 'IMAGE_TYPE' ? new Error(fill(notAPicture(t), { detail: picture.name })) : e;
+      }),
+    );
   // Both columns in one change: one undo step, or none if a width is refused
   const resizeColumns = (widths: { id: number; width: string }[]) =>
     format.run(api.setProperties(widths[0].id, widths.map(({ id, width }) => ({ id, name: 'width', value: width }))));
@@ -990,7 +911,7 @@ export function VisualBuilder({
   const ownKind = inspector && inspector.id === selectedId ? inspector.type : null;
   const allNodes = [...report.body, ...report.masterPages];
   // With an item inside a cell, the row, column and cell commands are those of that cell
-  const cellAround = ownKind && !['Table', 'Grid', 'Row', 'Cell'].includes(ownKind) ? cellHolding(allNodes, inspector!.id) : null;
+  const cellAround = ownKind && ownKind !== 'Cell' ? commandCell(allNodes, { id: inspector!.id, type: ownKind }) : null;
   const kind = cellAround ? 'Cell' : ownKind;
   const tableTarget = cellAround ?? (ownKind ? selectedNode : null);
   const tableTargetId = cellAround?.id ?? inspector?.id ?? 0;
@@ -1126,6 +1047,8 @@ export function VisualBuilder({
         <div ref={sidebarBoxRef} className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
           <div ref={sidebarRef} style={{ width: outlineWidth }} className="flex min-h-0 max-w-[60vw] shrink-0 flex-col">
             <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-hidden border-b border-border px-2">
+              {/* As wide as the other side: the choices stay in the middle */}
+              <span className="flex-1" />
               {(
                 [
                   ['structure', t.sidebarOutline, ListTree],
@@ -1150,10 +1073,11 @@ export function VisualBuilder({
               <IconButton label={t.filterOutline} side="bottom" onClick={focusFilter}>
                 <Search aria-hidden />
               </IconButton>
-              <span className="flex-1" />
-              <IconButton label={t.settings.openSidebar} side="bottom" onClick={() => onSettings('panels')}>
-                <Settings aria-hidden />
-              </IconButton>
+              <span className="flex flex-1 justify-end">
+                <IconButton label={t.settings.openSidebar} side="bottom" onClick={() => onSettings('panels')}>
+                  <Settings aria-hidden />
+                </IconButton>
+              </span>
             </div>
 
             <SectionStack<SidebarSection>
@@ -1506,6 +1430,7 @@ export function VisualBuilder({
                         onCommitInlineEdit={commitInlineEdit}
                         onCancelInlineEdit={() => setInlineEditId(null)}
                         onResize={resizeElement}
+                        onPickImage={pickImage}
                         onResizeColumns={resizeColumns}
                         onDragStartNode={setDragId}
                         onDragEndNode={() => {
@@ -1563,6 +1488,7 @@ export function VisualBuilder({
                   onCommitInlineEdit={commitInlineEdit}
                   onCancelInlineEdit={() => setInlineEditId(null)}
                   onResize={resizeElement}
+                  onPickImage={pickImage}
                   onResizeColumns={resizeColumns}
                   onDragStartNode={setDragId}
                   onDragEndNode={() => {
@@ -1665,6 +1591,7 @@ export function VisualBuilder({
                         onCommitInlineEdit={commitInlineEdit}
                         onCancelInlineEdit={() => setInlineEditId(null)}
                         onResize={resizeElement}
+                        onPickImage={pickImage}
                         onResizeColumns={resizeColumns}
                         onDragStartNode={setDragId}
                         onDragEndNode={() => {
@@ -1753,6 +1680,8 @@ export function VisualBuilder({
         />
       )}
 
+      {textBlock && <TextBlockDialog node={textBlock} run={format.run} onClose={() => setTextBlock(null)} t={t} />}
+
       {/* Table Data Workbench Modal */}
       {workbenchTable && (
         <TableDataWorkbench
@@ -1825,18 +1754,7 @@ function BodyTreeNode({
   onDropMove?: (srcId: number, parentId: number, slotName: string | undefined, pos?: number) => void;
   onContextMenuNode: (e: React.MouseEvent, node: ElementNode) => void;
 }) {
-  const childEntries = (node.slots || []).flatMap((s) =>
-    s.children
-      .filter((c) => nodeMatchesFilter(c, filter))
-      .map((child, cIdx) => ({
-        child,
-        rawSlotName: s.name,
-        indexInSlot: cIdx,
-        slotName: ['header', 'detail', 'footer', 'groups', 'pageHeader', 'pageFooter'].includes(s.name)
-          ? s.name
-          : undefined,
-      })),
-  );
+  const childEntries = slotChildEntries(node, (c) => nodeMatchesFilter(c, filter));
 
   const [open, setOpen] = useState(depth < 3);
 
@@ -2157,11 +2075,15 @@ function ImageCanvasBox({
   node,
   renderVersion,
   ring,
+  t,
+  onPick,
   onClick,
   onContextMenu,
 }: {
   node: ElementNode;
   renderVersion: number;
+  t: Messages;
+  onPick: (picture: { name: string; data: string }) => Promise<unknown>;
   ring: string;
   onClick: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
@@ -2221,6 +2143,7 @@ function ImageCanvasBox({
         <>
           <ImageIcon className="size-4" />
           <span className="truncate max-w-[200px]">{node.displayLabel || node.imageName || node.uri || 'Image'}</span>
+          {!node.imageName && !node.uri && node.source !== 'expr' && <ImagePicker t={t} onPick={onPick} />}
         </>
       )}
     </div>
@@ -2248,6 +2171,7 @@ function CanvasNode({
   onCommitInlineEdit,
   onCancelInlineEdit,
   onResize,
+  onPickImage,
   onResizeColumns,
   onDragStartNode,
   onDragEndNode,
@@ -2280,6 +2204,7 @@ function CanvasNode({
   onCancelInlineEdit: () => void;
   /** Resolves to false when the size is refused */
   onResize: (id: number, name: 'width' | 'height', value: string) => Promise<boolean>;
+  onPickImage: (id: number, picture: { name: string; data: string }) => Promise<unknown>;
   onResizeColumns: (widths: { id: number; width: string }[]) => Promise<boolean>;
   onDragStartNode: (id: number) => void;
   onDragEndNode: () => void;
@@ -2365,7 +2290,7 @@ function CanvasNode({
   // What the items inside need too
   const inner = {
     selectedId, inlineEditId, inlineDraft, dragId, dropIndicator, columnDropTarget, renderVersion, zoom, t, onSelect,
-    onStartInlineEdit, onInlineChange, onCommitInlineEdit, onCancelInlineEdit, onResize, onResizeColumns, onDragStartNode,
+    onStartInlineEdit, onInlineChange, onCommitInlineEdit, onCancelInlineEdit, onResize, onPickImage, onResizeColumns, onDragStartNode,
     onDragEndNode, onSetDropIndicator, onSetColumnDropTarget, onDropColumn, onOpenTableWorkbench, canDropOn, onDropMove, onContextMenuNode,
   };
 
@@ -2832,6 +2757,8 @@ function CanvasNode({
           node={node}
           renderVersion={renderVersion}
           ring={ring}
+          t={t}
+          onPick={(picture) => onPickImage(node.id, picture)}
           onClick={handleClick}
           onContextMenu={handleContext}
         />

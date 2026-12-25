@@ -15,6 +15,7 @@ import org.eclipse.birt.report.model.api.command.NameException;
 import org.eclipse.birt.report.model.api.core.*;
 import org.eclipse.birt.report.model.api.elements.structures.*;
 import org.eclipse.birt.report.model.api.metadata.*;
+import org.eclipse.birt.report.model.api.util.DimensionUtil;
 import org.eclipse.birt.report.model.core.Structure;
 import org.eclipse.birt.report.model.core.DesignElement;
 import org.eclipse.birt.report.model.core.Module;
@@ -23,6 +24,7 @@ import org.eclipse.birt.report.model.util.ContentIterator;
 
 import java.io.*;
 import java.net.InetSocketAddress;
+import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -247,6 +249,7 @@ public final class BirtDaemon {
                 Object value = body.get("value");
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     DesignElementHandle h = findElement(id);
                     requireNoContents(h, propName);
                     if (h instanceof ParameterHandle param && "name".equals(propName) && !clear && !isBlank(value)) {
@@ -271,6 +274,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     changeProperties(findElement(id), body.get("changes"));
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -284,6 +288,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     int count = renameElementsBatch(body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -300,6 +305,7 @@ public final class BirtDaemon {
                 String newName = body.get("name") != null ? String.valueOf(body.get("name")).trim() : "";
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     DesignElementHandle h = findElement(id);
                     if (h instanceof ParameterHandle param && !newName.isEmpty()) {
                         References.renameParameter(param, newName, Boolean.TRUE.equals(body.get("agreed")));
@@ -320,6 +326,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     mutateStructureList(id, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -340,6 +347,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     moveElement(id, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -353,6 +361,7 @@ public final class BirtDaemon {
                 long id = parseId(mid);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     long newId = duplicateElement(id);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -368,6 +377,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     long newId = pasteElement(id, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -391,6 +401,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     long newId = pasteFromOtherReport(body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -404,6 +415,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     long createdId = DataService.createDataSource(currentDesign, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -419,14 +431,17 @@ public final class BirtDaemon {
                 if (DataService.needsColumns(body)) {
                     byte[] xmlBytes;
                     String baseName;
+                    boolean trustedNow;
                     synchronized (LOCK) {
                         requireOpen();
+                        requireReport(ex);
                         xmlBytes = serializeDesignBytes();
                         baseName = currentPath;
+                        trustedNow = trusted;
                     }
-                    takeSlowPlace();
+                    takeSlowPlace(null);
                     try {
-                        body.put("columns", DataService.readColumns(designEngine, xmlBytes, baseName, body));
+                        body.put("columns", DataService.readColumns(designEngine, xmlBytes, baseName, trustedNow, body));
                     } catch (DataService.Unread e) {
                         unread = e.getMessage();
                     } finally {
@@ -435,6 +450,7 @@ public final class BirtDaemon {
                 }
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     long createdId = DataService.createDataSet(currentDesign, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -450,6 +466,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     if (!(findElement(id) instanceof DataSetHandle dsh)) {
                         throw new IllegalArgumentException("Element #" + id + " is not a DataSet.");
                     }
@@ -486,7 +503,7 @@ public final class BirtDaemon {
                     if (guard != null && !"mock".equals(body.get("mode"))) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
                 }
                 DataService.PreviewResult pr;
-                takeSlowPlace();
+                takeSlowPlace(null);
                 try {
                     pr = DataService.previewDataSet(designEngine, xmlBytes, baseName, id, dsName, hasDdl, cachedCols, body, guard);
                 } finally {
@@ -502,6 +519,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     DataService.BindResult br = DataService.bindTableColumn(currentDesign, id, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -519,6 +537,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     long groupId = DataService.mutateTableGroup(currentDesign, id, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -534,6 +553,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     long focusId = executeTableOp(id, body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -547,6 +567,7 @@ public final class BirtDaemon {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     long newId = addElement(body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -560,6 +581,7 @@ public final class BirtDaemon {
                 long id = parseId(path.substring("/api/element/".length()));
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     DesignElementHandle h = findElement(id);
                     if (!"1".equals(parseQuery(ex.getRequestURI().getRawQuery()).get("agreed"))) References.requireUnused(h);
                     deleteElement(h);
@@ -573,6 +595,7 @@ public final class BirtDaemon {
             if ("POST".equals(method) && "/api/undo".equals(path)) {
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     CommandStack cs = currentDesign.getCommandStack();
                     if (cs.canUndo()) {
                         cs.undo();
@@ -587,6 +610,7 @@ public final class BirtDaemon {
             if ("POST".equals(method) && "/api/redo".equals(path)) {
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     CommandStack cs = currentDesign.getCommandStack();
                     if (cs.canRedo()) {
                         cs.redo();
@@ -603,6 +627,7 @@ public final class BirtDaemon {
                 String xml = String.valueOf(body.getOrDefault("xml", ""));
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     // Typed for a report that another client has closed since
                     if (body.get("report") != null && !currentPath.equals(body.get("report"))) {
                         throw new IllegalStateException("Another report is open now. The XML was not applied.");
@@ -617,6 +642,7 @@ public final class BirtDaemon {
                 String saveAs = body.get("path") != null ? String.valueOf(body.get("path")) : null;
                 synchronized (LOCK) {
                     requireOpen();
+                    requireReport(ex);
                     boolean force = Boolean.TRUE.equals(body.get("force"));
                     if (saveAs != null && !saveAs.isBlank()) {
                         if (!REPORT_FILE.matcher(saveAs).matches()) {
@@ -626,13 +652,22 @@ public final class BirtDaemon {
                         String target = Path.of(currentPath).resolveSibling(saveAs).normalize().toString();
                         if (!force) requireNothingLost(Path.of(target));
                         String before = currentDesign.getFileName();
+                        Map<IncludedLibrary, String> links = new IdentityHashMap<>();
                         try {
+                            Map<IncludedLibrary, URL> libraries = librariesFor(Path.of(target));
                             currentDesign.setFileName(target);
+                            relinkLibraries(libraries, Path.of(target), links);
                             writeReport(Path.of(target), body.get("version"));
                         } catch (Exception e) {
                             // BIRT keeps the refused name: every later save would fail too
                             currentDesign.setFileName(before);
+                            links.forEach(IncludedLibrary::setFileName);
                             throw e;
+                        }
+                        // The earlier texts hold the old links: going back to one would lose the libraries
+                        if (!links.isEmpty()) {
+                            XML_UNDO.clear();
+                            XML_REDO.clear();
                         }
                         currentPath = target;
                     } else {
@@ -663,28 +698,46 @@ public final class BirtDaemon {
                 sendJson(ex, 200, Map.of("ok", true));
                 return;
             }
+            // Before anything that waits for the lock of the report: a long render is asked about while it runs
+            if ("GET".equals(method) && "/api/render/status".equals(path)) {
+                sendJson(ex, 200, RenderJob.status(parseQuery(ex.getRequestURI().getRawQuery()).get("id")));
+                return;
+            }
+            if ("POST".equals(method) && "/api/render/stop".equals(path)) {
+                sendJson(ex, 200, Map.of("stopped", RenderJob.stop(readJsonBody(ex).get("id"))));
+                return;
+            }
             if ("POST".equals(method) && "/api/render".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
                 String format = String.valueOf(body.getOrDefault("format", "PDF")).toUpperCase(Locale.ROOT);
                 @SuppressWarnings("unchecked")
                 Map<String, Object> params = body.get("params") instanceof Map<?, ?> m
                     ? (Map<String, Object>) m : Collections.emptyMap();
-                byte[] xmlBytes;
-                String baseName;
-                ReportTrust.Guard guard;
-                synchronized (LOCK) {
-                    requireOpen();
-                    xmlBytes = serializeDesignBytes();
-                    baseName = currentPath;
-                    if (!Boolean.TRUE.equals(body.get("allowDdl"))) requireNoWriting(xmlBytes, body.get("acceptWrites"));
-                    guard = trusted ? null : new ReportTrust.Guard();
-                    if (guard != null) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
-                }
-                takeSlowPlace();
+                RenderJob job = RenderJob.begin(body.get("renderId"));
                 try {
-                    renderReport(ex, xmlBytes, baseName, format, params, guard);
+                    byte[] xmlBytes;
+                    String baseName;
+                    ReportTrust.Guard guard;
+                    synchronized (LOCK) {
+                        requireOpen();
+                        xmlBytes = serializeDesignBytes();
+                        baseName = currentPath;
+                        if (!Boolean.TRUE.equals(body.get("allowDdl"))) requireNoWriting(xmlBytes, body.get("acceptWrites"));
+                        guard = trusted ? null : new ReportTrust.Guard();
+                        if (guard != null) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
+                    }
+                    takeSlowPlace(job);
+                    try {
+                        renderReport(ex, xmlBytes, baseName, format, params, guard, job);
+                    } finally {
+                        SLOW_WORK.release();
+                    }
+                } catch (Throwable e) {
+                    // A render that is stopped fails in many ways: the answer is always that it was stopped
+                    job.check();
+                    throw e;
                 } finally {
-                    SLOW_WORK.release();
+                    job.close();
                 }
                 return;
             }
@@ -715,6 +768,46 @@ public final class BirtDaemon {
             Map.of("mark", mark, "queries", queries));
     }
 
+    /**
+     * The libraries of the report and where they are now, when it is about to be saved in another folder: a library is
+     * linked by a path that starts at the report. One that is not found cannot be linked again, so nothing is saved.
+     */
+    private static Map<IncludedLibrary, URL> librariesFor(Path target) throws IOException {
+        Map<IncludedLibrary, URL> found = new IdentityHashMap<>();
+        PropertyHandle included = currentDesign.getPropertyHandle(ModuleHandle.LIBRARIES_PROP);
+        if (target.getParent().equals(Path.of(currentPath).getParent()) || included.getListValue() == null) return found;
+        for (Object o : included.getListValue()) {
+            IncludedLibrary library = (IncludedLibrary) o;
+            URL place = currentDesign.findResource(library.getFileName(), IResourceLocator.LIBRARY);
+            if (place == null) {
+                throw new ExpressionService.Conflict("LIBRARY_MISSING", "Not saved: the library " + library.getFileName()
+                    + " is not found, and its content would be lost in another folder. Put it back, or save in the same folder.",
+                    library.getFileName());
+            }
+            found.put(library, place);
+        }
+        return found;
+    }
+
+    /** Changed in place, not by a command: an undo after the save must not bring back a link that leads nowhere. */
+    private static void relinkLibraries(Map<IncludedLibrary, URL> libraries, Path target, Map<IncludedLibrary, String> before) throws Exception {
+        for (Map.Entry<IncludedLibrary, URL> e : libraries.entrySet()) {
+            IncludedLibrary library = e.getKey();
+            URL now = currentDesign.findResource(library.getFileName(), IResourceLocator.LIBRARY);
+            // Those of the resource folder, or with a full path, are still found
+            if (now != null && now.toURI().equals(e.getValue().toURI())) continue;
+            Path file = Path.of(e.getValue().toURI());
+            String link;
+            try {
+                link = target.getParent().relativize(file).toString().replace('\\', '/');
+            } catch (IllegalArgumentException anotherDisk) {
+                link = file.toString();
+            }
+            before.put(library, library.getFileName());
+            library.setFileName(link);
+        }
+    }
+
     /** BIRT fails while writing the message of some of its own errors. */
     private static String messageOf(Throwable e) {
         try {
@@ -726,16 +819,33 @@ public final class BirtDaemon {
         return e.getClass().getSimpleName();
     }
 
-    private static void takeSlowPlace() throws InterruptedException {
-        if (!SLOW_WORK.tryAcquire(SLOW_WORK_WAIT_SECONDS, TimeUnit.SECONDS)) {
+    /** `job` is absent for the data preview, which cannot be stopped */
+    private static void takeSlowPlace(RenderJob job) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(SLOW_WORK_WAIT_SECONDS);
+        while (!SLOW_WORK.tryAcquire(100, TimeUnit.MILLISECONDS)) {
+            if (job != null) job.check();
+            if (System.nanoTime() < end) continue;
             throw new IllegalStateException("Earlier previews are still running: a script or a query may never end. "
-                + "You can save the report. A script is stopped after a while; for a query, restart BIRT Studio.");
+                + "You can save the report. Stop one of them, or restart BIRT Studio.");
         }
     }
 
     private static void requireOpen() {
         if (currentDesign == null) {
             throw new IllegalStateException("No report open. Call POST /api/open first.");
+        }
+    }
+
+    /**
+     * Two tabs on two reports: a write, undo or save meant for another report must change nothing. The page may send
+     * the absolute path of the report it means in X-Birt-Report (URL-encoded); a mismatch with the open report is a
+     * 409 REPORT_CHANGED. No header keeps today's behaviour. Call while holding LOCK, after requireOpen.
+     */
+    private static void requireReport(HttpExchange ex) {
+        String wanted = ex.getRequestHeaders().getFirst("X-Birt-Report");
+        if (wanted == null) return;
+        if (!URLDecoder.decode(wanted, StandardCharsets.UTF_8).equals(currentPath)) {
+            throw new ExpressionService.Conflict("REPORT_CHANGED", "This change was meant for another report, which is no longer open.");
         }
     }
 
@@ -817,7 +927,32 @@ public final class BirtDaemon {
     /** Not BIRT's own save, which writes its latest version in every file. */
     private static void writeReport(Path target, Object versionChoice) throws IOException {
         fileVersion.prepareSave(serialize(currentDesign), versionChoice == null ? null : String.valueOf(versionChoice));
-        Files.write(target, serializeDesignBytes());
+        byte[] bytes = serializeDesignBytes();
+        // A crash or a full disk must not truncate the user's report: write a sibling file, then move it into place.
+        // Through a symlink: replace the file it points to, not the link itself.
+        Path real;
+        try {
+            real = Files.exists(target, LinkOption.NOFOLLOW_LINKS) ? target.toRealPath() : target.toAbsolutePath();
+        } catch (IOException danglingLink) {
+            real = target.toAbsolutePath();
+        }
+        Path tmp = Files.createTempFile(real.getParent(), ".birt-save-", ".tmp");
+        try {
+            Files.write(tmp, bytes);
+            // Keep the file's own permissions when replacing it
+            try {
+                Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(real));
+            } catch (IOException | UnsupportedOperationException keepDefault) {
+                // A new file, or a filesystem without POSIX permissions: the default permissions stand
+            }
+            try {
+                Files.move(tmp, real, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, real, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
     private static DesignElementHandle findElement(long id) {
@@ -883,7 +1018,7 @@ public final class BirtDaemon {
         out.put("dataSources", serializeSlot(currentDesign.getDataSources()));
         out.put("dataSets", serializeSlot(currentDesign.getDataSets()));
         out.put("cubes", serializeSlot(currentDesign.getCubes()));
-        out.put("parameters", serializeSlot(currentDesign.getParameters()));
+        out.put("parameters", serializeParameters(currentDesign.getParameters()));
         out.put("styles", serializeSlot(currentDesign.getStyles()));
         out.put("xml", new String(xml, StandardCharsets.UTF_8));
         return out;
@@ -894,6 +1029,35 @@ public final class BirtDaemon {
         if (slot == null) return list;
         for (DesignElementHandle child : slot.getContents()) {
             list.add(serializeElementNode(child));
+        }
+        return list;
+    }
+
+    /**
+     * The parameters, with each group opened: a form cannot fill in a group as if it were one field. Every
+     * parameter is listed in order, and a parameter inside a group carries a `group` of {id, name, label, cascading}.
+     */
+    private static List<Map<String, Object>> serializeParameters(SlotHandle slot) {
+        List<Map<String, Object>> list = new ArrayList<>();
+        if (slot == null) return list;
+        for (DesignElementHandle child : slot.getContents()) {
+            if (child instanceof ParameterGroupHandle grp) {
+                String label = grp.getDisplayName();
+                if (label == null || label.isEmpty()) label = grp.getPromptText();
+                if (label == null || label.isEmpty()) label = grp.getName();
+                Map<String, Object> group = new LinkedHashMap<>();
+                group.put("id", grp.getID());
+                group.put("name", grp.getName());
+                group.put("label", label);
+                group.put("cascading", grp instanceof CascadingParameterGroupHandle);
+                for (DesignElementHandle p : grp.getParameters().getContents()) {
+                    Map<String, Object> node = serializeElementNode(p);
+                    node.put("group", group);
+                    list.add(node);
+                }
+            } else {
+                list.add(serializeElementNode(child));
+            }
         }
         return list;
     }
@@ -1207,7 +1371,9 @@ public final class BirtDaemon {
                 }
                 pMap.put("value", items);
             } else {
-                String strVal = ph.getStringValue();
+                // BIRT fails on its own value here when the element comes from a library
+                String strVal = pd.getTypeCode() == IPropertyType.EXTENDS_TYPE
+                    ? (h.getExtends() == null ? null : h.getExtends().getQualifiedName()) : ph.getStringValue();
                 pMap.put("value", strVal);
                 if (ph.isLocal()) {
                     pMap.put("localValue", strVal);
@@ -1361,6 +1527,7 @@ public final class BirtDaemon {
     private static void applyName(DesignElementHandle h, String newName) throws Exception {
         IElementDefn defn = h.getDefn();
         boolean clear = newName == null || newName.isEmpty();
+        String old = h.getName();
         if (defn.getNameOption() != MetaDataConstants.NO_NAME) {
             if (h instanceof GroupHandle group && !clear) {
                 DataService.renameGroup(group, newName);
@@ -1369,7 +1536,11 @@ public final class BirtDaemon {
             try {
                 h.setName(clear ? null : newName);
                 // Without a name, the label stored below would show again
-                if (!clear) return;
+                if (!clear) {
+                    // BIRT does not follow a data set or page model name written in plain text
+                    References.followRename(currentDesign, h, old, newName);
+                    return;
+                }
             } catch (NameException e) {
                 // Rows, cells and columns take no name: keep a label instead. A label would not show on a named element.
                 if (h.getName() != null && !h.getName().isEmpty()) throw e;
@@ -1524,6 +1695,11 @@ public final class BirtDaemon {
         DesignElementHandle h = findElement(id);
         String propName = String.valueOf(body.get("name"));
         String action = String.valueOf(body.getOrDefault("action", "add"));
+        // The pictures are kept by the report: added to an image, this one also shows it
+        if (h instanceof ImageHandle image && ModuleHandle.IMAGES_PROP.equals(propName) && "add".equals(action) && body.get("item") instanceof Map<?, ?> item) {
+            StructureService.showPicture(image, String.valueOf(item.get("name")), String.valueOf(item.get("data")));
+            return;
+        }
         PropertyHandle ph = h.getPropertyHandle(propName);
         if (ph == null) throw new IllegalArgumentException("Unknown property: " + propName);
 
@@ -1540,6 +1716,9 @@ public final class BirtDaemon {
             int idx = ((Number) body.get("index")).intValue();
             StructureHandle sh = StructureService.at(ph, idx);
             if (sh == null) throw new ExpressionService.Conflict("CHANGED", "Invalid structure index: " + idx);
+            // Renaming a binding: the data items that read it by resultSetColumn must follow it
+            String oldBinding = "boundDataColumns".equals(propName) && fields.containsKey("name") && sh.getMember("name") != null
+                ? sh.getMember("name").getStringValue() : null;
             // The last value of a list first: clearing one moves the next ones
             List<Map.Entry<String, Object>> edits = new ArrayList<>(fields.entrySet());
             edits.sort(Comparator.comparingInt(e -> -positionIn(e.getKey())));
@@ -1549,6 +1728,7 @@ public final class BirtDaemon {
                 if (expression != null) ExpressionService.write(expression, StructureService.linkValue(sh.getStructure(), e.getKey(), e.getValue()));
                 else if (mh != null) mh.setValue(isBlank(e.getValue()) ? null : StructureService.stored(sh.getStructure(), e.getKey(), e.getValue()));
             }
+            if (oldBinding != null) References.followBindingRename(h, oldBinding, String.valueOf(fields.get("name")));
         }
     }
 
@@ -1636,6 +1816,12 @@ public final class BirtDaemon {
             targetSlot = parent.getSlot(slotId);
         }
 
+        // One undo for the whole insert: creating the element and setting its first properties (e.g. the
+        // type of a page number) must be in the same transaction as the add, or each would be a separate step.
+        CommandStack cs = currentDesign.getCommandStack();
+        // These two names are the ones the page translates in its undo button
+        cs.startTrans(parent instanceof SimpleMasterPageHandle ? "Add to master page" : "Add Element");
+        try {
         DesignElementHandle created = switch (elemType) {
             case "Label" -> {
                 LabelHandle lh = factory.newLabel(null);
@@ -1678,40 +1864,38 @@ public final class BirtDaemon {
         if (parent instanceof SimpleMasterPageHandle && targetSlot.getCount() >= 1) {
             // SimpleMasterPage header/footer slots have cardinality 1 in BIRT ROM.
             // If already occupied, append inside an existing Grid's cell or auto-wrap into a 1x2 Grid.
-            CommandStack cs = currentDesign.getCommandStack();
-            cs.startTrans("Add to master page");
-            try {
-                DesignElementHandle existing = targetSlot.get(0);
-                if (existing instanceof GridHandle gh && gh.getRows().getCount() > 0) {
-                    RowHandle r = (RowHandle) gh.getRows().get(0);
-                    SlotHandle cells = r.getCells();
-                    CellHandle targetCell = cells.getCount() > 0
-                        ? (CellHandle) cells.get(cells.getCount() - 1)
-                        : null;
-                    if (targetCell == null) {
-                        targetCell = factory.newCell();
-                        cells.add(targetCell);
-                    }
-                    targetCell.getContent().add(created);
-                } else {
-                    GridHandle wrapper = factory.newGridItem(null, 2, 1);
-                    RowHandle r = (RowHandle) wrapper.getRows().get(0);
-                    CellHandle c0 = (CellHandle) r.getCells().get(0);
-                    CellHandle c1 = (CellHandle) r.getCells().get(1);
-                    existing.moveTo(c0, CellHandle.CONTENT_SLOT);
-                    c1.getContent().add(created);
-                    targetSlot.add(wrapper);
+            DesignElementHandle existing = targetSlot.get(0);
+            if (existing instanceof GridHandle gh && gh.getRows().getCount() > 0) {
+                RowHandle r = (RowHandle) gh.getRows().get(0);
+                SlotHandle cells = r.getCells();
+                CellHandle targetCell = cells.getCount() > 0
+                    ? (CellHandle) cells.get(cells.getCount() - 1)
+                    : null;
+                if (targetCell == null) {
+                    targetCell = factory.newCell();
+                    cells.add(targetCell);
                 }
-                cs.commit();
-                return created.getID();
-            } catch (Exception e) {
-                cs.rollback();
-                throw e;
+                targetCell.getContent().add(created);
+            } else {
+                GridHandle wrapper = factory.newGridItem(null, 2, 1);
+                RowHandle r = (RowHandle) wrapper.getRows().get(0);
+                CellHandle c0 = (CellHandle) r.getCells().get(0);
+                CellHandle c1 = (CellHandle) r.getCells().get(1);
+                existing.moveTo(c0, CellHandle.CONTENT_SLOT);
+                c1.getContent().add(created);
+                targetSlot.add(wrapper);
             }
+            cs.commit();
+            return created.getID();
         }
 
         targetSlot.add(created);
+        cs.commit();
         return created.getID();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
     }
 
     private static SlotHandle resolveTargetSlot(DesignElementHandle targetParent, String slotName, Integer slotId) {
@@ -1996,6 +2180,10 @@ public final class BirtDaemon {
                     colIdx = container instanceof TableHandle th ? th.getColumnCount() : ((GridHandle) container).getColumnCount();
                 }
 
+                // A column out of range would be added without cells: keep it inside the table (the end is valid: append)
+                int insertCols = container instanceof TableHandle th ? th.getColumnCount() : ((GridHandle) container).getColumnCount();
+                colIdx = Math.max(0, Math.min(insertCols, colIdx));
+
                 SlotHandle colSlot = container instanceof TableHandle th ? th.getColumns() : ((GridHandle) container).getColumns();
                 cs.startTrans("Insert column");
                 try {
@@ -2034,6 +2222,9 @@ public final class BirtDaemon {
                 } else {
                     colIdx = totalCols - 1;
                 }
+
+                // Out of range would report success while deleting nothing
+                if (colIdx < 0 || colIdx >= totalCols) throw new IllegalArgumentException("Column index out of range: " + colIdx);
 
                 SlotHandle colSlot = container instanceof TableHandle th ? th.getColumns() : ((GridHandle) container).getColumns();
                 cs.startTrans("Delete column");
@@ -2189,6 +2380,7 @@ public final class BirtDaemon {
             if (first >= colIdx) break;
             if (first + repeat > colIdx) {
                 // Between identical columns: one more of them
+                shareWidth(columns, (ColumnHandle) h, null);
                 ((ColumnHandle) h).setRepeatCount(repeat + 1);
                 return h.getID();
             }
@@ -2196,8 +2388,50 @@ public final class BirtDaemon {
             position++;
         }
         ColumnHandle added = factory.newTableColumn();
+        shareWidth(columns, null, added);
         columns.add(added, position);
         return added.getID();
+    }
+
+    /**
+     * When every column has a width, one without any is as wide as nothing: no one can see it or drop in it. It takes an
+     * equal share, or the width of the columns it repeats, and all shrink so that the table does not grow out of the page.
+     */
+    private static void shareWidth(SlotHandle columns, ColumnHandle repeated, ColumnHandle added) throws Exception {
+        double total = 0;
+        int count = 0;
+        String unit = null;
+        for (DesignElementHandle h : columns.getContents()) {
+            DimensionHandle width = ((ColumnHandle) h).getWidth();
+            if (!width.isSet() || width.getMeasure() <= 0) return;
+            if (unit == null) unit = width.getUnits();
+            int repeat = Math.max(1, ((ColumnHandle) h).getRepeatCount());
+            total += in(unit, width) * repeat;
+            count += repeat;
+        }
+        if (Double.isNaN(total)) {
+            // Percentages among fixed widths cannot be added up
+            DimensionHandle first = ((ColumnHandle) columns.get(0)).getWidth();
+            if (added != null) added.getWidth().setValue(new DimensionValue(first.getMeasure(), first.getUnits()));
+            return;
+        }
+        double share = repeated == null ? total / count : in(unit, repeated.getWidth());
+        double kept = total / (total + share);
+        for (DesignElementHandle h : columns.getContents()) {
+            DimensionHandle width = ((ColumnHandle) h).getWidth();
+            width.setValue(new DimensionValue(rounded(width.getMeasure() * kept), width.getUnits()));
+        }
+        if (added != null) added.getWidth().setValue(new DimensionValue(rounded(share * kept), unit));
+    }
+
+    private static double in(String unit, DimensionHandle width) {
+        if (unit.equals(width.getUnits())) return width.getMeasure();
+        if (!DimensionUtil.isAbsoluteUnit(unit) || !DimensionUtil.isAbsoluteUnit(width.getUnits())) return Double.NaN;
+        return DimensionUtil.convertTo(width.getMeasure(), width.getUnits(), unit).getMeasure();
+    }
+
+    private static double rounded(double measure) {
+        return Math.round(measure * 1000) / 1000.0;
     }
 
     /** Merged cells stay whole: one that goes through the row shrinks, one that starts in it moves to the next row. */
@@ -2404,11 +2638,19 @@ public final class BirtDaemon {
         }
     }
 
-    private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params, ReportTrust.Guard guard) throws Exception {
+    private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params, ReportTrust.Guard guard, RenderJob job) throws Exception {
         long t0 = System.currentTimeMillis();
         FontService.waitFor(xmlBytes);
-        IReportRunnable runnable = reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes));
-        IRunAndRenderTask task = reportEngine.createRunAndRenderTask(runnable);
+        job.working();
+        IReportRunnable runnable;
+        IRunAndRenderTask task;
+        try {
+            runnable = reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes));
+            task = reportEngine.createRunAndRenderTask(runnable);
+        } catch (EngineException e) {
+            throw RenderProblems.explained(e, List.of());
+        }
+        List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
         try {
             if (!params.isEmpty()) {
                 for (Map.Entry<String, Object> e : params.entrySet()) {
@@ -2440,14 +2682,18 @@ public final class BirtDaemon {
                 opt.setOutputStream(out);
                 opt.setEmitterID(MappedPdfEmitter.ID);
                 opt.setOption(MappedPdfEmitter.AREAS, areas);
+                opt.setOption(MappedPdfEmitter.JOB, job);
                 task.setRenderOption(opt);
             }
 
+            job.follow(task);
             try {
-                ScriptLimit.run(guard, () -> {
+                ScriptLimit.run(guard, job::stopped, () -> {
                     task.run();
                     return null;
                 });
+            } catch (EngineException e) {
+                throw RenderProblems.explained(e, task.getErrors());
             } finally {
                 if (guard != null) ReportTrust.require(List.of(), guard, xmlBytes);
             }
@@ -2465,6 +2711,11 @@ public final class BirtDaemon {
                 if (errSummary.length() > 600) errSummary = errSummary.substring(0, 600) + "...";
             }
 
+            List<Map<String, Object>> problems = new ArrayList<>(withoutAddress);
+            if (errors != null) problems.addAll(RenderProblems.of(errors));
+            if (errSummary.isEmpty() && !problems.isEmpty()) errSummary = String.valueOf(problems.get(0).get("message"));
+
+            job.done();
             byte[] bytes = out.toByteArray();
             ex.getResponseHeaders().set("Content-Type", "HTML".equals(format) ? "text/html; charset=utf-8" : "application/pdf");
             ex.getResponseHeaders().set("X-Render-Ms", String.valueOf(elapsed));
@@ -2472,7 +2723,7 @@ public final class BirtDaemon {
             ex.getResponseHeaders().set("X-Render-Errors", URLEncoder.encode(errSummary, StandardCharsets.UTF_8).replace("+", "%20"));
             if (!errSummary.isEmpty()) {
                 ex.getResponseHeaders().set("X-Render-Problems",
-                    URLEncoder.encode(Json.stringify(RenderProblems.of(errors)), StandardCharsets.UTF_8).replace("+", "%20"));
+                    URLEncoder.encode(Json.stringify(problems), StandardCharsets.UTF_8).replace("+", "%20"));
             }
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
             ex.sendResponseHeaders(200, bytes.length);
@@ -2482,6 +2733,35 @@ public final class BirtDaemon {
         } finally {
             task.close();
         }
+    }
+
+    /**
+     * BIRT gives up the whole report for one image whose address is still empty: render without it, and say which one.
+     * This copy of the report is only for the render. An image with a script may get its address there: it stays.
+     */
+    private static List<Map<String, Object>> dropImagesWithoutAddress(IReportRunnable runnable) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!(runnable.getDesignHandle() instanceof ReportDesignHandle design)) return out;
+        for (DesignElementHandle h : References.everything(design)) {
+            if (!(h instanceof ImageHandle image) || !isBlank(image.getOnPrepare()) || !isBlank(image.getOnCreate()) || !isBlank(image.getOnRender())) continue;
+            String address = switch (String.valueOf(image.getSource())) {
+                case DesignChoiceConstants.IMAGE_REF_TYPE_EMBED -> image.getImageName();
+                case DesignChoiceConstants.IMAGE_REF_TYPE_EXPR -> image.getValueExpression();
+                default -> image.getURI();
+            };
+            if (!isBlank(address)) continue;
+            try {
+                image.drop();
+            } catch (Exception partOfALibrary) {
+                continue;
+            }
+            Map<String, Object> problem = new LinkedHashMap<>();
+            problem.put("message", "Image " + (image.getName() == null ? "#" + image.getID() : "\"" + image.getName() + "\"") + " has no address: it is not shown.");
+            problem.put("elementId", image.getID());
+            problem.put("count", 1);
+            out.add(problem);
+        }
+        return out;
     }
 
     private static long parseId(String s) {

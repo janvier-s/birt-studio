@@ -3,12 +3,14 @@ package birtstudio;
 import org.eclipse.birt.report.model.api.*;
 import org.eclipse.birt.report.model.api.core.IStructure;
 import org.eclipse.birt.report.model.api.css.CssStyleSheetHandle;
+import org.eclipse.birt.report.model.api.elements.DesignChoiceConstants;
 import org.eclipse.birt.report.model.api.elements.structures.*;
 import org.eclipse.birt.report.model.api.metadata.IPropertyDefn;
 import org.eclipse.birt.report.model.api.metadata.IPropertyType;
 import org.eclipse.birt.report.model.core.Structure;
 import org.eclipse.birt.report.model.metadata.PropertyDefn;
 
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -66,6 +68,44 @@ final class StructureService {
         } else {
             list.addItem(entry);
         }
+    }
+
+    /** Puts a picture file into the report, unless it is already there, and makes the image show it. */
+    static void showPicture(ImageHandle image, String fileName, String base64) throws Exception {
+        byte[] data = Base64.getDecoder().decode(base64);
+        String type = pictureType(data);
+        if (type == null) {
+            throw new ExpressionService.Conflict("IMAGE_TYPE", "This file is not a PNG, JPEG, GIF, SVG or BMP image: " + fileName, fileName);
+        }
+        ModuleHandle report = image.getModuleHandle();
+        int dot = fileName.lastIndexOf('.');
+        String stem = dot > 0 ? fileName.substring(0, dot) : fileName;
+        String end = fileName.substring(stem.length());
+        String name = fileName;
+        EmbeddedImage there;
+        // Another picture may have the same file name
+        for (int n = 2; (there = report.findImage(name)) != null && !Arrays.equals(there.getData(report.getModule()), data); n++) name = stem + "-" + n + end;
+        if (there == null) {
+            EmbeddedImage picture = StructureFactory.createEmbeddedImage();
+            picture.setName(name);
+            picture.setType(type);
+            picture.setData(data);
+            report.addImage(picture);
+        }
+        image.setImageName(name);
+        for (String other : List.of(ImageHandle.URI_PROP, ImageHandle.VALUE_EXPR_PROP, ImageHandle.TYPE_EXPR_PROP)) {
+            if (image.getElement().getLocalProperty(report.getModule(), other) != null) image.clearProperty(other);
+        }
+    }
+
+    /** From the content: the end of a file name may be wrong. Null for what BIRT cannot print. */
+    private static String pictureType(byte[] data) {
+        String start = new String(data, 0, Math.min(data.length, 4096), StandardCharsets.ISO_8859_1);
+        if (start.startsWith("\u0089PNG")) return DesignChoiceConstants.IMAGE_TYPE_IMAGE_PNG;
+        if (start.startsWith("\u00FF\u00D8\u00FF")) return DesignChoiceConstants.IMAGE_TYPE_IMAGE_JPEG;
+        if (start.startsWith("GIF8")) return DesignChoiceConstants.IMAGE_TYPE_IMAGE_GIF;
+        if (start.startsWith("BM")) return DesignChoiceConstants.IMAGE_TYPE_IMAGE_BMP;
+        return start.contains("<svg") ? DesignChoiceConstants.IMAGE_TYPE_IMAGE_SVG : null;
     }
 
     static void remove(DesignElementHandle owner, PropertyHandle list, int index) throws Exception {

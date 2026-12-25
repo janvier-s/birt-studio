@@ -2,6 +2,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn, FOCUS_RING } from '../../lib/cn';
+import { treeIndent } from '../../lib/report-tree';
 
 type Props = Omit<ComponentProps<'div'>, 'onToggle'> & {
   depth: number;
@@ -24,7 +25,7 @@ export function TreeRow({ depth, selected, expanded, onToggle, icon, label, meta
       aria-level={depth + 1}
       aria-selected={selected}
       aria-expanded={expanded}
-      style={{ paddingLeft: 6 + depth * 16 }}
+      style={{ paddingLeft: treeIndent(depth) }}
       onKeyDown={(e) => {
         onKeyDown?.(e);
         if (e.defaultPrevented) return;

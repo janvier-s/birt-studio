@@ -48,7 +48,7 @@ const DAEMON_PORT = new URL(DAEMON_URL).port;
 
 // The daemon answers the bridge only. Its key is read at each request: the daemon may have restarted
 const daemonHeaders = () => ({ 'X-Birt-Key': readDaemonKey(DAEMON_PORT) });
-const daemonFetch = (url, opts = {}) => fetch(`${DAEMON_URL}${url}`, { ...opts, headers: { ...daemonHeaders(), ...opts.headers } });
+const daemonFetch = (url, opts = {}, get = fetch) => get(`${DAEMON_URL}${url}`, { ...opts, headers: { ...daemonHeaders(), ...opts.headers } });
 async function daemonJson(url) {
   const res = await daemonFetch(url);
   const data = await res.json();
@@ -994,7 +994,7 @@ async function handleAiTool(req, res, pathname) {
 }
 
 // Long, or without effect on the report: the AI does not wait for them
-const NO_CHANGE = /^\/api\/(render|element\/\d+\/copy|expression\/check|data\/dataset\/\d+\/preview)$/;
+const NO_CHANGE = /^\/api\/(render|render\/stop|element\/\d+\/copy|expression\/check|data\/dataset\/\d+\/preview)$/;
 
 async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
@@ -1211,13 +1211,19 @@ async function handleRequest(req, res) {
       const send = async () => {
         const answer = await daemonFetch(`${pathname}${url.search}`, {
           method: req.method,
-          headers: body ? { 'Content-Type': req.headers['content-type'] || 'application/json' } : undefined,
+          headers: {
+            ...(body && { 'Content-Type': req.headers['content-type'] || 'application/json' }),
+            // The report the page means: the daemon refuses a change when another one is open
+            ...(req.headers['x-birt-report'] && { 'X-Birt-Report': req.headers['x-birt-report'] }),
+          },
           body,
-        });
+        }, pathname === '/api/render' ? patientFetch : fetch); // A long render is stopped by the user, not by a clock
         return [answer, Buffer.from(await answer.arrayBuffer())];
       };
       const changes = req.method !== 'GET' && !NO_CHANGE.test(pathname);
       const [upstream, buf] = await (changes ? gate.fromPage(send) : send());
+      // The other tabs still show the report of before
+      if (pathname === '/api/open' && upstream.ok) broadcast('report-opened', {});
       const headers = {
         'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
         'Content-Length': buf.length,

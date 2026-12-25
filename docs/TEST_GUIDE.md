@@ -228,6 +228,12 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.44** | **Annotations qui suivent** | Supprimez un élément placé plus haut dans la page, puis **Générer**. Supprimez ensuite un élément annoté, puis **Générer**. Annulez. | La pastille suit son élément. L'élément supprimé donne **Cible introuvable**, sans perdre la note. Après l'annulation et un nouveau rendu, la pastille revient. |
 | [ ] | **4.45** | **Envoyer les annotations** | Dans la liste, cliquez sur **Envoyer à l'IA**, puis envoyez le message, même vide. | Les notes deviennent des étiquettes au-dessus du message. L'IA reçoit le texte, les éléments et une petite image de la zone. Les notes passent à **Envoyée**, et restent jusqu'à **Marquer comme fait**. |
 | [ ] | **4.46** | **Documentation** | Dans **Aide**, demandez : « Comment faire un saut de page après chaque groupe ? » | La réponse s'appuie sur la documentation de BIRT et donne un lien vers sa source. |
+| [ ] | **4.47** | **Deux onglets** | Ouvrez un BIRT dans un onglet, puis un autre BIRT dans un deuxième onglet. Revenez au premier. | Le premier annonce **Un autre BIRT est ouvert** et propose de revenir au sien ou d'afficher l'autre. Aucun fichier n'est modifié par erreur. |
+| [ ] | **4.48** | **Paramètres groupés** | Ouvrez un BIRT dont les paramètres sont dans un groupe (exemple BIRT `cascade`), puis **Générer**. Saisissez `103` et `10298`. | Un champ par paramètre, sous le nom du groupe. L'aperçu s'affiche. |
+| [ ] | **4.49** | **Aperçu pas à jour** | Désactivez **Aperçu automatique** dans le menu **…** de l'aperçu, puis modifiez un texte. | Un message dit que l'aperçu n'est plus à jour, avec un bouton **Générer**. |
+| [ ] | **4.50** | **Génération longue** | Générez un BIRT qui prend plus de 20 secondes, puis cliquez sur **Arrêter**. | Le travail en cours et la durée s'affichent. **Arrêter** interrompt la génération. |
+| [ ] | **4.51** | **Éditeur de texte** | Double-cliquez sur un bloc Texte. Mettez un mot en gras, puis **Enregistrer**. Faites de même sur un texte qui contient `VALUE-OF`. | Une fenêtre simple, sans balises, avec gras, italique, souligné et listes. La valeur calculée s'affiche comme une étiquette, par exemple `[CUSTOMERNAME]`, qui se déplace et se supprime d'un bloc. |
+| [ ] | **4.56** | **Choisir une image** | Insérez une image, puis cliquez sur **Choisir une image...**, sur le canevas ou dans **Général**. | L'image choisie est enregistrée dans le BIRT et s'affiche. Une seule annulation la retire. |
 
 ---
 

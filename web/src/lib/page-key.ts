@@ -8,11 +8,23 @@ if (given) {
   history.replaceState(null, '', location.pathname + location.search);
 }
 
+// BIRT Studio has one report open for all its tabs. A change says which one it is for: it is refused when another tab
+// opened another report since.
+let meant: string | undefined;
+export const meanReport = (path: string | undefined) => void (meant = path);
+export const REPORT_CHANGED = 'birt-report-changed';
+
 /** `fetch` for the routes of BIRT Studio */
-export function apiFetch(path: `/api/${string}`, init: RequestInit = {}): Promise<Response> {
+export async function apiFetch(path: `/api/${string}`, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set('X-Birt-Page', localStorage.getItem(NAME) ?? '');
-  return fetch(path, { ...init, headers });
+  if (meant && (init.method ?? 'GET') !== 'GET' && path !== '/api/open') headers.set('X-Birt-Report', encodeURIComponent(meant));
+  const res = await fetch(path, { ...init, headers });
+  if (res.status === 409) {
+    const problem = await res.clone().json().catch(() => null);
+    if (problem?.code === 'REPORT_CHANGED') dispatchEvent(new Event(REPORT_CHANGED));
+  }
+  return res;
 }
 
 /** A link in a report, a PDF or an answer must not open the app itself: its pages would run with the rights of the user */

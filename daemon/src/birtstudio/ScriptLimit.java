@@ -10,6 +10,7 @@ import org.mozilla.javascript.Scriptable;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /**
  * Stops a report script that never ends. Only the processor time of one script call counts: a long report
@@ -32,12 +33,20 @@ final class ScriptLimit extends ContextFactory {
     /** Absent for a report that the user trusts */
     private final ClassShutter guard;
 
-    private ScriptLimit(ClassShutter guard) {
+    /** The user asked to stop: a script may be what runs at that moment */
+    private final BooleanSupplier asked;
+
+    private ScriptLimit(ClassShutter guard, BooleanSupplier asked) {
         this.guard = guard;
+        this.asked = asked;
     }
 
     static <T> T run(ClassShutter guard, java.util.concurrent.Callable<T> work) throws Exception {
-        ScriptLimit limit = new ScriptLimit(guard);
+        return run(guard, () -> false, work);
+    }
+
+    static <T> T run(ClassShutter guard, BooleanSupplier asked, java.util.concurrent.Callable<T> work) throws Exception {
+        ScriptLimit limit = new ScriptLimit(guard, asked);
         // BIRT reuses the context already entered by the thread
         limit.enterContext();
         try {
@@ -78,7 +87,7 @@ final class ScriptLimit extends ContextFactory {
     @Override
     protected void observeInstructionCount(Context cx, int count) {
         // Once stopped, the next scripts of the report stop at once too
-        if (!stopped && THREADS.getCurrentThreadCpuTime() < end) return;
+        if (!stopped && !asked.getAsBoolean() && THREADS.getCurrentThreadCpuTime() < end) return;
         stopped = true;
         throw new Stop();
     }

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { filterValue, otherDirection } from '../lib/workbench-edit';
 import type { Messages } from '../i18n';
 import type {
   BindTableColumnPayload,
@@ -98,6 +99,7 @@ export function TableDataWorkbench({
   const [tab, setTab] = useState<TabKey>('bindings');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const toggleSortLabel = t.workbenchToggleSort;
 
   const boundColumns: BoundColumnInfo[] = table.boundDataColumns || [];
   const tableGroups: TableGroupInfo[] = table.tableGroups || [];
@@ -333,10 +335,10 @@ export function TableDataWorkbench({
         operator: filterOp,
       };
       if (!UNARY_OPS.has(filterOp) && filterVal1.trim()) {
-        item.value1 = filterVal1.trim();
+        item.value1 = filterValue(filterVal1, filterOp);
       }
       if (RANGE_OPS.has(filterOp) && filterVal2.trim()) {
-        item.value2 = filterVal2.trim();
+        item.value2 = filterValue(filterVal2, filterOp);
       }
       await bindMissing(filterExpr, filterVal1, filterVal2);
       await onMutateStructure(table.id, 'filter', 'add', { item });
@@ -1036,9 +1038,24 @@ export function TableDataWorkbench({
                             <span className="font-mono truncate">
                               {sk.key}
                             </span>
-                            <Badge className="font-mono uppercase shrink-0">
-                              {sk.direction || 'asc'}
-                            </Badge>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              title={toggleSortLabel}
+                              aria-label={toggleSortLabel}
+                              onClick={() =>
+                                runAction(() =>
+                                  onMutateStructure(table.id, 'sort', 'update', {
+                                    index: idx,
+                                    item: { direction: otherDirection(sk.direction) },
+                                  }),
+                                )
+                              }
+                            >
+                              <Badge className="font-mono uppercase shrink-0 cursor-pointer hover:bg-accent">
+                                {sk.direction || 'asc'}
+                              </Badge>
+                            </button>
                           </div>
                           <div className="ml-auto shrink-0">{entryButton('sort', 'key', idx, sk.key, t.workbenchSortExpr)}</div>
                           <IconButton

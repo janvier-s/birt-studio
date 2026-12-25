@@ -1,10 +1,14 @@
 package birtstudio;
 
 import org.eclipse.birt.report.engine.api.EngineException;
+import org.eclipse.birt.report.model.api.DesignFileException;
+import org.eclipse.birt.report.model.api.ErrorDetail;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** The errors of a render, once each: BIRT repeats an error for every row of a table. */
 final class RenderProblems {
@@ -30,6 +34,23 @@ final class RenderProblems {
             }
         }
         return List.copyOf(out.values());
+    }
+
+    /** "has error and can not be run" names nothing: add the element and the line of each error that BIRT found. */
+    static Exception explained(EngineException failure, List<?> errors) {
+        Set<String> lines = new LinkedHashSet<>();
+        for (Throwable cause = failure; cause != null && lines.isEmpty(); cause = cause.getCause()) {
+            if (!(cause instanceof DesignFileException file)) continue;
+            for (Object o : file.getErrorList()) {
+                if (!(o instanceof ErrorDetail d)) continue;
+                String name = d.getElement() == null ? null : d.getElement().getName();
+                lines.add((name == null ? "" : name + ", ") + "line " + d.getLineNo() + ": " + d.getMessage());
+            }
+        }
+        for (Map<String, Object> error : of(errors == null ? List.of() : errors)) lines.add(String.valueOf(error.get("message")));
+        String text = message(failure);
+        lines.removeIf(text::contains);
+        return lines.isEmpty() ? failure : new IllegalStateException(text + "\n" + String.join("\n", lines), failure);
     }
 
     /** The message of BIRT, and the first cause when it says something else: "Unhandled exception" alone helps nobody. */

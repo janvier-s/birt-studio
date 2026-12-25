@@ -27,6 +27,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import { meanReport, REPORT_CHANGED } from './lib/page-key';
 import { api, type ApiError, type InUse, type PasteMissing } from './api';
 import { databasesOf } from './lib/database';
 import type { VersionChoice, VersionNeed } from './api';
@@ -237,6 +238,9 @@ export default function App() {
   const [saveAsPath, setSaveAsPath] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
+  /** Another tab opened this report: ours is not the open one any more */
+  const [takenOver, setTakenOver] = useState<string | null>(null);
+  const opening = useRef(false);
   // A save that would erase another file, or what another program wrote. `next` is the report to open after it.
   const [versionAsk, setVersionAsk] = useState<{ need: VersionNeed; path?: string; force: boolean; next?: string } | null>(null);
   const [overwrite, setOverwrite] = useState<{ code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string; next?: string } | null>(null);
@@ -333,8 +337,11 @@ export default function App() {
       setErrorMsg(null);
       setOpenError(null);
       setStatusMsg(`${t.opening} ${path.split('/').pop()}...`);
+      opening.current = true;
       try {
         const snap = await api.openReport(path);
+        pathRef.current = snap.path;
+        setTakenOver(null);
         setReport(snap);
         setOpened((n) => n + 1);
         changeDrafts(() => []);
@@ -351,6 +358,8 @@ export default function App() {
         setStatusMsg('');
         setStart(isEngineDown(message) ? 'down' : 'none');
         setOpenError({ path, at, text: openProblem(message, t), detail: message });
+      } finally {
+        opening.current = false;
       }
     },
     [changeDrafts, markSelected, loadInspector, recordRecent, t],
@@ -359,7 +368,9 @@ export default function App() {
   // Opening another report drops the unsaved changes of the current one: ask first
   const requestOpen = useCallback(
     async (path: string, at: OpenedFrom = 'path') => {
-      if (isDirty) setPendingOpen(path);
+      // Another tab may have changed the open report since this one read it
+      const unsaved = isDirty || (await api.getReport().catch(() => null))?.needsSave;
+      if (unsaved) setPendingOpen(path);
       else await openPath(path, at);
     },
     [isDirty, openPath],
@@ -390,6 +401,7 @@ export default function App() {
 
   const pathRef = useRef<string | undefined>(undefined);
   pathRef.current = report?.path;
+  meanReport(report?.path);
 
   const refreshFromDaemon = useCallback(async () => {
     try {
@@ -448,12 +460,39 @@ export default function App() {
 
   useEffect(() => void connect(), []);
 
+  async function showOther() {
+    setTakenOver(null);
+    changeDrafts(() => []);
+    await refreshFromDaemon();
+  }
+  async function backToMine() {
+    const mine = pathRef.current;
+    if (!mine) return;
+    if (!(await api.getReport().catch(() => null))?.needsSave) return openPath(mine);
+    // The question about unsaved changes is then about the other report, on screen
+    await showOther();
+    setPendingOpen(mine);
+  }
+
+  /** Is the report of this tab still the open one? */
+  const checkOpen = useCallback(async () => {
+    if (opening.current || !pathRef.current) return;
+    const now = await api.getReport().catch(() => null);
+    if (now && !opening.current && now.path !== pathRef.current) setTakenOver(now.path);
+  }, []);
+  useEffect(() => {
+    const check = () => void checkOpen();
+    addEventListener(REPORT_CHANGED, check);
+    return () => removeEventListener(REPORT_CHANGED, check);
+  }, [checkOpen]);
+
   const [outsideAsks, setOutsideAsks] = useState<Approval[]>([]);
   useEffect(() => {
     const es = new EventSource('/api/events');
     es.addEventListener('report-updated', () => {
       refreshFromDaemon();
     });
+    es.addEventListener('report-opened', () => void checkOpen());
     // Questions about an agent outside the chat panel
     es.addEventListener('approval', (e) => setOutsideAsks((all) => [...all, JSON.parse(e.data)]));
     es.addEventListener('approval-done', (e) => setOutsideAsks((all) => all.filter((a) => a.id !== JSON.parse(e.data).id)));
@@ -861,6 +900,7 @@ export default function App() {
     } catch (e: any) {
       if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') setOverwrite({ code: e.code, path: targetPath, next });
       else if (e.code === 'VERSION') setVersionAsk({ need: e.detail, path: targetPath, force, next });
+      else if (e.code === 'LIBRARY_MISSING') (targetPath ? setSaveError : setErrorMsg)(t.saveLibraryMissing.replace('{detail}', () => e.detail ?? ''));
       else if (targetPath) setSaveError(t.saveBadFolder.replace('{dir}', () => folderOf(targetPath) || targetPath));
       else setErrorMsg(e.message);
       return false;
@@ -1455,6 +1495,32 @@ export default function App() {
       )}
 
       {/* Unsaved changes, before opening another report */}
+      {takenOver && report && !pendingOpen && (
+        <Dialog
+          title={t.takenOver.title}
+          closeLabel={t.closeDialog}
+          onClose={showOther}
+          closeOnBackdrop={false}
+          className="max-w-md"
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => void backToMine()}>
+                {t.takenOver.back.replace('{name}', report.fileName)}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                autoFocus
+                onClick={showOther}
+              >
+                {t.takenOver.show.replace('{name}', takenOver.split('/').pop() ?? '')}
+              </Button>
+            </>
+          }
+        >
+          <p>{t.takenOver.text.replace('{other}', takenOver.split('/').pop() ?? '').replace('{mine}', report.fileName)}</p>
+        </Dialog>
+      )}
       {pendingOpen && report && (
         <Dialog
           title={t.unsavedChanges}

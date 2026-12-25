@@ -1,5 +1,7 @@
 /** Questions and notes shown before something is lost or a database is reached. `{x}` parts are filled in by `fill`. */
 const en = {
+  pausedStopped: 'Rendering was stopped.',
+  pausedOff: 'This preview is out of date: automatic preview is off.',
   pausedDatabase: 'This report reads a database: it is rendered only when you click Render.',
   pausedWrites: 'This report is not rendered by itself: its queries change the database. Click Render to see them first.',
   pausedTrust: 'This report is not rendered by itself: it contains Java code. Click Render to see what it could do.',
@@ -39,6 +41,8 @@ const en = {
   cubes: 'Cubes',
 };
 const fr: typeof en = {
+  pausedStopped: 'La génération a été arrêtée.',
+  pausedOff: 'Cet aperçu n’est plus à jour : l’aperçu automatique est désactivé.',
   pausedDatabase: 'Ce BIRT lit une base de données : l’aperçu n’est généré que si vous cliquez sur Générer.',
   pausedWrites: 'L’aperçu de ce BIRT n’est pas généré tout seul : ses requêtes modifient la base de données. Cliquez sur Générer pour les voir d’abord.',
   pausedTrust: 'L’aperçu de ce BIRT n’est pas généré tout seul : il contient du code Java. Cliquez sur Générer pour voir ce qu’il pourrait faire.',

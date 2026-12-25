@@ -1,5 +1,6 @@
 import { apiFetch } from './lib/page-key';
 import { parseProblems } from './lib/render-problems';
+import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
 import type { PdfArea } from './lib/pdf-areas';
 import type {
@@ -300,12 +301,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ turnId }),
     }),
+  renderStatus: (id: string) => jsonReq<RenderStatus>(`/api/render/status?id=${encodeURIComponent(id)}`),
+  stopRender: (id: string) => jsonReq<{ stopped: boolean }>('/api/render/stop', { method: 'POST', body: JSON.stringify({ id }) }),
   /** `acceptWrites`: the mark of the queries the user agreed to run (see WritingQueries) */
-  render: async (format: 'PDF' | 'HTML', params: Record<string, string>, acceptWrites?: string) => {
+  render: async (format: 'PDF' | 'HTML', params: Record<string, string>, acceptWrites?: string, renderId?: string) => {
     const res = await apiFetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ format, params, acceptWrites }),
+      body: JSON.stringify({ format, params, acceptWrites, renderId }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));

@@ -1,6 +1,7 @@
 import { FR_ROM_CHOICES, FR_ROM_LABELS } from './lib/rom-labels';
 import { DATA_TEXT } from './lib/data-text';
 import { themeNames } from './lib/themes';
+import { RICH_TEXT } from './lib/rich-text-labels';
 import { SAFETY_TEXT } from './lib/safety-text';
 export type Lang = 'en' | 'fr';
 
@@ -30,6 +31,16 @@ const DICT = {
       noPicture: (agent: string) => `${agent} gets the text and the elements, without the pictures.`,
     },
     safety: SAFETY_TEXT.en,
+    workbenchToggleSort: 'Change the direction',
+    romBadSize: '{label}: this size is not understood. Type a number and a unit, for example {examples}.',
+    chooseImage: 'Choose an image...',
+    imageType: 'this file is not a PNG, JPEG, GIF, SVG or BMP image: {detail}.',
+    saveLibraryMissing: 'Nothing was saved: the library {detail} is not found, and its content would be lost in another folder. Put it back, or save in the same folder.',
+    richText: RICH_TEXT.en,
+    takenOver: {
+      title: 'Another BIRT is open', text: 'Another tab opened {other}. BIRT Studio works on one BIRT at a time, so {mine} can no longer be changed here.',
+      back: 'Back to {name}', show: 'Show {name}',
+    },
     engineDown: "The BIRT engine does not answer",
     engineDownHint: "Your files are not touched. Restart BIRT Studio, then try again.",
     retry: "Try again",
@@ -45,6 +56,7 @@ const DICT = {
     renderWithErrors: "Rendered, but BIRT reported errors",
     renderShowElement: 'Show {name}',
     renderCauses: {
+      noImage: 'The image has no file or address yet: it is not shown.',
       groupColumn: 'The group uses the column "{1}", which is not linked to the table.',
       bindingColumn: 'The linked column "{1}" reads "{2}", which the data set does not have.',
       unboundColumn: 'The column "{1}" is not linked to the table.',
@@ -322,6 +334,7 @@ const DICT = {
     renderNoError: 'No render error',
     renderFailed: 'Render error',
     rendering: 'Rendering...',
+    renderWait: { waiting: 'Waiting for the previous preview', data: 'Reading the data', layout: 'Laying out the pages', page: 'Laying out page {n}', dataPage: 'Reading the data, page {n}', output: 'Writing the file', other: 'BIRT is still working', stop: 'Stop', stopping: 'Stopping...' },
     autoRender: 'Render automatically',
     previewBar: 'Preview',
     previewFormat: 'Preview format',
@@ -387,7 +400,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     aiRefs: 'What the message points at',
     aiWelcome: { start: 'What would you like to', accent: 'create or change?' },
     aiWelcomeHelp: { start: 'What would you like', accent: 'to know?' },
-    aiWelcomeHelpHint: 'I explain BIRT and BIRT Studio, step by step. Nothing in your report changes.',
+    aiWelcomeHelpHint: 'A formula, an error, a button you cannot find? I answer without touching your BIRT.',
     aiWelcomeHint: 'I edit your BIRT for you: texts, tables, data, layout, and more.',
     aiPlaceholder: 'Ask for a change, or type /',
     aiSuggest: { explain: 'Explain this report', explainThis: 'Explain the selection', check: 'Check the report', rename: 'Rename the elements' },
@@ -852,6 +865,16 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       noPicture: (agent: string) => `${agent} reçoit le texte et les éléments, sans les images.`,
     },
     safety: SAFETY_TEXT.fr,
+    workbenchToggleSort: 'Changer le sens',
+    romBadSize: '{label} : cette taille n’est pas comprise. Tapez un nombre et une unité, par exemple {examples}.',
+    chooseImage: 'Choisir une image...',
+    imageType: 'ce fichier n’est pas une image PNG, JPEG, GIF, SVG ou BMP : {detail}.',
+    saveLibraryMissing: 'Rien n’a été enregistré : la bibliothèque {detail} est introuvable, et son contenu serait perdu dans un autre dossier. Remettez-la à sa place, ou enregistrez dans le même dossier.',
+    richText: RICH_TEXT.fr,
+    takenOver: {
+      title: 'Un autre BIRT est ouvert', text: 'Un autre onglet a ouvert {other}. BIRT Studio travaille sur un seul BIRT à la fois : {mine} ne peut plus être modifié ici.',
+      back: 'Revenir à {name}', show: 'Afficher {name}',
+    },
     engineDown: "Le moteur BIRT ne répond pas",
     engineDownHint: "Vos fichiers ne sont pas touchés. Relancez BIRT Studio, puis réessayez.",
     retry: "Réessayer",
@@ -867,6 +890,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     renderWithErrors: "Aperçu généré, mais BIRT signale des erreurs",
     renderShowElement: 'Voir {name}',
     renderCauses: {
+      noImage: 'L’image n’a pas encore de fichier ni d’adresse : elle n’est pas affichée.',
       groupColumn: 'Le groupe utilise la colonne « {1} », qui n’est pas liée au tableau.',
       bindingColumn: 'La colonne liée « {1} » lit « {2} », absente du jeu de données.',
       unboundColumn: 'La colonne « {1} » n’est pas liée au tableau.',
@@ -1152,6 +1176,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     renderNoError: 'Aucune erreur dans l’aperçu',
     renderFailed: 'Erreur dans l’aperçu',
     rendering: 'Génération en cours...',
+    renderWait: { waiting: 'En attente de l’aperçu précédent', data: 'Lecture des données', layout: 'Mise en page', page: 'Mise en page, page {n}', dataPage: 'Lecture des données, page {n}', output: 'Écriture du fichier', other: 'BIRT travaille encore', stop: 'Arrêter', stopping: 'Arrêt en cours...' },
     autoRender: 'Aperçu automatique',
     previewBar: 'Aperçu',
     previewFormat: 'Format de l’aperçu',
@@ -1217,7 +1242,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
     aiRefs: 'Ce que vise le message',
     aiWelcome: { start: 'Que voulez-vous', accent: 'créer ou changer ?' },
     aiWelcomeHelp: { start: 'Que voulez-vous', accent: 'savoir ?' },
-    aiWelcomeHelpHint: 'J’explique BIRT et BIRT Studio, pas à pas. Rien ne change dans votre BIRT.',
+    aiWelcomeHelpHint: 'Une formule, une erreur, un bouton introuvable ? Je vous réponds sans toucher à votre BIRT.',
     aiWelcomeHint: 'Je modifie votre BIRT pour vous : textes, tableaux, données, mise en page, et plus encore.',
     aiPlaceholder: 'Demandez une modification, ou tapez /',
     aiSuggest: { explain: 'Expliquer ce BIRT', explainThis: 'Expliquer la sélection', check: 'Vérifier le BIRT', rename: 'Renommer les éléments' },

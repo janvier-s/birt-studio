@@ -7,9 +7,11 @@ import { shortSize } from '../lib/numbers';
 import type { ElementInspector, ExpressionEdit, RomChoice, RomProperty, RomStructMember } from '../types';
 import type { Messages } from '../i18n';
 import { fill } from '../lib/data-text';
+import { propertyGroup, sizeExamples } from '../lib/workbench-edit';
 import { isValueFormat } from '../lib/value-format';
 import { ExpressionField } from './ExpressionField';
 import { FontWarning } from './FontWarning';
+import { ImagePicker, notAPicture, readFile } from './ImagePicker';
 import { ValueFormatField } from './ValueFormatField';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -20,6 +22,7 @@ import { SECTION_TITLE_CLASS } from './ui/section-title';
 import { SegmentedControl } from './ui/segmented-control';
 import { Select } from './ui/select';
 import { cn, FOCUS_RING } from '../lib/cn';
+import { reconcileStructEdit } from '../lib/struct-edit';
 
 interface Props {
   /** False: only the title line is shown */
@@ -77,14 +80,19 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
 
   // Names in the language of the interface, for the rows, the search and the labels of the fields
   const properties = useMemo(
-    () => (inspector?.properties ?? []).map((p) => ({ ...p, displayName: t.romLabels[p.name] ?? p.displayName })),
+    () =>
+      (inspector?.properties ?? []).map((p) => ({
+        ...p,
+        displayName: t.romLabels[p.name] ?? p.displayName,
+        group: propertyGroup(p),
+      })),
     [inspector, t],
   );
 
   const groups = useMemo(() => {
-    if (!inspector) return [];
+    if (!properties.length) return [];
     const counts = new Map<string, number>();
-    for (const p of inspector.properties) {
+    for (const p of properties) {
       counts.set(p.group, (counts.get(p.group) || 0) + 1);
     }
     const list = Array.from(counts.keys()).sort((a, b) => {
@@ -95,8 +103,8 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
       if (ib === -1) return -1;
       return ia - ib;
     });
-    return [{ name: 'All', count: inspector.properties.length }, ...list.map((name) => ({ name, count: counts.get(name)! }))];
-  }, [inspector]);
+    return [{ name: 'All', count: properties.length }, ...list.map((name) => ({ name, count: counts.get(name)! }))];
+  }, [properties]);
 
   const effectiveGroup = useMemo(() => {
     if (group === 'All' || groups.some((g) => g.name === group)) return group;
@@ -120,6 +128,14 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
     });
   }, [inspector, properties, effectiveGroup, search, onlyLocal, t]);
 
+  /** The answer of BIRT to a bad size is in English and names an internal field */
+  function refusal(propName: string, message: string): string {
+    const property = properties.find((p) => p.name === propName);
+    if (property?.type !== 'dimension') return `${property?.displayName ?? propName}: ${message}`;
+    const text = t.romBadSize;
+    return fill(text, { label: property.displayName, examples: sizeExamples(property.units) });
+  }
+
   async function commit(propName: string, value: unknown, clear = false) {
     if (!inspector) return;
     setBusyProp(propName);
@@ -127,7 +143,7 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
     try {
       await onSetProperty(inspector.id, propName, value, clear);
     } catch (e: any) {
-      setError(`${propName}: ${e.message}`);
+      setError(refusal(propName, e.message));
     } finally {
       setBusyProp(null);
     }
@@ -139,10 +155,21 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
     try {
       await onMutateStructure(inspector!.id, propName, ...change);
     } catch (e: any) {
-      const known = { FIELD_REQUIRED: t.data.fieldRequired, FILE_NOT_FOUND: t.data.fileNotFound }[String(e.code)];
+      const known = {
+        FIELD_REQUIRED: t.data.fieldRequired,
+        FILE_NOT_FOUND: t.data.fileNotFound,
+        IMAGE_TYPE: notAPicture(t),
+      }[String(e.code)];
       setError(`${t.romLabels[propName] ?? propName}: ${known ? fill(known, { detail: e.detail || '' }) : e.message}`);
       throw e;
     }
+  }
+
+  /** Puts the picture into the BIRT and shows it here. A refusal is shown by `mutate`. */
+  async function pickImage(picture: { name: string; data: string }) {
+    setBusyProp('images');
+    await mutate('images', 'add', { item: picture }).catch(() => {});
+    setBusyProp(null);
   }
 
   if (!inspector) {
@@ -220,6 +247,14 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
       )}
 
       <div className="min-h-24 flex-1 overflow-y-auto">
+        {inspector.type === 'Image' && !search && !onlyLocal && ['General', 'All'].includes(effectiveGroup) && (
+          <div className="flex min-h-9 items-center gap-2 border-b border-border px-3 py-1">
+            <ImagePicker t={t} disabled={!!busyProp} onPick={pickImage} />
+            <span className="min-w-0 truncate text-dense text-muted-foreground">
+              {properties.find((p) => p.name === 'source')?.value === 'embed' && String(properties.find((p) => p.name === 'imageName')?.value ?? '')}
+            </span>
+          </div>
+        )}
         {filtered.map((prop) => (
           <PropertyRow
             key={`${inspector.id}.${prop.name}`}
@@ -631,7 +666,8 @@ function PropertyRow({
               if (draft !== strVal) onCommit(draft, draft === '');
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') onCommit(draft, draft === '');
+              // Match the blur: an unchanged value must not be committed, which would make an inherited value local
+              if (e.key === 'Enter' && draft !== strVal) onCommit(draft, draft === '');
             }}
           />
         )}
@@ -647,14 +683,6 @@ function PropertyRow({
     </div>
   );
 }
-
-const readFile = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
 
 /** What each kind of link uses */
 const LINK_FIELDS: Record<string, string[]> = {
@@ -704,19 +732,33 @@ function StructPropertyRow({
   const [editItem, setEditItem] = useState<Record<string, string>>({});
   // The entry as the report has it, to tell what the form changed
   const [editBase, setEditBase] = useState<Record<string, string>>({});
+  // The number of entries when editing started, to tell an in-place change from a removal above
+  const [editCount, setEditCount] = useState(0);
 
-  const current = editingIdx === null ? undefined : items[editingIdx];
-  if (current && JSON.stringify(current) !== JSON.stringify(editBase)) {
-    // Changed elsewhere (builder, undo): follow it, except for the text being typed
-    setEditBase(current);
-    setEditItem((prev) => ({
-      ...current,
-      ...Object.fromEntries(Object.entries(prev).filter(([key, val]) => val !== (editBase[key] ?? ''))),
-    }));
+  // Follow an in-place change to the same entry, but close rather than follow the wrong entry after a removal above
+  const editing = editingIdx === null ? null : { index: editingIdx, base: editBase, item: editItem, count: editCount };
+  const reconciled = reconcileStructEdit(items, editing);
+  if (editing && !reconciled) {
+    setEditingIdx(null);
+    setEditItem({});
+  } else if (reconciled && reconciled !== editing) {
+    setEditBase(reconciled.base);
+    setEditItem(reconciled.item);
+  }
+
+  function startEdit(idx: number, row: Record<string, string>) {
+    setEditingIdx(idx);
+    setEditItem(row);
+    setEditBase(row);
+    setEditCount(items.length);
   }
 
   async function handleAdd() {
-    await onMutateStructure('add', { item: newItem });
+    try {
+      await onMutateStructure('add', { item: newItem });
+    } catch {
+      return; // The error is shown already; keep the form open and do not leave an unhandled rejection
+    }
     setNewItem({});
     setAdding(false);
   }
@@ -725,7 +767,11 @@ function StructPropertyRow({
     if (editingIdx === null) return;
     // Only what changed: rewriting the other fields could alter them
     const changed = Object.fromEntries(Object.entries(editItem).filter(([key, val]) => val !== (editBase[key] ?? '')));
-    if (Object.keys(changed).length > 0) await onMutateStructure('update', { index: editingIdx, item: changed });
+    try {
+      if (Object.keys(changed).length > 0) await onMutateStructure('update', { index: editingIdx, item: changed });
+    } catch {
+      return;
+    }
     setEditingIdx(null);
     setEditItem({});
   }
@@ -876,13 +922,8 @@ function StructPropertyRow({
                     className="size-6"
                     onClick={() => {
                       setAdding(false);
-                      if (editingIdx === idx) {
-                        setEditingIdx(null);
-                      } else {
-                        setEditingIdx(idx);
-                        setEditItem(row);
-                        setEditBase(row);
-                      }
+                      if (editingIdx === idx) setEditingIdx(null);
+                      else startEdit(idx, row);
                     }}
                   >
                     <Pencil aria-hidden />
@@ -890,7 +931,7 @@ function StructPropertyRow({
                   <IconButton
                     label={t.removeEntry}
                     className="size-6 hover:text-destructive"
-                    onClick={() => onMutateStructure('remove', { index: idx })}
+                    onClick={() => onMutateStructure('remove', { index: idx }).catch(() => {})}
                   >
                     <Trash2 aria-hidden />
                   </IconButton>

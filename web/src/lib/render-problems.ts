@@ -23,6 +23,7 @@ const RULES: [RegExp, keyof Causes][] = [
   [/Group on column: (.+?) is not a supported operation/, 'groupColumn'],
   [/Column binding "(.+?)" has referred to a data set column "(.+?)" which does not exist/, 'bindingColumn'],
   [/Invalid bound column name: (.+?)\.?(?:\n|$)/, 'unboundColumn'],
+  [/^Image (?:".*"|#\d+) has no address: it is not shown/, 'noImage'],
   [/The binding "(.+?)" is not (?:found|defined)/, 'unboundColumn'],
   [/DataSet "(.+?)" is not defined/, 'noDataSet'],
   [/Cannot load JDBC Driver class: ([\w.$]+?)\.?(?:\s|$)/, 'noDriver'],

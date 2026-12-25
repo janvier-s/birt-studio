@@ -473,7 +473,7 @@ final class DataService {
 
     /** The columns the query gives, tried on a copy of the report. */
     static List<Map<String, Object>> readColumns(
-        IDesignEngine designEngine, byte[] designXmlBytes, String baseName, Map<String, Object> body
+        IDesignEngine designEngine, byte[] designXmlBytes, String baseName, boolean trusted, Map<String, Object> body
     ) throws Exception {
         if (hasDdlStatements(str(body.get("queryText"), null))) throw new Unread("This query changes the database: it was not run.");
         ReportDesignHandle copy = designEngine.newSessionHandle(ULocale.ENGLISH)
@@ -481,17 +481,27 @@ final class DataService {
         try {
             // BIRT changes a name that is taken
             String name = copy.getElementByID(createDataSet(copy, body)).getName();
-            java.io.ByteArrayOutputStream xml = new java.io.ByteArrayOutputStream();
-            copy.serialize(xml);
-            PreviewResult result = previewDataSet(designEngine, xml.toByteArray(), baseName, 0, name,
-                false, List.of(), Map.of("mode", "live", "maxRows", 1), new ReportTrust.Guard());
-            if (result.status() != 200) throw new Unread(String.valueOf(result.payload().get("error")));
-            List<Map<String, Object>> columns = new ArrayList<>();
-            for (Object c : (List<?>) result.payload().get("columns")) {
-                @SuppressWarnings("unchecked") Map<String, Object> column = (Map<String, Object>) c;
-                columns.add(column);
+            java.io.ByteArrayOutputStream xmlOut = new java.io.ByteArrayOutputStream();
+            copy.serialize(xmlOut);
+            byte[] xml = xmlOut.toByteArray();
+            // Reading the columns runs the query. An untrusted report must ask the same question the preview asks,
+            // so a risky database is not reached only to read columns. A refusal leaves the columns unread.
+            ReportTrust.Guard guard = trusted ? null : new ReportTrust.Guard();
+            try {
+                if (guard != null) ReportTrust.require(ReportTrust.parts(copy), guard, xml);
+                PreviewResult result = previewDataSet(designEngine, xml, baseName, 0, name,
+                    false, List.of(), Map.of("mode", "live", "maxRows", 1), guard);
+                if (guard != null) ReportTrust.require(List.of(), guard, xml);
+                if (result.status() != 200) throw new Unread(String.valueOf(result.payload().get("error")));
+                List<Map<String, Object>> columns = new ArrayList<>();
+                for (Object c : (List<?>) result.payload().get("columns")) {
+                    @SuppressWarnings("unchecked") Map<String, Object> column = (Map<String, Object>) c;
+                    columns.add(column);
+                }
+                return columns;
+            } catch (References.Question q) {
+                throw new Unread(q.getMessage());
             }
-            return columns;
         } finally {
             copy.close();
         }
@@ -1277,11 +1287,19 @@ final class DataService {
         };
     }
 
+    /** The browser reads a JSON number as a double, so a value past 2^53 keeps its digits only as a string. */
+    private static final long JS_SAFE = 9007199254740991L;
+
     private static Object toJsonSafeValue(Object val) {
         if (val == null) return null;
-        if (val instanceof Boolean || val instanceof Integer || val instanceof Long
-            || val instanceof Short || val instanceof Byte) {
+        if (val instanceof Boolean || val instanceof Integer || val instanceof Short || val instanceof Byte) {
             return val;
+        }
+        if (val instanceof Long l) {
+            return (l > JS_SAFE || l < -JS_SAFE) ? l.toString() : l;
+        }
+        if (val instanceof java.math.BigInteger bi) {
+            return bi.bitLength() > 52 ? bi.toString() : bi;
         }
         if (val instanceof Double d) {
             return Double.isFinite(d) ? d : null;
@@ -1290,7 +1308,9 @@ final class DataService {
             return Float.isFinite(f) ? f : null;
         }
         if (val instanceof BigDecimal bd) {
-            return bd;
+            double asDouble = bd.doubleValue();
+            // A decimal that does not fit a double exactly would be rounded in the browser: keep every digit
+            return !Double.isFinite(asDouble) || new BigDecimal(asDouble).compareTo(bd) != 0 ? bd.toString() : bd;
         }
         if (val instanceof java.sql.Date sd) {
             return sd.toString();

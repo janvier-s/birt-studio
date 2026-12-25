@@ -61,7 +61,8 @@ function Thumbnail({ doc, number, size, root, current, dark, onGo, label }: Thum
 
   // Only the pages close to the visible part of the strip are drawn
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { root, rootMargin: '200px 0px' });
+    // Several entries can wait for a tab in the background: only the last one is true now
+    const observer = new IntersectionObserver((entries) => setNear(entries[entries.length - 1].isIntersecting), { root, rootMargin: '200px 0px' });
     observer.observe(box.current!);
     return () => observer.disconnect();
   }, [root]);

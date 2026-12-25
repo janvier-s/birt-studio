@@ -41,7 +41,7 @@ Les anciens fichiers `.rptdesign` sont remplis de `Grid`, `Row`, `Cell` et `Labe
 ### 2. Modifier le texte directement sur la feuille visuelle
 Double-cliquez sur n'importe quel **Label** ou bloc **Text** directement sur le canevas :
 - **Label :** appuyez sur `Entrée` (ou cliquez à l'extérieur) pour enregistrer, `Échap` pour annuler.
-- **Text (HTML ou texte brut) :** appuyez sur `Cmd+Entrée` (ou cliquez à l'extérieur) pour enregistrer, `Échap` pour annuler.
+- **Text :** une petite fenêtre s'ouvre, avec gras, italique, souligné et listes. `Cmd+Entrée` enregistre, `Échap` annule. Le bouton **HTML** montre les balises. Une valeur calculée (`VALUE-OF`) s'affiche comme une étiquette, par exemple `[CUSTOMERNAME]`. Un texte que l'éditeur simple ne sait pas montrer en entier (tableau, styles) s'ouvre directement en HTML, pour ne rien en perdre.
 La modification se répercute immédiatement dans la Structure du corps, le XML et l'Aperçu.
 
 ### 3. Glisser-déposer partout (dans la Structure comme sur le Canevas)
@@ -85,6 +85,12 @@ Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérif
 - Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré.
 
 L'aperçu se met à jour après chaque modification validée, pas à chaque frappe : tout de suite pour une liste, une case ou une couleur, avec `Entrée` ou un clic ailleurs pour un champ texte, avec `Cmd+S` ou **Appliquer** pour le XML et les scripts.
+
+#### Générations longues et aperçu automatique
+
+- Il n'y a pas de durée maximale. Après 20 secondes, l'aperçu indique le travail en cours et le temps écoulé, avec un bouton **Arrêter**.
+- Si **Aperçu automatique** est désactivé, un message signale que l'aperçu n'est plus à jour.
+- BIRT Studio travaille sur un seul BIRT à la fois. Si un autre onglet en ouvre un autre, le premier onglet vous prévient et ne peut plus modifier le mauvais fichier.
 
 #### Annoter le PDF
 

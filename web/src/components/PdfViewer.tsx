@@ -380,7 +380,8 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
 
   // Only the pages close to the visible part are drawn
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { root, rootMargin: '600px 0px' });
+    // Several entries can wait for a tab in the background: only the last one is true now
+    const observer = new IntersectionObserver((entries) => setNear(entries[entries.length - 1].isIntersecting), { root, rootMargin: '600px 0px' });
     if (box.current) observer.observe(box.current);
     return () => observer.disconnect();
   }, [root]);

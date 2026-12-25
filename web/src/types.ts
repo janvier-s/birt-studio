@@ -157,6 +157,8 @@ export interface ElementNode {
   repeat?: number;
   dataType?: string | null;
   promptText?: string | null;
+  /** A parameter inside a group of the BIRT */
+  group?: { id: number; name: string; label: string; cascading: boolean };
   defaultValue?: string | null;
   isRequired?: boolean;
   /** Values of a parameter with a fixed list */

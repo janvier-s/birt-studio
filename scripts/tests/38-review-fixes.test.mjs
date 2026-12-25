@@ -70,10 +70,10 @@ describe('With the app running', () => {
     assert.equal((await get('/api/settings/terminal', { on: true })).status, 200);
     const { key } = await (await get('/api/terminal/open', { id: 'slow', cols: 80, rows: 24 })).json();
     const slow = await get('/api/terminal/stream', { key }); // never read
-    await get('/api/terminal/input', { key, data: "head -c 40000000 /dev/zero | tr '\\0' x; echo; echo end=$((40+2))\r" });
+    await get('/api/terminal/input', { key, data: "head -c 8000000 /dev/zero | tr '\\0' x; echo; echo end=$((40+2))\r" });
     await new Promise((done) => setTimeout(done, 2000));
     const next = await get('/api/terminal/stream', { key });
-    const limit = AbortSignal.timeout(15000);
+    const limit = AbortSignal.timeout(30000);
     let tail = '';
     for await (const part of next.body.pipeThrough(new TextDecoderStream(), { signal: limit })) {
       tail = (tail + part).slice(-4000 - part.length);

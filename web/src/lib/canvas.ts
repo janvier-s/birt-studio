@@ -83,6 +83,13 @@ export function lengthToPx(value: string | null | undefined): number | null {
   return len && len.unit !== '%' ? len.n * PX_PER_UNIT[len.unit] : null;
 }
 
+/** Pixels as a size in the unit of the report. A report without a unit is in inches, as BIRT reads it. */
+export function pxToLength(px: number, unit: string | null | undefined): string {
+  const u = unit && unit in PX_PER_UNIT ? unit : 'in';
+  const decimals = { in: 2, cm: 2, mm: 1, pt: 1, pc: 2, px: 0 }[u] ?? 2;
+  return `${Number((px / PX_PER_UNIT[u]).toFixed(decimals))}${u}`;
+}
+
 /** Widths as percentages of their sum. Null when a width is missing or units cannot be compared,
  *  in which case the browser lays the columns out from the declared widths. */
 export function columnPercents(widths: (string | null | undefined)[]): number[] | null {
@@ -290,6 +297,23 @@ export function cellHolding<T extends CellNode>(nodes: T[], id: number, cell: T 
     if (node.id === id) return cell;
     for (const slot of node.slots || []) {
       const hit = cellHolding(slot.children as T[], id, node.type === 'Cell' ? node : cell);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** The cell whose row, column and cell commands fit a node: itself, or the one around an item. A table in a cell has its own. */
+export function commandCell<T extends CellNode>(nodes: T[], node: { id: number; type: string }): T | null {
+  if (node.type === 'Cell') return findCell(nodes, node.id);
+  return ['Table', 'Grid', 'Row', 'Column'].includes(node.type) ? null : cellHolding(nodes, node.id);
+}
+
+function findCell<T extends CellNode>(nodes: T[], id: number): T | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    for (const slot of node.slots || []) {
+      const hit = findCell(slot.children as T[], id);
       if (hit) return hit;
     }
   }
