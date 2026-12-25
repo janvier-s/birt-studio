@@ -363,6 +363,8 @@ export interface ChatProvider {
   hidden?: { fr: string; en: string };
   /** Takes pictures with a message */
   pictures?: boolean;
+  /** Can search the web for a message (globe) */
+  web?: boolean;
   /** May change BIRT Studio itself */
   appMode?: boolean;
 }
@@ -414,7 +416,7 @@ export interface AiSettings {
 }
 
 type ApprovalTarget = { id: number; type: string; name: string } | null;
-export type ApprovalKind = 'save' | 'delete' | 'sql' | 'run-script' | 'script' | 'file' | 'connection' | 'unknown';
+export type ApprovalKind = 'save' | 'delete' | 'sql' | 'run-script' | 'script' | 'file' | 'connection' | 'unknown' | 'web';
 export type ApprovalDecision = 'allow' | 'allow-all' | 'refuse';
 
 export interface Approval {
@@ -457,6 +459,10 @@ export interface ChatMessage {
   status?: string;
   error?: string;
   turnId?: string;
+  /** Asked with the web on: the words searched and the pages opened */
+  web?: { words: string[]; pages: string[] };
+  /** The AI asks for the globe, or for the report after its search */
+  webMark?: 'wanted' | 'next';
   /** Questions waiting for a click */
   approvals?: Approval[];
   permissions?: { applied: PermissionNote[]; refused: PermissionNote[] };

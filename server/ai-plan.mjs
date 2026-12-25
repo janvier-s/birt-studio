@@ -1,6 +1,7 @@
 // Pure builders for the AI chat: prompt text and CLI command line per provider and mode.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { AFTER_WEB_RULE, CAREFUL_RULE, WEB_AGENTS, claudeWebArguments, codexWebArguments, globeRule, questionOnlyRules, webLimits } from './ai-web.mjs';
 
 export const READ_ONLY_TOOLS = ['birt_get_state', 'birt_get_element', 'birt_search_docs'];
 
@@ -126,7 +127,7 @@ const DOCS = 'For how BIRT or Axelor works (functions, properties, script events
 const FORMAT = 'The panel shows Markdown: short paragraphs, lists, **bold**, `code`, and fenced blocks with their language (```xml, ```sql, ```javascript, ```bash). No tables and no HTML.';
 
 /** What the AI receives, part by part and in order: { id, text }. The settings show the same parts. */
-export function promptParts({ mode, lang, message, history = [], context = '', root, wishes = '', terminal = false, others = [] }) {
+export function promptParts({ mode, lang, message, history = [], context = '', root, wishes = '', terminal = false, others = [], web = null, globe = false, careful = false, afterWeb = false }) {
   const langHint = lang === 'fr' ? 'Reply in French. Call a report "un BIRT", as the users and the labels of the app do.' : 'Reply in English.';
   let instructions;
   let guides = [];
@@ -134,11 +135,22 @@ export function promptParts({ mode, lang, message, history = [], context = '', r
   const help = lang === 'fr' ? 'Aide' : 'Help';
   const sharing = `The AI panel has tabs. "${chat}" tabs edit the report, "${help}" tabs only answer questions. You see the latest messages of the other open tabs, when there are any; they see yours. Their requests are handled there: use them to understand the user, do not carry them out here.`;
 
-  if (mode === 'help') {
+  // The web: the limits change for this message only, and the AI knows about the globe where there is one
+  const limits = [web ? webLimits(web) : LIMITS, globe && !web && !afterWeb && globeRule(lang), careful && CAREFUL_RULE, afterWeb && AFTER_WEB_RULE].filter(Boolean).join('\n\n');
+  const guidesOf = () => [
+      `=== USER GUIDE ===\n${loadGuide(root, 'USER_GUIDE.md')}`,
+      `=== STEP-BY-STEP TEST GUIDE ===\n${loadGuide(root, 'TEST_GUIDE.md')}`,
+      '=== END OF GUIDES ===',
+    ];
+
+  if (web?.share === 'question' && mode !== 'app') {
+    instructions = [questionOnlyRules(web, { langHint, format: FORMAT })];
+    if (mode === 'help') guides = guidesOf();
+  } else if (mode === 'help') {
     instructions = [
       `You are the built-in BIRT Studio Help & Q&A assistant in READ-ONLY mode. ${langHint}`,
       'IMPORTANT: DO NOT modify the open report, DO NOT call any mutating tool, and DO NOT edit any file.',
-      LIMITS,
+      limits,
       commandRules(terminal),
       DOCS,
       FORMAT,
@@ -146,11 +158,7 @@ export function promptParts({ mode, lang, message, history = [], context = '', r
       `When the user wants the change done, tell them that the button "${lang === 'fr' ? 'Continuer dans' : 'Continue in'} ${chat}" under your answer takes it to the chat that edits the report.`,
       'Answer with concise, practical, numbered steps. Use the exact UI labels from the guides below. If neither the guides nor the documentation cover the question, say so instead of guessing.',
     ];
-    guides = [
-      `=== USER GUIDE ===\n${loadGuide(root, 'USER_GUIDE.md')}`,
-      `=== STEP-BY-STEP TEST GUIDE ===\n${loadGuide(root, 'TEST_GUIDE.md')}`,
-      '=== END OF GUIDES ===',
-    ];
+    guides = guidesOf();
   } else if (mode === 'app') {
     instructions = [
       `You are an expert software engineer editing the BIRT Studio application itself in repository ${root}. ${langHint}`,
@@ -166,8 +174,8 @@ export function promptParts({ mode, lang, message, history = [], context = '', r
   } else {
     instructions = [
       `You are the built-in BIRT Studio AI assistant. ${langHint}`,
-      'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_mutate_structure`, `birt_add_element`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.',
-      LIMITS,
+      'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_mutate_structure`, `birt_add_element`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.'.replace(web?.share === 'structure' ? /`birt_(preview_data|render_preview)`, /g : /$^/, ''),
+      limits,
       commandRules(terminal),
       DOCS,
       FORMAT,
@@ -227,10 +235,11 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
  * from the bridge, so the CLI approves them itself. `level` "read" leaves the two reading tools.
  * `live`: the answer comes as it is written, in the format that `answerReader` reads.
  */
-export function buildCommand({ live = false, prov, model, effort, mode, level = 'ask', toolNames = [], prompt, pictures = [], cwd, mcpEntry, mcpJsonPath }) {
+export function buildCommand({ live = false, prov, model, effort, mode, level = 'ask', toolNames = [], prompt, pictures = [], cwd, mcpEntry, mcpJsonPath, web = null }) {
   const app = mode === 'app';
   const read = mode === 'help' || level === 'read';
-  const names = read ? READ_ONLY_TOOLS : toolNames;
+  const names = web ? web.tools : read ? READ_ONLY_TOOLS : toolNames;
+  if (web && (app || !WEB_AGENTS.includes(prov.id))) throw new Error(`${prov.label} cannot search the web here`);
   if (app && !APP_AGENTS.includes(prov.id)) throw new Error(`${prov.label} cannot change BIRT Studio`);
 
   switch (prov.id) {
@@ -244,9 +253,10 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
           'Bash(node --check:*),Bash(node --test:*),Bash(pnpm build),Bash(cd web && pnpm build),Bash(./scripts/build-daemon.sh)',
         );
       } else {
+        const online = web && claudeWebArguments(web, 'mcp__birt-studio__');
         args.push(
           '--tools',
-          '',
+          online ? online.tools : '',
           '--mcp-config',
           mcpJsonPath,
           '--strict-mcp-config',
@@ -256,8 +266,9 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
           '--permission-mode',
           'dontAsk',
           '--allowedTools',
-          read ? names.map((n) => `mcp__birt-studio__${n}`).join(',') : 'mcp__birt-studio__*',
+          online ? online.allowed : read ? names.map((n) => `mcp__birt-studio__${n}`).join(',') : 'mcp__birt-studio__*',
         );
+        if (online) args.push(...online.more);
       }
       args.push('--output-format', ...(live ? ['stream-json', '--include-partial-messages', '--verbose'] : ['text']));
       if (model) args.push('--model', model);
@@ -273,7 +284,7 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
         args.push('--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false');
       } else {
         const server = 'mcp_servers.birt_studio';
-        args.push('--ignore-user-config', '--ignore-rules', '--ephemeral', '--sandbox', 'read-only', '--web-search', 'disabled');
+        args.push('--ignore-user-config', '--ignore-rules', '--ephemeral', '--sandbox', 'read-only', ...(web ? codexWebArguments(web) : ['--web-search', 'disabled']));
         for (const feature of CODEX_OFF) args.push('--disable', feature);
         for (const setting of [
           `${server}.command=${tomlString(mcpEntry.command)}`,

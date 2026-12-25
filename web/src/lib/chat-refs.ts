@@ -1,11 +1,14 @@
 // What the user points at in a chat message: a tag in the message box, and its full text for the agent.
 
 export interface ChatRef {
-  kind: 'element' | 'code' | 'chat' | 'note';
+  /** `text`: copied from the preview, so data of the report */
+  kind: 'element' | 'code' | 'chat' | 'note' | 'text';
   /** Short name on the tag */
   label: string;
   /** What the agent reads */
   text: string;
+  /** The conversation it comes from */
+  chat?: string;
   /** The annotation it comes from */
   note?: { id: string; n: number; report: string };
   /** Its place in the PDF, as a data address. Never kept: only the agent needs it. */
@@ -67,7 +70,7 @@ export function readRefs(saved: string | null): ChatRef[] {
 export function previewRef(text: string, reference: string | null): ChatRef {
   const short = text.length > 30 ? `${text.slice(0, 30)}...` : text;
   return {
-    kind: 'element',
+    kind: 'text',
     label: `"${short}"`,
     text: `[Text selected in the rendered report: ${JSON.stringify(text.slice(0, MAX_CODE))}]${reference ? `\n${reference}` : ''}`,
   };

@@ -103,18 +103,67 @@ Nothing was built. The options come from the current documentation of each progr
 2. **The address of a page.** If the AI can open any page, a trap page could make it open an address that contains data from the BIRT. This is the greatest risk. Search alone does not open pages the AI chooses.
 3. **Traps in the results.** A web page can contain orders for the AI. In Chat, the AI can also change the BIRT.
 
-### How to keep it safe and off
+### Plan, as discussed with the user (not built)
 
-- Off by default. The globe is for one message and goes off again after it is sent. It is not remembered.
-- Search only. No opening of pages at first. Later, perhaps, a short list of official sites.
-- Start with Aide only, where the AI cannot change anything. In Chat, always ask before a change when the globe is on, even at the level that applies changes alone.
-- Tell the AI never to put data, names or addresses from the BIRT in a search. This helps but guarantees nothing, so the user must be told too.
-- The server decides, not the page: without the globe, the command must be exactly the one of today. A test should check it for each agent.
-- The sentence "no web" in the instructions of the AI must change for that message.
-- Hide the globe for the other agents until each one has been studied.
+This replaces the first advice of this study (wait, and Aide only). Claude Code and Codex first. The other agents have no globe until each one has been studied.
 
-Labels: "Chercher sur le web pour ce message" / "Search the web for this message". Warning at the first use: "Les mots cherchés partent sur internet. Ils peuvent contenir des informations de votre BIRT." / "The words searched go to the internet. They can contain information from your report."
+**The globe**
 
-### Advice
+- It is in Chat, off by default, and turned on for one message.
+- When the AI needs the web and the globe is off, it says so and asks the user to click the globe, which lights up. The click sends the same question again with the web on.
+- If the user has started to type something else, the click only turns the globe on. Nothing is sent.
+- The answer shows its sources and the words that were searched.
 
-Wait. The offline search now covers most questions on BIRT and Axelor without this risk. If the globe is still wanted, start with Claude Code and Codex, in Aide only.
+**The question**, asked by the app and never by the AI, the first time the web is used in a chat. It can be changed later. It is asked again when another BIRT is opened or its data source changes.
+
+> **Ce BIRT donne-t-il accès à de vraies données sensibles ou personnelles ?**
+> Écrites dedans, ou venant d'une base connectée en ce moment.
+> *Qu'est-ce qu'une donnée sensible ou personnelle ?* (link to the pop-up)
+
+English: "Does this report give access to real sensitive or personal data? Written in it, or coming from a database connected right now."
+
+| Answer | What the AI gets while it searches | Sites it can open |
+| --- | --- | --- |
+| Oui | The question only | Short list |
+| Pas de vraies données, mais il est prévu pour en recevoir | The structure: layout, columns, queries. No preview, no rows, no earlier messages | Short list |
+| Non, rien de sensible ni de personnel | Everything, previews included | Any |
+| Je ne sais pas | Same as "Oui" | Short list |
+| Autre... (free text) | Same as "Oui", plus the rule of the user. The card says that the app cannot guarantee this rule | Short list |
+
+Short list: Axelor, BIRT, GitHub, Stack Overflow.
+
+**The pop-up**
+
+> **Qu'est-ce qu'une donnée sensible ou personnelle ?**
+>
+> Une information qui pourrait nuire à une personne ou à une entreprise si elle sortait d'ici :
+> - **Personnes** : nom, adresse, e-mail, téléphone, salaire, santé
+> - **Entreprise** : clients, prix, marges, contrats, comptes bancaires
+> - **Accès** : mots de passe, clés, adresses de serveurs
+>
+> **Le modèle ou les données ?**
+> - Un BIRT de facture avec une colonne « Nom du client » est un modèle. Seul, il ne révèle aucun client.
+> - Le même BIRT connecté à la vraie base affiche de vraies données : répondez « Oui ».
+> - Avec une base de test et des clients inventés : répondez « Non ».
+>
+> **À vérifier aussi** : un modèle peut contenir de vraies informations écrites directement dedans, comme un IBAN, une signature ou un nom dans un texte ou une requête.
+>
+> En cas de doute, choisissez « Je ne sais pas ».
+>
+> *Ici, « sensible » a un sens large. Dans le RGPD, ce mot désigne des catégories précises, comme la santé, la religion ou les opinions politiques. Ceci n'est pas un avis juridique.*
+> En savoir plus sur le site de la CNIL : [Donnée sensible](https://www.cnil.fr/fr/definition/donnee-sensible) · [Donnée personnelle](https://www.cnil.fr/fr/definition/donnee-personnelle)
+
+In English, the link goes to the [European Commission page on data protection](https://commission.europa.eu/law/law-topic/data-protection_en).
+
+**What the server must enforce**
+
+- Without the globe, the command is exactly the one of today. A test checks it for each agent.
+- What the answer forbids is not given to the AI at all. An instruction is not enough.
+- Once the web has been used in a chat, every change in that chat asks first, whatever the answer and the level. Earlier messages are sent again with each new one, so an order hidden in a web page could act later.
+- With "Oui", the search and the change are two steps: the change is made afterwards, with the web off.
+- The sentence "no web" in the instructions of the AI changes for that message only.
+
+**To check before building**
+
+- That Claude Code really refuses a site outside the list when it follows a link or a redirection.
+- How to show the words searched, for each agent.

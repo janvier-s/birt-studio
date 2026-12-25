@@ -54,10 +54,14 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     return turn.mode === 'report' ? lowest(turn.level, settings().reportLevel) : 'read';
   };
 
-  /** `emit(type, data)` reaches the page. The level can go down during the answer, never up. */
-  function open({ mode, emit, waitMs, key = newSecret() }) {
+  /**
+   * `emit(type, data)` reaches the page. The level can go down during the answer, never up. With the web: `only`, the
+   * tools it may use; `clean(name, result)`, what it may see of a result; `same()`, the report and its connections are
+   * still those the user answered about. `careful`: the web was used in this conversation, each change asks first.
+   */
+  function open({ mode, emit, waitMs, key = newSecret(), careful = false, only = null, clean = null, same = null }) {
     const turn = {
-      key, mode, emit, waitMs, level: settings().reportLevel, reportPath: null, allowAll: false, ended: false, applied: [], refused: [],
+      key, mode, emit, waitMs, level: settings().reportLevel, reportPath: null, allowAll: false, ended: false, careful, only, clean, same, applied: [], refused: [],
     };
     turns.set(key, turn);
     return turn;
@@ -77,7 +81,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
   }
 
   const allowedTools = (turn) => {
-    const known = tools.filter((t) => TOOL_CLASSES[t.name]);
+    const known = tools.filter((t) => TOOL_CLASSES[t.name] && (!turn.only || turn.only.includes(t.name)));
     return levelOf(turn) === 'read' ? known.filter((t) => READ_ONLY_TOOLS.includes(t.name)) : known;
   };
 
@@ -123,6 +127,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     const tool = tools.find((t) => t.name === name);
     const cls = TOOL_CLASSES[name];
     if (!tool || !cls) throw new Refusal(`Unknown tool: ${name}`);
+    if (turn.only && !turn.only.includes(name)) throw new Refusal(`${name} is refused while the web is on. Go on without it.`);
     const requireLive = () => {
       if (turn.ended || signal?.aborted) throw new Refusal(ENDED, 401);
       if (levelOf(turn) === 'read' && !READ_ONLY_TOOLS.includes(name)) {
@@ -132,6 +137,11 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     requireLive();
     const args = cleanArguments(tool.inputSchema, rawArgs || {});
     if (name === DOCS_TOOL) return run(name, args);
+    const requireSame = async () => {
+      if (turn.same && !(await turn.same())) throw new Refusal('The report or its connection changed since the user agreed to the web. Stop here, and say so.');
+    };
+    await requireSame();
+    const seen = (result) => hideSecrets(turn.clean ? turn.clean(name, result) : result);
     if (tool.inputSchema.properties?.id && args.id === undefined) args.id = (await selected()) ?? undefined;
 
     const requireSameReport = (current) => {
@@ -142,13 +152,17 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     };
     if (cls === 'read') {
       requireSameReport(await report());
-      return hideSecrets(await run(name, args));
+      const result = await run(name, args);
+      await requireSame();
+      return seen(result);
     }
 
     const look = async () => {
       const current = await report();
       requireSameReport(current);
       const action = await describeAction(name, args, { report: current, element, workspace: await workspace() });
+      // As the other reasons: asked each time, without "all of them"
+      if (turn.careful && cls === 'change' && !action.reasons.length) action.reasons = [{ kind: 'web', text: '' }];
       return { action, mark: hashOf(JSON.stringify([current.path, current.xml, current.undoLabel])) };
     };
     const needsAnswer = ({ reasons }) => reasons.length > 0 || (cls !== 'run' && levelOf(turn) === 'ask' && !turn.allowAll);
@@ -171,9 +185,10 @@ export function createGate({ tools, run, report, element, selected, workspace, s
         // Long: the page must not wait for it. The daemon works on the report as it is now
         const result = await execute(outcome.run.reasons.length > 0);
         if (outcome.run.reasons.length) note(turn.applied, outcome.run);
-        return hideSecrets(result);
+        await requireSame();
+        return seen(result);
       }
-      if (!outcome.question) return hideSecrets(outcome.result);
+      if (!outcome.question) return seen(outcome.result);
       const said = await ask(turn, { ...outcome.question, again: i > 0 }, signal);
       if (said !== 'allowed') {
         note(turn.refused, outcome.question);

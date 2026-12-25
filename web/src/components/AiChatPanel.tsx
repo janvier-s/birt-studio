@@ -62,6 +62,8 @@ import { forget, HISTORY_CLEARED, loadHistory, remember, saveHistory, togglePin,
 import { closeTab, MAX_TABS, readTabs, saveTabs, seedTab, tabKey, type ChatTab, type ChatTabs, type OtherChat, type TabNews, numbered } from '../lib/chat-tabs';
 import { AgentPicker } from './AgentPicker';
 import { ChatHistory } from './ChatHistory';
+import { requestToRepeat, type WebAnswer } from '../lib/web-search';
+import { WebGlobe, WebQuestion, WebStatus, WebTrace } from './WebSearch';
 
 interface Props {
   onSettings: (tab?: 'assistant' | 'usage') => void;
@@ -246,7 +248,7 @@ export function AiChatPanel({ insert, onInserted, ...props }: Props) {
         bar={bar}
         insert={passed?.tab === tab.id ? passed : tab.id === active ? insert : null}
         onInserted={passed?.tab === tab.id ? () => setPassed(null) : onInserted}
-        others={share ? tabs.filter((x) => x.id !== tab.id && news[x.id]?.messages.length).map((x) => ({ title: titleOf(x), mode: modeOf(x), messages: news[x.id].messages })) : []}
+        others={share ? tabs.filter((x) => x.id !== tab.id && news[x.id]?.messages.length).map((x) => ({ title: titleOf(x), mode: modeOf(x), chat: news[x.id].chatId, messages: news[x.id].messages })) : []}
         onMode={(mode) => setTabs((old) => ({ ...old, tabs: old.tabs.map((x) => (x.id === tab.id ? { ...x, mode } : x)) }))}
         onNews={(one) => setNews((old) => ({ ...old, [tab.id]: one }))}
         onNewTab={() => !full && add(modeOf(tab))}
@@ -305,6 +307,16 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   const [streaming, setStreaming] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const turnIdRef = useRef<string | null>(null);
+  // The web: on for the next message only
+  const [webOn, setWebOn] = useState(false);
+  const [webAnswer, setWebAnswer] = useState<WebAnswer | null>(null);
+  /** The question is open; `then`: what to do with the answer */
+  const [webAsk, setWebAsk] = useState<{ then: 'on' | 'send' | ChatMessage } | null>(null);
+  const checkingWeb = useRef(false);
+  /** The last request with its pictures, which the messages do not keep */
+  const sentRef = useRef<{ id: string; refs: ChatRef[] } | null>(null);
+  /** The search is done and the AI needs the report: the same request goes on by itself */
+  const goesOnRef = useRef<ChatMessage | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ChatTestResult | null>(null);
 
@@ -582,22 +594,81 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
     } else chatCommand(id as ChatCommandId);
   }
 
-  async function send(textOverride?: string) {
+  const canWeb = mode !== 'app' && Boolean(activeProvider?.web);
+  const usedWeb = messages.some((m) => m.web);
+  const toRepeat = canWeb && !streaming ? requestToRepeat(messages, input, refs.length) : null;
+  useEffect(() => {
+    if (canWeb || !activeProvider) return;
+    setWebOn(false);
+    setWebAsk(null);
+  }, [canWeb, activeProvider]);
+
+  /** The answer already given for this conversation and this report, if it still holds */
+  async function currentAnswer(): Promise<WebAnswer | null> {
+    const { answer } = await api.chatWeb(chatId);
+    setWebAnswer(answer);
+    return answer;
+  }
+
+  async function clickGlobe() {
+    if (webOn || webAsk) {
+      setWebOn(false);
+      setWebAsk(null);
+      return;
+    }
+    if (checkingWeb.current) return;
+    checkingWeb.current = true;
+    try {
+      if (!(await currentAnswer())) setWebAsk({ then: toRepeat ?? 'on' });
+      else if (toRepeat) void send(undefined, { again: toRepeat, web: true, checked: true });
+      else setWebOn(true);
+    } catch (e: any) {
+      setTestResult({ ok: false, error: e.message });
+    } finally {
+      checkingWeb.current = false;
+    }
+  }
+
+  async function answerWeb(given: WebAnswer) {
+    const { answer } = await api.chatWeb(chatId, given);
+    setWebAnswer(answer);
+    const then = webAsk?.then;
+    setWebAsk(null);
+    if (then === 'send') void send(undefined, { web: true, checked: true });
+    else if (then && then !== 'on') void send(undefined, { again: then, web: true, checked: true });
+    else setWebOn(true);
+    inputRef.current?.focus();
+  }
+
+  /** `again`: a request already in the conversation, with the web on, or with the report after a search (`afterWeb`) */
+  async function send(textOverride?: string, { again, web = webOn && canWeb, afterWeb, checked }: { again?: ChatMessage; web?: boolean; afterWeb?: boolean; checked?: boolean } = {}) {
     // Annotations say it all: the message can stay empty
-    const prompt = (textOverride ?? input).trim() || (refs.some((r) => r.note) ? t.notes.request : '');
-    const command = parseCommand(prompt, mode);
+    const prompt = again ? again.content : (textOverride ?? input).trim() || (refs.some((r) => r.note) ? t.notes.request : '');
+    const command = again ? null : parseCommand(prompt, mode);
     // A chat command is done here, also while an answer is coming: nothing goes to the agent
     if (command && !(command.id in t.aiRequests)) return chatCommand(command.id as ChatCommandId);
     if (!prompt || streaming || !canSend) return;
-    const sentRefs = joining && selection && mode !== 'app' ? addRef(refs, selection) : refs;
+    // The report or its connection may have changed since the answer: the server would refuse
+    if (web && !checked) {
+      if (checkingWeb.current) return;
+      checkingWeb.current = true;
+      const known = await currentAnswer().catch(() => null).finally(() => { checkingWeb.current = false; });
+      if (!known) {
+        if (textOverride !== undefined) setInput(prompt);
+        return setWebAsk({ then: 'send' });
+      }
+    }
+    setWebOn(false);
+    const sentRefs = again ? (sentRef.current?.id === again.id ? sentRef.current.refs : again.refs ?? []) : joining && selection && mode !== 'app' ? addRef(refs, selection) : refs;
     // A ready-made request leaves what is being written alone
-    if (textOverride === undefined) setInput('');
-    if (sentRefs.length) setRefs([]);
+    if (textOverride === undefined && !again) setInput('');
+    if (sentRefs.length && !again) setRefs([]);
     setShowHistory(false);
     // The agent reads the whole request, the conversation shows what was typed
-    const full = command ? [t.aiRequests[command.id as RequestId], command.rest].filter(Boolean).join('\n') : prompt;
+    const full = again ? again.request ?? again.content : command ? [t.aiRequests[command.id as RequestId], command.rest].filter(Boolean).join('\n') : prompt;
 
-    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt, ...(command && { request: full }), ...(sentRefs.length && { refs: sentRefs.map(({ picture: _, ...ref }) => ref) }) };
+    const userMsg: ChatMessage = again ?? { id: crypto.randomUUID(), role: 'user', content: prompt, ...(command && { request: full }), ...(sentRefs.length && { refs: sentRefs.map(({ picture: _, ...ref }) => ref) }) };
+    sentRef.current = { id: userMsg.id, refs: sentRefs };
     const assistantId = crypto.randomUUID();
     const author = answerAuthor(activeProvider, provider, model.trim());
     const turnId = crypto.randomUUID();
@@ -610,9 +681,10 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
       author,
       content: '',
       status: `${author}...`,
+      ...(web && { web: { words: [], pages: [] } }),
     };
 
-    const nextHistory = [...messages, userMsg];
+    const nextHistory = again ? messages : [...messages, userMsg];
     setMessages([...nextHistory, assistantMsg]);
     setStreaming(true);
 
@@ -627,13 +699,22 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           effort: availableEfforts.length > 0 && effort ? effort : undefined,
           lang,
           mode,
-          message: withRefs(full, sentRefs),
+          chat: chatId,
+          from: sentRefs.filter((r) => r.kind === 'chat').map((r) => r.chat ?? null),
+          // With the web, what is pointed at goes apart: the server keeps out what the user did not agree to
+          ...(web ? { web: true, message: full, refs: sentRefs.map((r) => ({ kind: r.kind, text: r.text })) } : { message: withRefs(full, sentRefs) }),
+          ...(afterWeb && { afterWeb: true }),
           pictures: sentRefs.flatMap((r) => (r.picture && r.note ? [{ label: `Annotation ${r.note.n}`, data: r.picture }] : [])),
           others,
-          history: messages.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs) })),
+          history: messages.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs), ...(m.web && { web: true }) })),
         }),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
+      if (!res.ok) {
+        const refusal = await res.json().catch(() => null);
+        // The globe lights up: a click asks the question, then sends this again
+        if (refusal?.webQuestion) patchMessage(assistantId, () => ({ web: undefined, webMark: 'wanted' }));
+        throw new Error(refusal?.error || `HTTP ${res.status}`);
+      }
       if (!res.body) throw new Error('No response stream');
       markSent(sentRefs);
       const reader = res.body.getReader();
@@ -652,10 +733,13 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           const dataStr = lines.find((l) => l.startsWith('data:'))?.slice(5).trim();
           if (!dataStr) continue;
           const payload = JSON.parse(dataStr);
+          if (evType === 'web-mark' && payload.mark === 'next') goesOnRef.current = userMsg;
           patchMessage(assistantId, (m) => {
             if (evType === 'status') return { status: payload.text };
             if (evType === 'chunk') return { status: undefined, content: m.content + payload.text };
             if (evType === 'error') return { status: undefined, error: payload.message };
+            if (evType === 'web') return { web: payload };
+            if (evType === 'web-mark') return { webMark: payload.mark };
             if (evType === 'app-changes') return { changes: payload, awaitingChanges: false };
             if (evType === 'approval') return { approvals: [...(m.approvals || []), payload] };
             if (evType === 'approval-done') return { approvals: m.approvals?.filter((a) => a.id !== payload.id) };
@@ -673,8 +757,16 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
     }
   }
 
+  useEffect(() => {
+    const request = goesOnRef.current;
+    if (streaming || !request) return;
+    goesOnRef.current = null;
+    if (!messages.at(-1)?.error) void send(undefined, { again: request, web: false, afterWeb: true });
+  }, [streaming]);
+
   // The server ends the stream itself once the CLI has exited
   async function stopStreaming() {
+    goesOnRef.current = null;
     if (turnIdRef.current) await api.chatStop(turnIdRef.current).catch(() => {});
   }
 
@@ -697,6 +789,9 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
 
   /** An answer on its way stops, and what it said so far is kept */
   function leaveChat() {
+    setWebOn(false);
+    setWebAsk(null);
+    setWebAnswer(null);
     if (streaming) keep();
     stopStreaming();
     clearStatus();
@@ -715,7 +810,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   const otherMode: ChatMode = mode === 'help' ? 'report' : 'help';
   function continueThere(m: ChatMessage) {
     const text = m.content.length > MAX_CODE ? `${m.content.slice(0, MAX_CODE)}\n[cut]` : m.content;
-    onContinue(otherMode, { kind: 'chat', label: title || modeNames[mode], text: `[Answer from the other chat "${title || modeNames[mode]}"]\n${text}\n[End of that answer]` });
+    onContinue(otherMode, { kind: 'chat', chat: chatId, label: title || modeNames[mode], text: `[Answer from the other chat "${title || modeNames[mode]}"]\n${text}\n[End of that answer]` });
   }
 
   const modePlaceholder =
@@ -921,6 +1016,11 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
               </div>
               {m.status && <div className="animate-pulse text-dense text-muted-foreground">{m.status}</div>}
               {m.content && (typing === m.id ? <TypedText text={m.content} onDone={() => setTyping('')} t={t} /> : <ChatText text={m.content} t={t} />)}
+              {m.web && !m.error && <WebTrace web={m.web} busy={streaming && messages.at(-1) === m} t={t} />}
+              {m.webMark && messages.at(-1) === m && !streaming && canWeb && m.webMark === 'wanted' && !m.error && (
+                <p className="text-dense text-link">{t.webSearch.wanted}</p>
+              )}
+              {m.webMark === 'next' && <p className="text-detail text-muted-foreground">{t.webSearch.goesOn}</p>}
               {m.error && (
                 <div role="alert" className="rounded-card border border-border bg-destructive/10 px-3 py-2 text-dense text-destructive">
                   {m.error}
@@ -1015,6 +1115,12 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
         )}
       </div>
 
+      {webAsk && (
+        <div className="max-h-[70%] shrink-0 overflow-y-auto">
+          <WebQuestion key={chatId} given={webAnswer} sends={webAsk.then !== 'on'} onAnswer={answerWeb} onCancel={() => setWebAsk(null)} lang={lang} t={t} />
+        </div>
+      )}
+
       {/* Message box */}
       <div className="relative mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
         {commands.length > 0 && (
@@ -1043,6 +1149,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
             ))}
           </div>
         )}
+        {webOn && webAnswer && !webAsk && <WebStatus answer={webAnswer} onChange={() => setWebAsk({ then: 'on' })} t={t} />}
+        {!webOn && usedWeb && mode === 'report' && level === 'apply' && <p className="px-1.5 pb-1 pt-0.5 text-detail text-muted-foreground">{t.webSearch.careful}</p>}
         {refs.length > 0 && (
           <div className="max-h-24 overflow-y-auto px-1 pb-1 pt-0.5">
             <RefTags
@@ -1113,6 +1221,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
               lang={lang}
               t={t}
             />
+            {canWeb && <WebGlobe on={webOn} wanted={Boolean(toRepeat)} disabled={!canSend} onClick={() => void clickGlobe()} t={t} />}
             {/* Always in sight, whatever the width */}
             {mode === 'report' && (
               <PickMenu className="shrink-0" icon={<LevelIcon aria-hidden className={cn(level === 'apply' && 'text-warning')} />} label={t.aiLevel} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />

@@ -2,6 +2,7 @@ import { apiFetch } from './lib/page-key';
 import { parseProblems } from './lib/render-problems';
 import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
+import type { WebAnswer } from './lib/web-search';
 import type { PdfArea } from './lib/pdf-areas';
 import type {
   AiSettings,
@@ -292,6 +293,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ provider, action: 'login' }),
     }),
+  /** The question before the web. Without an answer: what this conversation already said about the open report */
+  chatWeb: (chat: string, given?: WebAnswer) =>
+    jsonReq<{ answer: WebAnswer | null; used: boolean }>('/api/chat/web', { method: 'POST', body: JSON.stringify({ chat, ...given }) }),
   chatStop: (turnId: string) =>
     jsonReq<{ ok: boolean }>('/api/chat/stop', { method: 'POST', body: JSON.stringify({ turnId }) }),
   chatAppChanges: (turnId: string) =>

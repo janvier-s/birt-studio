@@ -24,6 +24,8 @@ import {
 } from './ai-plan.mjs';
 import { pictureNote, readNotes, readPictures, saveNotes } from './annotations.mjs';
 import { answerReader } from './ai-live.mjs';
+import { WEB_AGENTS, createWebChats, markReader, reportMark, structureOnly, webReader } from './ai-web.mjs';
+import { patientFetch } from './patient-fetch.mjs';
 import { createGate } from './ai-gate.mjs';
 import { hideSecrets } from './ai-permissions.mjs';
 import { checkLock } from './ai-locks.mjs';
@@ -31,6 +33,7 @@ import { createTerminal, loadPty } from './terminal.mjs';
 import { claudeModels, hasQuota, quotaOf } from './ai-quota.mjs';
 import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
 import {
+  HOME,
   newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey, readInstructions, readTerminalOn, readUsage, saveTerminalOn, recordUsage, saveInstructions } from './studio-home.mjs';
 import { sortOpenCodeModels } from './model-ranking.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
@@ -447,6 +450,7 @@ const gate = createGate({
   workspace: async () => (await daemonJson('/api/health')).defaultDir,
   settings: () => aiSettings,
 });
+const webChats = createWebChats(path.join(HOME, 'web-chats.json'));
 // Agents started outside BIRT Studio: their questions are shown in the page
 const externalTurn = gate.open({ mode: 'external', emit: (type, data) => broadcast(type, data), waitMs: questionTime('external'), key: externalKey });
 
@@ -550,18 +554,20 @@ async function reportFolder() {
 const terminal = createTerminal({ isOn: readTerminalOn, folder: reportFolder });
 process.on('exit', () => terminal.stop(true));
 
-async function describeOpenReport() {
+/** `structure`: with the web on, without its place on the disk, its connections and the values of its parameters */
+async function describeOpenReport(structure = false) {
   let context = '';
   try {
     const repRes = await daemonFetch('/api/report');
     if (!repRes.ok) return context;
     const rep = await repRes.json();
-    context += `Open BIRT report: ${rep.path} (units: ${rep.units || 'default'})\n`;
+    context += `Open BIRT report: ${structure ? '(its name is hidden)' : rep.path} (units: ${rep.units || 'default'})\n`;
     if (selectedElementId == null) return context;
     const elRes = await daemonFetch(`/api/element/${selectedElementId}`);
     if (!elRes.ok) return context;
     // A selected connection holds its password
     const el = hideSecrets(await elRes.json());
+    if (structure && structureOnly('birt_get_element', el).note) return context;
     const setProps = (el.properties || [])
       .filter((p) => p.isLocal)
       .map((p) => `${p.name}=${JSON.stringify(p.value)}`)
@@ -580,7 +586,7 @@ const terminalOnlyMessage = (prov, lang) =>
     : `${prov.label} only works in a terminal and cannot answer in this panel.`;
 
 /** Everything the prompt is made of */
-const promptRequest = async (mode, lang, { message, history, others }) => ({
+const promptRequest = async (mode, lang, { message, history, others, afterWeb }, { web = null, careful = false, globe = false } = {}) => ({
   mode,
   lang,
   message,
@@ -590,10 +596,12 @@ const promptRequest = async (mode, lang, { message, history, others }) => ({
     mode: o.mode,
     messages: o.messages.slice(-4).map((m) => ({ role: m?.role === 'user' ? 'user' : 'assistant', content: String(m?.content ?? '').slice(0, 1500) })),
   })),
-  context: mode === 'app' ? '' : await describeOpenReport(),
+  context: mode === 'app' || web?.share === 'question' ? '' : await describeOpenReport(web?.share === 'structure'),
   root: APP_ROOT,
   terminal: readTerminalOn(),
-  wishes: readInstructions(),
+  // They can name customers: only with the report itself
+  wishes: web && web.share !== 'all' ? '' : readInstructions(),
+  web, careful, globe, afterWeb: careful && !web && afterWeb === true,
 });
 
 /** For the settings: the same parts as in a message, and the tools */
@@ -629,8 +637,18 @@ async function planChat(body, { rawPrompt, emit } = {}) {
     }
   }
 
+  // Refused here, before anything is prepared, when the web is asked for without an answer to the question
+  const now = await reportMark(daemonFetch).catch(() => ({ mark: null, path: '' }));
+  const online = rawPrompt ? { web: null, careful: false, body } : webChats.prepare(body, {
+    agent: prov.id, mode, lang, ...now, toolNames: TOOLS.map((t) => t.name), readOnly: mode === 'help' || aiSettings.reportLevel === 'read' ? READ_ONLY_TOOLS : null,
+  });
+  const { web } = online;
   // Developer mode never gets a key for the report
-  const permits = emit && mode !== 'app' ? gate.open({ mode, emit, waitMs: questionTime(prov.id) }) : null;
+  const permits = emit && mode !== 'app' ? gate.open({
+    mode, emit, waitMs: questionTime(prov.id), careful: online.careful, only: web?.tools,
+    clean: web?.share === 'structure' ? structureOnly : null,
+    same: web && (async () => (await reportMark(daemonFetch)).mark === web.mark),
+  }) : null;
   const { agentDir, mcpJsonPath, mcpEntry, write } = prepareAgentWorkspace(permits?.key);
   const release = () => {
     gate.end(permits);
@@ -638,10 +656,12 @@ async function planChat(body, { rawPrompt, emit } = {}) {
   };
   const cwd = mode === 'app' ? APP_ROOT : agentDir;
   try {
-    const pictures = emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(body.pictures) : [];
+    const pictures = emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(online.body.pictures) : [];
     const prompt =
       rawPrompt ||
-      buildPrompt(await promptRequest(mode, lang, { ...body, message: `${body.message}${pictureNote(pictures)}` }));
+      buildPrompt(await promptRequest(mode, lang, { ...online.body, message: `${online.body.message}${pictureNote(pictures)}` }, {
+        web, careful: online.careful, globe: WEB_AGENTS.includes(prov.id) && mode !== 'app',
+      }));
     pictures.forEach((picture, i) => {
       picture.path = path.join(agentDir, `annotation-${i + 1}.jpg`);
       writeFileSync(picture.path, Buffer.from(picture.data, 'base64'), { mode: 0o600 });
@@ -649,10 +669,10 @@ async function planChat(body, { rawPrompt, emit } = {}) {
     const level = mode === 'help' ? 'read' : aiSettings.reportLevel;
     const live = Boolean(emit) && !rawPrompt;
     const { args, stdin, files = {} } = buildCommand({
-      live, prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, pictures, cwd, mcpEntry, mcpJsonPath,
+      live, prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, pictures, cwd, mcpEntry, mcpJsonPath, web,
     });
     for (const [name, text] of Object.entries(files)) write(name, text);
-    return { live, prov, mode, lang, model, effort, cwd, prompt, args, stdin, files, permits, release };
+    return { live, prov, mode, lang, model, effort, cwd, prompt, args, stdin, files, permits, release, web };
   } catch (err) {
     release();
     throw err;
@@ -760,7 +780,7 @@ async function handleChat(req, res) {
     runningTurns.delete(turnId);
     disposeSnapshot(appTurn?.before);
     plan?.release();
-    return sendJson(res, 400, { ok: false, error: err.message });
+    return sendJson(res, 400, { ok: false, error: err.message, ...(err.ask && { webQuestion: true }) });
   }
   turn.child = child;
   let resolveCard;
@@ -792,7 +812,14 @@ async function handleChat(req, res) {
     if (clean) emit('chunk', { text: clean });
     if (clean.trim()) answered = true;
   };
-  const reader = answerReader(plan.prov.id, say, (text) => { stderrBuf += text; });
+  // The AI asks for the globe, or for the report after a search, with a mark at the end of its answer
+  const marks = WEB_AGENTS.includes(plan.prov.id) && plan.mode !== 'app' ? markReader(say, (mark) => {
+    answered = true;
+    if (mark === (plan.web ? 'next' : 'wanted') && (!plan.web || plan.web.share === 'question')) emit('web-mark', { mark });
+  }) : { push: say, end() {} };
+  const fail = (text) => { stderrBuf += text; };
+  const usual = answerReader(plan.prov.id, marks.push, fail);
+  const reader = plan.web ? webReader(plan.prov.id, usual, marks.push, fail, (seen) => emit('web', seen)) : usual;
   child.stdout.on('data', reader.push);
   child.stderr.on('data', (chunk) => {
     stderrBuf += stripAnsi(chunk);
@@ -803,6 +830,7 @@ async function handleChat(req, res) {
   child.on('close', async (code, signal) => {
     finished = true;
     reader.end();
+    marks.end();
     runningTurns.delete(turnId);
     plan.release();
     try {
@@ -1158,6 +1186,7 @@ async function handleRequest(req, res) {
         ...(problems.get(p.id) ? { hidden: problems.get(p.id) } : {}),
         ...(APP_AGENTS.includes(p.id) ? { appMode: true } : {}),
         ...(PICTURE_AGENTS.includes(p.id) ? { pictures: true } : {}),
+        ...(WEB_AGENTS.includes(p.id) ? { web: true } : {}),
       })),
       mcpCommand: `${process.execPath} ${MCP_SCRIPT}`,
     });
@@ -1186,6 +1215,13 @@ async function handleRequest(req, res) {
         plan.release();
         const args = plan.args.map((a) => (a === plan.prompt ? '<prompt>' : a));
         return sendJson(res, 200, { ok: true, provider: plan.prov.id, mode: plan.mode, cwd: plan.cwd, args, files: plan.files, prompt: plan.prompt });
+      }
+      // The question before the web: the answer is kept here, for this conversation and this report. Without one: what it is now
+      if (req.method === 'POST' && pathname === '/api/chat/web') {
+        const { chat, answer, rule } = await readJson(req);
+        const { mark } = await reportMark(daemonFetch);
+        const given = answer === undefined ? webChats.answerOf(chat, mark) : webChats.setAnswer(chat, { answer, rule }, mark);
+        return sendJson(res, 200, { ok: true, answer: given && { answer: given.answer, rule: given.rule }, used: webChats.hasUsed(chat) });
       }
       if (req.method === 'POST' && pathname === '/api/chat/stop') {
         const turn = runningTurns.get((await readJson(req)).turnId);
