@@ -100,11 +100,11 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
 - Tapez **`/`** pour voir les commandes : `/expliquer`, `/vérifier`, `/axelor`, `/renommer`, `/formats`, `/traduire`, `/total`, `/style`, `/corriger`, et pour le chat `/nouveau`, `/historique`, `/modèle`, `/mode`, `/aide`. Vous pouvez préciser la demande : `/vérifier surtout les dates`.
 - L'IA travaille sur tout le rapport. Pour viser l'élément sélectionné, cliquez sur **Ajouter la sélection** sous le message.
 - **+** commence une nouvelle conversation. L'horloge ouvre l'**historique** : cherchez, rouvrez, épinglez ou supprimez une conversation. L'historique reste dans ce navigateur.
-- Le mode se choisit en haut du panneau :
+- Le mode se choisit avec le bouton au bouclier, sous le message :
   - **Modifier** : l'IA modifie votre rapport.
   - **Aide** : l'IA répond, sans rien changer.
-  - **Développeur** : l'IA modifie BIRT Studio lui-même. Ce mode est caché. Pour l'activer : menu **...** du chat, puis **Mode Développeur**. L'IA pourra modifier les fichiers de BIRT Studio et lancer des commandes sur votre ordinateur.
-- Choisissez ce que l'IA a le droit de faire avec le bouton au bouclier, à côté de l'agent :
+  - **Développeur** : l'IA modifie BIRT Studio lui-même. Ce mode est caché. Pour l'activer : **Réglages**, **IA**, **Assistant**, puis **Mode Développeur**. L'IA pourra modifier les fichiers de BIRT Studio et lancer des commandes sur votre ordinateur.
+- En mode **Modifier**, le même bouton règle ce que l'IA a le droit de faire :
   - **Lecture seule** : elle lit le rapport et répond.
   - **Demander avant chaque changement** (par défaut) : une carte montre l'ancienne et la nouvelle valeur. Cliquez sur **Refuser**, **Autoriser** ou **Tout autoriser pour cette réponse**.
   - **Appliquer directement** : elle modifie le rapport ouvert, et vous pouvez annuler.
@@ -121,8 +121,17 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
 - Contrairement à un copier-coller XML dans un chat classique, l'agent appelle des **outils MCP** en direct sur `IDesignEngine` : il peut inspecter les propriétés, renommer toute la structure, styler des éléments, déplacer ou dupliquer des blocs, modifier les colonnes/cellules d'une table et lancer un rendu PDF pour vérifier qu'il n'y a aucune erreur.
 - Un résultat ne vous convient pas ? Cliquez sur **Arrêter** pendant la génération ou appuyez sur **`Cmd+Z`** pour tout annuler proprement.
 
+- Les **Réglages** de l'IA (bouton engrenage en haut à droite, puis **IA**) ont quatre onglets :
+  - **Assistant** : vos **Instructions**, ajoutées à chaque demande, les autorisations, la sélection jointe à chaque message, l'historique.
+  - **Agents** : tester, se connecter, choisir les modèles favoris et les agents affichés dans le chat.
+  - **Outils (MCP)** : utiliser BIRT Studio depuis un autre outil.
+  - **Utilisation** : messages et modifications par agent sur 7 jours, comptés par BIRT Studio seulement.
+- Les autres pages des **Réglages** : **Général** (langue, démarrage, dossiers de rapports, aperçu des données), **Apparence** et **À propos**. Un champ de recherche trouve un réglage par son nom, et une petite flèche remet sa valeur de départ.
+- **Apparence** a cinq onglets : **Application** (thème, couleur d'accent, police, angles), **Éditeur de code** (police, taille, affichage, curseur, saisie, avec un exemple en direct), **Visuel**, **Aperçu** et **Panneaux**.
+- Le menu **...** du code, du visuel et de l'aperçu ouvre directement les réglages de ce panneau. La barre latérale a son engrenage.
+
 ### 10. Piloter BIRT Studio depuis un autre outil IA via MCP
-Vous pouvez aussi connecter un client MCP externe (Claude Code, Codex, Cursor, Orca) directement à votre session BIRT Studio ouverte via `server/mcp-stdio.mjs` (voir [README.md](../README.md#external-mcp-usage)). Toutes les actions apparaissent en direct dans l'interface grâce à la synchronisation SSE. Ces agents sont en **Lecture seule** au départ : changez-le dans le menu **...** du chat, sous **Agents hors de ce panneau (MCP)**. Leurs questions s'affichent en bas à droite de BIRT Studio.
+Vous pouvez aussi connecter un client MCP externe (Claude Code, Codex, Cursor, Orca) directement à votre session BIRT Studio ouverte via `server/mcp-stdio.mjs` (voir [README.md](../README.md#external-mcp-usage)). Toutes les actions apparaissent en direct dans l'interface grâce à la synchronisation SSE. Ces agents sont en **Lecture seule** au départ : changez-le dans **Réglages**, **IA**, **Outils (MCP)**, sous **Agents hors de ce panneau (MCP)**. Leurs questions s'affichent en bas à droite de BIRT Studio.
 
 ### Ouvrir BIRT Studio dans un autre navigateur
 `./scripts/start.sh` ouvre votre navigateur, qui reste ensuite relié. Ailleurs, BIRT Studio refuse de répondre : lancez `node server/open-link.mjs --print` et collez le lien dans la barre d'adresse. Il sert une fois, pendant 5 minutes.

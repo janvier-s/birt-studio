@@ -7,4 +7,4 @@ export function codeFontSize(value: string | number | null | undefined): number 
 }
 
 /** Monaco keeps a fixed line height when one is given: it grows with the text */
-export const codeLineHeight = (size: number) => Math.round((size * 21) / CODE_FONT.normal);
+export const codeLineHeight = (size: number, ratio = 21 / CODE_FONT.normal) => Math.round(size * ratio);

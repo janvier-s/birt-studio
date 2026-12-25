@@ -1,3 +1,4 @@
+import { getSetting } from '../lib/settings';
 import { ZoomBar } from './ui/zoom-bar';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 // The legacy build also runs in browsers that are a few versions old
@@ -22,6 +23,8 @@ const ZOOM_KEY = 'birt-studio-pdf-zoom';
 type Zoom = number | 'fit' | 'page';
 
 function savedZoom(): Zoom {
+  const start = getSetting('pdfStartZoom');
+  if (start !== 'last') return start === '100' ? 1 : start;
   const saved = localStorage.getItem(ZOOM_KEY);
   return saved === 'page' ? 'page' : ZOOMS.includes(Number(saved)) ? Number(saved) : 'fit';
 }

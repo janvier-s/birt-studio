@@ -3,8 +3,8 @@ import { useCallback, useSyncExternalStore } from 'react';
 
 export const KEY_PREFIX = 'birt-studio-';
 export const FONT_SIZE_MIN = 10;
-export const FONT_SIZE_MAX = 20;
-export const FONT_SIZE_DEFAULT = 12;
+export const FONT_SIZE_MAX = 24;
+export const FONT_SIZE_DEFAULT = 13;
 
 export type LangSetting = 'fr' | 'en';
 export type ThemeSetting = 'system' | 'light' | 'dark';
@@ -28,6 +28,28 @@ function choice<T extends string>(name: string, values: readonly T[], fallback: 
     parse: (raw) => values.find((v) => v === raw),
     format: String,
   };
+}
+
+function number(name: string, min: number, max: number, fallback: number): Def<number> {
+  return {
+    key: KEY_PREFIX + name,
+    fallback: () => fallback,
+    parse: (raw) => {
+      const n = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : NaN;
+      return n >= min && n <= max ? n : undefined;
+    },
+    format: String,
+  };
+}
+
+/** `#rrggbb`, or empty for the colour of the app */
+function color(name: string): Def<string> {
+  return { key: KEY_PREFIX + name, fallback: () => '', parse: (raw) => (/^(#[0-9a-f]{6})?$/i.test(raw) ? raw : undefined), format: String };
+}
+
+/** The name goes into CSS: letters, digits, spaces, dots and dashes only */
+function font(name: string, fallback: string): Def<string> {
+  return { key: KEY_PREFIX + name, fallback: () => fallback, parse: (raw) => (/^\p{L}[\p{L}\p{N} ._-]{0,80}$/u.test(raw) ? raw : undefined), format: String };
 }
 
 /** A list of distinct, non-empty texts, stored as JSON. */
@@ -72,10 +94,50 @@ export const SETTINGS = {
   dataPreviewMode: choice<PreviewModeSetting>('data-preview-mode', ['auto', 'live', 'mock'], () => 'auto'),
   theme: choice<ThemeSetting>('theme', ['system', 'light', 'dark'], () => 'system'),
   codeFontSize,
+  accent: color('accent'),
+  contrast: choice('contrast', ['system', 'more'] as const, () => 'system'),
+  appFont: font('app-font', 'Geist'),
+  radius: number('radius', 0, 16, 7),
+  motion: choice('motion', ['system', 'reduced'] as const, () => 'system'),
+  codeFont: font('code-font', 'Geist Mono'),
+  codeFontWeight: choice('code-font-weight', ['normal', '500', '600'] as const, () => 'normal'),
+  codeLineHeight: number('code-line-height', 1.2, 2.4, 1.6),
+  codeLetterSpacing: number('code-letter-spacing', 0, 4, 0),
+  codeLigatures: choice('code-ligatures', ['on', 'off'] as const, () => 'off'),
+  codeWrap: choice('code-wrap', ['on', 'off'] as const, () => 'on'),
+  codeStickyScroll: choice('code-sticky-scroll', ['on', 'off'] as const, () => 'off'),
+  codeMinimap: choice('code-minimap', ['on', 'off'] as const, () => 'off'),
+  codeLineHighlight: choice('code-line-highlight', ['none', 'gutter', 'line', 'all'] as const, () => 'line'),
+  codeLineNumbers: choice('code-line-numbers', ['on', 'relative', 'off'] as const, () => 'on'),
+  codeGuides: choice('code-guides', ['on', 'off'] as const, () => 'off'),
+  codeWhitespace: choice('code-whitespace', ['none', 'selection', 'all'] as const, () => 'selection'),
+  codeFoldingArrows: choice('code-folding-arrows', ['mouseover', 'always'] as const, () => 'mouseover'),
+  codeBracketColors: choice('code-bracket-colors', ['on', 'off'] as const, () => 'on'),
+  codeCursorStyle: choice('code-cursor-style', ['line', 'block', 'underline'] as const, () => 'line'),
+  codeCursorWidth: number('code-cursor-width', 1, 3, 2),
+  codeCursorBlink: choice('code-cursor-blink', ['blink', 'smooth', 'solid'] as const, () => 'blink'),
+  codeTabSize: number('code-tab-size', 1, 8, 4),
+  codeAutocomplete: choice('code-autocomplete', ['on', 'off'] as const, () => 'on'),
+  codeSuggestPreview: choice('code-suggest-preview', ['on', 'off'] as const, () => 'off'),
+  codeAutoBrackets: choice('code-auto-brackets', ['on', 'off'] as const, () => 'on'),
+  autoApply: choice('auto-apply', ['on', 'off'] as const, () => 'on'),
+  autoApplyDelay: choice('auto-apply-delay', ['500', '1000', '2000', '5000'] as const, () => '1000'),
+  deskPattern: choice('desk-pattern', ['plain', 'dots', 'grid'] as const, () => 'plain'),
+  startProperties: choice('start-properties', ['last', 'open', 'closed'] as const, () => 'last'),
+  previewFormat: choice('preview-format', ['PDF', 'HTML'] as const, () => 'PDF'),
+  autoRender: choice('auto-render', ['on', 'off'] as const, () => 'on'),
+  pdfDark: choice('pdf-dark', ['off', 'on', 'follow'] as const, () => 'off'),
+  pdfStartZoom: choice('pdf-start-zoom', ['last', 'fit', 'page', '100'] as const, () => 'last'),
+  pdfThumbs: choice('pdf-thumbs', ['on', 'off'] as const, () => 'off'),
+  startLayout: choice('start-layout', ['last', 'code+visual', 'visual+preview', 'code+preview', 'code+preview+ai', 'code+visual+preview+ai'] as const, () => 'last'),
+  startSidebar: choice('start-sidebar', ['open', 'closed', 'last'] as const, () => 'open'),
   aiHiddenAgents: list('ai-hidden-agents'),
   aiAgentOrder: list('ai-agent-order'),
   /** Entries made by `favoriteKey` */
   aiFavorites: list('ai-favorites'),
+  aiKeepHistory: choice<'on' | 'off'>('ai-keep-history', ['on', 'off'], () => 'on'),
+  /** The selected element goes with every message */
+  aiJoinSelection: choice<'on' | 'off'>('ai-join-selection', ['on', 'off'], () => 'off'),
   aiModelSort: choice<ModelSort>('ai-model-sort', ['recommended', 'name'], () => 'recommended'),
 };
 
@@ -128,17 +190,27 @@ export function setSetting<N extends SettingName>(name: N, value: SettingValue<N
   emit();
 }
 
-/** Removes the keys of `SETTINGS` only: recent files, panel sizes and chosen models stay. */
-export function resetSettings(): void {
-  for (const { key } of Object.values(SETTINGS)) {
-    unsaved.delete(key);
+export function isDefault(name: SettingName): boolean {
+  const d = def(name);
+  return d.format(getSetting(name) as never) === d.format(d.fallback() as never);
+}
+
+/** Back to the default, for these settings only. */
+export function resetSome(names: readonly SettingName[]): void {
+  for (const name of names) {
+    unsaved.delete(SETTINGS[name].key);
     try {
-      globalThis.localStorage?.removeItem(key);
+      globalThis.localStorage?.removeItem(SETTINGS[name].key);
     } catch {
       // blocked storage: nothing was stored
     }
   }
   emit();
+}
+
+/** Removes the keys of `SETTINGS` only: recent files, panel sizes and chosen models stay. */
+export function resetSettings(): void {
+  resetSome(Object.keys(SETTINGS) as SettingName[]);
 }
 
 /** Called after every change, including one made in another tab. */

@@ -85,3 +85,12 @@ export function saveHistory(list: readonly Conversation[]): void {
     }
   }
 }
+
+export const HISTORY_CLEARED = 'birt-studio-history-cleared';
+
+/** Every conversation, the one on screen included. */
+export function clearHistory() {
+  saveHistory([]);
+  sessionStorage.removeItem('birt-studio-ai-messages');
+  window.dispatchEvent(new Event(HISTORY_CLEARED));
+}

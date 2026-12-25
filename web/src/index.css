@@ -87,6 +87,33 @@
   }
 }
 
+/* The same, chosen in the settings */
+.more-contrast {
+  --border: #8a8a8a;
+  --border-soft: #a8a8a8;
+  --muted-foreground: #404040;
+}
+.more-contrast.dark {
+  --border: #757575;
+  --border-soft: #5c5c5c;
+  --muted-foreground: #c8c8c8;
+}
+
+.less-motion *:not(.animate-spin) {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
+
+[data-desk='dots'] .bg-desk {
+  background-image: radial-gradient(var(--border) 1.5px, transparent 1.5px);
+  background-size: 18px 18px;
+}
+[data-desk='grid'] .bg-desk {
+  background-image: linear-gradient(var(--border-soft) 1px, transparent 1px), linear-gradient(90deg, var(--border-soft) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

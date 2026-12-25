@@ -1,3 +1,4 @@
+import { useCodeOptions } from '../lib/code-options';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { useMonaco, type OnMount } from '@monaco-editor/react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from 'lucide-react';
@@ -86,6 +87,7 @@ function describeError(e: unknown, t: Messages): string {
 }
 
 export function ExpressionDialog({ value, place, label, report, t, javascriptOnly, onApply, onClose }: Props) {
+  const codeOptions = useCodeOptions();
   const initial = useMemo(() => value.replace(/\r\n?/g, '\n'), []);
   const [text, setText] = useState(initial);
   const [context, setContext] = useState<ExpressionContext | null>(null);
@@ -395,7 +397,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
             <Editor
               height="100%"
               language={isConstant ? 'plaintext' : 'javascript'}
-              theme={document.documentElement.classList.contains('dark') ? 'vs-dark' : 'vs'}
+              theme={document.documentElement.classList.contains('dark') ? 'birt-dark' : 'birt-light'}
               defaultValue={initial}
               onChange={(next) => changeText(next ?? '')}
               onMount={(editor) => {
@@ -409,10 +411,9 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
                 editor.focus();
               }}
               options={{
+                ...codeOptions,
                 minimap: { enabled: false },
-                fontSize: 13,
-                lineHeight: 21,
-                fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono'),
+                stickyScroll: { enabled: false },
                 wordWrap: 'on',
                 scrollBeyondLastLine: false,
                 automaticLayout: true,

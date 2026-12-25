@@ -66,7 +66,7 @@ describe('settings', () => {
     assert.deepEqual(getSetting('folders'), []);
     assert.equal(getSetting('dataPreviewMode'), 'auto');
     assert.equal(getSetting('theme'), 'system');
-    assert.equal(getSetting('codeFontSize'), 12);
+    assert.equal(getSetting('codeFontSize'), 13);
     assert.equal(getSetting('aiModelSort'), 'recommended');
     assert.ok(['fr', 'en'].includes(getSetting('lang')));
   });
@@ -98,7 +98,7 @@ describe('settings', () => {
     assert.equal(getSetting('folders'), getSetting('folders'));
     setSetting('codeFontSize', 42);
     setSetting('theme', 'pink');
-    assert.equal(getSetting('codeFontSize'), 12);
+    assert.equal(getSetting('codeFontSize'), 13);
     assert.equal(calls, 1);
     stop();
     setSetting('theme', 'light');
@@ -133,7 +133,7 @@ describe('settings', () => {
     assert.equal(resolveTheme('system', true), 'dark');
     assert.equal(resolveTheme('system', false), 'light');
     assert.equal(resolveTheme('light', true), 'light');
-    assert.deepEqual([9, 25, 13.6, NaN].map(clampFontSize), [10, 20, 14, 12]);
+    assert.deepEqual([9, 25, 13.6, NaN].map(clampFontSize), [10, 24, 14, 13]);
     assert.deepEqual(reportFolders([], '/d'), ['/d']);
     assert.deepEqual(reportFolders([], undefined), []);
     assert.deepEqual(reportFolders(['/a'], '/d'), ['/a']);

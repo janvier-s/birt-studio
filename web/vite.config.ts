@@ -1,4 +1,5 @@
 import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -30,7 +31,22 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+/** Empty without Git */
+function git(...args: string[]): string {
+  try {
+    return execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+}
+const { version } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8'));
+
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+    __APP_COMMIT__: JSON.stringify(git('rev-parse', '--short', 'HEAD')),
+    __APP_DIRTY__: JSON.stringify(git('status', '--porcelain', '--untracked-files=no') !== ''),
+  },
   plugins: [react(), tailwindcss(), pdfjsAssets()],
   server: {
     port: 4172,

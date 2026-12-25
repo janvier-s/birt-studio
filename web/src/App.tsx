@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Save,
   SaveAll,
+  Settings,
   Sparkles,
   Sun,
   Undo2,
@@ -68,13 +69,9 @@ import { InlineAlert } from './components/ui/inline-alert';
 import { undoName } from './lib/undo-name';
 import { REPORT_EXT_RE, withReportExtension } from './lib/report-path';
 import { Spinner } from './components/ui/spinner';
+import { SettingsDialog, type SettingsPlace } from './components/settings/SettingsDialog';
+import { getSetting, reportFolders, resolveTheme, useSetting } from './lib/settings';
 
-const DEFAULT_DIR = '/Users/Janvier/Work/50-59-tools/54-eclipse';
-const AXELOR_REPORTS_DIR =
-  '/Users/Janvier/Work/80-89-reference/81-third-party-repos/81.03-axelor-open-suite/modules/axelor-open-suite/axelor-account/src/main/resources/reports';
-
-const FORMAT_KEY = 'birt-studio-preview-format';
-const AUTO_RENDER_KEY = 'birt-studio-auto-render';
 
 /** Under this window width, the sidebar stays closed until asked for, then lies over the panels */
 const NARROW_WINDOW = '(max-width: 1099px)';
@@ -92,6 +89,12 @@ const DEFAULT_WEIGHTS: Record<PanelKey, number> = {
 };
 
 const PANELS_KEY = 'birt-studio-panels-v1';
+const SIDEBAR_KEY = 'birt-studio-sidebar-open';
+
+function panelsAtStart(): PanelKey[] {
+  const start = getSetting('startLayout');
+  return start === 'last' ? readPanels(localStorage.getItem(PANELS_KEY)) : (start.split('+') as PanelKey[]);
+}
 
 function getInitialWeights(): Record<PanelKey, number> {
   try {
@@ -137,21 +140,23 @@ const folderOf = (path: string) => path.split('/').slice(0, -1).join('/');
 /** The end of a folder path says more than its start */
 const shortFolder = (dir: string) => (dir.split('/').length > 4 ? `…/${dir.split('/').slice(-3).join('/')}` : dir);
 
-function getInitialLang(): Lang {
-  const saved = localStorage.getItem('birt-studio-lang');
-  if (saved === 'fr' || saved === 'en') return saved;
-  return navigator.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
-}
-
-function getInitialTheme(): 'light' | 'dark' {
-  const saved = localStorage.getItem('birt-studio-theme');
-  if (saved === 'light' || saved === 'dark') return saved;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+function watchDark(changed: () => void) {
+  darkQuery.addEventListener('change', changed);
+  return () => darkQuery.removeEventListener('change', changed);
 }
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>(getInitialLang);
-  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+  const [lang] = useSetting('lang');
+  const [themeSetting, setTheme] = useSetting('theme');
+  const theme = resolveTheme(themeSetting, useSyncExternalStore(watchDark, () => darkQuery.matches));
+  const [savedFolders] = useSetting('folders');
+  const [settingsPlace, setSettingsPlace] = useState<SettingsPlace>({ page: 'general' });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const openSettings = (place: SettingsPlace) => {
+    setSettingsPlace(place);
+    setSettingsOpen(true);
+  };
   const t = getMessages(lang);
 
   const [report, setReport] = useState<ReportSnapshot | null>(null);
@@ -178,8 +183,10 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [birtVersion, setBirtVersion] = useState('4.26');
-  const [format, setFormat] = useState<OutputFormat>(() => (localStorage.getItem(FORMAT_KEY) === 'HTML' ? 'HTML' : 'PDF'));
-  const [autoRender, setAutoRender] = useState(() => localStorage.getItem(AUTO_RENDER_KEY) !== 'off');
+  const [format, setFormat] = useSetting('previewFormat');
+  const [autoSetting, setAutoSetting] = useSetting('autoRender');
+  const autoRender = autoSetting === 'on';
+  const setAutoRender = useCallback((on: boolean) => setAutoSetting(on ? 'on' : 'off'), [setAutoSetting]);
   const [renderAsked, setRenderAsked] = useState(false);
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [codeDirty, setCodeDirty] = useState(false);
@@ -193,7 +200,11 @@ export default function App() {
   const codePanelRef = useRef<CodePanelHandle>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    const start = getSetting('startSidebar');
+    return start === 'last' ? localStorage.getItem(SIDEBAR_KEY) !== 'off' : start === 'open';
+  });
+  useEffect(() => localStorage.setItem(SIDEBAR_KEY, sidebarOpen ? 'on' : 'off'), [sidebarOpen]);
   const [openedWhenNarrow, setOpenedWhenNarrow] = useState(false);
   const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia(NARROW_WINDOW).matches);
   useEffect(() => {
@@ -205,7 +216,7 @@ export default function App() {
   const sidebarShown = narrowWindow ? openedWhenNarrow : sidebarOpen;
   const showSidebar = (open: boolean) => (narrowWindow ? setOpenedWhenNarrow : setSidebarOpen)(open);
 
-  const [panels, setPanels] = useState<Panels>(() => fitPanels({ open: readPanels(localStorage.getItem(PANELS_KEY)), aside: [] }, narrowWindow));
+  const [panels, setPanels] = useState<Panels>(() => fitPanels({ open: panelsAtStart(), aside: [] }, narrowWindow));
   useEffect(() => setPanels((prev) => fitPanels(prev, narrowWindow)), [narrowWindow]);
   useEffect(() => localStorage.setItem(PANELS_KEY, writePanels(panels.open)), [panels]);
   const shownKeys = shownPanels(panels, narrowWindow);
@@ -220,8 +231,8 @@ export default function App() {
   // A save that would erase another file, or what another program wrote. `next` is the report to open after it.
   const [versionAsk, setVersionAsk] = useState<{ need: VersionNeed; path?: string; force: boolean; next?: string } | null>(null);
   const [overwrite, setOverwrite] = useState<{ code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string; next?: string } | null>(null);
-  const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState(DEFAULT_DIR);
-  const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_DIR);
+  const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState('');
+  const [workspaceDir, setWorkspaceDir] = useState('');
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
   const [scannedDir, setScannedDir] = useState('');
   const [fileFilter, setFileFilter] = useState('');
@@ -257,19 +268,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(FORMAT_KEY, format);
-    localStorage.setItem(AUTO_RENDER_KEY, autoRender ? 'on' : 'off');
-  }, [format, autoRender]);
-
-  // Apply light/dark class on <html>
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    localStorage.setItem('birt-studio-theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
     document.documentElement.lang = lang;
-    localStorage.setItem('birt-studio-lang', lang);
   }, [lang]);
 
   useEffect(() => {
@@ -410,7 +409,7 @@ export default function App() {
         if (h.birtVersion) setBirtVersion(h.birtVersion);
         if (h.defaultDir) {
           setDefaultWorkspaceDir(h.defaultDir);
-          setWorkspaceDir(h.defaultDir);
+          setWorkspaceDir(reportFolders(getSetting('folders'), h.defaultDir)[0]);
         }
         if (h.openPath) {
           const snap = await api.getReport();
@@ -422,17 +421,21 @@ export default function App() {
           setStatusMsg('');
         } else {
           const last = getRecentFiles()[0];
-          if (last) await openPath(last);
+          if (last && getSetting('startup') === 'last') await openPath(last);
           else {
             setStatusMsg('');
             setStart('none');
+            if (getSetting('startup') === 'dialog') {
+              setPickerOpen(true);
+              await scanDirectory(reportFolders(getSetting('folders'), h.defaultDir)[0] ?? '');
+            }
           }
         }
       } catch (e: any) {
         setStatusMsg('');
         setStart(!answered || isEngineDown(String(e?.message)) ? 'down' : 'none');
       }
-  }, [handleSelect, openPath, recordRecent, t.connecting]);
+  }, [handleSelect, openPath, recordRecent, scanDirectory, t.connecting]);
 
   useEffect(() => void connect(), []);
 
@@ -504,7 +507,7 @@ export default function App() {
   async function openPicker() {
     setOpenError(null);
     setPickerOpen(true);
-    await scanDirectory(scannedDir || defaultWorkspaceDir);
+    await scanDirectory(scannedDir || (reportFolders(savedFolders, defaultWorkspaceDir)[0] ?? ''));
   }
 
   /** The report reads parameters by name, and so does the program that runs it: the user decides. True when the question is on screen. */
@@ -909,7 +912,6 @@ export default function App() {
     { key: 'preview' as PanelKey, label: t.panelPreview, icon: FileText },
     { key: 'ai' as PanelKey, label: t.panelAi, icon: Sparkles },
   ];
-  const otherLang = () => setLang((l) => (l === 'en' ? 'fr' : 'en'));
   const undone = undoName(report?.undoLabel, t.undoNames);
   const undoLabel = undone ? `${t.undo}: ${undone}` : t.undo;
   const redoLabel = report?.redoLabel ? `${t.redo}: ${report.redoLabel}` : t.redo;
@@ -922,6 +924,7 @@ export default function App() {
       checked: panelItems.every((p) => visible[p.key] === keys.includes(p.key)),
       onSelect: () => applyPreset(keys),
     })),
+    { id: 'settings', label: t.settings.openPanels, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'look', tab: 'panels' }) },
   ];
   // The icons that a narrow window moves into a menu
   const narrowEntries: MenuEntry[] = [
@@ -1057,7 +1060,8 @@ export default function App() {
               entries={[
                 { id: 'pdf', label: 'PDF', checked: format === 'PDF', onSelect: () => setFormat('PDF') },
                 { id: 'html', label: 'HTML', checked: format === 'HTML', onSelect: () => setFormat('HTML') },
-                { id: 'auto', label: t.autoRender, checked: autoRender, dividerBefore: true, onSelect: () => setAutoRender((v) => !v) },
+                { id: 'auto', label: t.autoRender, checked: autoRender, dividerBefore: true, onSelect: () => setAutoRender(!autoRender) },
+                { id: 'settings', label: t.settings.openPreview, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'look', tab: 'preview' }) },
               ]}
               trigger={
                 <Button variant="primary" size="sm" className="rounded-l-none border-l border-primary-foreground/25 px-1" aria-label={t.renderOptions}>
@@ -1076,13 +1080,11 @@ export default function App() {
             </IconButton>
             {separator}
           </div>
-          <Tooltip label={t.switchLanguage} side="bottom">
-            <Button variant="ghost" size="sm" className="shrink-0 px-1.5 font-semibold" aria-label={t.switchLanguage} onClick={otherLang}>
-              {lang.toUpperCase()}
-            </Button>
-          </Tooltip>
-          <IconButton label={theme === 'dark' ? t.lightMode : t.darkMode} side="bottom" onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}>
+          <IconButton label={theme === 'dark' ? t.lightMode : t.darkMode} side="bottom" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}
+          </IconButton>
+          <IconButton label={t.settings.title} side="bottom" onClick={() => setSettingsOpen(true)}>
+            <Settings aria-hidden />
           </IconButton>
         </div>
       </header>
@@ -1159,6 +1161,7 @@ export default function App() {
               {key === 'code' &&
                 (report ? (
                   <CodePanel
+                    onSettings={() => openSettings({ page: 'look', tab: 'code' })}
                     key={opened}
                     ref={codePanelRef}
                     nameOf={(id) => {
@@ -1205,6 +1208,7 @@ export default function App() {
               {key === 'visual' &&
                 (report ? (
                   <VisualBuilder
+                    onSettings={(tab) => openSettings({ page: 'look', tab })}
                     shown={shown}
                     showOutline={sidebarShown}
                     setShowOutline={showSidebar}
@@ -1239,6 +1243,8 @@ export default function App() {
 
               {key === 'preview' && (
                 <PreviewPanel
+                  appDark={theme === 'dark'}
+                  onSettings={() => openSettings({ page: 'look', tab: 'preview' })}
                   format={format}
                   onFormatChange={setFormat}
                   autoRender={autoRender}
@@ -1274,7 +1280,7 @@ export default function App() {
                 />
               )}
 
-              {key === 'ai' && <AiChatPanel reportName={report?.fileName ?? ''} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
+              {key === 'ai' && <AiChatPanel onSettings={() => openSettings({ page: 'ai', tab: 'assistant' })} reportName={report?.fileName ?? ''} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
               </div>
               {key === 'visual' && shown && statusBar}
             </div>
@@ -1292,6 +1298,10 @@ export default function App() {
       </div>
 
       {!visible.visual && !visible.code && statusBar}
+
+      {settingsOpen && (
+        <SettingsDialog place={settingsPlace} onPlace={setSettingsPlace} onClose={() => setSettingsOpen(false)} defaultDir={defaultWorkspaceDir} birtVersion={birtVersion} t={t} />
+      )}
 
       {pickerOpen && (
         <Dialog title={t.modalOpenTitle} closeLabel={t.closeDialog} onClose={() => setPickerOpen(false)} className="max-w-xl">
@@ -1337,7 +1347,7 @@ export default function App() {
                   className="flex-1"
                 />
                 <datalist id="report-folders">
-                  {[...new Set([defaultWorkspaceDir, AXELOR_REPORTS_DIR, ...recentFiles.map(folderOf)])].map((dir) => (
+                  {[...new Set([...reportFolders(savedFolders, defaultWorkspaceDir), ...recentFiles.map(folderOf)])].map((dir) => (
                     <option key={dir} value={dir} />
                   ))}
                 </datalist>

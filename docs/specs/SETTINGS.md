@@ -1,6 +1,6 @@
 # Spec: Settings
 
-Status: **waiting for approval**. The window is not built. Its logic is (`lib/settings.ts`, `lib/ai-models.ts`, `lib/about.ts`, with tests), but the app does not use the settings yet. This is step 4 of [DESIGN_FORK.md](DESIGN_FORK.md). It comes after [TOOLBARS.md](TOOLBARS.md).
+Status: **window built on 2026-12-25**, from the approved AI panel mockup: Général, Apparence, IA (Assistant, Agents, Outils, Utilisation), À propos. Not built: agent order, model order, code text size (it stays a button in the code panel), the shortcuts page, other MCP servers for the chat, and the number of tokens. This is step 4 of [DESIGN_FORK.md](DESIGN_FORK.md). It comes after [TOOLBARS.md](TOOLBARS.md).
 
 Source studied: Oleafly at commit `a02c591`, the settings window of the installed app 0.5.0, and the Oleafly documentation. Revised on 2026-12-24 after a full audit of Oleafly's settings: nothing is dropped without a reason, see [Every Oleafly setting](#every-oleafly-setting-one-by-one).
 

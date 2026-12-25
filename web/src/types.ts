@@ -372,12 +372,22 @@ export interface ChatTestResult {
   setupHint?: { fr: string; en: string };
 }
 
+/** Counted by BIRT Studio over the last 7 days */
+export interface UsageRow {
+  id: string;
+  label: string;
+  messages: number;
+  changes: number;
+}
+
 export type AiLevel = 'read' | 'ask' | 'apply';
 
 export interface AiSettings {
   reportLevel: AiLevel;
   externalLevel: AiLevel;
   appMode: boolean;
+  /** Added to every request */
+  instructions: string;
   /** The settings file is damaged: read only until a level is chosen again */
   problem?: boolean;
 }

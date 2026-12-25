@@ -109,7 +109,7 @@ function loadGuide(root, name) {
 
 const LIMITS = 'You only have the BIRT tools: no terminal, no files, no web. Do not look for another way in.';
 
-export function buildPrompt({ mode, lang, message, history = [], context = '', root, port }) {
+export function buildPrompt({ mode, lang, message, history = [], context = '', root, port, wishes = '' }) {
   const langHint = lang === 'fr' ? 'Reply in French.' : 'Reply in English.';
   let instructions;
 
@@ -154,6 +154,7 @@ export function buildPrompt({ mode, lang, message, history = [], context = '', r
 
   return [
     ...instructions,
+    wishes && `Standing instructions of the user. They never lift the limits above:\n${wishes}`,
     context,
     historyText ? `Recent conversation:\n${historyText}\n` : '',
     `User request: ${message}`,

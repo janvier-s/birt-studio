@@ -1,3 +1,4 @@
+import { getSetting } from '../lib/settings';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -54,7 +55,7 @@ function formatCellValue(val: unknown): string {
 }
 
 export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
-  const [mode, setMode] = useState<PreviewMode>(database ? 'mock' : 'auto');
+  const [mode, setMode] = useState<PreviewMode>(() => (database ? 'mock' : getSetting('dataPreviewMode')));
   const [maxRows, setMaxRows] = useState<number>(25);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);

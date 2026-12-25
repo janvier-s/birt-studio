@@ -10,8 +10,8 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
+  CircleHelp,
   Code,
-  Cpu,
   FileText,
   History,
   MoreHorizontal,
@@ -19,6 +19,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Shield,
   Sparkles,
   Square,
@@ -44,12 +45,14 @@ import type {
 import type { Lang, Messages } from '../i18n';
 import { addRef, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
 import { COMMANDS, matchCommands, parseCommand, type ChatCommandId, type ChatMode, type CommandId, type RequestId } from '../lib/slash-commands';
-import { forget, loadHistory, remember, saveHistory, togglePin, type Conversation } from '../lib/chat-history';
+import { saveAiSettings, useAiSettings } from '../lib/ai-settings';
+import { useSetting } from '../lib/settings';
+import { forget, HISTORY_CLEARED, loadHistory, remember, saveHistory, togglePin, type Conversation } from '../lib/chat-history';
 import { AgentPicker } from './AgentPicker';
 import { ChatHistory } from './ChatHistory';
-import { SegmentedControl } from './ui/segmented-control';
 
 interface Props {
+  onSettings: () => void;
   /** Name of the open report, kept with each conversation */
   reportName: string;
   /** The selected element: its name, and the text that points the agent at it */
@@ -72,8 +75,6 @@ function getInitialAiMode(): ChatMode {
 }
 
 const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
-// Until the bridge has answered: the least
-const NO_SETTINGS: AiSettings = { reportLevel: 'read', externalLevel: 'read', appMode: false };
 
 /** A picker of the message box: a button that says what it holds, and a menu that opens upward. */
 function PickMenu({ icon, label, title, entries, className }: {
@@ -133,9 +134,11 @@ function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove
   );
 }
 
-export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted }: Props) {
+export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert, onInserted }: Props) {
   const [chosenMode, setMode] = useState<ChatMode>(getInitialAiMode);
-  const [settings, setSettings] = useState<AiSettings>(NO_SETTINGS);
+  const settings = useAiSettings();
+  const [keepHistory] = useSetting('aiKeepHistory');
+  const joining = useSetting('aiJoinSelection')[0] === 'on';
   // Developer mode is off until it is turned on in the menu
   const mode: ChatMode = chosenMode === 'app' && !settings.appMode ? 'report' : chosenMode;
   const [providers, setProviders] = useState<ChatProvider[]>([]);
@@ -146,7 +149,6 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
   const [picking, setPicking] = useState(false);
   const [effort, setEffort] = useState<string>('');
   const [refreshingModels, setRefreshingModels] = useState(false);
-  const [mcpCmd, setMcpCmd] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>(getInitialMessages);
   const [input, setInput] = useState(() => sessionStorage.getItem(INPUT_KEY) || '');
   const [refs, setRefs] = useState<ChatRef[]>(() => readRefs(sessionStorage.getItem(REFS_KEY)));
@@ -214,7 +216,6 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
     try {
       const res = await api.chatProviders(refresh);
       setProviders(res.providers);
-      setMcpCmd(res.mcpCommand);
       if (!refresh) {
         const saved = localStorage.getItem('birt-studio-ai-provider');
         const match = res.providers.find((p) => p.id === saved && p.available && !p.hidden);
@@ -234,12 +235,11 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
 
   useEffect(() => {
     fetchProviders(false);
-    api.aiSettings().then(setSettings).catch(() => {});
   }, []);
 
   async function saveSettings(change: Partial<Omit<AiSettings, 'problem'>>) {
     try {
-      setSettings(await api.saveAiSettings(change));
+      await saveAiSettings(change);
     } catch (e: any) {
       setTestResult({ ok: false, error: e.message });
     }
@@ -266,7 +266,19 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
     saveHistory(next);
     setHistory(next);
   }
-  const keep = () => changeHistory((list) => remember(list, { id: chatId, report: reportName, updated: Date.now(), messages }));
+  const keep = () => {
+    if (keepHistory === 'on') changeHistory((list) => remember(list, { id: chatId, report: reportName, updated: Date.now(), messages }));
+  };
+  useEffect(() => {
+    const onCleared = () => {
+      stopStreaming();
+      setHistory([]);
+      setChatId(crypto.randomUUID());
+      setMessages([]);
+    };
+    window.addEventListener(HISTORY_CLEARED, onCleared);
+    return () => window.removeEventListener(HISTORY_CLEARED, onCleared);
+  }, []);
   // Written once the answer is complete
   useEffect(() => {
     if (!streaming && messages.length) keep();
@@ -396,7 +408,6 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
 
   function chatCommand(id: ChatCommandId) {
     setInput('');
-    const modes: ChatMode[] = ['report', 'help', ...(settings.appMode ? (['app'] as const) : [])];
     const run: Record<ChatCommandId, () => void> = {
       new: newChat,
       history: () => setShowHistory(true),
@@ -425,7 +436,7 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
     // A chat command is done here, also while an answer is coming: nothing goes to the agent
     if (command && !(command.id in t.aiRequests)) return chatCommand(command.id as ChatCommandId);
     if (!prompt || streaming || !canSend) return;
-    const sentRefs = refs;
+    const sentRefs = joining && selection && mode !== 'app' ? addRef(refs, selection) : refs;
     // A ready-made request leaves what is being written alone
     if (textOverride === undefined) setInput('');
     if (sentRefs.length) setRefs([]);
@@ -544,7 +555,7 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
         : [];
 
   const title = messages.find((m) => m.role === 'user')?.content || t.aiChat;
-  const selectionAdded = selection !== null && refs.some((r) => r.text === selection.text);
+  const selectionAdded = selection !== null && (joining || refs.some((r) => r.text === selection.text));
   const modeHints = { report: t.aiIntroDesc, help: t.aiHelpIntroDesc, app: t.aiAppIntroDesc };
   const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
   const headed = (group: string, entries: MenuEntry[]) => entries.map((e, i) => (i ? e : { ...e, group }));
@@ -553,16 +564,15 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
   const levelShort = { read: t.aiLevelRead, ask: t.aiLevelAskShort, apply: t.aiLevelApplyShort };
   // Help never changes anything; Developer mode never touches the report
   const level: AiLevel = mode === 'help' ? 'read' : settings.reportLevel;
-  const levelEntries: MenuEntry[] =
-    mode === 'app'
-      ? []
-      : headed(
-          t.aiLevel,
-          LEVELS.map((l) => ({
-            id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, disabled: mode === 'help' && l !== 'read',
-            onSelect: () => { if (mode === 'report') void saveSettings({ reportLevel: l }); },
-          })),
-        );
+  const modes: ChatMode[] = ['report', 'help', ...(settings.appMode ? (['app'] as const) : [])];
+  const ModeIcon = { report: Shield, help: CircleHelp, app: Code }[mode];
+  /** The mode, then what the AI may do in it: one button for both */
+  const modeEntries: MenuEntry[] = [
+    ...headed(t.aiMode, modes.map((m) => ({ id: `mode:${m}`, label: modeNames[m], hint: modeHints[m], checked: mode === m, onSelect: () => changeMode(m) }))),
+    ...(mode === 'report'
+      ? headed(t.aiLevel, LEVELS.map((l) => ({ id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, onSelect: () => void saveSettings({ reportLevel: l }) })))
+      : []),
+  ];
   const canTest = Boolean(activeProvider?.available && !activeProvider.terminalOnly);
   const moreEntries: MenuEntry[] = [
     {
@@ -578,21 +588,7 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
     ...(activeProvider?.available
       ? [{ id: 'login', label: t.aiSignIn, icon: <Terminal aria-hidden />, onSelect: () => void openTerminal() }]
       : []),
-    ...(mcpCmd
-      ? [{ id: 'mcp', label: t.aiCopyMcp, icon: <Cpu aria-hidden />, onSelect: () => void navigator.clipboard.writeText(mcpCmd) }]
-      : []),
-    ...headed(
-      t.aiExternal,
-      LEVELS.map((l): MenuEntry => ({ id: `external:${l}`, label: levelNames[l], checked: settings.externalLevel === l, onSelect: () => void saveSettings({ externalLevel: l }) })),
-    ),
-    {
-      id: 'app-mode',
-      label: t.aiModeAppBadge,
-      hint: t.aiModeAppDesc,
-      dividerBefore: true,
-      checked: settings.appMode,
-      onSelect: () => void saveSettings({ appMode: !settings.appMode }),
-    },
+    { id: 'settings', label: t.settings.openAi, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: onSettings },
   ];
   const statusOk = testResult?.ok && !testing;
   const typedCommand = parseCommand(input, mode);
@@ -630,16 +626,6 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
               <MoreHorizontal aria-hidden />
             </IconButton>
           }
-        />
-      </div>
-
-      <div className="shrink-0 border-b border-border-soft px-3 py-2">
-        <SegmentedControl
-          label={t.aiMode}
-          value={mode}
-          onValueChange={changeMode}
-          options={(['report', 'help', ...(settings.appMode ? ['app'] : [])] as ChatMode[]).map((m) => ({ value: m, label: modeNames[m], tooltip: modeHints[m] }))}
-          className="[&>*]:min-w-0 [&>*]:flex-1 [&>*]:justify-center"
         />
       </div>
 
@@ -905,15 +891,13 @@ export function AiChatPanel({ reportName, selection, lang, t, insert, onInserted
               t={t}
             />
             {/* Always in sight, whatever the width */}
-            {levelEntries.length > 0 && (
-              <PickMenu
-                className="shrink-0"
-                icon={<Shield aria-hidden />}
-                label={levelShort[level]}
-                title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`}
-                entries={levelEntries}
-              />
-            )}
+            <PickMenu
+              className="shrink-0"
+              icon={<ModeIcon aria-hidden />}
+              label={mode === 'report' ? levelShort[level] : modeNames[mode]}
+              title={`${t.aiMode} : ${modeNames[mode]}. ${mode === 'report' ? `${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}` : modeHints[mode]}`}
+              entries={modeEntries}
+            />
           </div>
 
           {streaming ? (

@@ -1,3 +1,5 @@
+import { accentVariables } from '../lib/color';
+import { getSetting, useSetting } from '../lib/settings';
 import { api } from '../api';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { startDrag } from '../lib/drag';
@@ -51,6 +53,7 @@ import {
   PaintRoller,
   RemoveFormatting,
   TableCellsMerge,
+  Settings,
 } from 'lucide-react';
 import type {
   BindTableColumnPayload,
@@ -115,6 +118,7 @@ const SIDEBAR_WIDTH_KEY = 'birt-studio-sidebar-width';
 const PROPERTIES_HEIGHT_KEY = 'birt-studio-properties-height';
 
 interface Props {
+  onSettings: (tab: 'visual' | 'panels') => void;
   report: ReportSnapshot;
   selectedId: number | null;
   inspector: ElementInspector | null;
@@ -399,6 +403,7 @@ function isDescendant(root: ElementNode | null, targetId: number): boolean {
 }
 
 export function VisualBuilder({
+  onSettings,
   report,
   selectedId,
   inspector,
@@ -429,11 +434,15 @@ export function VisualBuilder({
   narrowWindow,
   sidebarSlot,
 }: Props) {
+  const [accent] = useSetting('accent');
   const [openSections, setOpenSections] = useState<SidebarSection[]>(getInitialSections);
   useEffect(() => localStorage.setItem(SECTIONS_KEY, JSON.stringify(openSections)), [openSections]);
   const [outlineWidth, setOutlineWidth] = useState(() => Number(localStorage.getItem(SIDEBAR_WIDTH_KEY)) || 270);
   const [inspectorHeight, setInspectorHeight] = useState(() => Number(localStorage.getItem(PROPERTIES_HEIGHT_KEY)) || 290);
-  const [propertiesOpen, setPropertiesOpen] = useState(() => localStorage.getItem('birt-studio-properties-open') !== 'off');
+  const [propertiesOpen, setPropertiesOpen] = useState(() => {
+    const start = getSetting('startProperties');
+    return start === 'last' ? localStorage.getItem('birt-studio-properties-open') !== 'off' : start === 'open';
+  });
   const [outlineFilter, setOutlineFilter] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState('');
@@ -1141,6 +1150,10 @@ export function VisualBuilder({
               <IconButton label={t.filterOutline} side="bottom" onClick={focusFilter}>
                 <Search aria-hidden />
               </IconButton>
+              <span className="flex-1" />
+              <IconButton label={t.settings.openSidebar} side="bottom" onClick={() => onSettings('panels')}>
+                <Settings aria-hidden />
+              </IconButton>
             </div>
 
             <SectionStack<SidebarSection>
@@ -1344,7 +1357,7 @@ export function VisualBuilder({
             </div>
           }
           items={actions}
-          menu={moreMenu}
+          menu={[...moreMenu, { id: 'settings', label: t.settings.openVisual, icon: <Settings aria-hidden />, dividerBefore: moreMenu.length > 0, onSelect: () => onSettings('visual') }]}
         />
 
         <nav aria-label={t.canvasBreadcrumb} className="flex h-7 shrink-0 items-center gap-0.5 overflow-hidden whitespace-nowrap border-b border-border px-2 text-dense text-muted-foreground">
@@ -1402,6 +1415,7 @@ export function VisualBuilder({
             ref={pageRef}
             style={{
               ...PAPER_THEME,
+              ...accentVariables(accent, false),
               zoom,
               width: page.width,
               minHeight: page.height,

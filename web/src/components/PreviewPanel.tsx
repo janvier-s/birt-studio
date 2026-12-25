@@ -1,7 +1,8 @@
+import { useSetting } from '../lib/settings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, Contrast,
-  Search, PanelLeft, Printer, Zap, Sparkles } from 'lucide-react';
+  Search, PanelLeft, Printer, Zap, Sparkles, Settings } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
@@ -28,7 +29,6 @@ import { isSecret, keepParams, keptParams, missingParameter, startingParams } fr
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
 
-const THUMBS_KEY = 'birt-studio-pdf-thumbs';
 
 export type OutputFormat = 'PDF' | 'HTML';
 
@@ -41,6 +41,9 @@ export interface PreviewState {
 }
 
 interface Props {
+  /** The app is dark: the pages can follow */
+  appDark: boolean;
+  onSettings: () => void;
   format: OutputFormat;
   onFormatChange: (format: OutputFormat) => void;
   autoRender: boolean;
@@ -103,7 +106,7 @@ function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
   );
 }
 
-export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, revealAsked, onAskText, textOf, onEditText, t }: Props) {
+export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, revealAsked, onAskText, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -130,7 +133,8 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   const [pages, setPages] = useState<{ current: number; total: number } | null>(null);
   const viewer = useRef<PdfHandle>(null);
   const [searching, setSearching] = useState(false);
-  const [dark, setDark] = useState(() => localStorage.getItem('birt-studio-pdf-dark') === 'on');
+  const [darkSetting, setDark] = useSetting('pdfDark');
+  const dark = darkSetting === 'on' || (darkSetting === 'follow' && appDark);
   const [printNote, setPrintNote] = useState<Exclude<PrintResult, 'dialog'> | null>(null);
   async function print() {
     if (!pdfUrl) return;
@@ -140,8 +144,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   }
   const [pageDraft, setPageDraft] = useState<string | null>(null);
   const toggleDark = () => {
-    setDark(!dark);
-    localStorage.setItem('birt-studio-pdf-dark', dark ? 'off' : 'on');
+    setDark(dark ? 'off' : 'on');
   };
   const delayed = useRef<number>(undefined);
   // The HTML page keeps its listeners while the app changes
@@ -406,11 +409,9 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   useEffect(() => () => onState(null), []);
 
   const entries: MenuEntry[] = [];
-  const [thumbnails, setThumbnails] = useState(() => localStorage.getItem(THUMBS_KEY) === 'on');
-  const toggleThumbnails = () => {
-    setThumbnails(!thumbnails);
-    localStorage.setItem(THUMBS_KEY, thumbnails ? 'off' : 'on');
-  };
+  const [thumbsSetting, setThumbnails] = useSetting('pdfThumbs');
+  const thumbnails = thumbsSetting === 'on';
+  const toggleThumbnails = () => setThumbnails(thumbnails ? 'off' : 'on');
   const paramsLabel = `${t.params} (${parameters.length})`;
   const others = parameters.filter((p) => !needed.includes(p.name || ''));
   const paramField = (p: ElementNode) => (
@@ -471,6 +472,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     entries.push({ id: 'next', label: t.pageNext, icon: <ChevronDown aria-hidden />, disabled: pages.current >= pages.total, onSelect: () => viewer.current?.goTo(pages.current + 1) });
   }
   entries.push({ id: 'auto', label: t.autoRender, icon: <Zap aria-hidden />, checked: autoRender, dividerBefore: entries.length > 0, onSelect: () => onAutoRenderChange(!autoRender) });
+  entries.push({ id: 'settings', label: t.settings.openPreview, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: onSettings });
 
   return (
     <div

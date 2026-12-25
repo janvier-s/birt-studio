@@ -148,3 +148,61 @@ export function pageSessions(port) {
     has: (cookie) => Boolean(cookie) && hashes.includes(hashOf(cookie)),
   };
 }
+
+const MAX_INSTRUCTIONS = 4000;
+
+/** What the user wants added to every request. Empty when the file is damaged. */
+export function readInstructions(file = SETTINGS_FILE) {
+  try {
+    const { instructions } = JSON.parse(readFileSync(file, 'utf8'));
+    return typeof instructions === 'string' ? instructions.slice(0, MAX_INSTRUCTIONS) : '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveInstructions(text, file = SETTINGS_FILE) {
+  if (typeof text !== 'string' || text.length > MAX_INSTRUCTIONS) throw new Error('Instructions: 4000 characters at most');
+  // Rewrites a damaged file with the levels in force: read only
+  saveAiSettings({}, file);
+  writePrivate(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), instructions: text.trim() }, null, 2)}\n`);
+}
+
+const USAGE_FILE = path.join(HOME, 'usage.json');
+const USAGE_DAYS_KEPT = 90;
+const dayOf = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+const daysAgo = (now, n) => dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+
+function readUsageDays(file) {
+  try {
+    const { days } = JSON.parse(readFileSync(file, 'utf8'));
+    return days && typeof days === 'object' ? days : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Counts one message and the changes it made. No text is kept. */
+export function recordUsage(agent, changes, file = USAGE_FILE, now = new Date()) {
+  const oldest = daysAgo(now, USAGE_DAYS_KEPT);
+  const days = Object.fromEntries(Object.entries(readUsageDays(file)).filter(([day]) => day > oldest));
+  const today = (days[dayOf(now)] ??= {});
+  const before = today[agent] ?? { messages: 0, changes: 0 };
+  today[agent] = { messages: before.messages + 1, changes: before.changes + changes };
+  writePrivate(file, `${JSON.stringify({ version: 1, days })}\n`);
+}
+
+/** { agent: { messages, changes } } over the last days, today included. */
+export function readUsage(count = 7, file = USAGE_FILE, now = new Date()) {
+  const oldest = daysAgo(now, count);
+  const total = {};
+  for (const [day, agents] of Object.entries(readUsageDays(file))) {
+    if (day <= oldest) continue;
+    for (const [agent, { messages, changes }] of Object.entries(agents)) {
+      const sum = (total[agent] ??= { messages: 0, changes: 0 });
+      sum.messages += messages;
+      sum.changes += changes;
+    }
+  }
+  return total;
+}

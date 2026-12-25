@@ -23,8 +23,7 @@ import { createGate } from './ai-gate.mjs';
 import { checkLock } from './ai-locks.mjs';
 import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
 import {
-  newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey,
-} from './studio-home.mjs';
+  newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey, readInstructions, readUsage, recordUsage, saveInstructions } from './studio-home.mjs';
 import { sortOpenCodeModels } from './model-ranking.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
 
@@ -593,6 +592,7 @@ async function planChat(body, { rawPrompt, emit } = {}) {
       context: mode === 'app' ? '' : await describeOpenReport(),
       root: APP_ROOT,
       port: PORT,
+      wishes: readInstructions(),
     });
   try {
     const level = mode === 'help' ? 'read' : aiSettings.reportLevel;
@@ -747,6 +747,11 @@ async function handleChat(req, res) {
     finished = true;
     runningTurns.delete(turnId);
     plan.release();
+    try {
+      recordUsage(plan.prov.id, plan.permits?.applied.length ?? 0);
+    } catch (err) {
+      console.error(`Usage not counted: ${err.message}`);
+    }
     if (plan.permits && plan.permits.applied.length + plan.permits.refused.length > 0) {
       emit('permissions', { applied: plan.permits.applied, refused: plan.permits.refused });
     }
@@ -980,10 +985,15 @@ async function handleRequest(req, res) {
     if (req.method === 'POST') {
       const change = await readJson(req);
       const allowed = ['reportLevel', 'externalLevel', 'appMode'];
+      if ('instructions' in change) saveInstructions(change.instructions);
       aiSettings = saveAiSettings(Object.fromEntries(Object.entries(change).filter(([k]) => allowed.includes(k))));
       gate.levelChanged();
     }
-    return sendJson(res, 200, { ok: true, ...aiSettings });
+    return sendJson(res, 200, { ok: true, ...aiSettings, instructions: readInstructions() });
+  }
+  if (req.method === 'GET' && pathname === '/api/settings/usage') {
+    const usage = readUsage();
+    return sendJson(res, 200, { ok: true, agents: PROVIDERS.filter((p) => usage[p.id]).map((p) => ({ id: p.id, label: p.label, ...usage[p.id] })) });
   }
 
   if (req.method === 'POST' && pathname === '/api/chat/approve') {
