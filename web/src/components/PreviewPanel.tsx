@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, Contrast,
-  Search, PanelLeft, Printer, Zap, ListTree, Sparkles } from 'lucide-react';
+  Search, PanelLeft, Printer, Zap, Sparkles } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
@@ -61,6 +61,8 @@ interface Props {
   selectedId: number | null;
   onSelect: (id: number) => void;
   onSendReference: (id: number) => void;
+  /** Changes each time the selected element must come into view */
+  revealAsked: number;
   /** Points the AI chat at text selected in the preview */
   onAskText: (text: string, id: number | null) => void;
   /** The text of an element, when it is written in the report and can be typed over */
@@ -101,7 +103,7 @@ function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
   );
 }
 
-export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, onAskText, textOf, onEditText, t }: Props) {
+export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, revealAsked, onAskText, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -275,6 +277,12 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     renderNow();
   }, [renderAsked]);
 
+  useEffect(() => {
+    if (!revealAsked) return;
+    viewer.current?.reveal();
+    markHtml()?.[0]?.scrollIntoView({ block: 'center' });
+  }, [revealAsked]);
+
   // Outline the selected element in the HTML preview
   function markHtml() {
     const doc = htmlFrame.current?.contentDocument;
@@ -347,7 +355,9 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       const range = selection.getRangeAt(0);
       const box = frame.getBoundingClientRect();
       const r = range.getBoundingClientRect();
-      setPicked({ text, id: idOf(range.startContainer.parentElement), box: { left: box.left + r.left, top: box.top + r.top, bottom: box.top + r.bottom, width: r.width } });
+      const id = idOf(range.startContainer.parentElement);
+      if (id != null) selectRef.current(id);
+      setPicked({ text, id, box: { left: box.left + r.left, top: box.top + r.top, bottom: box.top + r.bottom, width: r.width } });
     }));
     doc.addEventListener('auxclick', followLink);
     doc.addEventListener('click', (e) => {
@@ -361,6 +371,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       const id = idAt(e);
       if (id == null) return;
       e.preventDefault();
+      selectRef.current(id);
       const box = frame.getBoundingClientRect();
       setMenu({ x: box.left + e.clientX, y: box.top + e.clientY, id });
     });
@@ -742,7 +753,6 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           editable={picked.id === null ? null : textOf(picked.id)}
           t={t}
           onAsk={() => onAskText(picked.text, picked.id)}
-          onSelect={() => picked.id !== null && onSelect(picked.id)}
           onEdit={(text) => onEditText(picked.id!, text)}
           onClose={forget}
         />
@@ -755,7 +765,6 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           title={`#${menu.id}`}
           items={[
             { label: t.sendToAi, icon: <Sparkles aria-hidden />, onClick: () => onSendReference(menu.id) },
-            { label: t.selectInOutline, icon: <ListTree aria-hidden />, onClick: () => onSelect(menu.id) },
           ]}
           onClose={() => setMenu(null)}
         />

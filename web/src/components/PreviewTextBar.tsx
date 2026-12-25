@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, Pencil, Sparkles, SquareMousePointer } from 'lucide-react';
+import { Copy, Pencil, Sparkles } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { Button } from './ui/button';
 
@@ -18,13 +18,12 @@ interface Props {
   editable: string | null;
   t: Messages;
   onAsk: () => void;
-  onSelect: () => void;
   onEdit: (text: string) => Promise<void>;
   onClose: () => void;
 }
 
 /** What can be done with the text selected in the preview. */
-export function PreviewTextBar({ picked, editable, t, onAsk, onSelect, onEdit, onClose }: Props) {
+export function PreviewTextBar({ picked, editable, t, onAsk, onEdit, onClose }: Props) {
   const bar = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -88,12 +87,6 @@ export function PreviewTextBar({ picked, editable, t, onAsk, onSelect, onEdit, o
             <Button variant="ghost" size="sm" onClick={() => setDraft(editable)}>
               <Pencil aria-hidden />
               {t.previewEditText}
-            </Button>
-          )}
-          {picked.id !== null && (
-            <Button variant="ghost" size="sm" onClick={then(onSelect)}>
-              <SquareMousePointer aria-hidden />
-              {t.previewSelect}
             </Button>
           )}
           <Button variant="ghost" size="sm" onClick={then(() => void navigator.clipboard.writeText(picked.text).catch(() => {}))}>

@@ -106,6 +106,7 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [ ] **Spelling check** - Catch mistakes in labels and titles. (M) [O40]
 - [ ] **Start from a file** - Build a table from CSV or Excel, or a layout from a scan. (L) [O41, O42]
 - [ ] **Small learning aids** - Rulers, "why is this locked" hints and a first-run tour. (M) [E30, O43, O45]
+- [ ] **Report files in the sidebar** - The reports of the folder, one click to open; right-click to copy, rename, show in Finder or move to the Trash; a button for a new report. (M)
 - [ ] **Version history with Git** - View changes and save them for the team. (L) [O44]
 
 ## Remove

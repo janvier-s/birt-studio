@@ -1,6 +1,7 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignLeft, ClipboardPaste, Copy, Replace, Scissors, Search, Sparkles, TextSelect, WholeWord } from 'lucide-react';
+import { KeyCode, KeyMod } from 'monaco-editor';
+import { AlignLeft, ArrowRight, ArrowRightToLine, ClipboardPaste, Copy, CopyPlus, Pencil, Replace, ScanSearch, Scissors, Search, Slash, Sparkles, TextSelect, Trash2, WholeWord } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { PortalContext } from './ui/portal';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -12,10 +13,24 @@ interface Props {
   canAsk?: boolean;
   /** Opens the find bar of the app; without it, the one of the editor */
   onFind?: (replacing: boolean) => void;
+  /** Entries about the report element at the cursor, in the XML */
+  report?: ReportActions;
+}
+
+export interface ReportActions {
+  /** The element at the cursor */
+  target: () => { id: number; fixed: boolean } | null;
+  hasDefinition: () => boolean;
+  goToDefinition: () => void;
+  findUses: () => void;
+  showPreview: () => void;
+  rename: () => void;
+  duplicate: () => void;
+  remove: () => void;
 }
 
 /** The right-click menu of a code editor. The one of the editor itself exists in English only. */
-export function CodeMenu({ editor, t, canAsk, onFind }: Props) {
+export function CodeMenu({ editor, t, canAsk, onFind, report }: Props) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [blocked, setBlocked] = useState(false);
   // Inside the open dialog, which keeps the focus to itself
@@ -30,6 +45,22 @@ export function CodeMenu({ editor, t, canAsk, onFind }: Props) {
     });
     return () => listener.dispose();
   }, [editor]);
+
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const inReport = !!report;
+  useEffect(() => {
+    if (!inReport) return;
+    const add = (id: string, keys: number, action: (r: ReportActions) => void) =>
+      editor.addAction({ id, label: id, keybindings: [keys], run: () => reportRef.current && action(reportRef.current) });
+    const actions = [
+      add('birt.definition', KeyCode.F12, (r) => r.goToDefinition()),
+      add('birt.uses', KeyMod.Shift | KeyCode.F12, (r) => r.findUses()),
+      add('birt.preview', KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyJ, (r) => r.showPreview()),
+      add('birt.rename', KeyCode.F2, (r) => r.target() && r.rename()),
+    ];
+    return () => actions.forEach((a) => a.dispose());
+  }, [editor, inReport]);
 
   if (!at) return null;
 
@@ -64,6 +95,7 @@ export function CodeMenu({ editor, t, canAsk, onFind }: Props) {
   }
 
   const none = editor.getSelection()?.isEmpty() ?? true;
+  const target = report?.target() ?? null;
   const items: ContextMenuItem[] = [
     ...(canAsk ? [{ label: t.sendToAi, icon: <Sparkles aria-hidden />, shortcut: 'Cmd+L', onClick: run('birt.ask-ai') }] : []),
     { label: t.cut, icon: <Scissors aria-hidden />, shortcut: 'Cmd+X', disabled: none, dividerBefore: canAsk, onClick: () => void copy(true) },
@@ -81,10 +113,20 @@ export function CodeMenu({ editor, t, canAsk, onFind }: Props) {
     { label: t.codeFind, icon: <Search aria-hidden />, shortcut: 'Cmd+F', dividerBefore: true, onClick: onFind ? () => onFind(false) : run('actions.find') },
     { label: t.replace, icon: <Replace aria-hidden />, shortcut: 'Cmd+Alt+F', onClick: onFind ? () => onFind(true) : run('editor.action.startFindReplaceAction') },
     { label: t.codeChangeAll, icon: <WholeWord aria-hidden />, shortcut: 'Cmd+F2', onClick: run('editor.action.changeAll') },
+    ...(report
+      ? [
+          { label: t.codeShowPreview, icon: <ArrowRight aria-hidden />, shortcut: 'Cmd+Shift+J', disabled: !target, dividerBefore: true, onClick: report.showPreview },
+          { label: t.codeDefinition, icon: <ArrowRightToLine aria-hidden />, shortcut: 'F12', disabled: !report.hasDefinition(), onClick: report.goToDefinition },
+          { label: t.codeUses, icon: <ScanSearch aria-hidden />, shortcut: 'Shift+F12', onClick: report.findUses },
+          { label: t.codeRename, icon: <Pencil aria-hidden />, shortcut: 'F2', disabled: !target, dividerBefore: true, onClick: report.rename },
+          { label: t.codeDuplicate, icon: <CopyPlus aria-hidden />, disabled: !target || target.fixed, onClick: report.duplicate },
+          { label: t.codeDelete, icon: <Trash2 aria-hidden />, danger: true, disabled: !target || target.fixed, onClick: report.remove },
+        ]
+      : [{ label: t.codeComment, icon: <Slash aria-hidden />, shortcut: 'Cmd+/', dividerBefore: true, onClick: run('editor.action.commentLine') }]),
     // The editor can lay out scripts only, not XML or SQL
     ...(editor.getModel()?.getLanguageId() === 'javascript'
       ? [
-          { label: t.codeTidy, icon: <AlignLeft aria-hidden />, dividerBefore: true, onClick: run('editor.action.formatDocument') },
+          { label: t.codeTidy, icon: <AlignLeft aria-hidden />, onClick: run('editor.action.formatDocument') },
           { label: t.codeTidySelection, icon: <AlignLeft aria-hidden />, disabled: none, onClick: run('editor.action.formatSelection') },
         ]
       : []),

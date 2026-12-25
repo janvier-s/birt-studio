@@ -61,6 +61,8 @@ interface Props {
 
 export interface PdfHandle {
   goTo: (page: number) => void;
+  /** Brings the selected element into view */
+  reveal: () => void;
 }
 
 export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, onPage, t, ref, dark, searching, onCloseSearch, thumbnails }: Props) {
@@ -139,12 +141,9 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
     lastScale.current = scale;
   }, [scale]);
 
-  // An element selected elsewhere comes into view, unless one of its boxes is already visible
-  useEffect(() => {
-    const own = clicked.current === selectedId;
-    clicked.current = null;
+  function reveal() {
     const view = scroller.current?.getBoundingClientRect();
-    if (own || !view) return;
+    if (!view) return;
     const boxes = [...scroller.current!.querySelectorAll('[data-pdf-selected]')];
     const visible = boxes.some((box) => {
       const r = box.getBoundingClientRect();
@@ -153,7 +152,14 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
     if (visible || !boxes.length) return;
     const top = boxes[0].getBoundingClientRect().top - view.top;
     scroller.current!.scrollBy({ top: top - view.height / 3 });
-  }, [selectedId]);
+  }
+
+  // An element selected elsewhere comes into view, unless one of its boxes is already visible
+  useEffect(() => {
+    const own = clicked.current === selectedId;
+    clicked.current = null;
+    if (!own) reveal();
+  }, [selectedId, !loaded]);
 
   // The current match comes into view, also on a page not drawn yet
   useEffect(() => {
@@ -169,7 +175,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
     scroller.current?.querySelector(`[data-page="${pageNumber}"]`)?.scrollIntoView({ block: 'start' });
   }
 
-  useImperativeHandle(ref, () => ({ goTo }), []);
+  useImperativeHandle(ref, () => ({ goTo, reveal }), []);
 
   async function follow(dest: unknown) {
     const doc = loaded?.doc;
@@ -182,6 +188,11 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
   function step(direction: 1 | -1) {
     const next = direction > 0 ? ZOOMS.find((z) => z > percent + 0.01) : ZOOMS.filter((z) => z < percent - 0.01).pop();
     if (next) setZoom(next);
+  }
+
+  function select(id: number) {
+    clicked.current = id === selectedId ? null : id;
+    onSelect(id);
   }
 
   /** The mouse may be released outside the pages */
@@ -198,6 +209,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
       if (!page || !first || !scroller.current?.contains(page)) return;
       const r = page.getBoundingClientRect();
       const id = elementAt(loaded?.areas ?? [], Number(page.dataset.page), (first.left + first.width / 2 - r.left) / scale, (first.top + first.height / 2 - r.top) / scale);
+      if (id != null && id !== selectedId) select(id);
       const { left, top, bottom, width } = range.getBoundingClientRect();
       onText({ text, id: id ?? null, box: { left, top, bottom, width } });
     }), { once: true });
@@ -244,10 +256,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
                 dark={dark}
                 marks={found.marks}
                 current={found.current}
-                onSelect={(id) => {
-                  clicked.current = id === selectedId ? null : id;
-                  onSelect(id);
-                }}
+                onSelect={select}
                 onMenu={onMenu}
                 onFollow={follow}
               />
@@ -397,6 +406,7 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
         const id = idAt(e);
         if (id == null) return;
         e.preventDefault();
+        onSelect(id);
         onMenu({ x: e.clientX, y: e.clientY, id });
       }}
     >

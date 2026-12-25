@@ -145,6 +145,9 @@ interface Props {
   onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
   onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
   onSendReference: (id: number) => void;
+  /** An element to rename in the structure, asked from another panel */
+  renameAsked: number | null;
+  onRenameTaken: () => void;
   /** False when the panel is closed: only the sidebar is shown, in its slot */
   shown: boolean;
   showOutline: boolean;
@@ -252,7 +255,7 @@ const DRAGGABLE_TYPES = new Set([
 ]);
 
 /** What can be moved, copied and duplicated: not the parts of a crosstab */
-const canMove = (node: ElementNode) => DRAGGABLE_TYPES.has(node.type) && !node.fixed;
+export const canMove = (node: ElementNode) => DRAGGABLE_TYPES.has(node.type) && !node.fixed;
 
 function getNodeLabel(node: ElementNode): { custom: string | null; fallback: string } {
   const custom = node.displayLabel || node.name || node.comments || null;
@@ -418,6 +421,8 @@ export function VisualBuilder({
   onBindTableColumn,
   onManageTableGroup,
   onSendReference,
+  renameAsked,
+  onRenameTaken,
   shown,
   showOutline,
   setShowOutline,
@@ -554,6 +559,16 @@ export function VisualBuilder({
     setEditingId(node.id);
     setEditDraft(node.displayLabel || node.name || node.comments || '');
   }
+
+  useEffect(() => {
+    if (renameAsked === null) return;
+    const node = findNodeInReport(report, renameAsked);
+    onRenameTaken();
+    if (!node) return;
+    setShowOutline(true);
+    setOpenSections((prev) => (prev.includes('structure') ? prev : [...prev, 'structure']));
+    startRename(node);
+  }, [renameAsked]);
 
   async function commitRename(id: number) {
     setEditingId(null);

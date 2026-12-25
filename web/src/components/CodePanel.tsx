@@ -8,7 +8,8 @@ import { checkXml } from '../lib/xml-problem';
 import { CodeDiff } from './CodeDiff';
 import { CodeFind } from './CodeFind';
 import { AskAi } from './AskAi';
-import { CodeMenu } from './CodeMenu';
+import { CodeMenu, type ReportActions } from './CodeMenu';
+import { definitionAt, nameAt } from '../lib/code-links';
 import type { CodeSelection } from '../lib/chat-refs';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
@@ -58,6 +59,15 @@ interface Props {
   onSelect?: (id: number) => void;
   /** Points the AI chat at the selected text */
   onAskAi: (selection: CodeSelection) => void;
+  /** What the right-click menu of the XML does with the element at the cursor */
+  element: {
+    /** A cell, row, column or page: neither copied nor deleted alone. Null when the report does not have it (yet) */
+    isFixed: (id: number) => boolean | null;
+    show: (id: number) => void;
+    rename: (id: number) => void;
+    duplicate: (id: number) => void;
+    remove: (id: number) => void;
+  };
 }
 
 type CodeTab = 'xml' | 'script' | 'sql';
@@ -82,7 +92,7 @@ const TextSizeIcon = ({ sign }: { sign: string }) => (
 );
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, onAskAi, nameOf },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, onAskAi, element, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -377,6 +387,49 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     run('editor.foldLevel3')();
     editorRef.current?.setScrollTop(0);
   };
+  const cursorAt = () => editorRef.current.getModel().getOffsetAt(editorRef.current.getPosition());
+  const targetId = () => elementAt(editorRef.current.getModel().getValue(), cursorAt());
+  const onTarget = (action: (id: number) => void) => () => {
+    const id = targetId();
+    if (id != null && element.isFixed(id) !== null) action(id);
+  };
+  const reportActions: ReportActions = {
+    target: () => {
+      const id = targetId();
+      const fixed = id == null ? null : element.isFixed(id);
+      return id == null || fixed === null ? null : { id, fixed };
+    },
+    hasDefinition: () => definitionAt(editorRef.current.getModel().getValue(), cursorAt()) !== null,
+    goToDefinition: () => {
+      const model = editorRef.current.getModel();
+      const span = definitionAt(model.getValue(), cursorAt());
+      if (!span) return;
+      const from = model.getPositionAt(span.start);
+      const to = model.getPositionAt(span.end);
+      const range = { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column };
+      editorRef.current.focus();
+      editorRef.current.setSelection(range);
+      editorRef.current.revealRangeInCenter(range);
+    },
+    // The find bar starts from the selected text
+    findUses: () => {
+      const ed = editorRef.current;
+      const model = ed.getModel();
+      const at = ed.getPosition();
+      const name = nameAt(model.getValue(), cursorAt());
+      const before = name === null ? -1 : model.getLineContent(at.lineNumber).lastIndexOf(name, at.column - 1);
+      if (ed.getSelection().isEmpty() && name !== null && before >= 0) {
+        ed.setSelection({ startLineNumber: at.lineNumber, startColumn: before + 1, endLineNumber: at.lineNumber, endColumn: before + 1 + name.length });
+      }
+      setFinding(null);
+      // Opened anew, to read this name
+      requestAnimationFrame(() => setFinding('find'));
+    },
+    showPreview: onTarget(element.show),
+    rename: onTarget(element.rename),
+    duplicate: onTarget(element.duplicate),
+    remove: onTarget(element.remove),
+  };
   const tools = [
     { id: 'find', label: t.codeFind, shortcut: 'Cmd+F', icon: <Search aria-hidden />, pressed: finding !== null, disabled: !hasEditor, onSelect: find },
     {
@@ -596,7 +649,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             t={t}
           />
         )}
-        {editor && hasEditor && <CodeMenu editor={editor} t={t} canAsk onFind={(replacing) => setFinding(replacing ? 'replace' : 'find')} />}
+        {editor && hasEditor && <CodeMenu editor={editor} t={t} canAsk onFind={(replacing) => setFinding(replacing ? 'replace' : 'find')} report={tab === 'xml' ? reportActions : undefined} />}
         {editor && hasEditor && (
           <AskAi
             editor={editor}

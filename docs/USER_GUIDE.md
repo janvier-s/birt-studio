@@ -59,6 +59,8 @@ Faites un clic droit sur n'importe quel élément, dans la **Structure du corps*
 
 **Corriger un texte depuis l'aperçu :** sélectionnez-le, puis **Modifier le texte**. Le bouton n'apparaît que pour un texte écrit dans le rapport, pas pour une donnée ni une traduction.
 
+**Clic droit dans le XML :** en plus de copier et coller, vous pouvez voir l'élément dans l'aperçu (`⌘⇧J`), aller à la définition d'un style, d'une donnée ou d'un paramètre (`F12`), chercher ses utilisations (`⇧F12`), et renommer (`F2`), dupliquer ou supprimer l'élément.
+
 ### 5. Éditer l'en-tête et le pied de page maître sans se battre avec la limite BIRT
 Les zones pointillées en haut et en bas de la feuille représentent l'**En-tête de page** et le **Pied de page** de votre `SimpleMasterPage` :
 - Cliquez directement sur **`+Label`** ou **`+N° Page`** (`AutoText` numéro de page), ou glissez un élément existant dans la zone.

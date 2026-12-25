@@ -2,6 +2,7 @@ import * as monaco from 'monaco-editor';
 import { loader } from '@monaco-editor/react';
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import scriptWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import { reportXml } from './lib/xml-language';
 
 // Bundle Monaco locally so XML/JS/SQL loads 100% offline with zero CDN dependency
 (self as unknown as { MonacoEnvironment?: { getWorker: (id: string, label: string) => Worker } }).MonacoEnvironment = {
@@ -10,6 +11,8 @@ import scriptWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?wor
     return label === 'javascript' || label === 'typescript' ? new scriptWorker() : new editorWorker();
   },
 };
+
+monaco.languages.setMonarchTokensProvider('xml', reportXml);
 
 const { typescript } = monaco.languages;
 // Reports run in BIRT, not in a browser: do not offer window or document
@@ -37,6 +40,7 @@ function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'tex
       rule('keyword', c.key),
       rule('comment', c.com, 'italic'),
       rule('delimiter.xml', c.muted),
+      rule('delimiter.cdata', c.muted),
     ],
     colors: {
       'editor.background': c.bg,

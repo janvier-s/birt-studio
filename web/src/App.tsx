@@ -53,7 +53,7 @@ import { cn, FOCUS_RING } from './lib/cn';
 import { startDrag } from './lib/drag';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
 import { ReportRow } from './components/ReportRow';
-import { VisualBuilder, type TableOpPayload, findNodeInReport } from './components/VisualBuilder';
+import { canMove, VisualBuilder, type TableOpPayload, findNodeInReport } from './components/VisualBuilder';
 import { PreviewPanel, type OutputFormat, type PreviewState } from './components/PreviewPanel';
 import { elementReference } from './lib/element-ref';
 import { codeRef, previewRef, type ChatRef } from './lib/chat-refs';
@@ -804,6 +804,9 @@ export default function App() {
   // Waits here until the chat panel, opened if needed, has put it in its message box
   const [aiInsert, setAiInsert] = useState<{ id: number; ref: ChatRef } | null>(null);
 
+  const [renameAsked, setRenameAsked] = useState<number | null>(null);
+  const [revealAsked, setRevealAsked] = useState(0);
+
   function askAi(ref: ChatRef) {
     if (!visible.ai) togglePanel('ai');
     setAiInsert({ id: Date.now(), ref });
@@ -1189,6 +1192,23 @@ export default function App() {
                     onSelect={(id) => elementSpot(report.xml, id) !== null && handleSelect(id)}
                     version={!visible.visual && version}
                     onAskAi={(selection) => askAi(codeRef(selection))}
+                    element={{
+                      isFixed: (id) => {
+                        const node = findNodeInReport(report, id);
+                        return node ? !canMove(node) : null;
+                      },
+                      show: (id) => {
+                        handleSelect(id);
+                        if (!visible.preview) togglePanel('preview');
+                        setRevealAsked((n) => n + 1);
+                      },
+                      rename: (id) => {
+                        handleSelect(id);
+                        setRenameAsked(id);
+                      },
+                      duplicate: (id) => void handleDuplicateElement(id),
+                      remove: (id) => void handleDeleteElement(id),
+                    }}
                   />
                 ) : null)}
 
@@ -1216,6 +1236,8 @@ export default function App() {
                     onDuplicateElement={handleDuplicateElement}
                     onCopyElement={handleCopyElement}
                     onSendReference={handleSendReference}
+                    renameAsked={renameAsked}
+                    onRenameTaken={() => setRenameAsked(null)}
                     onPasteElement={handlePasteElement}
                     onTableOp={handleTableOp}
                     onCreateDataSource={handleCreateDataSource}
@@ -1249,6 +1271,7 @@ export default function App() {
                   selectedId={selectedId}
                   onSelect={handleSelect}
                   onSendReference={handleSendReference}
+                  revealAsked={revealAsked}
                   onAskText={(text, id) => askAi(previewRef(text, id === null || !report ? null : elementReference(report, id)))}
                   textOf={(id) => {
                     const node = report && findNodeInReport(report, id);
