@@ -484,7 +484,7 @@ final class DataService {
             java.io.ByteArrayOutputStream xml = new java.io.ByteArrayOutputStream();
             copy.serialize(xml);
             PreviewResult result = previewDataSet(designEngine, xml.toByteArray(), baseName, 0, name,
-                false, List.of(), Map.of("mode", "live", "maxRows", 1));
+                false, List.of(), Map.of("mode", "live", "maxRows", 1), new ReportTrust.Guard());
             if (result.status() != 200) throw new Unread(String.valueOf(result.payload().get("error")));
             List<Map<String, Object>> columns = new ArrayList<>();
             for (Object c : (List<?>) result.payload().get("columns")) {
@@ -561,7 +561,8 @@ final class DataService {
         String dataSetName,
         boolean hasDdl,
         List<Map<String, Object>> cachedColumns,
-        Map<String, Object> body
+        Map<String, Object> body,
+        ReportTrust.Guard guard
     ) {
         long t0 = System.currentTimeMillis();
         String mode = str(body.get("mode"), "auto").toLowerCase(Locale.ROOT);
@@ -603,7 +604,7 @@ final class DataService {
                 designEngine, designXmlBytes, baseName, dataSetId, dataSetName,
                 cachedColumns, rows, params, t0, warnings, body
             );
-            return body.get("expression") == null ? ScriptLimit.run(live) : ComputeRunner.run(live);
+            return body.get("expression") == null ? ScriptLimit.run(guard, live) : ComputeRunner.run(guard, live);
         } catch (Exception e) {
             String msg = rootErrorMessage(e);
             if ("live".equals(mode)) {

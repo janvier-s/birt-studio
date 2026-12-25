@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { Menu, type MenuEntry } from './ui/menu';
+import { apiFetch } from '../lib/page-key';
 import { cn, FOCUS_RING } from '../lib/cn';
 import {
   AlertTriangle,
@@ -12,8 +13,11 @@ import {
   CheckCircle2,
   CircleHelp,
   Code,
+  Eraser,
   FileText,
   History,
+  MessageSquareShare,
+  MessagesSquare,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -33,6 +37,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { answerAuthor, inlineAlternative, sourceOf } from '../lib/ai-models';
+import { ChatText } from './ChatText';
+import { TypedText } from './TypedText';
 import { QuotaMeter } from './QuotaMeter';
 import { SegmentedControl } from './ui/segmented-control';
 import { ApprovalCard, PermissionList } from './ApprovalCard';
@@ -47,11 +53,12 @@ import type {
   ChatTestResult,
 } from '../types';
 import type { Lang, Messages } from '../i18n';
-import { addRef, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
+import { addRef, MAX_CODE, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
 import { COMMANDS, matchCommands, parseCommand, type ChatCommandId, type ChatMode, type CommandId, type RequestId } from '../lib/slash-commands';
 import { saveAiSettings, useAiSettings } from '../lib/ai-settings';
 import { useSetting } from '../lib/settings';
 import { forget, HISTORY_CLEARED, loadHistory, remember, saveHistory, togglePin, type Conversation } from '../lib/chat-history';
+import { closeTab, MAX_TABS, readTabs, saveTabs, seedTab, tabKey, type ChatTab, type ChatTabs, type OtherChat, type TabNews, numbered } from '../lib/chat-tabs';
 import { AgentPicker } from './AgentPicker';
 import { ChatHistory } from './ChatHistory';
 
@@ -64,18 +71,29 @@ interface Props {
   lang: Lang;
   t: Messages;
   /** What to point the next message at; `id` tells two identical requests apart */
-  insert: { id: number; ref: ChatRef } | null;
+  insert: Insert | null;
   onInserted: () => void;
 }
 
-function getInitialAiMode(): ChatMode {
-  try {
-    const saved = localStorage.getItem('birt-studio-ai-mode');
-    if (saved === 'report' || saved === 'help' || saved === 'app') return saved;
-  } catch {
-    // ignore
-  }
-  return 'report';
+type Insert = { id: number; ref: ChatRef };
+
+/** What the shell of the tabs gives to each conversation */
+interface ViewProps extends Props {
+  tab: ChatTab;
+  active: boolean;
+  /** The tabs, shown at the top of the open conversation */
+  bar: ReactNode;
+  /** The other conversations with messages, as the agent and the user see them */
+  others: OtherChat[];
+  onMode: (mode: ChatMode) => void;
+  onNews: (news: TabNews) => void;
+  onNewTab: () => void;
+  /** An earlier conversation: false when this empty tab may take it */
+  onOpen: (c: Conversation) => boolean;
+  tabCount: number;
+  /** An empty Chat: one that is open, or a new tab */
+  onChat: () => void;
+  onContinue: (mode: ChatMode, ref: ChatRef) => void;
 }
 
 const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
@@ -103,16 +121,10 @@ function PickMenu({ icon, label, title, entries, className }: {
   );
 }
 
-const MESSAGES_KEY = 'birt-studio-ai-messages';
-// The unsent message survives closing the panel
-const INPUT_KEY = 'birt-studio-ai-input';
-const REFS_KEY = 'birt-studio-ai-refs';
-const CHAT_KEY = 'birt-studio-ai-conversation';
-
 // Editing BIRT Studio itself can reload the page, so the conversation survives a reload
-function getInitialMessages(): ChatMessage[] {
+function savedMessages(tab: string): ChatMessage[] {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(MESSAGES_KEY) || '[]');
+    const saved = JSON.parse(sessionStorage.getItem(tabKey('messages', tab)) || '[]');
     return Array.isArray(saved) ? saved.map((m: ChatMessage) => ({ ...m, status: undefined, approvals: undefined })) : [];
   } catch {
     return [];
@@ -125,7 +137,7 @@ function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove
     <ul aria-label={t.aiRefs} className="flex flex-wrap gap-1.5">
       {refs.map((ref) => (
         <li key={ref.text} title={ref.text} className={cn('flex h-7 min-w-0 items-center gap-1.5 rounded-card bg-fill pl-2 text-dense text-foreground', onRemove ? 'pr-0.5' : 'pr-2')}>
-          {ref.kind === 'code' ? <Code aria-hidden className="size-3.5 shrink-0 text-link" /> : <Tag aria-hidden className="size-3.5 shrink-0 text-link" />}
+          {ref.kind === 'code' ? <Code aria-hidden className="size-3.5 shrink-0 text-link" /> : ref.kind === 'chat' ? <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" /> : <Tag aria-hidden className="size-3.5 shrink-0 text-link" />}
           <span className="truncate">{ref.label}</span>
           {onRemove && (
             <IconButton label={`${t.aiRefRemove} ${ref.label}`} className="size-6 shrink-0" onClick={() => onRemove(ref)}>
@@ -138,13 +150,125 @@ function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove
   );
 }
 
-export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert, onInserted }: Props) {
-  const [chosenMode, setMode] = useState<ChatMode>(getInitialAiMode);
+const MODE_LOOKS = {
+  report: { icon: <Sparkles aria-hidden />, chosenClass: 'bg-success/15 text-success', text: 'text-success' },
+  help: { icon: <CircleHelp aria-hidden />, chosenClass: 'bg-kind-text/15 text-kind-text', text: 'text-kind-text' },
+  app: { icon: <Code aria-hidden />, chosenClass: 'bg-warning/15 text-warning', text: 'text-warning' },
+};
+
+/** The conversations of the AI, one per tab. Each goes on by itself while another is on screen. */
+export function AiChatPanel({ insert, onInserted, ...props }: Props) {
+  const { lang, t } = props;
+  const settings = useAiSettings();
+  const share = useSetting('aiShareChats')[0] === 'on';
+  const [{ tabs, active }, setTabs] = useState<ChatTabs>(readTabs);
+  const [news, setNews] = useState<Record<string, TabNews>>({});
+  const [passed, setPassed] = useState<(Insert & { tab: string }) | null>(null);
+  useEffect(() => saveTabs({ tabs, active }), [tabs, active]);
+
+  const modeOf = (tab: ChatTab): ChatMode => (tab.mode === 'app' && !settings.appMode ? 'report' : tab.mode);
+  const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
+  const titles = numbered(tabs.map((tab) => news[tab.id]?.title || modeNames[modeOf(tab)]));
+  const titleOf = (tab: ChatTab) => titles[tabs.indexOf(tab)];
+
+  function add(mode: ChatMode, seed?: Conversation): string {
+    const tab = { id: crypto.randomUUID(), mode };
+    if (seed) seedTab(tab.id, seed);
+    setTabs((old) => ({ tabs: [...old.tabs, tab], active: tab.id }));
+    return tab.id;
+  }
+  function close(id: string) {
+    setTabs((old) => closeTab(old, id));
+    setNews(({ [id]: _, ...rest }) => rest);
+  }
+  const full = tabs.length >= MAX_TABS;
+
+  const bar = (
+    <div className="flex h-full min-w-0 flex-1 items-center gap-0.5">
+      <div role="tablist" aria-label={t.aiChats} className="flex h-full min-w-0 items-center gap-0.5 overflow-hidden">
+        {tabs.map((tab) => {
+          const chosen = tab.id === active;
+          const look = MODE_LOOKS[modeOf(tab)];
+          return (
+            <div key={tab.id} className={cn('group/tab relative flex h-7 min-w-0 items-center rounded-control', chosen ? 'text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary' : 'text-muted-foreground hover:bg-fill hover:text-foreground')}>
+              <button
+                type="button"
+                aria-label={`${t.aiCloseTab} : ${titleOf(tab)}`}
+                title={t.aiCloseTab}
+                onClick={() => close(tab.id)}
+                className={cn('grid size-6 shrink-0 cursor-pointer place-items-center rounded-control [&_svg]:size-3.5', look.text, FOCUS_RING)}
+              >
+                <span className={cn('group-hover/tab:hidden', news[tab.id]?.busy && 'animate-pulse')}>{look.icon}</span>
+                <X aria-hidden className="hidden text-foreground group-hover/tab:block" />
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chosen}
+                title={titleOf(tab)}
+                onClick={() => setTabs((old) => ({ ...old, active: tab.id }))}
+                onAuxClick={(e) => e.button === 1 && close(tab.id)}
+                className={cn('min-w-0 max-w-36 cursor-pointer truncate rounded-control pr-1.5 text-dense', FOCUS_RING)}
+              >
+                {titleOf(tab)}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <IconButton label={full ? t.aiTabsFull : t.aiNewTab} disabled={full} className="shrink-0" onClick={() => add(modeOf(tabs.find((x) => x.id === active)!))}>
+        <Plus aria-hidden />
+      </IconButton>
+    </div>
+  );
+
+  return tabs.map((tab) => (
+    <div key={tab.id} className={tab.id === active ? 'h-full' : 'hidden'}>
+      <ChatView
+        {...props}
+        tab={{ ...tab, mode: modeOf(tab) }}
+        active={tab.id === active}
+        bar={bar}
+        insert={passed?.tab === tab.id ? passed : tab.id === active ? insert : null}
+        onInserted={passed?.tab === tab.id ? () => setPassed(null) : onInserted}
+        others={share ? tabs.filter((x) => x.id !== tab.id && news[x.id]?.messages.length).map((x) => ({ title: titleOf(x), mode: modeOf(x), messages: news[x.id].messages })) : []}
+        onMode={(mode) => setTabs((old) => ({ ...old, tabs: old.tabs.map((x) => (x.id === tab.id ? { ...x, mode } : x)) }))}
+        onNews={(one) => setNews((old) => ({ ...old, [tab.id]: one }))}
+        onNewTab={() => !full && add(modeOf(tab))}
+        onOpen={(c) => {
+          const there = tabs.find((x) => news[x.id]?.chatId === c.id);
+          if (there) setTabs((old) => ({ ...old, active: there.id }));
+          else if (!full && news[tab.id]?.messages.length) add(c.mode ?? 'report', c);
+          else return false;
+          return true;
+        }}
+        tabCount={tabs.length}
+        onChat={() => {
+          const chats = tabs.filter((x) => modeOf(x) === 'report');
+          const there = chats.find((x) => !news[x.id]?.messages.length) ?? (full ? chats[0] : undefined);
+          if (there) setTabs((old) => ({ ...old, active: there.id }));
+          else if (!full) add('report');
+        }}
+        onContinue={(mode, ref) => {
+          const there = tabs.find((x) => x.id !== tab.id && modeOf(x) === mode);
+          if (!there && full) return;
+          if (there) setTabs((old) => ({ ...old, active: there.id }));
+          setPassed({ id: Date.now(), ref, tab: there?.id ?? add(mode) });
+        }}
+        lang={lang}
+        t={t}
+      />
+    </div>
+  ));
+}
+
+function ChatView({ onSettings, reportName, selection, lang, t, insert, onInserted, tab, active, bar, others, onMode, onNews, onNewTab, onOpen, onChat, onContinue, tabCount }: ViewProps) {
+  const mode = tab.mode;
   const settings = useAiSettings();
   const [keepHistory] = useSetting('aiKeepHistory');
+  const sharing = useSetting('aiShareChats')[0] === 'on';
+  const [typing, setTyping] = useState('');
   const joining = useSetting('aiJoinSelection')[0] === 'on';
-  // Developer mode is off until it is turned on in the menu
-  const mode: ChatMode = chosenMode === 'app' && !settings.appMode ? 'report' : chosenMode;
   const [providers, setProviders] = useState<ChatProvider[]>([]);
   const [provider, setProvider] = useState<string>('claude');
   const [model, setModel] = useState<string>('');
@@ -153,14 +277,14 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
   const [picking, setPicking] = useState(false);
   const [effort, setEffort] = useState<string>('');
   const [refreshingModels, setRefreshingModels] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>(getInitialMessages);
-  const [input, setInput] = useState(() => sessionStorage.getItem(INPUT_KEY) || '');
-  const [refs, setRefs] = useState<ChatRef[]>(() => readRefs(sessionStorage.getItem(REFS_KEY)));
+  const [messages, setMessages] = useState<ChatMessage[]>(() => savedMessages(tab.id));
+  const [input, setInput] = useState(() => sessionStorage.getItem(tabKey('input', tab.id)) || '');
+  const [refs, setRefs] = useState<ChatRef[]>(() => readRefs(sessionStorage.getItem(tabKey('refs', tab.id))));
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [picked, setPicked] = useState(0);
   const [listClosed, setListClosed] = useState(false);
   const commands = listClosed ? [] : matchCommands(input, lang, mode);
-  const [chatId, setChatId] = useState(() => sessionStorage.getItem(CHAT_KEY) || crypto.randomUUID());
+  const [chatId, setChatId] = useState(() => sessionStorage.getItem(tabKey('conversation', tab.id)) || crypto.randomUUID());
   const [history, setHistory] = useState(loadHistory);
   const [showHistory, setShowHistory] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -258,11 +382,12 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
     patchMessage(messageId, (m) => ({ approvals: m.approvals?.filter((a) => a.id !== id) }));
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-    sessionStorage.setItem(MESSAGES_KEY, JSON.stringify(messages.slice(-40)));
+    // What the AI can do is read from its first line
+    if (!messages.at(-1)?.suggestions) endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    sessionStorage.setItem(tabKey('messages', tab.id), JSON.stringify(messages.slice(-40)));
   }, [messages]);
 
-  useEffect(() => sessionStorage.setItem(CHAT_KEY, chatId), [chatId]);
+  useEffect(() => sessionStorage.setItem(tabKey('conversation', tab.id), chatId), [chatId]);
 
   /** Another window may have changed the history: it is read again before each change */
   function changeHistory(change: (list: Conversation[]) => Conversation[]) {
@@ -271,7 +396,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
     setHistory(next);
   }
   const keep = () => {
-    if (keepHistory === 'on') changeHistory((list) => remember(list, { id: chatId, report: reportName, updated: Date.now(), messages }));
+    if (keepHistory === 'on') changeHistory((list) => remember(list, { id: chatId, mode, report: reportName, updated: Date.now(), messages }));
   };
   useEffect(() => {
     const onCleared = () => {
@@ -283,17 +408,29 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
     window.addEventListener(HISTORY_CLEARED, onCleared);
     return () => window.removeEventListener(HISTORY_CLEARED, onCleared);
   }, []);
+  // A closed tab: its answer stops, and what it said is kept
+  const latest = useRef({ streaming, keep });
+  latest.current = { streaming, keep };
+  useEffect(() => () => {
+    if (latest.current.streaming) latest.current.keep();
+    void stopStreaming();
+  }, []);
+  const title = (messages.find((m) => m.role === 'user')?.content ?? '').replace(/\s+/g, ' ').slice(0, 60);
+  // The other tabs and the bar need it, at each complete message
+  useEffect(() => {
+    onNews({ title, busy: streaming, chatId, messages: messages.filter((m) => m.content && !m.suggestions).slice(-4).map((m) => ({ role: m.role, content: m.content.slice(0, 1500) })) });
+  }, [title, streaming, chatId, messages.length]);
   // Written once the answer is complete
   useEffect(() => {
     if (!streaming && messages.length) keep();
   }, [messages, streaming]);
 
   useEffect(() => {
-    sessionStorage.setItem(INPUT_KEY, input);
+    sessionStorage.setItem(tabKey('input', tab.id), input);
   }, [input]);
 
   useEffect(() => {
-    sessionStorage.setItem(REFS_KEY, JSON.stringify(refs));
+    sessionStorage.setItem(tabKey('refs', tab.id), JSON.stringify(refs));
   }, [refs]);
 
   useEffect(() => {
@@ -348,10 +485,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
     }
   }
 
-  function changeMode(next: ChatMode) {
-    setMode(next);
-    localStorage.setItem('birt-studio-ai-mode', next);
-  }
+  const changeMode = onMode;
 
   function clearStatus() {
     setTestResult(null);
@@ -413,7 +547,8 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
   function chatCommand(id: ChatCommandId) {
     setInput('');
     const run: Record<ChatCommandId, () => void> = {
-      new: newChat,
+      new: onNewTab,
+      clear: clearChat,
       history: () => setShowHistory(true),
       model: () => setPicking(true),
       mode: () => changeMode(modes[(modes.indexOf(mode) + 1) % modes.length]),
@@ -468,7 +603,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
     setStreaming(true);
 
     try {
-      const res = await fetch('/api/chat', {
+      const res = await apiFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -479,6 +614,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
           lang,
           mode,
           message: withRefs(full, sentRefs),
+          others,
           history: messages.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs) })),
         }),
       });
@@ -526,7 +662,8 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
     if (turnIdRef.current) await api.chatStop(turnIdRef.current).catch(() => {});
   }
 
-  function newChat() {
+  /** The conversation stays in the history */
+  function clearChat() {
     leaveChat();
     setChatId(crypto.randomUUID());
     setMessages([]);
@@ -535,8 +672,9 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
 
   function openChat(c: Conversation) {
     setShowHistory(false);
-    if (c.id === chatId) return;
+    if (c.id === chatId || onOpen(c)) return;
     leaveChat();
+    if (c.mode) onMode(c.mode);
     setChatId(c.id);
     setMessages(c.messages);
   }
@@ -549,6 +687,21 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
     setShowHistory(false);
   }
 
+  /** Written by BIRT Studio: no agent is asked */
+  function showAbilities() {
+    const text = t.aiAbilities[mode === 'help' ? 'help' : 'report'];
+    const id = crypto.randomUUID();
+    setTyping(id);
+    setMessages([{ id, role: 'assistant', author: 'BIRT Studio', content: text.text.replace('{level}', levelHints[level]).replace('{tabs}', sharing ? `\n\n${t.aiAbilities.tabs}` : ''), suggestions: [...text.next] }]);
+  }
+
+  /** The last answer goes to the other kind of chat, as a starting point */
+  const otherMode: ChatMode = mode === 'help' ? 'report' : 'help';
+  function continueThere(m: ChatMessage) {
+    const text = m.content.length > MAX_CODE ? `${m.content.slice(0, MAX_CODE)}\n[cut]` : m.content;
+    onContinue(otherMode, { kind: 'chat', label: title || modeNames[mode], text: `[Answer from the other chat "${title || modeNames[mode]}"]\n${text}\n[End of that answer]` });
+  }
+
   const modePlaceholder =
     mode === 'help' ? t.aiHelpPlaceholder : mode === 'app' ? t.aiAppPlaceholder : t.aiPlaceholder;
   const modeQuickPrompts =
@@ -558,7 +711,6 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
         ? [t.aiAppQuick1, t.aiAppQuick2, t.aiAppQuick3, t.aiAppQuick4]
         : [];
 
-  const title = messages.find((m) => m.role === 'user')?.content || t.aiChat;
   const selectionAdded = selection !== null && (joining || refs.some((r) => r.text === selection.text));
   const modeHints = { report: t.aiIntroDesc, help: t.aiHelpIntroDesc, app: t.aiAppIntroDesc };
   const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
@@ -572,11 +724,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
   const modes: ChatMode[] = ['report', 'help', ...(settings.appMode ? (['app'] as const) : [])];
   /** What the AI may do to the report. The other modes leave no choice. */
   const levelEntries: MenuEntry[] = headed(t.aiLevel, LEVELS.map((l) => ({ id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, onSelect: () => void saveSettings({ reportLevel: l }) })));
-  const modeLooks = {
-    report: { icon: <Pencil aria-hidden />, chosenClass: 'bg-success/15 text-success' },
-    help: { icon: <CircleHelp aria-hidden />, chosenClass: 'bg-kind-text/15 text-kind-text' },
-    app: { icon: <Code aria-hidden />, chosenClass: 'bg-warning/15 text-warning' },
-  };
+  const welcome = mode === 'help' ? t.aiWelcomeHelp : t.aiWelcome;
   const canTest = Boolean(activeProvider?.available && !activeProvider.terminalOnly);
   const moreEntries: MenuEntry[] = [
     {
@@ -605,30 +753,20 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
 
   return (
     <div className="@container flex h-full min-w-0 flex-col bg-background">
-      {/* Conversation bar */}
-      <div className="grid h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-border px-2">
-        <div className="flex h-full min-w-0 items-center">
-          <span className="relative flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-dense text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary">
-            <Sparkles aria-hidden className="size-3.5 shrink-0 text-primary" />
-            <span className="max-w-52 truncate" title={title}>{title}</span>
-          </span>
-        </div>
-        <SegmentedControl
-          compact
-          label={t.aiMode}
-          value={mode}
-          onValueChange={changeMode}
-          options={modes.map((m) => ({ value: m, label: modeNames[m], tooltip: modeHints[m], ...modeLooks[m] }))}
-          className="border border-border bg-transparent"
-        />
-        <div className="flex items-center justify-end gap-1">
+      {/* The conversations, then what this one is for */}
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
+        {bar}
         {(refreshingModels || testing) && (
           <RefreshCw role="img" aria-label={testing ? t.aiTesting : t.aiRefreshModels} className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
         )}
-        <IconButton label={`${t.aiNewChat} (/${lang === 'fr' ? 'nouveau' : 'new'})`} disabled={messages.length === 0} onClick={newChat}>
-          <Plus aria-hidden />
-        </IconButton>
-        <IconButton label={t.aiHistory} pressed={showHistory} onClick={() => setShowHistory(!showHistory)}>
+        <IconButton
+          label={t.aiHistory}
+          pressed={showHistory}
+          onClick={() => {
+            setHistory(loadHistory());
+            setShowHistory(!showHistory);
+          }}
+        >
           <History aria-hidden />
         </IconButton>
         <Menu
@@ -639,6 +777,30 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
             </IconButton>
           }
         />
+      </div>
+      <div className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2">
+        <div className="min-w-0">
+          {others.length > 0 && (
+            <span className="flex min-w-0 items-center gap-1.5 pl-1 text-detail text-muted-foreground" title={t.aiSeesChats(others.map((o) => o.title).join(', '))}>
+              <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" />
+              <span className="truncate">{t.aiSees(others.length === 1 ? others[0].title : String(others.length))}</span>
+            </span>
+          )}
+        </div>
+        <SegmentedControl
+          compact
+          label={t.aiMode}
+          value={mode}
+          onValueChange={changeMode}
+          options={modes.map((m) => ({ value: m, label: modeNames[m], tooltip: modeHints[m], icon: MODE_LOOKS[m].icon, chosenClass: MODE_LOOKS[m].chosenClass }))}
+          className="border border-border bg-transparent"
+        />
+        <div className="flex justify-end">
+          {messages.length > 0 && (
+            <IconButton label={`${keepHistory === 'on' ? t.aiClearKept : t.aiClear} (/${lang === 'fr' ? 'effacer' : 'clear'})`} onClick={clearChat}>
+              <Eraser aria-hidden />
+            </IconButton>
+          )}
         </div>
       </div>
 
@@ -668,9 +830,21 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
           // Centred in the empty conversation, and scrollable when the panel is short
           <div className="flex min-h-full flex-col justify-center gap-3">
             <div className="space-y-1.5 text-center">
-              <h2 className="text-balance text-xl font-semibold leading-tight tracking-tight text-foreground">{mode === 'help' ? t.aiWelcomeHelp : t.aiWelcome}</h2>
-              <p className="mx-auto max-w-72 text-dense text-muted-foreground">{mode === 'report' ? t.aiWelcomeHint : modeHints[mode]}</p>
+              <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground">
+                {welcome.start}{' '}
+                <span className="bg-gradient-to-r from-foreground via-link to-link bg-clip-text text-transparent">{welcome.accent}</span>
+              </h2>
+              <p className="mx-auto max-w-80 text-balance text-dense text-muted-foreground">{mode === 'app' ? modeHints[mode] : mode === 'help' ? t.aiWelcomeHelpHint : t.aiWelcomeHint}</p>
+              {mode !== 'app' && sharing && tabCount > 1 && (
+                <p className="mx-auto max-w-80 text-balance text-dense text-muted-foreground">{t.aiTabsTalk}</p>
+              )}
             </div>
+            {mode !== 'app' && (
+              <Button variant="outline" size="sm" className="mx-auto rounded-full px-3" onClick={showAbilities}>
+                <Sparkles aria-hidden className="text-link" />
+                {t.aiAbilities.button}
+              </Button>
+            )}
             <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
               {mode === 'report' &&
                 (
@@ -730,7 +904,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
                 {m.author || t.aiAssistant}
               </div>
               {m.status && <div className="animate-pulse text-dense text-muted-foreground">{m.status}</div>}
-              {m.content && <div className="whitespace-pre-wrap break-words">{m.content}</div>}
+              {m.content && (typing === m.id ? <TypedText text={m.content} onDone={() => setTyping('')} t={t} /> : <ChatText text={m.content} t={t} />)}
               {m.error && (
                 <div role="alert" className="rounded-card border border-border bg-destructive/10 px-3 py-2 text-dense text-destructive">
                   {m.error}
@@ -739,6 +913,25 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
               {m.approvals?.map((a) => <ApprovalCard key={a.id} approval={a} t={t} onAnswer={(decision) => answerApproval(m.id, a.id, decision)} />)}
               {m.permissions && <PermissionList {...m.permissions} t={t} />}
               {m.changes && <AppChangesCard message={m} changes={m.changes} t={t} onRollback={() => rollback(m)} />}
+              {m.suggestions && typing !== m.id && messages.at(-1) === m && (
+                <div className="flex flex-col items-start gap-1.5 pt-1">
+                  {m.suggestions.map((q) => (
+                    <Button key={q} variant="outline" size="sm" className="h-auto min-h-7 whitespace-normal rounded-full px-3 py-1 text-left" disabled={!canSend} onClick={() => send(q)}>{q}</Button>
+                  ))}
+                  {mode === 'help' && (
+                    <Button variant="primary" size="sm" className="mt-1.5" onClick={onChat}>
+                      <Sparkles aria-hidden />
+                      {t.aiAbilities.openChat}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {mode !== 'app' && !m.suggestions && m.content && !streaming && messages.at(-1) === m && (
+                <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" title={t.aiContinueHint} onClick={() => continueThere(m)}>
+                  <MessageSquareShare aria-hidden />
+                  {t.aiContinue(modeNames[otherMode])}
+                </Button>
+              )}
             </div>
           ),
         )}
@@ -935,7 +1128,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
           <FileText aria-hidden className="size-3.5" />
           {t.aiWholeReport}
         </span>
-        <QuotaMeter agent={activeProvider?.id} model={model} busy={streaming} onOpen={() => onSettings('usage')} lang={lang} t={t} />
+        <QuotaMeter agent={active ? activeProvider?.id : undefined} model={model} busy={streaming} onOpen={() => onSettings('usage')} lang={lang} t={t} />
         {mode !== 'app' &&
           (selectionAdded ? (
             <span className="ml-auto flex min-w-0 items-center gap-1 pr-1.5 text-success">
@@ -955,7 +1148,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
               }}
             >
               <Plus aria-hidden />
-              <span className="truncate">{selection ? `${t.aiAddSelection} (${selection.label})` : t.aiAddSelection}</span>
+              <span className="truncate">{selection ? t.aiAddNamed(selection.label) : t.aiAddSelection}</span>
             </Button>
           ))}
       </div>

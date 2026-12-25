@@ -20,6 +20,7 @@ export const COMMANDS = [
   { id: 'style', group: 'change', fr: 'style', en: 'style' },
   { id: 'fix', group: 'change', fr: 'corriger', en: 'fix' },
   { id: 'new', group: 'chat', fr: 'nouveau', en: 'new' },
+  { id: 'clear', group: 'chat', fr: 'effacer', en: 'clear' },
   { id: 'history', group: 'chat', fr: 'historique', en: 'history' },
   { id: 'model', group: 'chat', fr: 'modèle', en: 'model' },
   { id: 'mode', group: 'chat', fr: 'mode', en: 'mode' },
@@ -30,9 +31,6 @@ export type CommandId = (typeof COMMANDS)[number]['id'];
 export type RequestId = Extract<(typeof COMMANDS)[number], { group: 'read' | 'change' }>['id'];
 export type ChatCommandId = Extract<(typeof COMMANDS)[number], { group: 'chat' }>['id'];
 export type ChatMode = 'report' | 'help' | 'app';
-
-/** Names from other tools */
-const ALSO: Record<string, CommandId> = { clear: 'new' };
 
 const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
@@ -45,7 +43,7 @@ export function parseCommand(text: string, mode: ChatMode = 'report'): { id: Com
   const [, typed, rest] = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim()) ?? [];
   if (!typed) return null;
   const name = plain(typed);
-  const command = commandsFor(mode).find((c) => plain(c.fr) === name || c.en === name || ALSO[name] === c.id);
+  const command = commandsFor(mode).find((c) => plain(c.fr) === name || c.en === name);
   // A chat command stands alone: "/new table" is a sentence for the agent
   return command && (command.group !== 'chat' || !rest) ? { id: command.id, rest: rest.trim() } : null;
 }
@@ -55,5 +53,5 @@ export function matchCommands(text: string, lang: 'fr' | 'en', mode: ChatMode = 
   const typed = /^\/(\S*)$/.exec(text)?.[1];
   if (typed === undefined) return [];
   const name = plain(typed);
-  return commandsFor(mode).filter((c) => plain(c[lang]).startsWith(name) || (name && Object.entries(ALSO).some(([also, id]) => id === c.id && also.startsWith(name))));
+  return commandsFor(mode).filter((c) => plain(c[lang]).startsWith(name));
 }

@@ -5,15 +5,20 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 
 ## Asked on 2026-12-25, in the proposed order
 
-1. **Terminal** (`specs/TERMINAL.md`), off by default.
+1. ~~**Terminal**~~ built, see `specs/TERMINAL.md`.
 2. **Shortcuts page**: every shortcut, with search.
 3. **Agents**: installed version, and a sign when an update exists.
 4. **Fonts and report templates**: a short list to download on demand, with licences.
 5. **Logs**: renders, errors and AI actions, with a button to copy them.
 6. **Git**: state of the report folder, history of a report, go back to a version. No automatic push.
 7. **Notes in the sidebar**: join them to the work on `specs/ANNOTATIONS.md`.
-8. **Integrations**: to define. First candidates: Axelor and external AI tools (MCP, already there).
+8. **Integrations**, proposed: web search for the chat (off by default, asks first), BIRT and Axelor documentation, a running Axelor (read only), database structure (read only), GitHub or GitLab.
 9. **Later: AI providers with API keys**, kept in the macOS keychain, never in the browser.
+
+## Security, to decide
+
+- Done 2026-12-25: a report that uses Java outside of what a report needs asks for trust first (`ReportTrust.java`, `34-report-trust.test.mjs`).
+- **Developer mode**: run Claude Code in a system sandbox. Today it has the rights of the user. Changes in `web/dist` are not in its list of changes.
 
 ## Suggested first batch, in order
 1. New report

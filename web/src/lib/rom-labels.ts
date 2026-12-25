@@ -69,6 +69,6 @@ export const FR_ROM_CHOICES: Record<string, string> = {
   contain: 'entière', cover: 'remplit la zone', ltr: 'de gauche à droite', rtl: 'de droite à gauche', nowrap: 'sans retour à la ligne', pre: 'espaces gardés',
   block: 'bloc', inline: 'dans la ligne', visible: 'visible', hidden: 'masqué', portrait: 'portrait', landscape: 'paysage',
   asc: 'croissant', desc: 'décroissant', year: 'année', quarter: 'trimestre', month: 'mois', week: 'semaine', day: 'jour', hour: 'heure', minute: 'minute', second: 'seconde',
-  interval: 'intervalle', prefix: 'début du texte', url: 'adresse web', embed: 'image du rapport', detail: 'détail', row: 'ligne', col: 'colonne',
+  interval: 'intervalle', prefix: 'début du texte', url: 'adresse web', embed: 'image du BIRT', detail: 'détail', row: 'ligne', col: 'colonne',
   'fixed layout': 'largeurs fixes', 'auto layout': 'largeurs automatiques', 'page-number': 'numéro de page', 'total-page': 'nombre de pages',
 };

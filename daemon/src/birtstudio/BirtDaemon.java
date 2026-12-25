@@ -52,6 +52,8 @@ public final class BirtDaemon {
     private static byte[] savedXml = new byte[0];
     private static ReportVersion fileVersion;
     /** The file itself at the last open or save: Eclipse or git may have changed it since. */
+    /** The user trusts the open report: its scripts may use Java */
+    private static boolean trusted;
     private static byte[] fileAtOpen = new byte[0];
     private static final Pattern LOCAL_HOST =
         Pattern.compile("(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?", Pattern.CASE_INSENSITIVE);
@@ -468,6 +470,7 @@ public final class BirtDaemon {
                 String dsName;
                 boolean hasDdl;
                 List<Map<String, Object>> cachedCols;
+                ReportTrust.Guard guard;
                 synchronized (LOCK) {
                     requireOpen();
                     DesignElementHandle h = findElement(id);
@@ -479,14 +482,17 @@ public final class BirtDaemon {
                     cachedCols = DataService.extractDataSetColumns(dsh);
                     xmlBytes = serializeDesignBytes();
                     baseName = currentPath;
+                    guard = trusted ? null : new ReportTrust.Guard();
+                    if (guard != null && !"mock".equals(body.get("mode"))) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
                 }
                 DataService.PreviewResult pr;
                 takeSlowPlace();
                 try {
-                    pr = DataService.previewDataSet(designEngine, xmlBytes, baseName, id, dsName, hasDdl, cachedCols, body);
+                    pr = DataService.previewDataSet(designEngine, xmlBytes, baseName, id, dsName, hasDdl, cachedCols, body, guard);
                 } finally {
                     SLOW_WORK.release();
                 }
+                if (guard != null) ReportTrust.require(List.of(), guard, xmlBytes);
                 sendJson(ex, pr.status(), pr.payload());
                 return;
             }
@@ -634,6 +640,7 @@ public final class BirtDaemon {
                         writeReport(Path.of(currentPath), body.get("version"));
                     }
                     fileAtOpen = Files.readAllBytes(Path.of(currentPath));
+                    if (trusted) ReportTrust.remember(currentPath);
                     savedXml = serializeDesignBytes();
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -646,6 +653,16 @@ public final class BirtDaemon {
                 sendJson(ex, 200, describeAreas(path.substring("/api/render-map/".length())));
                 return;
             }
+            if ("POST".equals(method) && "/api/trust".equals(path)) {
+                // From the page only: no tool of the AI leads here
+                synchronized (LOCK) {
+                    requireOpen();
+                    ReportTrust.remember(currentPath);
+                    trusted = true;
+                }
+                sendJson(ex, 200, Map.of("ok", true));
+                return;
+            }
             if ("POST".equals(method) && "/api/render".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
                 String format = String.valueOf(body.getOrDefault("format", "PDF")).toUpperCase(Locale.ROOT);
@@ -654,15 +671,18 @@ public final class BirtDaemon {
                     ? (Map<String, Object>) m : Collections.emptyMap();
                 byte[] xmlBytes;
                 String baseName;
+                ReportTrust.Guard guard;
                 synchronized (LOCK) {
                     requireOpen();
                     xmlBytes = serializeDesignBytes();
                     baseName = currentPath;
                     if (!Boolean.TRUE.equals(body.get("allowDdl"))) requireNoWriting(xmlBytes, body.get("acceptWrites"));
+                    guard = trusted ? null : new ReportTrust.Guard();
+                    if (guard != null) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
                 }
                 takeSlowPlace();
                 try {
-                    renderReport(ex, xmlBytes, baseName, format, params);
+                    renderReport(ex, xmlBytes, baseName, format, params, guard);
                 } finally {
                     SLOW_WORK.release();
                 }
@@ -753,6 +773,7 @@ public final class BirtDaemon {
         fileVersion = version;
         fileAtOpen = file;
         currentPath = p.toString();
+        trusted = ReportTrust.isTrusted(currentPath);
         XML_UNDO.clear();
         XML_REDO.clear();
         savedXml = serializeDesignBytes();
@@ -2383,7 +2404,7 @@ public final class BirtDaemon {
         }
     }
 
-    private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params) throws Exception {
+    private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params, ReportTrust.Guard guard) throws Exception {
         long t0 = System.currentTimeMillis();
         FontService.waitFor(xmlBytes);
         IReportRunnable runnable = reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes));
@@ -2422,10 +2443,14 @@ public final class BirtDaemon {
                 task.setRenderOption(opt);
             }
 
-            ScriptLimit.run(() -> {
-                task.run();
-                return null;
-            });
+            try {
+                ScriptLimit.run(guard, () -> {
+                    task.run();
+                    return null;
+                });
+            } finally {
+                if (guard != null) ReportTrust.require(List.of(), guard, xmlBytes);
+            }
             long elapsed = System.currentTimeMillis() - t0;
             List<?> errors = task.getErrors();
             String errSummary = "";

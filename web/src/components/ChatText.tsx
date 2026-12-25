@@ -1,0 +1,53 @@
+import { isOwnAddress } from '../lib/page-key';
+import { memo, useState } from 'react';
+import { Check, Copy, WrapText } from 'lucide-react';
+import type { Messages } from '../i18n';
+import { parseBlocks, parseInline } from '../lib/markdown';
+import { IconButton } from './ui/icon-button';
+
+/** An answer of the AI: text, lists and code. Never HTML. */
+export const ChatText = memo(function ChatText({ text, t }: { text: string; t: Messages }) {
+  return (
+    <div className="space-y-2.5 break-words">
+      {parseBlocks(text).map((b, i) => {
+        if (b.type === 'code') return <CodeBox key={i} lang={b.lang} code={b.text} t={t} />;
+        if (b.type === 'heading') return <h3 key={i} className="pt-1 font-semibold"><Inline text={b.text} /></h3>;
+        if (b.type === 'text') return <p key={i} className="whitespace-pre-wrap"><Inline text={b.text} /></p>;
+        const items = b.items.map((item, n) => <li key={n} className="whitespace-pre-wrap pl-1"><Inline text={item} /></li>);
+        return b.ordered ? <ol key={i} start={b.start} className="list-decimal space-y-1 pl-6">{items}</ol> : <ul key={i} className="list-disc space-y-1 pl-5">{items}</ul>;
+      })}
+    </div>
+  );
+});
+
+function Inline({ text }: { text: string }) {
+  return parseInline(text).map((p, i) => {
+    if (p.type === 'code') return <code key={i} className="rounded-sm bg-fill px-1 py-0.5 font-mono text-[0.92em]">{p.text}</code>;
+    if (p.type === 'strong') return <strong key={i} className="font-semibold">{p.text}</strong>;
+    if (p.type === 'link' && !isOwnAddress(p.href)) return <a key={i} href={p.href} target="_blank" rel="noreferrer noopener" className="text-link underline">{p.text}</a>;
+    return p.text;
+  });
+}
+
+const NAMES: Record<string, string> = { bash: 'Terminal', sh: 'Terminal', zsh: 'Terminal', shell: 'Terminal', console: 'Terminal', js: 'JavaScript', javascript: 'JavaScript', xml: 'XML', sql: 'SQL', json: 'JSON', java: 'Java', css: 'CSS', html: 'HTML' };
+
+/** The bar with the buttons stays in sight while any line of the box is. */
+function CodeBox({ lang, code, t }: { lang: string; code: string; t: Messages }) {
+  const [wrap, setWrap] = useState(true);
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    await navigator.clipboard.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  }
+  return (
+    <div role="group" aria-label={NAMES[lang] ?? (lang || t.codeBox.code)} className="rounded-card border border-border bg-background">
+      <div className="sticky -top-4 z-[1] flex h-8 items-center gap-0.5 rounded-t-card border-b border-border bg-fill pl-3 pr-1">
+        <span className="min-w-0 flex-1 truncate text-detail font-medium text-muted-foreground">{NAMES[lang] ?? (lang || t.codeBox.code)}</span>
+        <IconButton label={t.codeBox.wrap} pressed={wrap} onClick={() => setWrap(!wrap)}><WrapText aria-hidden /></IconButton>
+        <IconButton label={copied ? t.codeBox.copied : t.codeBox.copy} onClick={() => void copy()}>{copied ? <Check aria-hidden className="text-success" /> : <Copy aria-hidden />}</IconButton>
+      </div>
+      <pre tabIndex={0} className={`select-text px-3 py-2.5 font-mono text-dense leading-relaxed ${wrap ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'overflow-x-auto whitespace-pre'}`}>{code}</pre>
+    </div>
+  );
+}

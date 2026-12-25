@@ -467,6 +467,9 @@ describe('Expression builder', () => {
 
     test('Java code that cannot be stopped takes at most two places', async () => {
       // The two threads stay busy until the daemon stops: keep this test last
+      // Java outside of what a report needs: refused until the user trusts the report
+      assert.match((await compute(34, 'content', 'new Packages.java.util.concurrent.Semaphore(0)')).error, /must first trust it/);
+      await post('/api/trust', {});
       const sleep = 'new Packages.java.util.concurrent.Semaphore(0).acquireUninterruptibly(); 1';
       const results = await Promise.all([1, 2, 3].map(() => compute(34, 'content', sleep)));
       assert.equal(results.filter((res) => /still running/.test(res.error)).length, 1, JSON.stringify(results));

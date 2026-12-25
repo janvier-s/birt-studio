@@ -1,5 +1,6 @@
 package birtstudio;
 
+import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ContextFactory;
 
@@ -47,12 +48,18 @@ final class ComputeRunner {
 
     /** Scripts of this context count their instructions, and stop once out of time. */
     private static final class TimedContexts extends ContextFactory {
+        private final ClassShutter guard;
         private final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(SECONDS);
+
+        TimedContexts(ClassShutter guard) {
+            this.guard = guard;
+        }
 
         @Override
         protected Context makeContext() {
             Context cx = super.makeContext();
             cx.setInstructionObserverThreshold(10_000);
+            if (guard != null) cx.setClassShutter(guard);
             return cx;
         }
 
@@ -68,12 +75,12 @@ final class ComputeRunner {
         }
     }
 
-    static <T> T run(Callable<T> work) throws Exception {
+    static <T> T run(ClassShutter guard, Callable<T> work) throws Exception {
         Future<T> running;
         try {
             running = THREADS.submit(() -> {
                 // BIRT reuses the context already entered by the thread
-                new TimedContexts().enterContext();
+                new TimedContexts(guard).enterContext();
                 try {
                     return work.call();
                 } finally {

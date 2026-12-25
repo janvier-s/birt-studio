@@ -11,6 +11,11 @@ if [[ ! -d "$ROOT/web/dist" ]]; then
   (cd "$ROOT/web" && pnpm install && pnpm build)
 fi
 
+# Only for the terminal: the app also starts without it
+if [[ ! -d "$ROOT/server/node_modules/node-pty" ]]; then
+  (cd "$ROOT/server" && npm ci --ignore-scripts --no-audit --no-fund) || echo "[birt-studio] The terminal is not installed. The rest works."
+fi
+
 cleanup() {
   echo ""
   echo "[birt-studio] Shutting down..."

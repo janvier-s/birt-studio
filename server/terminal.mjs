@@ -1,0 +1,157 @@
+// The terminals of the user: real shells, off until they are turned on in the settings.
+// The page gives each shell a name (`id`), so that it finds its own after a reload.
+// A shell can do anything the user can, so besides the checks of every route (own page, own cookie), each request needs
+// a declared origin and the key of this shell, new each time. The AI has no route and no tool that leads here.
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { chmodSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+
+const KEPT = 200_000;
+const MAX_SHELLS = 8;
+const MAX_INPUT = 1024 * 1024;
+
+export class TerminalError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Loaded at the first use only: the rest of the app works without this package. */
+export function loadPty() {
+  const require = createRequire(import.meta.url);
+  let pty;
+  try {
+    pty = require('node-pty');
+  } catch {
+    return null;
+  }
+  // The package loses this permission when it is installed without its scripts
+  const helper = path.join(path.dirname(require.resolve('node-pty/package.json')), 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper');
+  if (existsSync(helper)) chmodSync(helper, 0o755);
+  return pty;
+}
+
+const size = (n, fallback, max) => (Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback);
+
+/** What the shell inherits: everything of the user, nothing of BIRT Studio */
+export function shellEnvironment(env) {
+  return { ...Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('BIRT_'))), TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'BIRT-Studio' };
+}
+
+export function createTerminal({ isOn, folder, load = loadPty, env = process.env }) {
+  const shells = new Map(); // id -> shell
+  const starting = new Map(); // id -> promise: two requests at once must not start two shells
+
+  /** A shell can ignore the polite signal. `now`: the server leaves and cannot come back to it */
+  function stopOne(own, now = false) {
+    shells.delete(own.id);
+    own.end({ exit: null });
+    own.pty.kill();
+    const force = () => {
+      if (own.ended) return;
+      try {
+        // The whole group of the shell
+        process.kill(-own.pty.pid, 'SIGKILL');
+      } catch {
+        // Already gone
+      }
+      own.pty.destroy();
+    };
+    if (now) force();
+    else setTimeout(force, 1500);
+  }
+  const stop = (now) => [...shells.values()].forEach((own) => stopOne(own, now));
+
+  async function start(id, { cols, rows }) {
+    const lib = load();
+    if (!lib) throw new TerminalError(501, 'node-pty is not installed');
+    const cwd = await folder();
+    // It can be turned off while the folder is looked for
+    if (!isOn()) throw new TerminalError(404, 'Not found');
+    const program = env.SHELL || '/bin/zsh';
+    const pty = lib.spawn(program, ['-l'], { name: 'xterm-256color', cols: size(cols, 80, 500), rows: size(rows, 24, 300), cwd: cwd && existsSync(cwd) ? cwd : os.homedir(), env: shellEnvironment(env) });
+    const own = { id, pty, key: randomBytes(32).toString('hex'), kept: '', ended: false, page: null, send: null, end: null };
+    own.send = (message) => {
+      if (own.page && !own.page.write(`${JSON.stringify(message)}\n`)) {
+        // The page reads slowly: the program waits, instead of filling the memory
+        pty.pause();
+        own.page.once('drain', () => pty.resume());
+      }
+    };
+    own.end = (message) => {
+      own.page?.end(`${JSON.stringify(message)}\n`);
+      own.page = null;
+    };
+    pty.onData((data) => {
+      own.kept = (own.kept + data).slice(-KEPT);
+      own.send({ data });
+    });
+    pty.onExit(({ exitCode }) => {
+      own.ended = true;
+      own.end({ exit: exitCode });
+      if (shells.get(id) === own) shells.delete(id);
+    });
+    shells.set(id, own);
+    return own;
+  }
+
+  async function open(id, body) {
+    if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) throw new TerminalError(400, 'Bad id');
+    if (shells.has(id)) return { key: shells.get(id).key, isNew: false };
+    if (!starting.has(id)) {
+      if (shells.size + starting.size >= MAX_SHELLS) throw new TerminalError(409, 'Too many terminals');
+      starting.set(id, start(id, body).finally(() => starting.delete(id)));
+    }
+    return { key: (await starting.get(id)).key, isNew: true };
+  }
+
+  /** The shell of this key, or an error */
+  function owned(key) {
+    const given = Buffer.from(String(key ?? ''));
+    for (const own of shells.values()) {
+      const right = Buffer.from(own.key);
+      if (given.length === right.length && timingSafeEqual(given, right)) return own;
+    }
+    throw new TerminalError(403, 'Unknown terminal');
+  }
+
+  async function handle(action, { origin, body, res }) {
+    if (!isOn()) throw new TerminalError(404, 'Not found');
+    if (!origin) throw new TerminalError(403, 'Origin not allowed');
+    if (action === 'list') return { ids: [...shells.keys()] };
+    if (action === 'open') return open(body.id, body);
+    const own = owned(body.key);
+    if (action === 'stream') {
+      // One page at a time: the last one that asks
+      own.end({ moved: true });
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+      own.page = res;
+      res.on('close', () => {
+        if (own.page !== res) return;
+        own.page = null;
+        own.pty.resume();
+      });
+      own.send({ data: own.kept });
+      return undefined;
+    }
+    if (action === 'input') {
+      if (typeof body.data !== 'string' || body.data.length > MAX_INPUT) throw new TerminalError(400, 'Bad input');
+      own.pty.write(body.data);
+      return {};
+    }
+    if (action === 'resize') {
+      own.pty.resize(size(body.cols, 80, 500), size(body.rows, 24, 300));
+      return {};
+    }
+    if (action === 'close') {
+      stopOne(own);
+      return {};
+    }
+    throw new TerminalError(404, 'Not found');
+  }
+
+  return { handle, stop };
+}

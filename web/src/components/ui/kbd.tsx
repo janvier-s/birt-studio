@@ -1,11 +1,6 @@
 // Adapted from Oleafly (src/components/ui/kbd.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { cn } from '../../lib/cn';
-
-const GLYPH: Record<string, string> = { Cmd: '⌘', Shift: '⇧', Alt: '⌥', Ctrl: '⌃', Enter: '↵', Delete: '⌫' };
-
-/** "Cmd+K Cmd+J" as the Mac writes it: "⌘K ⌘J" */
-export const keysText = (keys: string) =>
-  keys.split(' ').map((chord) => chord.split('+').map((key) => GLYPH[key] ?? key).join('')).join(' ');
+import { keysText } from '../../lib/keys';
 
 /** The shortcut at the right of a menu entry */
 export function MenuKeys({ keys, className }: { keys: string; className?: string }) {

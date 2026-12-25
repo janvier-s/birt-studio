@@ -1,11 +1,14 @@
 // Earlier conversations of the AI chat, kept in this browser only.
 import type { ChatMessage } from '../types';
+import type { ChatMode } from './slash-commands';
 
 export interface Conversation {
   id: string;
   title: string;
   /** Name of the report that was open */
   report: string;
+  /** Chat, Help or Developer */
+  mode?: ChatMode;
   /** Last message, in ms */
   updated: number;
   pinned?: boolean;
@@ -91,6 +94,6 @@ export const HISTORY_CLEARED = 'birt-studio-history-cleared';
 /** Every conversation, the one on screen included. */
 export function clearHistory() {
   saveHistory([]);
-  sessionStorage.removeItem('birt-studio-ai-messages');
+  for (const key of Object.keys(sessionStorage)) if (key.startsWith('birt-studio-ai-messages')) sessionStorage.removeItem(key);
   window.dispatchEvent(new Event(HISTORY_CLEARED));
 }

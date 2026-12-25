@@ -137,6 +137,12 @@ export const SETTINGS = {
   pdfThumbs: choice('pdf-thumbs', ['on', 'off'] as const, () => 'off'),
   startLayout: choice('start-layout', ['last', 'code+visual', 'visual+preview', 'code+preview', 'code+preview+ai', 'code+visual+preview+ai'] as const, () => 'last'),
   startSidebar: choice('start-sidebar', ['open', 'closed', 'last'] as const, () => 'open'),
+  paneLabels: choice('pane-labels', ['on', 'off'] as const, () => 'off'),
+  terminalFont: font('terminal-font', 'Geist Mono'),
+  terminalFontSize: number('terminal-font-size', 10, 24, FONT_SIZE_DEFAULT),
+  terminalCursor: choice('terminal-cursor', ['block', 'bar', 'underline'] as const, () => 'block'),
+  terminalBlink: choice('terminal-blink', ['on', 'off'] as const, () => 'on'),
+  terminalLines: choice('terminal-lines', ['1000', '5000', '20000'] as const, () => '5000'),
   aiHiddenAgents: list('ai-hidden-agents'),
   aiAgentOrder: list('ai-agent-order'),
   /** Entries made by `favoriteKey` */
@@ -144,6 +150,8 @@ export const SETTINGS = {
   aiKeepHistory: choice<'on' | 'off'>('ai-keep-history', ['on', 'off'], () => 'on'),
   /** The selected element goes with every message */
   aiJoinSelection: choice<'on' | 'off'>('ai-join-selection', ['on', 'off'], () => 'off'),
+  /** Each open chat sees the latest messages of the others */
+  aiShareChats: choice<'on' | 'off'>('ai-share-chats', ['on', 'off'], () => 'on'),
   aiModelSort: choice<ModelSort>('ai-model-sort', ['recommended', 'name'], () => 'recommended'),
 };
 

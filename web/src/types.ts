@@ -439,6 +439,8 @@ export interface AppChanges {
 }
 
 export interface ChatMessage {
+  /** Questions to go on with, under a message written by BIRT Studio */
+  suggestions?: string[];
   id: string;
   role: 'user' | 'assistant';
   /** Agent and model that produced this answer */
@@ -468,4 +470,12 @@ export interface ReportHistory {
   redoLabel: string;
   onUndo: () => void;
   onRedo: () => void;
+}
+
+/** What the AI receives besides the message, for the settings */
+export interface AiContext {
+  parts: { id: 'rules' | 'guides' | 'wishes' | 'report'; text: string }[];
+  tools: { name: string; description: string }[];
+  /** Length of the definitions of the tools, in characters */
+  toolsSize: number;
 }

@@ -1,4 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { keysText } from './lib/keys';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -21,6 +22,7 @@ import {
   SaveAll,
   Settings,
   Sparkles,
+  SquareTerminal,
   Sun,
   Undo2,
   X,
@@ -60,7 +62,8 @@ import { elementReference } from './lib/element-ref';
 import { codeRef, previewRef, type ChatRef } from './lib/chat-refs';
 import { ApprovalCard } from './components/ApprovalCard';
 import { AiChatPanel } from './components/AiChatPanel';
-import { elementName } from './lib/element-name';
+import { ContextMenu } from './components/ContextMenu';
+import { elementLabel, elementName } from './lib/element-name';
 import { fill, queryReason } from './lib/data-text';
 import { fitPanels, NARROW_PANELS, PANEL_KEYS, readPanels, shownPanels, togglePanel as toggled, writePanels, type PanelKey, type Panels } from './lib/panels';
 import { isEngineDown, openProblem } from './lib/plain-error';
@@ -69,6 +72,7 @@ import { InlineAlert } from './components/ui/inline-alert';
 import { undoName } from './lib/undo-name';
 import { REPORT_EXT_RE, withReportExtension } from './lib/report-path';
 import { Spinner } from './components/ui/spinner';
+import { TrustDialog } from './components/TrustDialog';
 import { SettingsDialog, type SettingsPlace } from './components/settings/SettingsDialog';
 import { getSetting, reportFolders, resolveTheme, useSetting } from './lib/settings';
 
@@ -146,8 +150,13 @@ function watchDark(changed: () => void) {
   return () => darkQuery.removeEventListener('change', changed);
 }
 
+const TerminalPanel = lazy(() => import('./components/TerminalPanel'));
+
 export default function App() {
   const [lang, setLang] = useSetting('lang');
+  const [paneLabels, setPaneLabels] = useSetting('paneLabels');
+  const [barMenu, setBarMenu] = useState<{ x: number; y: number } | null>(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [themeSetting, setTheme] = useSetting('theme');
   const theme = resolveTheme(themeSetting, useSyncExternalStore(watchDark, () => darkQuery.matches));
   const [savedFolders] = useSetting('folders');
@@ -804,7 +813,7 @@ export default function App() {
     const reference = report && elementReference(report, id);
     if (!reference) return null;
     const node = findNodeInReport(report, id);
-    return { kind: 'element', label: node ? elementName(t, node) : `#${id}`, text: reference };
+    return { kind: 'element', label: node ? elementLabel(t, node) : `#${id}`, text: reference };
   }
 
   function handleSendReference(id: number) {
@@ -935,8 +944,10 @@ export default function App() {
   const trackItem = (on: boolean) =>
     cn(
       'relative size-7 rounded-sm hover:bg-transparent aria-pressed:bg-transparent',
+      paneLabels === 'on' && 'min-[1280px]:w-auto min-[1280px]:gap-1.5 min-[1280px]:px-2',
       on ? "text-foreground after:absolute after:-bottom-1 after:left-1/2 after:h-[3px] after:w-6 after:-translate-x-1/2 after:rounded-t-[3px] after:bg-primary after:content-['']" : 'text-muted-foreground hover:text-foreground',
     );
+  const trackName = (name: string) => paneLabels === 'on' && <span className="text-dense font-medium max-[1279px]:hidden">{name}</span>;
   const separator = <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:hidden" />;
 
   // Under Visual when it is open, else in the footer of Code, else along the window
@@ -971,6 +982,14 @@ export default function App() {
     </>
   );
 
+  // Off by default: the button then leads to the setting that explains it
+  async function toggleTerminal() {
+    if (terminalOpen) return setTerminalOpen(false);
+    const { on } = await api.terminal();
+    if (on) setTerminalOpen(true);
+    else openSettings({ page: 'general', find: t.terminal.title });
+  }
+
   const activePanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
   // Shares of the width add up to 1 whatever is open: a lone panel fills it
   const totalWeight = activePanels.reduce((acc, k) => acc + panelWeights[k], 0);
@@ -1001,7 +1020,7 @@ export default function App() {
               <FolderOpen aria-hidden />
             </IconButton>
             <IconButton
-              label={saving ? t.saving : isDirty ? `${t.save} (Cmd+S) · ${t.unsavedChanges}` : `${t.save} (Cmd+S)`}
+              label={saving ? t.saving : isDirty ? `${t.save} (${keysText('Cmd+S')}) · ${t.unsavedChanges}` : `${t.save} (${keysText('Cmd+S')})`}
               side="bottom"
               disabled={!report || saving}
               onClick={() => handleSave()}
@@ -1030,15 +1049,27 @@ export default function App() {
         </div>
 
         {/* Adapted from Oleafly (src/components/ui/toggle-track.tsx and tab-indicator.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio. */}
-        <nav aria-label={t.panelsBar} className="flex h-9 shrink-0 items-stretch gap-0.5 rounded-lg border-4 border-transparent bg-fill">
+        <nav
+          aria-label={t.panelsBar}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setBarMenu({ x: e.clientX, y: e.clientY });
+          }}
+          className="flex h-9 shrink-0 items-stretch gap-0.5 rounded-lg border-4 border-transparent bg-fill">
           <IconButton label={t.sidebarOutline} side="bottom" pressed={sidebarShown} className={trackItem(sidebarShown)} onClick={() => showSidebar(!sidebarShown)}>
             <PanelLeft aria-hidden />
+            {trackName(t.sidebarOutline)}
           </IconButton>
           {panelItems.map(({ key, label, icon: Icon }) => (
             <IconButton key={key} label={label} side="bottom" pressed={visible[key]} className={trackItem(visible[key])} onClick={() => togglePanel(key)}>
               <Icon aria-hidden />
+              {trackName(label)}
             </IconButton>
           ))}
+          <IconButton label={t.terminal.open} side="bottom" pressed={terminalOpen} className={trackItem(terminalOpen)} onClick={() => void toggleTerminal()}>
+            <SquareTerminal aria-hidden />
+            {trackName(t.terminal.open)}
+          </IconButton>
           <span aria-hidden className="mx-0.5 my-1.5 w-px shrink-0 bg-border" />
           <Menu
             entries={layoutEntries}
@@ -1052,7 +1083,7 @@ export default function App() {
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
           <div className="flex shrink-0">
-            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (Cmd+Enter)`} aria-busy={preview?.busy} disabled={preview?.busy} onClick={askRender}>
+            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (${keysText('Cmd+Enter')})`} aria-busy={preview?.busy} disabled={preview?.busy} onClick={askRender}>
               {preview?.busy ? <Spinner /> : <RefreshCw aria-hidden />}
               <span className="max-[1100px]:hidden">{t.render}</span>
             </Button>
@@ -1302,11 +1333,29 @@ export default function App() {
       </main>
       </div>
 
+      {terminalOpen && (
+        <Suspense fallback={null}>
+          <TerminalPanel onClose={() => setTerminalOpen(false)} onSettings={() => openSettings({ page: 'look', tab: 'terminal' })} t={t} />
+        </Suspense>
+      )}
       {!visible.visual && !visible.code && statusBar}
+
+      {barMenu && (
+        <ContextMenu
+          {...barMenu}
+          items={[
+            { label: t.settings.showNames, checked: paneLabels === 'on', onClick: () => setPaneLabels(paneLabels === 'on' ? 'off' : 'on') },
+            { label: t.settings.openPanels, icon: <Settings aria-hidden />, dividerBefore: true, onClick: () => openSettings({ page: 'look', tab: 'panels' }) },
+          ]}
+          onClose={() => setBarMenu(null)}
+        />
+      )}
 
       {settingsOpen && (
         <SettingsDialog place={settingsPlace} onPlace={setSettingsPlace} onClose={() => setSettingsOpen(false)} defaultDir={defaultWorkspaceDir} birtVersion={birtVersion} t={t} />
       )}
+
+      <TrustDialog t={t} />
 
       {pickerOpen && (
         <Dialog title={t.modalOpenTitle} closeLabel={t.closeDialog} onClose={() => setPickerOpen(false)} className="max-w-xl">

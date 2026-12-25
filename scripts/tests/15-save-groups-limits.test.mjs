@@ -209,6 +209,7 @@ describe('Saving, groups and limits', () => {
     assert.match((await post('/api/data/dataset/6/preview', { mode: 'live' })).error, /script of the report was stopped/);
     // Many short scripts, and waiting, do not count
     await open(design(table({}), data('java.lang.Thread.sleep(700);')));
+    await post('/api/trust');
     assert.deepEqual([(await render()).status, (await render()).errors], [200, '']);
   });
 

@@ -119,7 +119,7 @@ describe('Other websites cannot reach the app', () => {
 
   test('another site cannot show the app in a frame', async () => {
     const { headers } = await bridge('/');
-    assert.equal(headers['content-security-policy'], "frame-ancestors 'self'");
+    assert.match(headers['content-security-policy'], /frame-ancestors 'self'/);
     assert.equal(headers['x-frame-options'], 'SAMEORIGIN');
   });
 

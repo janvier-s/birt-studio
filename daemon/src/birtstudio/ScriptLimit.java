@@ -1,6 +1,7 @@
 package birtstudio;
 
 import org.mozilla.javascript.Callable;
+import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ContextFactory;
 import org.mozilla.javascript.Script;
@@ -28,10 +29,15 @@ final class ScriptLimit extends ContextFactory {
         }
     }
 
-    private ScriptLimit() {}
+    /** Absent for a report that the user trusts */
+    private final ClassShutter guard;
 
-    static <T> T run(java.util.concurrent.Callable<T> work) throws Exception {
-        ScriptLimit limit = new ScriptLimit();
+    private ScriptLimit(ClassShutter guard) {
+        this.guard = guard;
+    }
+
+    static <T> T run(ClassShutter guard, java.util.concurrent.Callable<T> work) throws Exception {
+        ScriptLimit limit = new ScriptLimit(guard);
         // BIRT reuses the context already entered by the thread
         limit.enterContext();
         try {
@@ -49,6 +55,7 @@ final class ScriptLimit extends ContextFactory {
     protected Context makeContext() {
         Context cx = super.makeContext();
         cx.setInstructionObserverThreshold(10_000);
+        if (guard != null) cx.setClassShutter(guard);
         return cx;
     }
 

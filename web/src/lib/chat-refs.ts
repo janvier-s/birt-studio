@@ -1,7 +1,7 @@
 // What the user points at in a chat message: a tag in the message box, and its full text for the agent.
 
 export interface ChatRef {
-  kind: 'element' | 'code';
+  kind: 'element' | 'code' | 'chat';
   /** Short name on the tag */
   label: string;
   /** What the agent reads */

@@ -2,8 +2,8 @@
 import type { SettingName } from './settings';
 import { DARK_THEMES, LIGHT_THEMES } from './themes.ts';
 
-export type LookTab = 'app' | 'code' | 'visual' | 'preview' | 'panels';
-export const LOOK_TABS: LookTab[] = ['app', 'code', 'visual', 'preview', 'panels'];
+export type LookTab = 'app' | 'code' | 'visual' | 'preview' | 'panels' | 'terminal';
+export const LOOK_TABS: LookTab[] = ['app', 'code', 'visual', 'preview', 'panels', 'terminal'];
 
 export type SettingControl =
   | { type: 'switch' }
@@ -59,8 +59,14 @@ export const SETTING_ROWS = [
   { name: 'pdfDark', tab: 'preview', group: 'pdf', control: { type: 'choice', values: ['off', 'on', 'follow'] } },
   { name: 'pdfStartZoom', tab: 'preview', group: 'pdf', control: { type: 'choice', values: ['last', 'fit', 'page', '100'] } },
   { name: 'pdfThumbs', tab: 'preview', group: 'pdf', control: { type: 'switch' } },
+  { name: 'paneLabels', tab: 'panels', group: 'display', control: { type: 'switch' } },
   { name: 'startLayout', tab: 'panels', group: 'start', control: { type: 'choice', values: ['last', 'code+visual', 'visual+preview', 'code+preview', 'code+preview+ai', 'code+visual+preview+ai'] } },
   { name: 'startSidebar', tab: 'panels', group: 'start', control: { type: 'choice', values: ['open', 'closed', 'last'] } },
+  { name: 'terminalFontSize', tab: 'terminal', group: 'text', control: { type: 'range', min: 10, max: 24, step: 1, unit: 'px' } },
+  { name: 'terminalFont', tab: 'terminal', group: 'text', control: { type: 'font', own: 'Geist Mono' } },
+  { name: 'terminalLines', tab: 'terminal', group: 'text', control: { type: 'choice', values: ['1000', '5000', '20000'] } },
+  { name: 'terminalCursor', tab: 'terminal', group: 'cursor', control: { type: 'choice', values: ['block', 'bar', 'underline'] } },
+  { name: 'terminalBlink', tab: 'terminal', group: 'cursor', control: { type: 'switch' } },
 ] as const satisfies readonly SettingRowSpec[];
 
 export type RowName = (typeof SETTING_ROWS)[number]['name'];

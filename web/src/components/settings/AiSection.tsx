@@ -14,10 +14,11 @@ import { SegmentedControl } from '../ui/segmented-control';
 import { Spinner } from '../ui/spinner';
 import { Tabs } from '../ui/tabs';
 import { AgentLogo } from '../AgentLogo';
+import { Context } from './Context';
 import { QuotaList } from './Quota';
 import { SettingRow, Switch } from './SettingRow';
 
-export type AiTab = 'assistant' | 'agents' | 'tools' | 'usage';
+export type AiTab = 'assistant' | 'agents' | 'tools' | 'context' | 'usage';
 const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
 
 export function AiSection({ tab, onTab, lang, t }: { tab: AiTab; onTab: (tab: AiTab) => void; lang: Lang; t: Messages }) {
@@ -34,13 +35,14 @@ export function AiSection({ tab, onTab, lang, t }: { tab: AiTab; onTab: (tab: Ai
         value={tab}
         onValueChange={onTab}
         className="h-9 shrink-0 border-b border-border"
-        tabs={(['assistant', 'agents', 'tools', 'usage'] as const).map((value) => ({ value, label: s.aiTabs[value] }))}
+        tabs={(['assistant', 'agents', 'tools', 'context', 'usage'] as const).map((value) => ({ value, label: s.aiTabs[value] }))}
       />
       {error && <p role="alert" className="text-detail text-destructive">{error}</p>}
       <div role="tabpanel" id={`settings-ai-panel-${tab}`} className="flex flex-col gap-2">
         {tab === 'assistant' && <Assistant t={t} save={save} />}
         {tab === 'agents' && <Agents lang={lang} t={t} />}
         {tab === 'tools' && <Tools t={t} save={save} />}
+        {tab === 'context' && <Context lang={lang} t={t} />}
         {tab === 'usage' && <Usage lang={lang} t={t} />}
       </div>
     </>
@@ -60,6 +62,7 @@ function Assistant({ t, save }: { t: Messages; save: Save }) {
   const settings = useAiSettings();
   const [keep, setKeep] = useSetting('aiKeepHistory');
   const [join, setJoin] = useSetting('aiJoinSelection');
+  const [share, setShare] = useSetting('aiShareChats');
   const [text, setText] = useState(settings.instructions);
   const [clearing, setClearing] = useState<'no' | 'ask' | 'done'>('no');
   useEffect(() => setText(settings.instructions), [settings.instructions]);
@@ -83,6 +86,7 @@ function Assistant({ t, save }: { t: Messages; save: Save }) {
       </SettingRow>
       <SettingRow title={t.aiLevel} hint={s.levelHint} control={<Level label={t.aiLevel} value={settings.reportLevel} t={t} onChange={(reportLevel) => void save({ reportLevel })} />} />
       <SettingRow title={s.join} hint={s.joinHint} control={<Switch label={s.join} checked={join === 'on'} onChange={(on) => setJoin(on ? 'on' : 'off')} />} />
+      <SettingRow title={s.share} hint={s.shareHint} control={<Switch label={s.share} checked={share === 'on'} onChange={(on) => setShare(on ? 'on' : 'off')} />} />
       <SettingRow title={s.keep} hint={s.keepHint} control={<Switch label={s.keep} checked={keep === 'on'} onChange={(on) => setKeep(on ? 'on' : 'off')} />} />
       <SettingRow
         title={s.clear}

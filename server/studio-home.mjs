@@ -71,6 +71,28 @@ export function saveAiSettings(change, file = SETTINGS_FILE) {
   return ai;
 }
 
+/** Off unless the file says exactly `true` */
+export function readTerminalOn(file = SETTINGS_FILE) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')).terminal === true;
+  } catch {
+    return false;
+  }
+}
+
+export function saveTerminalOn(on, file = SETTINGS_FILE) {
+  const { problem, ...ai } = readAiSettings(file);
+  let rest = {};
+  if (!problem) {
+    try {
+      rest = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      // No file yet
+    }
+  }
+  writePrivate(file, `${JSON.stringify({ ...rest, version: 1, ai, terminal: on === true }, null, 2)}\n`);
+}
+
 /** Written by the daemon at each start. Read again when it refuses: it may have restarted. */
 export function readDaemonKey(port) {
   try {
@@ -128,24 +150,29 @@ export function removeOldLinks(port) {
   }
 }
 
-/** Browsers that were signed in. Only hashes are kept, so that a restart does not sign them out. */
+/**
+ * Browsers that were signed in: each has a cookie and a key. The cookie alone is not enough, since the browser sends it
+ * to every port of 127.0.0.1. Only hashes are kept, so that a restart does not sign them out.
+ */
 export function pageSessions(port) {
   const file = path.join(RUN, `pages-${port}.json`);
   let hashes = [];
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
-    if (Array.isArray(saved)) hashes = saved.filter((h) => typeof h === 'string');
+    if (Array.isArray(saved)) hashes = saved.filter((h) => typeof h === 'string' && h.includes(':'));
   } catch {
     // First start
   }
   return {
     add() {
-      const cookie = newSecret();
-      hashes = [...hashes, hashOf(cookie)].slice(-20);
+      const [cookie, key] = [newSecret(), newSecret()];
+      hashes = [...hashes, `${hashOf(cookie)}:${hashOf(key)}`].slice(-20);
       writePrivate(file, JSON.stringify(hashes));
-      return cookie;
+      return { cookie, key };
     },
-    has: (cookie) => Boolean(cookie) && hashes.includes(hashOf(cookie)),
+    has: (cookie) => Boolean(cookie) && hashes.some((pair) => pair.split(':')[0] === hashOf(cookie)),
+    /** Both, and of the same browser */
+    owns: (cookie, key) => Boolean(cookie && key) && hashes.includes(`${hashOf(cookie)}:${hashOf(key)}`),
   };
 }
 

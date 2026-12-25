@@ -1,3 +1,4 @@
+import { keysText } from '../lib/keys';
 import { useSetting } from '../lib/settings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
@@ -14,6 +15,8 @@ import { EmptyState } from './ui/empty';
 import { Dialog } from './ui/dialog';
 import { InlineAlert } from './ui/inline-alert';
 import { Spinner } from './ui/spinner';
+import { askTrust } from '../lib/trust';
+import { isOwnAddress } from '../lib/page-key';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { renderProblem } from '../lib/plain-error';
 import { explainProblem, failedDataSet, type RenderProblem } from '../lib/render-problems';
@@ -152,7 +155,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   selectRef.current = onSelect;
   const shownReport = useRef<string | undefined>(undefined);
   // Why a change was not rendered by itself
-  const [paused, setPaused] = useState<'pausedDatabase' | 'pausedWrites' | null>(null);
+  const [paused, setPaused] = useState<'pausedDatabase' | 'pausedWrites' | 'pausedTrust' | null>(null);
   // Queries that change the database wait for an answer, at every render
   const [writes, setWrites] = useState<(WritingQueries & { format: OutputFormat }) | null>(null);
   // Read by the delayed render, which must not use the values of the previous report
@@ -250,6 +253,12 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         setPaused('pausedWrites');
         return;
       }
+      if (code === 'REPORT_TRUST') {
+        setErrors('');
+        if (askedByUser) askTrust(e, () => void runRender(targetFormat, acceptWrites));
+        setPaused('pausedTrust');
+        return;
+      }
       const message = e.message || 'Render failed';
       setErrors(message);
       setProblems([]);
@@ -342,7 +351,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         return true;
       }
       const url = URL.canParse(href, doc.baseURI) ? new URL(href, doc.baseURI) : null;
-      if (url && ['http:', 'https:', 'mailto:'].includes(url.protocol)) window.open(url, '_blank', 'noopener');
+      if (url && ['http:', 'https:', 'mailto:'].includes(url.protocol) && !isOwnAddress(url.href)) window.open(url, '_blank', 'noopener');
       return true;
     };
     doc.addEventListener('mousedown', () => {
@@ -547,7 +556,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           </IconButton>
         )}
         {format === 'PDF' && pdfUrl && output && (
-          <IconButton label={`${t.pdfPrint} (Cmd+P)`} className="hidden @min-[480px]:inline-flex" onClick={() => void print()}>
+          <IconButton label={`${t.pdfPrint} (${keysText('Cmd+P')})`} className="hidden @min-[480px]:inline-flex" onClick={() => void print()}>
             <Printer aria-hidden />
           </IconButton>
         )}

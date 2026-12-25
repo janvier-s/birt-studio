@@ -1,0 +1,9 @@
+{
+  "name": "birt-studio-server",
+  "private": true,
+  "type": "module",
+  "description": "Only the terminal needs a package. The rest of the server works without it.",
+  "optionalDependencies": {
+    "node-pty": "1.1.0"
+  }
+}

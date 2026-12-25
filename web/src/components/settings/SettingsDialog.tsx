@@ -14,7 +14,7 @@ import { themeNames } from '../../lib/themes';
 import { SETTING_ROWS, type LookTab } from '../../lib/settings-rows';
 import { AiSection, type AiTab } from './AiSection';
 import { LookSection } from './LookSection';
-import { SettingRow } from './SettingRow';
+import { SettingRow, Switch } from './SettingRow';
 
 export type SettingsPage = 'general' | 'look' | 'ai' | 'about';
 /** Where the window opens. `find`: the title of the setting to show. */
@@ -37,12 +37,13 @@ function settingIndex(t: Messages): { title: string; hint: string; place: Settin
   const s = t.settings;
   const at = (place: SettingsPlace, ...rows: [string, string][]) => rows.map(([title, hint]) => ({ title, hint, place: { ...place, find: title } }));
   return [
-    ...at({ page: 'general' }, [s.lang, s.langHint], [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [s.reset, s.resetHint]),
+    ...at({ page: 'general' }, [s.lang, s.langHint], [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [t.terminal.title, t.terminal.hint], [s.reset, s.resetHint]),
     ...at({ page: 'look', tab: 'app' }, [s.theme, `${s.themeHint} ${[...themeNames('light'), ...themeNames('dark')].join(' ')}`]),
     ...SETTING_ROWS.flatMap((row) => at({ page: 'look', tab: row.tab }, [t.settingRows[row.name].title, t.settingRows[row.name].hint])),
-    ...at({ page: 'ai', tab: 'assistant' }, [s.instructions, s.instructionsHint], [t.aiLevel, s.levelHint], [s.join, s.joinHint], [s.keep, s.keepHint], [s.clear, s.clearHint], [t.aiModeAppBadge, t.aiModeAppDesc]),
+    ...at({ page: 'ai', tab: 'assistant' }, [s.instructions, s.instructionsHint], [t.aiLevel, s.levelHint], [s.join, s.joinHint], [s.share, s.shareHint], [s.keep, s.keepHint], [s.clear, s.clearHint], [t.aiModeAppBadge, t.aiModeAppDesc]),
     ...at({ page: 'ai', tab: 'agents' }, [s.aiTabs.agents, s.favorites]),
     ...at({ page: 'ai', tab: 'tools' }, [s.outside, s.outsideHint], [t.aiExternal, s.externalHint]),
+    ...at({ page: 'ai', tab: 'context' }, [s.aiTabs.context, s.context.intro], ...Object.values(s.context.parts).map(([title, hint]) => [title, hint] as [string, string])),
     ...at({ page: 'ai', tab: 'usage' }, [s.quota, s.quotaNote], [s.aiTabs.usage, s.usageNote]),
     ...at({ page: 'about' }, [s.source, s.sourceHint], [s.licence, LICENSE_ID], [s.credits, '']),
   ];
@@ -117,6 +118,18 @@ export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersio
   );
 }
 
+function TerminalRow({ t }: { t: Messages }) {
+  const [state, setState] = useState<{ on: boolean; installed: boolean } | null>(null);
+  const [failed, setFailed] = useState('');
+  const show = (asked: Promise<{ on: boolean; installed: boolean }>) => asked.then((next) => { setState(next); setFailed(''); }, (e) => setFailed(e.message));
+  useEffect(() => void show(api.terminal()), []);
+  return (
+    <SettingRow title={t.terminal.title} hint={t.terminal.hint} control={<Switch label={t.terminal.title} checked={state?.on ?? false} disabled={!state} onChange={(on) => void show(api.saveTerminal(on))} />}>
+      {(failed || state?.installed === false) && <p role="alert" className="text-dense text-destructive">{failed || t.terminal.missing}</p>}
+    </SettingRow>
+  );
+}
+
 function General({ lang, defaultDir, t }: { lang: Lang; defaultDir: string; t: Messages }) {
   const s = t.settings;
   const [, setLang] = useSetting('lang');
@@ -133,6 +146,7 @@ function General({ lang, defaultDir, t }: { lang: Lang; defaultDir: string; t: M
         hint={s.previewHint}
         control={<SegmentedControl label={s.preview} value={preview} onValueChange={setPreview} options={[{ value: 'auto', label: t.previewModeAuto }, { value: 'live', label: t.previewModeLive }, { value: 'mock', label: t.previewModeMock }]} />}
       />
+      <TerminalRow t={t} />
       <SettingRow
         title={s.reset}
         hint={s.resetHint}

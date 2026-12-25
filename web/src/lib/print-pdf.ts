@@ -1,3 +1,5 @@
+import { apiFetch } from './page-key.ts';
+
 /** What the reader sees: the print dialog, the PDF in the system viewer, in a new tab, or nothing (blocked everywhere) */
 export type PrintResult = 'dialog' | 'viewer' | 'tab' | 'blocked';
 
@@ -47,7 +49,7 @@ function printFromFrame(url: string): Promise<boolean> {
 async function openInViewer(url: string, name: string): Promise<boolean> {
   try {
     const pdf = await (await fetch(url)).blob();
-    const res = await fetch(`/api/open-pdf?name=${encodeURIComponent(name)}`, {
+    const res = await apiFetch(`/api/open-pdf?name=${encodeURIComponent(name)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/pdf' },
       body: pdf,

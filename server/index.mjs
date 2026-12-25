@@ -12,6 +12,8 @@ import {
   agentEnvironment,
   buildCommand,
   buildPrompt,
+  promptParts,
+  READ_ONLY_TOOLS,
   classifyCliError,
   describeOpenCodeSources,
   explainCliError,
@@ -19,12 +21,14 @@ import {
   pickOpenCodeDefaultModel,
   questionTime,
 } from './ai-plan.mjs';
+import { answerReader } from './ai-live.mjs';
 import { createGate } from './ai-gate.mjs';
 import { checkLock } from './ai-locks.mjs';
+import { createTerminal, loadPty } from './terminal.mjs';
 import { claudeModels, hasQuota, quotaOf } from './ai-quota.mjs';
 import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
 import {
-  newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey, readInstructions, readUsage, recordUsage, saveInstructions } from './studio-home.mjs';
+  newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey, readInstructions, readTerminalOn, readUsage, saveTerminalOn, recordUsage, saveInstructions } from './studio-home.mjs';
 import { sortOpenCodeModels } from './model-ranking.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
 
@@ -529,7 +533,19 @@ async function readJson(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
+const OPENCODE_LIVE = fileURLToPath(new URL('./opencode-live.mjs', import.meta.url));
 const stripAnsi = (s) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+
+async function reportFolder() {
+  try {
+    const res = await daemonFetch('/api/report');
+    return res.ok ? path.dirname((await res.json()).path) : null;
+  } catch {
+    return null;
+  }
+}
+const terminal = createTerminal({ isOn: readTerminalOn, folder: reportFolder });
+process.on('exit', () => terminal.stop(true));
 
 async function describeOpenReport() {
   let context = '';
@@ -558,6 +574,31 @@ const terminalOnlyMessage = (prov, lang) =>
   lang === 'fr'
     ? `${prov.label} ne fonctionne que dans un terminal et ne peut pas répondre dans ce panneau.`
     : `${prov.label} only works in a terminal and cannot answer in this panel.`;
+
+/** Everything the prompt is made of */
+const promptRequest = async (mode, lang, { message, history, others }) => ({
+  mode,
+  lang,
+  message,
+  history: Array.isArray(history) ? history : [],
+  others: (Array.isArray(others) ? others : []).filter((o) => Array.isArray(o?.messages)).slice(0, 5).map((o) => ({
+    title: String(o.title ?? '').replace(/\s+/g, ' ').slice(0, 80),
+    mode: o.mode,
+    messages: o.messages.slice(-4).map((m) => ({ role: m?.role === 'user' ? 'user' : 'assistant', content: String(m?.content ?? '').slice(0, 1500) })),
+  })),
+  context: mode === 'app' ? '' : await describeOpenReport(),
+  root: APP_ROOT,
+  terminal: readTerminalOn(),
+  wishes: readInstructions(),
+});
+
+/** For the settings: the same parts as in a message, and the tools */
+async function describeContext(mode, lang) {
+  const parts = promptParts(await promptRequest(mode, lang, { message: '' })).filter((part) => !['request', 'history', 'others'].includes(part.id));
+  const read = mode === 'help' || aiSettings.reportLevel === 'read';
+  const tools = mode === 'app' ? [] : TOOLS.filter((tool) => !read || READ_ONLY_TOOLS.includes(tool.name));
+  return { parts, tools: tools.map(({ name, description }) => ({ name, description })), toolsSize: tools.length && JSON.stringify(tools).length };
+}
 
 // Resolves a chat request into everything needed to spawn the CLI
 /** `emit`: a real answer, with a key for the tools. Without it, only the command is built. */
@@ -594,23 +635,15 @@ async function planChat(body, { rawPrompt, emit } = {}) {
   const cwd = mode === 'app' ? APP_ROOT : agentDir;
   const prompt =
     rawPrompt ||
-    buildPrompt({
-      mode,
-      lang,
-      message: body.message,
-      history: Array.isArray(body.history) ? body.history : [],
-      context: mode === 'app' ? '' : await describeOpenReport(),
-      root: APP_ROOT,
-      port: PORT,
-      wishes: readInstructions(),
-    });
+    buildPrompt(await promptRequest(mode, lang, body));
   try {
     const level = mode === 'help' ? 'read' : aiSettings.reportLevel;
+    const live = Boolean(emit) && !rawPrompt;
     const { args, stdin, files = {} } = buildCommand({
-      prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, cwd, mcpEntry, mcpJsonPath,
+      live, prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, cwd, mcpEntry, mcpJsonPath,
     });
     for (const [name, text] of Object.entries(files)) write(name, text);
-    return { prov, mode, lang, model, effort, cwd, prompt, args, stdin, files, permits, release };
+    return { live, prov, mode, lang, model, effort, cwd, prompt, args, stdin, files, permits, release };
   } catch (err) {
     release();
     throw err;
@@ -618,7 +651,9 @@ async function planChat(body, { rawPrompt, emit } = {}) {
 }
 
 function spawnPlan(plan) {
-  const child = spawn(plan.prov.bin, plan.args, {
+  // OpenCode only prints finished texts: a helper asks its server for the words as they come
+  const helped = plan.live && plan.prov.id === 'opencode';
+  const child = spawn(helped ? process.execPath : plan.prov.bin, helped ? [OPENCODE_LIVE, plan.prov.bin, ...plan.args] : plan.args, {
     cwd: plan.cwd,
     env: agentEnvironment(plan.prov.id, process.env),
     stdio: [plan.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
@@ -659,6 +694,7 @@ function rememberAppTurn(turnId, turn) {
 // still running stays, as the only trace of the files before it.
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
+    terminal.stop(true);
     for (const { before, after } of appTurns.values()) {
       if (after) for (const snap of [before, after]) rmSync(snap.dir, { recursive: true, force: true });
     }
@@ -666,7 +702,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-const PERMISSION_CODE = /^(server\/(ai-|index\.mjs|mcp-stdio|studio-home|open-link)|daemon\/src\/birtstudio\/BirtDaemon\.java|scripts\/)/;
+const PERMISSION_CODE = /^(server\/(ai-|index\.mjs|mcp-stdio|studio-home|open-link|terminal|opencode-live|node_modules)|daemon\/src\/birtstudio\/BirtDaemon\.java|scripts\/)/;
 
 async function finishAppTurn(turnId, turn) {
   turn.after = await takeSnapshot(APP_ROOT);
@@ -742,11 +778,13 @@ async function handleChat(req, res) {
   // Decoded as a stream: a chunk can end in the middle of an accented letter
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (chunk) => {
-    const clean = stripAnsi(chunk);
+  const say = (text) => {
+    const clean = stripAnsi(text);
     if (clean) emit('chunk', { text: clean });
     if (clean.trim()) answered = true;
-  });
+  };
+  const reader = answerReader(plan.prov.id, say, (text) => { stderrBuf += text; });
+  child.stdout.on('data', reader.push);
   child.stderr.on('data', (chunk) => {
     stderrBuf += stripAnsi(chunk);
   });
@@ -755,6 +793,7 @@ async function handleChat(req, res) {
   });
   child.on('close', async (code, signal) => {
     finished = true;
+    reader.end();
     runningTurns.delete(turnId);
     plan.release();
     try {
@@ -960,7 +999,9 @@ async function handleRequest(req, res) {
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   // No other site may show the app in a frame and trick the user into clicking in it
-  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  // An answer opened as a page runs nothing: an SVG picture of a report can hold a script. The app runs its own files only
+  const answer = pathname.startsWith('/api/') && pathname !== '/api/session';
+  res.setHeader('Content-Security-Policy', `${answer ? "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:" : "script-src 'self' 'wasm-unsafe-eval'"}; frame-ancestors 'self'`);
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
 
   if (req.method === 'OPTIONS') {
@@ -971,10 +1012,12 @@ async function handleRequest(req, res) {
   // The browser gets its cookie here, once, from a link made by the start command (open-link.mjs)
   if (req.method === 'GET' && pathname === '/api/session') {
     removeOldLinks(PORT);
-    if (!useLink(PORT, url.searchParams.get('k'))) return sendSignInPage(res);
+    if (!useLink(PORT, url.searchParams.get('k'))) return sendSignInPage(req, res);
+    const { cookie, key } = pages.add();
     res.writeHead(303, {
-      Location: '/',
-      'Set-Cookie': `${COOKIE}=${pages.add()}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000`,
+      // After the "#": the browser keeps it for the page and sends it nowhere
+      Location: `/#key=${key}`,
+      'Set-Cookie': `${COOKIE}=${cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000`,
       'Cache-Control': 'no-store',
       'Referrer-Policy': 'no-referrer',
     });
@@ -984,13 +1027,39 @@ async function handleRequest(req, res) {
   // The only routes for an agent. Its key opens nothing else
   if (pathname === '/api/ai/tools' || pathname === '/api/ai/tool') return handleAiTool(req, res, pathname);
 
-  const signedIn = pages.has(cookieOf(req));
+  // The page sends its key too. Only what the browser loads by itself goes without: pictures, and the list of events
+  const plain = req.method === 'GET' && (/^\/api\/image\/\d+$/.test(pathname) || pathname === '/api/events');
+  const signedIn = pathname.startsWith('/api/') && !plain ? pages.owns(cookieOf(req), req.headers['x-birt-page']) : pages.has(cookieOf(req));
   if (pathname === '/api/health' && !signedIn) return sendJson(res, 200, { ok: (await fetch(`${DAEMON_URL}/api/health`)).ok });
   if (pathname.startsWith('/api/') && (!signedIn || req.headers['x-birt-ai-key'])) {
     return sendJson(res, 401, { ok: false, code: 'SIGN_IN', error: SIGN_IN_TEXT });
   }
   if (!pathname.startsWith('/api/') && !signedIn && !path.extname(pathname)) return sendSignInPage(req, res);
 
+  if (pathname === '/api/settings/terminal') {
+    if (req.method === 'POST') {
+      if (!req.headers.origin) return sendJson(res, 403, { ok: false, error: 'Origin not allowed' });
+      const { on } = await readJson(req);
+      saveTerminalOn(on);
+      if (!on) terminal.stop();
+    }
+    const on = readTerminalOn();
+    return sendJson(res, 200, { ok: true, on, installed: !on || loadPty() !== null });
+  }
+  if (req.method === 'POST' && pathname.startsWith('/api/terminal/')) {
+    try {
+      const answer = await terminal.handle(pathname.slice('/api/terminal/'.length), { origin: req.headers.origin, body: await readJson(req), res });
+      return answer && sendJson(res, 200, { ok: true, ...answer });
+    } catch (err) {
+      return sendJson(res, err.status || 500, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/settings/context') {
+    const { searchParams } = new URL(req.url, 'http://localhost');
+    const mode = ['help', 'app'].includes(searchParams.get('mode')) ? searchParams.get('mode') : 'report';
+    return sendJson(res, 200, { ok: true, ...(await describeContext(mode, searchParams.get('lang') === 'fr' ? 'fr' : 'en')) });
+  }
   if (pathname === '/api/settings/ai') {
     if (req.method === 'POST') {
       const change = await readJson(req);

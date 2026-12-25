@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { askTrust } from '../lib/trust';
 import { fill, queryReason } from '../lib/data-text';
 import { InlineAlert } from './ui/inline-alert';
 import { cleanNumber } from '../lib/numbers';
@@ -77,6 +78,7 @@ export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
         const msg = e instanceof Error ? e.message : 'Preview failed';
         setError(msg);
         setResult(null);
+        askTrust(e, () => void runPreview(reqMode, reqMaxRows, allowDdl));
       } finally {
         setLoading(false);
       }

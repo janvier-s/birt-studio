@@ -18,7 +18,7 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 | **En-tête et pied de page maître** | Basculer sur l'onglet Master Page, créer manuellement un Grid dès qu'il y a plus d'un élément | Édition directe de l'en-tête et du pied de page **sur le canevas principal** (`+Label`, `+N° Page`). Si l'emplacement unique de BIRT est déjà occupé, BIRT Studio encapsule automatiquement les éléments dans une grille 1×2 |
 | **Trouver une propriété BIRT** | Cliquer un par un sur une vingtaine d'onglets verticaux | **Inspecteur ROM complet** (`rom.def`) avec recherche instantanée sur toutes les propriétés (~100 champs), filtre **Modifiés uniquement**, réinitialisation en un clic et édition sur place des règles (Visibilité, Mise en forme, Map, Filtres, Tris) |
 | **Éditer le XML, les scripts JS et le SQL** | Basculer d'un onglet à l'autre (`Layout` / `Script` / `XML Source`) en perdant le contexte | **Code + Visuel côte à côte par défaut** : un clic dans le visuel fait défiler Monaco directement sur `id="..."`. Onglets dédiés **Scripts** et **SQL**. `Cmd+S` applique automatiquement vos modifications en cours, et **même Appliquer XML est annulable avec `Cmd+Z`** |
-| **Prévisualiser en PDF / HTML** | Run → View Report → As PDF (nouvelle JVM à chaque fois, 5 à 15 s) | Moteur `IReportEngine` préchauffé (**~336 ms en PDF / ~136 ms en HTML**), gestion des paramètres, case **Auto** pour mettre en pause le rendu automatique et bouton **Télécharger** |
+| **Prévisualiser en PDF / HTML** | Run → View Report → As PDF (nouvelle JVM à chaque fois, 5 à 15 s) | Moteur `IReportEngine` préchauffé (**~336 ms en PDF / ~136 ms en HTML**), gestion des paramètres, case **Auto** pour mettre en pause l'aperçu automatique et bouton **Télécharger** |
 | **Explorer et créer des Sources / Jeux de données** | Vue *Data Explorer* séparée et assistants multi-étapes | Onglet **Données** (`Structure \| Données`) dans la barre latérale : création rapide JDBC, Flat File, XML et Scripté, liste des colonnes typées et badges de sécurité **`beforeOpen`** et **`DDL`** |
 | **Prévisualiser un jeu de données** | Boîte *Preview Results* qui échoue sans base accessible et sans garde-fou SQL | **Aperçu des données** intégré : mode **Live**, mode **Mock hors ligne** (lignes synthétiques typées sans base de données) et **garde DDL** qui bloque `DROP`/`CREATE`/`UPDATE`/`DELETE` par défaut |
 | **Lier une colonne à un tableau** | Glisser depuis *Data Explorer* puis ajuster manuellement les liaisons et libellés | **Glisser-déposer une colonne** sur une cellule de Tableau : crée automatiquement le `ComputedColumn`, l'élément `Data` lié et le `Label` d'en-tête correspondant en **un seul `Cmd+Z`** |
@@ -26,6 +26,8 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 | **Refactorisations et mises en page répétitives** | Clics répétitifs sur des dizaines de cellules | **Agents IA intégrés** reliés en direct à `IDesignEngine` via MCP (y compris sources, jeux de données, aperçus, liaisons et groupes) : chaque modification apparaît immédiatement dans les 4 panneaux et s'annule avec `Cmd+Z` |
 
 ---
+
+> **Windows et Linux :** dans ce guide, remplacez `Cmd` par `Ctrl`. L'application montre les raccourcis de votre ordinateur.
 
 ## 2. Dix fonctions puissantes auxquelles les habitués d'Eclipse ne pensent pas
 
@@ -79,7 +81,7 @@ Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérif
 - **Cliquez sur un élément de l'aperçu** pour le sélectionner sur le canevas, dans la Structure, dans l'inspecteur et dans le XML. À l'inverse, un élément sélectionné ailleurs est encadré en bleu dans l'aperçu. Glisser la souris sélectionne du texte, et les liens du rapport restent cliquables.
 - En bas à droite du PDF : page, zoom (cliquez sur le pourcentage pour ajuster à la largeur) et ouverture dans un nouvel onglet pour imprimer ou rechercher.
 - Si le rapport comporte des paramètres, cliquez sur **Paramètres** pour tester différentes valeurs en direct.
-- Vous travaillez sur un rapport relié à une requête SQL lente ? Décochez **Auto** pour mettre en pause le rendu automatique le temps d'enchaîner vos modifications, puis cliquez sur **Rendre**.
+- Vous travaillez sur un rapport relié à une requête SQL lente ? Décochez **Auto** pour mettre en pause l'aperçu automatique le temps d'enchaîner vos modifications, puis cliquez sur **Générer**.
 - Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré.
 
 L'aperçu se met à jour après chaque modification validée, pas à chaque frappe : tout de suite pour une liste, une case ou une couleur, avec `Entrée` ou un clic ailleurs pour un champ texte, avec `Cmd+S` ou **Appliquer** pour le XML et les scripts.
@@ -88,23 +90,28 @@ L'aperçu se met à jour après chaque modification validée, pas à chaque frap
 BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
 - Un clic sur un élément dans la Structure ou sur le Canevas fait défiler Monaco directement sur son `id="..."`.
 - Sélectionnez un élément ayant des scripts (`onCreate`, `onRender`, `beforeFactory`, `onFetch`) puis ouvrez l'onglet **Scripts** pour éditer en JavaScript avec coloration syntaxique.
-- Sélectionnez un jeu de données (dans **Ressources du rapport**) puis ouvrez l'onglet **SQL** pour modifier sa requête `queryText`.
+- Sélectionnez un jeu de données (dans **Ressources du BIRT**) puis ouvrez l'onglet **SQL** pour modifier sa requête `queryText`.
 - Vous pouvez passer à un autre script ou à un autre élément sans perdre votre texte : un astérisque rouge signale ce qui n'est pas encore appliqué, et la flèche à côté du bouton d'enregistrement l'abandonne.
-- Si le rapport a changé au même endroit pendant votre frappe (par l'IA, par exemple), `Cmd+S` n'écrase rien. Une barre montre les deux versions : **Garder mon texte** ou **Prendre le rapport**. Si l'élément a été supprimé, une barre en haut permet de copier votre texte.
+- Si le rapport a changé au même endroit pendant votre frappe (par l'IA, par exemple), `Cmd+S` n'écrase rien. Une barre montre les deux versions : **Garder mon texte** ou **Prendre le BIRT**. Si l'élément a été supprimé, une barre en haut permet de copier votre texte.
 - Appuyez sur **`Cmd+S`** à tout moment : les modifications XML, Script ou SQL en attente sont appliquées automatiquement avant l'enregistrement sur disque.
 - Erreur après avoir cliqué sur **Appliquer XML** ? Un simple **`Cmd+Z`** revient à l'état précédent grâce à l'historique XML intégré (20 niveaux) unifié avec le `CommandStack`.
 
 ### 9. Des agents IA qui manipulent le vrai modèle BIRT (pas du texte fragile)
 Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI d'abonnement local (**Claude Code**, **OpenAI Codex**, **Antigravity**, **Mistral Vibe**, **GitHub Copilot**, **OpenCode**, **Kilo Code** ou **Freebuff**). Un agent grisé dans la liste n'est pas encore prouvé sûr : la raison est écrite dessous.
 - Un seul bouton, sous le message, règle l'**agent**, le **modèle** et l'**effort** : l'agent à gauche, ses modèles à droite, l'effort en bas. Vos choix sont mémorisés par agent. Quand la liste est longue, cherchez un modèle ou marquez vos favoris avec l'étoile.
-- Tapez **`/`** pour voir les commandes : `/expliquer`, `/vérifier`, `/axelor`, `/renommer`, `/formats`, `/traduire`, `/total`, `/style`, `/corriger`, et pour le chat `/nouveau`, `/historique`, `/modèle`, `/mode`, `/aide`. Vous pouvez préciser la demande : `/vérifier surtout les dates`.
-- L'IA travaille sur tout le rapport. Pour viser l'élément sélectionné, cliquez sur **Ajouter la sélection** sous le message.
+- Tapez **`/`** pour voir les commandes : `/expliquer`, `/vérifier`, `/axelor`, `/renommer`, `/formats`, `/traduire`, `/total`, `/style`, `/corriger`, et pour le chat `/nouveau`, `/effacer`, `/historique`, `/modèle`, `/mode`, `/aide`. Vous pouvez préciser la demande : `/vérifier surtout les dates`.
+- L'IA travaille sur tout le rapport. Pour viser l'élément sélectionné, cliquez sur **Ajouter** sous le message : le bouton montre le nom de l'élément, ou le premier texte d'une cellule sans nom.
 - **+** commence une nouvelle conversation. L'horloge ouvre l'**historique** : cherchez, rouvrez, épinglez ou supprimez une conversation. L'historique reste dans ce navigateur.
-- Le mode se choisit en haut du panneau, au centre :
-  - **Créer** (vert) : l'IA crée et modifie dans votre rapport.
+- **Ce que je peux faire**, dans une conversation vide, explique les capacités de l'IA et propose des questions pour commencer.
+- **+** ouvre une nouvelle conversation dans un nouvel onglet, sans toucher aux autres (six au plus). La gomme, à droite, efface la conversation de l'onglet ; elle reste dans l'historique.
+- Les onglets se voient : l'IA connaît les derniers messages de vos autres onglets, et **Voit : ...** en haut dit lesquels. Pour l'éteindre : **Réglages**, **IA**, **Les conversations se voient**. Sous une réponse, **Continuer dans Chat** (ou **Aide**) l'emporte dans l'autre mode.
+- Le mode se choisit pour chaque onglet, en haut au centre :
+  - **Chat** (vert) : l'IA crée et modifie dans votre rapport.
   - **Aide** (violet) : l'IA répond, sans rien changer.
   - **Développeur** : l'IA modifie BIRT Studio lui-même. Ce mode est caché. Pour l'activer : **Réglages**, **IA**, **Assistant**, puis **Mode Développeur**. L'IA pourra modifier les fichiers de BIRT Studio et lancer des commandes sur votre ordinateur.
-- En mode **Créer**, le bouton **Permissions**, sous le message, règle ce que l'IA a le droit de faire :
+- Les réponses montrent le code dans une boîte, avec un bouton **Copier** qui reste visible et un bouton pour couper ou non les longues lignes.
+- L'IA n'a pas de terminal. Si une commande peut aider, elle vous la donne à coller vous-même.
+- En mode **Chat**, le bouton **Permissions**, sous le message, règle ce que l'IA a le droit de faire :
   - **Lecture seule** : elle lit le rapport et répond.
   - **Demander avant chaque changement** (par défaut) : une carte montre l'ancienne et la nouvelle valeur. Cliquez sur **Refuser**, **Autoriser** ou **Tout autoriser pour cette réponse**.
   - **Appliquer directement** : elle modifie le rapport ouvert, et vous pouvez annuler.
@@ -125,9 +132,12 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
   - **Assistant** : vos **Instructions**, ajoutées à chaque demande, les autorisations, la sélection jointe à chaque message, l'historique.
   - **Agents** : tester, se connecter, choisir les modèles favoris et les agents affichés dans le chat.
   - **Outils (MCP)** : utiliser BIRT Studio depuis un autre outil.
+  - **Contexte** : tout ce que l'IA reçoit avec un message, partie par partie, avec sa taille.
   - **Utilisation** : ce qu'il reste de vos abonnements (Claude Code, Codex, Antigravity, Copilot), avec l'heure de remise à zéro. Les lire ne consomme rien. En dessous : messages et modifications des 7 derniers jours, comptés par BIRT Studio seulement. Le petit anneau sous le message montre la limite la plus utilisée de l'agent choisi. Il passe du vert au rouge. Cliquez dessus pour voir tous vos abonnements.
-- Les autres pages des **Réglages** : **Général** (langue, démarrage, dossiers de rapports, aperçu des données), **Apparence** et **À propos**. Un champ de recherche trouve un réglage par son nom, et une petite flèche remet sa valeur de départ.
-- **Apparence** a cinq onglets : **Application** (thèmes comme GitHub, Dracula, Sonokai, Solarized ou Nord, un pour le mode clair et un pour le mode sombre, couleur d'accent, police, angles), **Éditeur de code** (thème du code s'il doit être différent, police, taille, affichage, curseur, saisie, avec un exemple en direct), **Visuel**, **Aperçu** et **Panneaux**.
+- Les autres pages des **Réglages** : **Général** (langue, démarrage, dossiers de BIRT, aperçu des données), **Apparence** et **À propos**. Un champ de recherche trouve un réglage par son nom, et une petite flèche remet sa valeur de départ.
+- **Apparence** a six onglets : **Application** (thèmes comme GitHub, Dracula, Sonokai, Solarized ou Nord, un pour le mode clair et un pour le mode sombre, couleur d'accent, police, angles), **Éditeur de code** (thème du code s'il doit être différent, police, taille, affichage, curseur, saisie, avec un exemple en direct), **Visuel**, **Aperçu**, **Panneaux** et **Terminal**.
+- **Général**, **Terminal** : ajoute un vrai terminal à l'application. Il est éteint au départ, car ses commandes peuvent changer ou supprimer vos fichiers. Le bouton en haut l'ouvre et le ferme, et il commence dans le dossier du rapport. Avec plusieurs terminaux, une liste à droite montre s'ils sont côte à côte ou empilés : cliquez sur un nom pour y aller, ou sur son icône, qui devient une croix, pour le fermer. Les boutons à droite : diviser côte à côte, diviser l'un sous l'autre, nouveau terminal, fermer ce terminal, réglages, réduire. **Réduire** laisse tout tourner ; **Fermer ce terminal** arrête ce qu'il fait. Huit terminaux au plus. L'IA ne peut pas y écrire.
+- **Noms des panneaux** : clic droit sur les icônes des panneaux, en haut, puis **Afficher les noms**.
 - Le menu **...** du code, du visuel et de l'aperçu ouvre directement les réglages de ce panneau. La barre latérale a son engrenage.
 
 ### 10. Piloter BIRT Studio depuis un autre outil IA via MCP
@@ -155,7 +165,7 @@ Ouvrez l'**Aperçu des données** sur n'importe quel jeu de données pour inspec
 - **Mode Auto / Live :** exécute la requête sur votre source de données connectée (avec bascule automatique vers le mode Mock en mode `Auto` si la base n'est pas joignable).
 - **Mode Mock hors ligne :** génère instantanément des lignes de données synthétiques cohérentes avec les types de colonnes déclarés (`integer`, `decimal`, `string`, `date`...). Contrairement à la boîte *Preview Results* d'Eclipse BIRT qui échoue dès qu'une base de données ou un service Tomcat/Axelor n'est pas disponible, vous pouvez vérifier la structure et travailler la mise en page **100 % hors ligne**.
 - **Garde DDL (DDL Safety Guard) :** en mode Live, si un jeu de données contient une instruction DDL ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), BIRT Studio **bloque l'exécution par défaut** tant que vous ne confirmez pas explicitement l'autorisation. Vos bases de pré-production et de test restent protégées.
-- **Rapports qui lisent une base de données :** l'aperçu des données s'ouvre en mode Mock, et le rapport n'est pas rendu tout seul tant que vous n'avez pas cliqué une première fois sur **Rendre**. Si ses requêtes modifient la base, BIRT Studio les montre et demande à chaque rendu.
+- **Rapports qui lisent une base de données :** l'aperçu des données s'ouvre en mode Mock, et l'aperçu du rapport n'est pas généré tout seul tant que vous n'avez pas cliqué une première fois sur **Générer**. Si ses requêtes modifient la base, BIRT Studio les montre et demande à chaque fois.
 
 ### Glisser-déposer une colonne directement sur un Tableau
 Pour afficher un champ dans un tableau sans jongler entre trois onglets :
@@ -194,6 +204,7 @@ Chaque champ qui contient une expression BIRT a un bouton **`fx`** : dans l'insp
 - **Zoom du canevas :** **Ajuster**, **75%**, **100%** ou **125%** en bas à droite. La page respecte le format et les marges de la page maître.
 - **Tout est redimensionnable :** glissez les séparateurs entre les panneaux principaux, entre la Structure du corps et le Canevas, ainsi qu'au-dessus de l'inspecteur ROM. Vos largeurs et panneaux actifs sont conservés automatiquement.
 - **Français / Anglais et thème Clair / Sombre :** boutons dédiés en haut à droite.
+- **Rapports qui contiennent du code Java :** un rapport BIRT peut lancer du code Java dès l'aperçu, avec vos droits : lire ou supprimer vos fichiers, lancer un programme, envoyer des données. Avant la première exécution, BIRT Studio vous montre ce que ce code pourrait faire et vous demande si vous faites confiance au rapport. Sans votre accord, rien ne s'exécute, et vous pouvez toujours lire et modifier le rapport. La réponse est gardée pour ce fichier, jusqu'à ce qu'un autre programme le change. Les rapports ordinaires ne posent pas cette question.
 - **Enregistrement sécurisé :** un point orange sur le bouton **Enregistrer** signale des modifications non sauvegardées (avec alerte avant fermeture de l'onglet). Utilisez l'icône **Enregistrer sous** juste à côté pour dupliquer un rapport sans écraser l'original.
 
 ---

@@ -30,9 +30,18 @@ export function firstContent(node: ElementNode): string {
   for (const slot of node.slots || []) {
     for (const child of slot.children) {
       const text = (translationKey(child) == null ? child.text : shownText(child))?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-      const own = child.displayLabel || text || (child.resultSetColumn && `[${child.resultSetColumn}]`) || child.imageName || firstContent(child);
+      const own = child.displayLabel || text || (child.resultSetColumn && `[${child.resultSetColumn}]`) || child.imageName?.split(/[\\/]/).pop() || firstContent(child);
       if (own) return own.slice(0, 60);
     }
   }
   return '';
+}
+
+const HOLDERS = ['Row', 'Cell', 'Grid', 'Table', 'List', 'Column'];
+
+/** The name for a button on its own: what has no name of its own shows its kind and its first content */
+export function elementLabel(t: Names, node: ElementNode): string {
+  if (node.displayLabel || node.name) return `${typeName(t, node.type, node.extensionName)} · ${node.displayLabel || node.name}`;
+  const inside = HOLDERS.includes(node.type) ? firstContent(node) : node.type === 'Image' ? node.imageName?.split(/[\\/]/).pop() : '';
+  return inside ? `${typeName(t, node.type)} · ${inside.slice(0, 40)}` : elementName(t, node);
 }

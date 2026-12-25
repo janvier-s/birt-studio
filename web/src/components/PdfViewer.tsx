@@ -8,6 +8,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { boxesOf, elementAt, type PdfArea } from '../lib/pdf-areas';
 import type { Messages } from '../i18n';
 import { PdfSearch, type Mark } from './PdfSearch';
+import { isOwnAddress } from '../lib/page-key';
 import { cn } from '../lib/cn';
 import type { PickedText } from './PreviewTextBar';
 import { PdfThumbnails } from './PdfThumbnails';
@@ -357,7 +358,7 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
       if (cancelled) return;
       setLinks(
         notes
-          .filter((a) => a.subtype === 'Link' && (a.url || a.dest))
+          .filter((a) => a.subtype === 'Link' && (a.url ? !isOwnAddress(a.url) : a.dest))
           .map((a) => {
             const [x1, y1] = viewport.convertToViewportPoint(a.rect[0], a.rect[1]);
             const [x2, y2] = viewport.convertToViewportPoint(a.rect[2], a.rect[3]);

@@ -8,7 +8,7 @@ describe('Chat commands', () => {
 
   test('a known command is recognised in both languages, anything else is a normal message', () => {
     assert.deepEqual(parseCommand('/nouveau'), { id: 'new', rest: '' });
-    assert.deepEqual(parseCommand('  /CLEAR \n'), { id: 'new', rest: '' });
+    assert.deepEqual(parseCommand('  /CLEAR \n'), { id: 'clear', rest: '' });
     assert.deepEqual(parseCommand('/vérifier'), { id: 'check', rest: '' });
     assert.deepEqual(parseCommand('/total par client\net par mois'), { id: 'total', rest: 'par client\net par mois' });
     for (const text of ['clear', '/clearx', '/clear the table', 'type /clear', '/', '/unknown']) {
@@ -19,8 +19,8 @@ describe('Chat commands', () => {
   test('the list filters while the name is typed', () => {
     assert.deepEqual(ids(matchCommands('/', 'fr')), ids(COMMANDS));
     assert.deepEqual(ids(matchCommands('/re', 'fr')), ['rename']);
-    assert.deepEqual(ids(matchCommands('/é', 'fr')), ['explain']);
-    assert.deepEqual(ids(matchCommands('/cl', 'en')), ['new']);
+    assert.deepEqual(ids(matchCommands('/é', 'fr')), ['explain', 'clear']);
+    assert.deepEqual(ids(matchCommands('/cl', 'en')), ['clear']);
     for (const text of ['', 'a /cl', '/x', '/clear ', '/clear\n']) assert.deepEqual(matchCommands(text, 'fr'), [], text);
   });
 

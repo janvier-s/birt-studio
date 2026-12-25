@@ -1,3 +1,4 @@
+import { keysText } from '../lib/keys';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Grid2x2Plus, Italic, PaintBucket, Palette, Underline } from 'lucide-react';
 import { api } from '../api';
@@ -185,9 +186,9 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
         <ValueField key={`size-${inspector?.id}`} label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
           options={FONT_SIZES} onCommit={(v) => set('fontSize', fontSizeValue(v))} />
         <span className="flex shrink-0 items-center gap-0.5">
-          <IconButton label={`${t.fmt.bold} (Cmd+B)`} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.b}><Bold aria-hidden /></IconButton>
-          <IconButton label={`${t.fmt.italic} (Cmd+I)`} side="bottom" pressed={value('fontStyle') === 'italic'} onClick={toggles.i}><Italic aria-hidden /></IconButton>
-          <IconButton label={`${t.fmt.underline} (Cmd+U)`} side="bottom" pressed={value('textUnderline') === 'underline'} onClick={toggles.u}><Underline aria-hidden /></IconButton>
+          <IconButton label={`${t.fmt.bold} (${keysText('Cmd+B')})`} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.b}><Bold aria-hidden /></IconButton>
+          <IconButton label={`${t.fmt.italic} (${keysText('Cmd+I')})`} side="bottom" pressed={value('fontStyle') === 'italic'} onClick={toggles.i}><Italic aria-hidden /></IconButton>
+          <IconButton label={`${t.fmt.underline} (${keysText('Cmd+U')})`} side="bottom" pressed={value('textUnderline') === 'underline'} onClick={toggles.u}><Underline aria-hidden /></IconButton>
           <Popover label={t.fmt.align} icon={<Current aria-hidden />}>
             {(close) => (
               <>

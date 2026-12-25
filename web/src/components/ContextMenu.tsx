@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Check } from 'lucide-react';
 import { MenuKeys } from './ui/kbd';
 
 export interface ContextMenuItem {
@@ -8,6 +9,8 @@ export interface ContextMenuItem {
   danger?: boolean;
   disabled?: boolean;
   dividerBefore?: boolean;
+  /** For an entry that switches something on and off */
+  checked?: boolean;
   onClick: () => void;
 }
 
@@ -92,7 +95,8 @@ export function ContextMenu({ x, y, title, items, onClose }: Props) {
           {item.dividerBefore && <div className="my-1 border-t border-border-soft" />}
           <button
             type="button"
-            role="menuitem"
+            role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={item.checked}
             disabled={item.disabled}
             onClick={() => {
               close();
@@ -105,7 +109,7 @@ export function ContextMenu({ x, y, title, items, onClose }: Props) {
             }`}
           >
             <span className="flex min-w-0 items-center gap-2">
-              {item.icon}
+              {item.checked === undefined ? item.icon : <Check aria-hidden className={item.checked ? '' : 'invisible'} />}
               <span className="truncate">{item.label}</span>
             </span>
             {item.shortcut && <MenuKeys keys={item.shortcut} className="ml-0" />}

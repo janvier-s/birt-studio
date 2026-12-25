@@ -1,3 +1,4 @@
+import { apiFetch } from './lib/page-key';
 import { parseProblems } from './lib/render-problems';
 import type { PdfArea } from './lib/pdf-areas';
 import type {
@@ -7,6 +8,7 @@ import type {
   AppChanges,
   ApprovalDecision,
   BindTableColumnPayload,
+  AiContext,
   ChatProvider,
   ChatTestResult,
   CreateDataSetPayload,
@@ -41,7 +43,7 @@ const apiError = (message: string, code?: string, detail?: string): ApiError => 
 /** The latest edit of an element: reading an expression waits for it */
 let lastEdit: Promise<unknown> = Promise.resolve();
 
-function editReq<T>(url: string, body: unknown): Promise<T> {
+function editReq<T>(url: `/api/${string}`, body: unknown): Promise<T> {
   const edit = jsonReq<T>(url, { method: 'POST', body: JSON.stringify(body) });
   lastEdit = edit.catch(() => {});
   return edit;
@@ -50,9 +52,9 @@ function editReq<T>(url: string, body: unknown): Promise<T> {
 /** Typed XML on its way replaces the whole report: a later request must not overtake it */
 let xmlApply: Promise<unknown> = Promise.resolve();
 
-async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
+async function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   await xmlApply;
-  const res = await fetch(url, {
+  const res = await apiFetch(url, {
     headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
     ...init,
   });
@@ -190,7 +192,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   previewDataSet: async (id: number, payload: PreviewDataSetPayload = {}): Promise<DataPreviewResult> => {
-    const res = await fetch(`/api/data/dataset/${id}/preview`, {
+    const res = await apiFetch(`/api/data/dataset/${id}/preview`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -212,7 +214,7 @@ export const api = {
           rows: [],
         };
       }
-      throw apiError(errText || `HTTP ${res.status}`, data.code);
+      throw apiError(errText || `HTTP ${res.status}`, data.code, data.detail);
     }
     if (isDdlBlocked && !data.ok) {
       return {
@@ -257,7 +259,7 @@ export const api = {
       body: JSON.stringify({ path, force, version }),
     }),
   setSelection: (selectedElementId: number | null) =>
-    fetch('/api/selection', {
+    apiFetch('/api/selection', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ selectedElementId }),
@@ -271,6 +273,10 @@ export const api = {
   aiUsage: () => jsonReq<{ agents: UsageRow[] }>('/api/settings/usage'),
   aiQuota: ({ agent, fresh }: { agent?: string; fresh?: boolean }) =>
     jsonReq<{ agents: AgentQuota[] }>(`/api/settings/quota?${new URLSearchParams({ ...(agent && { agent }), ...(fresh && { fresh: '1' }) })}`),
+  aiContext: (mode: string, lang: string) => jsonReq<AiContext>(`/api/settings/context?${new URLSearchParams({ mode, lang })}`),
+  trustReport: () => jsonReq<{ ok: boolean }>('/api/trust', { method: 'POST' }),
+  terminal: () => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal'),
+  saveTerminal: (on: boolean) => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal', { method: 'POST', body: JSON.stringify({ on }) }),
   aiSettings: () => jsonReq<AiSettings>('/api/settings/ai'),
   saveAiSettings: (change: Partial<Omit<AiSettings, 'problem'>>) =>
     jsonReq<AiSettings>('/api/settings/ai', { method: 'POST', body: JSON.stringify(change) }),
@@ -292,7 +298,7 @@ export const api = {
     }),
   /** `acceptWrites`: the mark of the queries the user agreed to run (see WritingQueries) */
   render: async (format: 'PDF' | 'HTML', params: Record<string, string>, acceptWrites?: string) => {
-    const res = await fetch('/api/render', {
+    const res = await apiFetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ format, params, acceptWrites }),
@@ -312,7 +318,7 @@ export const api = {
     const pdfUrl = URL.createObjectURL(blob);
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
-    const map = key ? await fetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+    const map = key ? await apiFetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
     return { format, html: null, pdfUrl, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems };
   },
 };

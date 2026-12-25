@@ -14,6 +14,7 @@ Parts that keep their own licence:
 - Geist and Geist Mono fonts, Copyright 2024 The Geist Project Authors (web/src/assets/fonts/GEIST-LICENSE.txt,
   SIL Open Font License 1.1)
 - Lucide icons (ISC)
+- xterm.js (@xterm/xterm, @xterm/addon-fit) and node-pty (MIT)
 - Agent logos from Lobe Icons, Copyright (c) 2023 LobeHub (MIT). The logos belong to their owners.
 - Colour themes: GitHub Primer, Dracula, Sonokai, Everforest, Solarized, Nord, Gruvbox, Catppuccin, One, Rosé Pine,
   Tokyo Night and Monokai (MIT)

@@ -16,6 +16,22 @@ if (args[0] === '--version') {
   process.stdout.write((process.env.FAKE_OPENCODE_MODELS || '').split(',').filter(Boolean).join('\n') + '\n');
 } else if (args[0] === 'api') {
   process.stdout.write(process.env.FAKE_OPENCODE_CATALOG || 'not json');
+} else if (args[0] === 'serve' && process.env.FAKE_LIVE_API_KEY) {
+  // Three words, then the end: `run --server` below only prints the whole text
+  const { createServer } = await import('node:http');
+  const right = `Basic ${Buffer.from(`opencode:${process.env.OPENCODE_PASSWORD}`).toString('base64')}`;
+  const server = createServer((req, res) => {
+    if (req.headers.authorization !== right) return res.writeHead(401).end();
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const say = (assistantMessageID, delta) => res.write(`data: ${JSON.stringify({ type: 'session.text.delta', data: { sessionID: 's', assistantMessageID, ordinal: 0, delta } })}\n\n`);
+    res.write('data: {"type":"server.connected","data":{}}\n\n');
+    setTimeout(() => say('m1', 'Un '), 100);
+    setTimeout(() => say('m1', 'été'), 500);
+    setTimeout(() => say('m2', 'Fin'), 900);
+  }).listen(0, '127.0.0.1', () => console.log(JSON.stringify({ url: `http://127.0.0.1:${server.address().port}` })));
+  process.stdin.resume().on('end', () => process.exit(0));
+} else if (args[0] === 'run' && args.includes('--server')) {
+  setTimeout(() => console.log('Un été\n\nFin'), 1100);
 } else if (args[0] === 'run' || args.includes('-p')) {
   const prompt = args[0] === 'run' ? args[args.length - 1] : args[args.indexOf('-p') + 1];
   const request = prompt.split('User request:').pop();

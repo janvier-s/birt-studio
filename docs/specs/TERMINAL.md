@@ -1,6 +1,6 @@
 # Spec: Terminal
 
-Status: **waiting for approval**. Nothing here is built yet.
+Status: **built on 2026-12-25** (`server/terminal.mjs`, `web/src/components/TerminalPanel.tsx`, `scripts/tests/31-terminal.test.mjs`). One change: no WebSocket. The output is one long HTTP answer and the input small POST requests, so the checks of every other route apply and one package less is needed. The key of the shell is new for each shell. Later the same day: several shells (tabs and splits, eight at most, six buttons as in Oleafly, `web/src/lib/terminal-layout.ts`). Reviewed by a second agent the same day; fixed: a page needs a key besides its cookie (cookies reach every local port), answers of the API run no script, links to the app itself are refused, a shell that ignores the end is killed (`scripts/tests/33-security.test.mjs`). Known limits: Developer mode has the rights of the user, and rendering a report runs its scripts (see `BACKLOG.md`).
 
 ## Why
 
@@ -50,7 +50,7 @@ A shell reachable from a web page can do anything the user can. All of these are
 
 ## Not included
 
-Several tabs or splits, "Add to chat", running a command from an AI answer, Windows.
+"Add to chat", running a command from an AI answer, Windows.
 
 ## How it is built
 

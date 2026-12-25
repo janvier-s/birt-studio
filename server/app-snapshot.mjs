@@ -3,11 +3,13 @@
 // history are never touched. Rollback targets the state right before the AI turn
 // (uncommitted and untracked work included), not HEAD.
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import os from 'node:os';
 
+const RUN_IGNORED = 'server/node_modules';
 const run = promisify(execFile);
 
 async function git(root, args, env = {}) {
@@ -29,6 +31,8 @@ export async function takeSnapshot(root) {
       GIT_ALTERNATE_OBJECT_DIRECTORIES: objects,
     };
     await git(root, ['add', '-A', '.'], env);
+    // Git ignores it, but the server runs it: a change there must show too
+    if (existsSync(path.join(root, RUN_IGNORED))) await git(root, ['add', '-A', '-f', RUN_IGNORED], env);
     const tree = (await git(root, ['write-tree'], env)).trim();
     return { root, dir, tree, objects };
   } catch (err) {

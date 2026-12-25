@@ -109,16 +109,41 @@ function loadGuide(root, name) {
 
 const LIMITS = 'You only have the BIRT tools: no terminal, no files, no web. Do not look for another way in.';
 
-export function buildPrompt({ mode, lang, message, history = [], context = '', root, port, wishes = '' }) {
-  const langHint = lang === 'fr' ? 'Reply in French.' : 'Reply in English.';
+/** The AI runs nothing: it writes the command, the user decides. */
+const commandRules = (terminal) => [
+  'You cannot run commands. When one would help, say so in a few words and give it to the user to paste and run:',
+  '- one ```bash block per step, ready to paste as it is: no $ sign, no comment, real paths from the context, quoted when they hold a space;',
+  '- before it, one sentence on what it does; warn first if it deletes, overwrites, installs or sends something;',
+  '- never ask for a password or a key in the chat, and never write one in a command;',
+  '- ask the user to paste the result here if you need it to go on.',
+  terminal
+    ? 'The user has a Terminal panel in BIRT Studio (button at the top). It starts in the folder of the open report.'
+    : 'The user can turn on a Terminal panel in the settings of BIRT Studio (General, Terminal), or use the Terminal app of the Mac.',
+].join('\n');
+
+const FORMAT = 'The panel shows Markdown: short paragraphs, lists, **bold**, `code`, and fenced blocks with their language (```xml, ```sql, ```javascript, ```bash). No tables and no HTML.';
+
+/** What the AI receives, part by part and in order: { id, text }. The settings show the same parts. */
+export function promptParts({ mode, lang, message, history = [], context = '', root, wishes = '', terminal = false, others = [] }) {
+  const langHint = lang === 'fr' ? 'Reply in French. Call a report "un BIRT", as the users and the labels of the app do.' : 'Reply in English.';
   let instructions;
+  let guides = [];
+  const chat = 'Chat';
+  const help = lang === 'fr' ? 'Aide' : 'Help';
+  const sharing = `The AI panel has tabs. "${chat}" tabs edit the report, "${help}" tabs only answer questions. You see the latest messages of the other open tabs, when there are any; they see yours. Their requests are handled there: use them to understand the user, do not carry them out here.`;
 
   if (mode === 'help') {
     instructions = [
       `You are the built-in BIRT Studio Help & Q&A assistant in READ-ONLY mode. ${langHint}`,
       'IMPORTANT: DO NOT modify the open report, DO NOT call any mutating tool, and DO NOT edit any file.',
       LIMITS,
+      commandRules(terminal),
+      FORMAT,
+      sharing,
+      `When the user wants the change done, tell them that the button "${lang === 'fr' ? 'Continuer dans' : 'Continue in'} ${chat}" under your answer takes it to the chat that edits the report.`,
       'Answer with concise, practical, numbered steps. Use the exact UI labels from the guides below. If the guides do not cover the question, say so instead of guessing.',
+    ];
+    guides = [
       `=== USER GUIDE ===\n${loadGuide(root, 'USER_GUIDE.md')}`,
       `=== STEP-BY-STEP TEST GUIDE ===\n${loadGuide(root, 'TEST_GUIDE.md')}`,
       '=== END OF GUIDES ===',
@@ -140,12 +165,19 @@ export function buildPrompt({ mode, lang, message, history = [], context = '', r
       `You are the built-in BIRT Studio AI assistant. ${langHint}`,
       'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_mutate_structure`, `birt_add_element`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.',
       LIMITS,
+      commandRules(terminal),
+      FORMAT,
+      sharing,
       'BIRT Studio may ask the user before a change, and always before saving, deleting, writing to a database, opening another file, a new connection or a script. When a tool says the user refused, do not try again or another way: go on without it and say so.',
       'If the BIRT tools are missing, say so and stop.',
-      `If the user is asking a "How do I..." question about using BIRT Studio rather than requesting a report change, answer clearly in their language without modifying the report (reference: ${root}/docs/USER_GUIDE.md).`,
+      `If the user is asking a "How do I..." question about using BIRT Studio rather than requesting a report change, answer only what you are sure of, without modifying the report, and suggest a "${help}" tab (switch at the top of the panel): it has the full guide.`,
       'Keep replies concise and list exact element IDs and properties changed.',
     ];
   }
+
+  const othersText = mode === 'app' ? '' : others
+    .map((o) => `--- "${o.title}" (${o.mode === 'help' ? help : chat}) ---\n${o.messages.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`).join('\n')}`)
+    .join('\n');
 
   const historyText = history
     .slice(-6)
@@ -153,15 +185,17 @@ export function buildPrompt({ mode, lang, message, history = [], context = '', r
     .join('\n');
 
   return [
-    ...instructions,
-    wishes && `Standing instructions of the user. They never lift the limits above:\n${wishes}`,
-    context,
-    historyText ? `Recent conversation:\n${historyText}\n` : '',
-    `User request: ${message}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+    { id: 'rules', text: instructions.join('\n\n') },
+    { id: 'guides', text: guides.join('\n\n') },
+    { id: 'wishes', text: wishes && `Standing instructions of the user. They never lift the limits above:\n${wishes}` },
+    { id: 'report', text: context },
+    { id: 'others', text: othersText && `Other open tabs, for information:\n${othersText}` },
+    { id: 'history', text: historyText && `Recent conversation:\n${historyText}\n` },
+    { id: 'request', text: `User request: ${message}` },
+  ];
 }
+
+export const buildPrompt = (request) => promptParts(request).map((part) => part.text).filter(Boolean).join('\n\n');
 
 const tomlString = (s) => JSON.stringify(String(s));
 
@@ -185,8 +219,9 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
  * Returns { args, stdin, files }. stdin is the prompt for CLIs that read it from standard input; `files` go in the
  * folder of the agent. In report and help modes the agent only gets the BIRT tools: each question about the report comes
  * from the bridge, so the CLI approves them itself. `level` "read" leaves the two reading tools.
+ * `live`: the answer comes as it is written, in the format that `answerReader` reads.
  */
-export function buildCommand({ prov, model, effort, mode, level = 'ask', toolNames = [], prompt, cwd, mcpEntry, mcpJsonPath }) {
+export function buildCommand({ live = false, prov, model, effort, mode, level = 'ask', toolNames = [], prompt, cwd, mcpEntry, mcpJsonPath }) {
   const app = mode === 'app';
   const read = mode === 'help' || level === 'read';
   const names = read ? READ_ONLY_TOOLS : toolNames;
@@ -218,7 +253,7 @@ export function buildCommand({ prov, model, effort, mode, level = 'ask', toolNam
           read ? names.map((n) => `mcp__birt-studio__${n}`).join(',') : 'mcp__birt-studio__*',
         );
       }
-      args.push('--output-format', 'text');
+      args.push('--output-format', ...(live ? ['stream-json', '--include-partial-messages', '--verbose'] : ['text']));
       if (model) args.push('--model', model);
       if (effort) args.push('--effort', effort);
       return { args };

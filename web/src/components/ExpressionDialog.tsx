@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { useMonaco, type OnMount } from '@monaco-editor/react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from 'lucide-react';
 import { api, type ApiError } from '../api';
+import { keysText } from '../lib/keys';
+import { askTrust } from '../lib/trust';
 import type { Messages } from '../i18n';
 import { fill } from '../lib/data-text';
 import { buildDeclarations, insertSnippet, isSingleReference, unknownNames } from '../lib/expression';
@@ -250,6 +252,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
       else next = { text: res.value === null ? 'null' : String(res.value) };
     } catch (e) {
       next = { text: describeError(e, t), failed: true };
+      askTrust(e, () => void compute());
     }
     setComputing(false);
     // The text may have changed meanwhile
@@ -485,7 +488,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
                 {t.cancel} <kbd className="font-mono text-detail opacity-70">Esc</kbd>
               </Button>
               <Button variant="primary" disabled={busy || !context} onClick={() => apply()}>
-                {t.exprApply} <kbd className="font-mono text-detail opacity-80">⌘↵</kbd>
+                {t.exprApply} <kbd className="font-mono text-detail opacity-80">{keysText('Cmd+Enter')}</kbd>
               </Button>
             </div>
           </div>

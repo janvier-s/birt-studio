@@ -2,7 +2,8 @@
 import type { ReactElement, ReactNode } from 'react';
 import * as Primitive from '@radix-ui/react-dropdown-menu';
 import { Check } from 'lucide-react';
-import { keysText, MenuKeys } from './kbd';
+import { keysText } from '../../lib/keys';
+import { MenuKeys } from './kbd';
 import { usePortalContainer } from './portal';
 import { cn, FROSTED } from '../../lib/cn';
 

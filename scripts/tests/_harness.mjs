@@ -237,8 +237,9 @@ export async function startTestStack(options = {}) {
 
   // What the bridge and the page of the user hold
   let cookie = '';
+  let pageKey = '';
   const daemonAuth = () => ({ 'X-Birt-Key': readDaemonKey(daemonPort) });
-  const bridgeAuth = () => ({ Cookie: cookie });
+  const bridgeAuth = () => ({ Cookie: cookie, 'X-Birt-Page': pageKey });
   const daemonFetch = makeFetcher(daemonUrl, daemonAuth);
   const bridgeFetch = makeFetcher(bridgeUrl, bridgeAuth);
 
@@ -286,6 +287,7 @@ export async function startTestStack(options = {}) {
 
   const signIn = await fetch(createLink(bridgePort), { redirect: 'manual' });
   cookie = signIn.headers.get('set-cookie').split(';')[0];
+  pageKey = signIn.headers.get('location').split('#key=')[1];
   if (options.externalLevel) {
     const res = await bridgeFetch('/api/settings/ai', { method: 'POST', json: { externalLevel: options.externalLevel } });
     if (!res.ok) throw new Error(`Permission not set: ${res.status}`);

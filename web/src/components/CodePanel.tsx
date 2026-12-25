@@ -1,3 +1,4 @@
+import { IS_MAC, keysText } from '../lib/keys';
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
 import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, Settings, WrapText, Zap } from 'lucide-react';
@@ -253,7 +254,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         e.stopPropagation();
         return;
       } else if (key !== 'Tab' && key !== 'Shift') leaveWithTab(false);
-      if ((metaKey || (ctrlKey && !navigator.platform.startsWith('Mac'))) && code === 'KeyF') {
+      if ((metaKey || (ctrlKey && !IS_MAC)) && code === 'KeyF') {
         e.preventDefault();
         e.stopPropagation();
         setFinding(altKey ? 'replace' : 'find');
@@ -459,7 +460,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   }
 
   const canSave = tab === 'xml' ? dirty : !!codeDraft && !outdated;
-  const saveLabel = `${applying ? t.applying : t.codeApply} (Cmd+Enter)`;
+  const saveLabel = `${applying ? t.applying : t.codeApply} (${keysText('Cmd+Enter')})`;
   const scriptName = tab === 'script' && scripts.length > 0;
   const { tabsAsMenu, endInMenu } = codeBarFold(width, tabs.length, scriptName);
   const scriptEntries = scripts.map((sc) => ({
