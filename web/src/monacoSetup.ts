@@ -82,4 +82,24 @@ export const EDITOR_OPTIONS = {
 // Monaco measures characters once: again when the code font has arrived
 void document.fonts.load("13px 'Geist Mono'").then(() => monaco.editor.remeasureFonts());
 
+// XML folds by its tags. By indentation, the SQL at the left margin would break the blocks around it
+monaco.languages.registerFoldingRangeProvider('xml', {
+  provideFoldingRanges(model) {
+    const ranges: monaco.languages.FoldingRange[] = [];
+    const open: number[] = [];
+    // Comments, CDATA and declarations are matched first so that a "<" inside them is not a tag
+    const tags = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[?!][^>]*>|<(\/?)[^\s/>]+(?:"[^"]*"|'[^']*'|[^"'>])*?(\/?)>/g;
+    for (const match of model.getValue().matchAll(tags)) {
+      const [, closing, selfClosing] = match;
+      if (closing === undefined || selfClosing) continue;
+      const line = model.getPositionAt(match.index).lineNumber;
+      if (!closing) open.push(line);
+      else {
+        const start = open.pop();
+        if (start !== undefined && line - 1 > start) ranges.push({ start, end: line - 1 });
+      }
+    }
+    return ranges;
+  },
+});
 loader.config({ monaco });

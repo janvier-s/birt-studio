@@ -305,6 +305,14 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     editorRef.current?.focus();
     editorRef.current?.getAction(action)?.run();
   };
+  // An outline of the report: sections open, their elements folded. Monaco skips the block
+  // holding the cursor, so it goes to the top first
+  const foldOutline = () => {
+    editorRef.current?.setPosition({ lineNumber: 1, column: 1 });
+    run('editor.unfoldAll')();
+    run('editor.foldLevel3')();
+    editorRef.current?.setScrollTop(0);
+  };
   const tools = [
     { id: 'find', label: `${t.codeFind} (Cmd+F)`, icon: <Search aria-hidden />, disabled: !hasEditor, onSelect: find },
     {
@@ -317,7 +325,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         localStorage.setItem(WRAP_KEY, wrap ? 'off' : 'on');
       },
     },
-    { id: 'fold', label: `${t.codeFoldAll} (Cmd+K Cmd+0)`, icon: <ChevronsDownUp aria-hidden />, disabled: !hasEditor, onSelect: run('editor.foldAll') },
+    { id: 'fold', label: `${t.codeFoldAll} `, icon: <ChevronsDownUp aria-hidden />, disabled: !hasEditor, onSelect: foldOutline },
     { id: 'unfold', label: `${t.codeUnfoldAll} (Cmd+K Cmd+J)`, icon: <ChevronsUpDown aria-hidden />, disabled: !hasEditor, onSelect: run('editor.unfoldAll') },
     { id: 'smaller', label: t.codeSmaller, icon: <AArrowDown aria-hidden />, disabled: fontSize <= CODE_FONT.min, onSelect: () => resizeText(-1) },
     { id: 'larger', label: t.codeLarger, icon: <AArrowUp aria-hidden />, disabled: fontSize >= CODE_FONT.max, onSelect: () => resizeText(1) },
