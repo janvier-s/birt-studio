@@ -110,7 +110,7 @@ Spec: [DESIGN_FORK.md](specs/DESIGN_FORK.md). Oleafly's interface parts adapted 
 
 ### Annotations : Point at Anything and Tell the AI *(High priority, to be planned)*
 
-Requested on 2026-12-24. Large task: write a spec before any code. Spec: [ANNOTATIONS.md](specs/ANNOTATIONS.md), waiting for approval. References: Orca browser Design Mode and ChatGPT annotations.
+Requested on 2026-12-24. Large task: write a spec before any code. Spec: [ANNOTATIONS.md](specs/ANNOTATIONS.md), built for the PDF preview. References: Orca browser Design Mode and ChatGPT annotations.
 
 - **Goal:** click any element, write a note on it, and send one or several notes to the AI with the exact context attached.
 - **Surfaces wanted:**

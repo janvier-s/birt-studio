@@ -5,6 +5,7 @@ import path from 'node:path';
 
 // A tool without a class is refused
 export const TOOL_CLASSES = {
+  birt_search_docs: 'read',
   birt_get_state: 'read',
   birt_get_element: 'read',
   birt_get_expression_context: 'read',

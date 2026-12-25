@@ -1,6 +1,6 @@
 # Spec: Annotations (point at anything and tell the AI)
 
-Status: **waiting for approval**. Nothing here is built yet.
+Status: **the PDF preview is built** (2026-12-25). The canvas, properties, HTML preview and code come later.
 
 ## Why
 
@@ -36,7 +36,7 @@ AI chat:   [1 Label #42] [2 Invoice.rptdesign, line 120]  [message]  [Envoyer]
 - **Stored on the Mac, never in the report** and never in the repository. Notes are keyed by the report path and survive a restart.
 - **A target that moves keeps its note:** elements are found by ID, code by its text.
 - **A target that disappears keeps its note too**, marked "Cible introuvable" with its last label. Nothing is deleted without the user.
-- **Sent means gone:** once sent, the note and its pin disappear. Its text and target stay readable in the chat message. If sending fails, the note stays.
+- **Sent notes stay:** once sent, a note is marked "Envoyée" and keeps its pin until the user marks it as done. If sending fails, it is not marked.
 - **Screenshot:** only for the PDF preview, a crop around the target with its rectangle drawn. It goes to the agents that accept images. The others get the text alone, and the chip says so.
 - Annotating never changes the report, and is not part of undo.
 
@@ -61,7 +61,7 @@ AI chat:   [1 Label #42] [2 Invoice.rptdesign, line 120]  [message]  [Envoyer]
 
 - [ ] A note can be put on each of the five surfaces of the table.
 - [ ] Three notes from three surfaces are sent in one message, and the AI changes the right elements.
-- [ ] A sent note loses its pin and can be read in the chat message. A failed send keeps it.
+- [ ] A sent note is marked "Envoyée" and can be read in the chat message. A failed send does not mark it.
 - [ ] Unsent notes are still there after a restart, and the report file is unchanged byte for byte.
 - [ ] Deleting an annotated element leaves its note marked "Cible introuvable".
 - [ ] A rectangle on the PDF reaches the AI as a picture with Claude Code.

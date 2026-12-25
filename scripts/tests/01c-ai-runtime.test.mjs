@@ -324,7 +324,7 @@ describe('Chat runtime with a fake OpenCode CLI', () => {
     for (let i = 0; i < 50 && out.trim().split('\n').length < 2; i++) await new Promise((r) => setTimeout(r, 100));
     child.kill();
     const [list, call] = out.trim().split('\n').map((l) => JSON.parse(l));
-    assert.deepEqual(list.result.tools.map((x) => x.name).sort(), ['birt_get_element', 'birt_get_state']);
+    assert.deepEqual(list.result.tools.map((x) => x.name).sort(), ['birt_get_element', 'birt_get_state', 'birt_search_docs']);
     assert.match(JSON.stringify(call), /read-only/i);
   });
 });

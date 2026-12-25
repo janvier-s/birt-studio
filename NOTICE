@@ -21,4 +21,13 @@ Parts that keep their own licence:
 - Radix UI primitives (MIT)
 - class-variance-authority (Apache-2.0), clsx (MIT), tailwind-merge (MIT)
 
-Eclipse BIRT (EPL-2.0) is not included in this repository. It is installed separately and used by the Java service.
+Documentation that the AI searches (server/docs/), converted to plain Markdown and shortened by scripts/refresh-docs.mjs.
+The first lines of each file give its source, version and licence:
+- Eclipse BIRT user guide and Report Object Model, Copyright (c) Actuate Corporation and the Eclipse BIRT contributors
+  (https://github.com/eclipse-birt/birt), EPL-2.0 (server/docs/EPL-2.0.txt)
+- Eclipse BIRT website, Copyright (c) the Eclipse BIRT contributors (https://github.com/eclipse-birt/birt-website),
+  EPL-2.0 (server/docs/EPL-2.0.txt)
+- Axelor Open Platform documentation, Copyright (c) Axelor (https://github.com/axelor/axelor-open-platform), AGPL-3.0
+  (LICENSE)
+
+The Eclipse BIRT program (EPL-2.0) is not included in this repository. It is installed separately and used by the Java service.

@@ -19,8 +19,10 @@ import {
   explainCliError,
   openCodeSource,
   pickOpenCodeDefaultModel,
+  PICTURE_AGENTS,
   questionTime,
 } from './ai-plan.mjs';
+import { pictureNote, readNotes, readPictures, saveNotes } from './annotations.mjs';
 import { answerReader } from './ai-live.mjs';
 import { createGate } from './ai-gate.mjs';
 import { checkLock } from './ai-locks.mjs';
@@ -633,14 +635,19 @@ async function planChat(body, { rawPrompt, emit } = {}) {
     removeWorkspace(agentDir);
   };
   const cwd = mode === 'app' ? APP_ROOT : agentDir;
+  const pictures = emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(body.pictures) : [];
   const prompt =
     rawPrompt ||
-    buildPrompt(await promptRequest(mode, lang, body));
+    buildPrompt(await promptRequest(mode, lang, { ...body, message: `${body.message}${pictureNote(pictures)}` }));
   try {
+    pictures.forEach((picture, i) => {
+      picture.path = path.join(agentDir, `annotation-${i + 1}.jpg`);
+      writeFileSync(picture.path, Buffer.from(picture.data, 'base64'), { mode: 0o600 });
+    });
     const level = mode === 'help' ? 'read' : aiSettings.reportLevel;
     const live = Boolean(emit) && !rawPrompt;
     const { args, stdin, files = {} } = buildCommand({
-      live, prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, cwd, mcpEntry, mcpJsonPath,
+      live, prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, pictures, cwd, mcpEntry, mcpJsonPath,
     });
     for (const [name, text] of Object.entries(files)) write(name, text);
     return { live, prov, mode, lang, model, effort, cwd, prompt, args, stdin, files, permits, release };
@@ -1148,9 +1155,22 @@ async function handleRequest(req, res) {
         // Hidden: BIRT Studio cannot promise that it stays away from the files and the terminal
         ...(problems.get(p.id) ? { hidden: problems.get(p.id) } : {}),
         ...(APP_AGENTS.includes(p.id) ? { appMode: true } : {}),
+        ...(PICTURE_AGENTS.includes(p.id) ? { pictures: true } : {}),
       })),
       mcpCommand: `${process.execPath} ${MCP_SCRIPT}`,
     });
+  }
+
+  if (pathname === '/api/annotations') {
+    const report = new URL(req.url, 'http://localhost').searchParams.get('report') || '';
+    if (!path.isAbsolute(report)) return sendJson(res, 400, { ok: false, error: 'Report missing' });
+    if (req.method === 'GET') return sendJson(res, 200, { notes: readNotes(report) });
+    if (req.method !== 'PUT') return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+    try {
+      return sendJson(res, 200, { notes: saveNotes(report, (await readJson(req)).notes) });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
   }
 
   if (pathname.startsWith('/api/chat')) {

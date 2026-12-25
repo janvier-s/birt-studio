@@ -359,6 +359,8 @@ export interface ChatProvider {
   terminalOnly?: boolean;
   /** Why it cannot be chosen: not proven to stay away from the files and the terminal */
   hidden?: { fr: string; en: string };
+  /** Takes pictures with a message */
+  pictures?: boolean;
   /** May change BIRT Studio itself */
   appMode?: boolean;
 }

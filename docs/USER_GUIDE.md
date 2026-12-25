@@ -86,6 +86,17 @@ Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérif
 
 L'aperçu se met à jour après chaque modification validée, pas à chaque frappe : tout de suite pour une liste, une case ou une couleur, avec `Entrée` ou un clic ailleurs pour un champ texte, avec `Cmd+S` ou **Appliquer** pour le XML et les scripts.
 
+#### Annoter le PDF
+
+Montrez ce qu'il faut changer au lieu de le décrire :
+
+- **Annoter une zone** (barre de l'aperçu PDF, ou menu **…** si le volet est étroit) : tracez un cadre, ou cliquez sur un élément, puis écrivez votre note. `Échap` pour arrêter. Un clic droit sur un élément propose aussi **Annoter cet élément**.
+- **Annotations** ouvre la liste. Cliquez sur une note pour la montrer dans le PDF, ou sur son texte pour la modifier.
+- **Envoyer à l'IA** met les notes cochées dans le Chat. L'IA reçoit le texte et les éléments. Claude Code, Codex et OpenCode reçoivent aussi une petite image de la zone.
+- Une note envoyée reste marquée **Envoyée** jusqu'à ce que vous cliquiez sur **Marquer comme fait**.
+- Une note suit son élément quand la page change. Si l'élément disparaît, elle affiche **Cible introuvable** et rien n'est perdu.
+- Les notes restent sur cet ordinateur, jamais dans le fichier du BIRT.
+
 ### 8. Synchronisation Code + Visuel avec annulation du XML brut
 BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
 - Un clic sur un élément dans la Structure ou sur le Canevas fait défiler Monaco directement sur son `id="..."`.

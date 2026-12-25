@@ -1,0 +1,190 @@
+// The note box and the list follow Oleafly (PdfAnnotationComposer.tsx and PdfAnnotationsPanel.tsx), AGPL-3.0-or-later
+import { useEffect, useRef, useState } from 'react';
+import { Check, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import type { Messages } from '../i18n';
+import { api } from '../api';
+import { cn, FOCUS_RING } from '../lib/cn';
+import type { Note } from '../lib/annotations';
+import { onNotesChanged } from '../lib/notes-store';
+import { Button } from './ui/button';
+import { IconButton } from './ui/icon-button';
+
+/** The notes of a report, whoever changes them */
+export function useNotes(report: string | undefined) {
+  const [notes, setNotes] = useState<Note[]>([]);
+  useEffect(() => {
+    setNotes([]);
+    if (!report) return;
+    let live = true;
+    const stop = onNotesChanged(report, setNotes);
+    api.notes(report).then((saved) => live && setNotes(saved.notes), () => {});
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [report]);
+  return notes;
+}
+
+const FIELD = 'block w-full resize-none rounded-control border border-border bg-field px-2 py-1.5 text-dense text-foreground placeholder:text-muted-foreground';
+
+/** Next to the zone, in the page */
+export function NoteComposer({ target, copies, onSave, onCancel, t }: {
+  target: string;
+  copies: number;
+  onSave: (text: string, send: boolean) => void;
+  onCancel: () => void;
+  t: Messages;
+}) {
+  const s = t.notes;
+  const [text, setText] = useState('');
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => field.current?.focus({ preventScroll: true }), []);
+  const ready = text.trim().length > 0;
+  return (
+    <div role="dialog" aria-label={s.composer} className="w-80 cursor-default rounded-card border border-border bg-raised p-2.5 text-foreground shadow-float">
+      <p className="truncate text-detail text-muted-foreground" title={target}>{target}</p>
+      <textarea
+        ref={field}
+        rows={3}
+        aria-label={s.composer}
+        placeholder={s.placeholder}
+        value={text}
+        maxLength={4000}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') onCancel();
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (ready) onSave(text.trim(), false);
+          }
+        }}
+        className={cn(FIELD, FOCUS_RING, 'mt-1.5')}
+      />
+      {copies > 1 && <p className="mt-1.5 text-detail text-muted-foreground">{s.repeated(copies)}</p>}
+      <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+        <Button variant="ghost" size="sm" onClick={onCancel}>{t.cancel}</Button>
+        <Button variant="outline" size="sm" disabled={!ready} onClick={() => onSave(text.trim(), true)}><Sparkles aria-hidden />{s.sendOne}</Button>
+        <Button variant="primary" size="sm" disabled={!ready} onClick={() => onSave(text.trim(), false)}>{s.add}</Button>
+      </div>
+    </div>
+  );
+}
+
+export const Pin = ({ n, state, className }: { n: number; state: Note['state']; className?: string }) => (
+  <span className={cn('grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1 text-[11px] font-semibold tabular-nums', state === 'done' ? 'bg-muted-foreground text-background' : 'bg-kind-media text-background', className)}>{n}</span>
+);
+
+/** Every note of the report, over the right side of the preview */
+export function NotesPanel({ notes, active, missing, problem, onGo, onChange, onSend, onClose, t }: {
+  notes: Note[];
+  active: string | null;
+  /** Their element is not in the PDF any more */
+  missing: Set<string>;
+  problem: string;
+  onGo: (note: Note) => void;
+  onChange: (change: (notes: Note[]) => Note[]) => void;
+  onSend: (notes: Note[]) => void;
+  onClose: () => void;
+  t: Messages;
+}) {
+  const s = t.notes;
+  const [left, setLeft] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+  const open = notes.filter((note) => note.state !== 'done');
+  const done = notes.filter((note) => note.state === 'done');
+  // A note already sent goes again only when it is ticked
+  const chosen = open.filter((note) => (note.state === 'open') !== left.has(note.id));
+  const patch = (id: string, change: Partial<Note>) => onChange((all) => all.map((note) => (note.id === id ? { ...note, ...change } : note)));
+  function save(note: Note) {
+    const text = draft.trim();
+    setEditing(null);
+    if (text && text !== note.text) patch(note.id, { text, state: 'open' });
+  }
+  const item = (note: Note) => (
+    <li key={note.id} data-active={note.id === active || undefined} className={cn('rounded-card border p-2', note.id === active ? 'border-primary' : 'border-border')}>
+      <div className="flex items-center gap-1.5">
+        {note.state !== 'done' && (
+          <input
+            type="checkbox"
+            aria-label={s.include(note.n)}
+            title={s.include(note.n)}
+            checked={chosen.includes(note)}
+            onChange={() => setLeft((old) => {
+              const next = new Set(old);
+              if (!next.delete(note.id)) next.add(note.id);
+              return next;
+            })}
+            className="accent-primary"
+          />
+        )}
+        <button type="button" onClick={() => onGo(note)} disabled={missing.has(note.id)} title={missing.has(note.id) ? s.missingHint : s.show} className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left text-detail text-muted-foreground enabled:hover:text-foreground disabled:cursor-default', FOCUS_RING)}>
+          <Pin n={note.n} state={note.state} />
+          <span className="truncate">{missing.has(note.id) ? `${s.missing} · ${note.label}` : note.label}</span>
+        </button>
+        {note.state === 'sent' && <span className="shrink-0 rounded-full bg-fill px-1.5 text-detail text-muted-foreground">{s.sent}</span>}
+        <IconButton label={note.state === 'done' ? s.reopen : s.finish} className="size-6 shrink-0" onClick={() => patch(note.id, { state: note.state === 'done' ? 'open' : 'done' })}>
+          {note.state === 'done' ? <RotateCcw aria-hidden /> : <Check aria-hidden />}
+        </IconButton>
+        <IconButton label={s.remove} className="size-6 shrink-0" onClick={() => onChange((all) => all.filter((one) => one.id !== note.id))}><Trash2 aria-hidden /></IconButton>
+      </div>
+      {editing === note.id ? (
+        <textarea
+          autoFocus
+          rows={3}
+          aria-label={s.edit}
+          value={draft}
+          maxLength={4000}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => save(note)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') setEditing(null);
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              save(note);
+            }
+          }}
+          className={cn(FIELD, FOCUS_RING, 'mt-1.5')}
+        />
+      ) : (
+        <button type="button" title={s.edit} onClick={() => { setDraft(note.text); setEditing(note.id); }} className={cn('mt-1 block w-full cursor-text whitespace-pre-wrap break-words rounded px-0.5 text-left text-dense hover:bg-fill', note.state === 'done' && 'text-muted-foreground line-through', FOCUS_RING)}>
+          {note.text}
+        </button>
+      )}
+    </li>
+  );
+  return (
+    <aside aria-label={s.title} className="absolute inset-y-0 right-0 z-20 flex w-72 max-w-full flex-col border-l border-border bg-background shadow-float">
+      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border pl-3 pr-1.5">
+        <h2 className="text-dense font-medium">{s.title}</h2>
+        <span className="flex-1" />
+        <IconButton label={t.closeDialog} onClick={onClose}><X aria-hidden /></IconButton>
+      </header>
+      {problem && <p role="alert" className="border-b border-border px-3 py-2 text-dense text-destructive">{problem}</p>}
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {!notes.length && <p className="p-2 text-dense text-muted-foreground">{s.empty}</p>}
+        <ul ref={list} className="space-y-2">{open.map(item)}</ul>
+        {done.length > 0 && (
+          <details className="mt-3">
+            <summary className="cursor-pointer rounded px-1 text-detail text-muted-foreground">{s.done} ({done.length})</summary>
+            <ul className="mt-2 space-y-2">{done.map(item)}</ul>
+          </details>
+        )}
+      </div>
+      {open.length > 0 && (
+        <footer className="shrink-0 border-t border-border p-2">
+          <Button variant="primary" size="sm" className="w-full" disabled={!chosen.length} onClick={() => { onSend(chosen); setLeft(new Set()); }}>
+            <Sparkles aria-hidden />{s.send(chosen.length)}
+          </Button>
+        </footer>
+      )}
+    </aside>
+  );
+}

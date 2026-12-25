@@ -1,5 +1,6 @@
 import { apiFetch } from './lib/page-key';
 import { parseProblems } from './lib/render-problems';
+import type { Note } from './lib/annotations';
 import type { PdfArea } from './lib/pdf-areas';
 import type {
   AiSettings,
@@ -274,6 +275,9 @@ export const api = {
   aiQuota: ({ agent, fresh }: { agent?: string; fresh?: boolean }) =>
     jsonReq<{ agents: AgentQuota[] }>(`/api/settings/quota?${new URLSearchParams({ ...(agent && { agent }), ...(fresh && { fresh: '1' }) })}`),
   aiContext: (mode: string, lang: string) => jsonReq<AiContext>(`/api/settings/context?${new URLSearchParams({ mode, lang })}`),
+  notes: (report: string) => jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`),
+  saveNotes: (report: string, notes: Note[]) =>
+    jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) }),
   trustReport: () => jsonReq<{ ok: boolean }>('/api/trust', { method: 'POST' }),
   terminal: () => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal'),
   saveTerminal: (on: boolean) => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal', { method: 'POST', body: JSON.stringify({ on }) }),

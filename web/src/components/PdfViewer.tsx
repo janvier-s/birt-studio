@@ -1,6 +1,6 @@
 import { getSetting } from '../lib/settings';
 import { ZoomBar } from './ui/zoom-bar';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 // The legacy build also runs in browsers that are a few versions old
 import { getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/display/api';
@@ -11,6 +11,8 @@ import { PdfSearch, type Mark } from './PdfSearch';
 import { isOwnAddress } from '../lib/page-key';
 import { cn } from '../lib/cn';
 import type { PickedText } from './PreviewTextBar';
+import type { Note, Rect } from '../lib/annotations';
+import { Pin } from './PdfNotes';
 import { PdfThumbnails } from './PdfThumbnails';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -43,8 +45,24 @@ interface PageLink {
   dest?: unknown;
 }
 
+export interface NoteMark {
+  id: string;
+  n: number;
+  state: Note['state'];
+  page: number;
+  rect: Rect;
+}
+
 interface Props {
   url: string;
+  notes: NoteMark[];
+  activeNote: string | null;
+  onNote: (id: string) => void;
+  /** The pointer draws zones instead of selecting */
+  annotating: boolean;
+  onZone: (page: number, rect: Rect) => void;
+  /** The zone being annotated, with its note box */
+  draft: { page: number; rect: Rect; box: ReactNode } | null;
   areas: PdfArea[];
   selectedId: number | null;
   onSelect: (id: number) => void;
@@ -65,11 +83,14 @@ interface Props {
 
 export interface PdfHandle {
   goTo: (page: number) => void;
+  /** A picture of a zone and what is around it, with the zone outlined in red */
+  picture: (page: number, rect: Rect) => Promise<string | undefined>;
+  showZone: (page: number, rect: Rect) => void;
   /** Brings the selected element into view */
   reveal: () => void;
 }
 
-export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, onPage, t, ref, dark, searching, onCloseSearch, thumbnails }: Props) {
+export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, onPage, t, ref, dark, searching, onCloseSearch, thumbnails, notes, activeNote, onNote, annotating, onZone, draft }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -179,7 +200,35 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
     scroller.current?.querySelector(`[data-page="${pageNumber}"]`)?.scrollIntoView({ block: 'start' });
   }
 
-  useImperativeHandle(ref, () => ({ goTo, reveal }), []);
+  function showZone(page: number, rect: Rect) {
+    const el = scroller.current;
+    const sheet = el?.querySelector<HTMLElement>(`[data-page="${page}"]`);
+    if (!el || !sheet) return;
+    el.scrollBy({ top: sheet.getBoundingClientRect().top - el.getBoundingClientRect().top + rect[1] * scale - el.clientHeight / 3 });
+  }
+
+  async function picture(number: number, rect: Rect) {
+    const page = await loaded?.doc.getPage(number);
+    if (!page) return;
+    const around = 60;
+    const whole = page.getViewport({ scale: 1 });
+    const x = Math.max(0, rect[0] - around);
+    const y = Math.max(0, rect[1] - around);
+    const w = Math.min(whole.width, rect[0] + rect[2] + around) - x;
+    const h = Math.min(whole.height, rect[1] + rect[3] + around) - y;
+    const zoom = Math.min(2, 1400 / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(w * zoom);
+    canvas.height = Math.ceil(h * zoom);
+    await page.render({ canvas, viewport: page.getViewport({ scale: zoom }), transform: [1, 0, 0, 1, -x * zoom, -y * zoom] }).promise;
+    const pen = canvas.getContext('2d')!;
+    pen.strokeStyle = '#e00000';
+    pen.lineWidth = 3;
+    pen.strokeRect((rect[0] - x) * zoom, (rect[1] - y) * zoom, rect[2] * zoom, rect[3] * zoom);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  }
+
+  useImperativeHandle(ref, () => ({ goTo, reveal, showZone, picture }));
 
   async function follow(dest: unknown) {
     const doc = loaded?.doc;
@@ -238,7 +287,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
         ref={scroller}
         data-testid="pdf-viewer"
         className="absolute inset-0 overflow-auto"
-        onMouseDown={(e) => e.button === 0 && watchText()}
+        onMouseDown={(e) => e.button === 0 && !annotating && watchText()}
         onScroll={() => {
           onMenu(null);
           onText(null);
@@ -258,11 +307,18 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
                 root={scroller.current}
                 selectedId={selectedId}
                 dark={dark}
+                t={t}
                 marks={found.marks}
                 current={found.current}
                 onSelect={select}
                 onMenu={onMenu}
                 onFollow={follow}
+                notes={notes.filter((note) => note.page === i + 1)}
+                activeNote={activeNote}
+                onNote={onNote}
+                annotating={annotating}
+                onZone={onZone}
+                draft={draft?.page === i + 1 ? draft : null}
               />
             ))}
         </div>
@@ -302,11 +358,18 @@ interface PageProps {
   onMenu: Props['onMenu'];
   onFollow: (dest: unknown) => void;
   dark?: boolean;
+  t: Messages;
   marks: Mark[];
   current: Mark | null;
+  notes: NoteMark[];
+  activeNote: string | null;
+  onNote: Props['onNote'];
+  annotating: boolean;
+  onZone: Props['onZone'];
+  draft: Props['draft'];
 }
 
-function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onSelect, onMenu, onFollow, dark, marks, current }: PageProps) {
+function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onSelect, onMenu, onFollow, dark, t, marks, current, notes, activeNote, onNote, annotating, onZone, draft }: PageProps) {
   const box = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -383,6 +446,27 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
     };
   }, [doc, number, scale, near]);
 
+  const place = ([x, y, w, h]: Rect) => ({ left: x * scale, top: y * scale, width: w * scale, height: h * scale });
+  /** The zone under the pointer: the one being drawn, or the element a click would take */
+  const [zone, setZone] = useState<Rect | null>(null);
+  const from = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => setZone(null), [annotating, draft]);
+  function pointAt(e: React.PointerEvent) {
+    const r = box.current!.getBoundingClientRect();
+    return { x: Math.min(size.width, Math.max(0, (e.clientX - r.left) / scale)), y: Math.min(size.height, Math.max(0, (e.clientY - r.top) / scale)) };
+  }
+  function zoneTo(e: React.PointerEvent): Rect | null {
+    const at = pointAt(e);
+    const start = from.current;
+    if (start && Math.hypot(at.x - start.x, at.y - start.y) * scale > 4) {
+      return [Math.min(at.x, start.x), Math.min(at.y, start.y), Math.abs(at.x - start.x), Math.abs(at.y - start.y)];
+    }
+    const id = elementAt(areas, number, at.x, at.y);
+    // The copy under the pointer: an element can be drawn many times
+    const area = boxesOf(areas, id).find((a) => a[0] === number && at.x >= a[2] && at.x <= a[2] + a[4] && at.y >= a[3] && at.y <= a[3] + a[5]);
+    return area ? [area[2], area[3], area[4], area[5]] : null;
+  }
+
   function idAt(e: React.MouseEvent) {
     const r = box.current!.getBoundingClientRect();
     return elementAt(areas, number, (e.clientX - r.left) / scale, (e.clientY - r.top) / scale);
@@ -453,6 +537,49 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
           }}
         />
       ))}
+      {annotating && !draft && (
+        <div
+          data-testid="annotate"
+          className="absolute inset-0 z-[5] cursor-crosshair touch-none"
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            from.current = pointAt(e);
+          }}
+          onPointerMove={(e) => setZone(zoneTo(e))}
+          onPointerLeave={() => !from.current && setZone(null)}
+          onPointerCancel={() => { from.current = null; setZone(null); }}
+          onPointerUp={(e) => {
+            if (!from.current) return;
+            const at = pointAt(e);
+            const drawn = zoneTo(e) ?? ([Math.max(0, at.x - 20), Math.max(0, at.y - 10), 40, 20] satisfies Rect);
+            from.current = null;
+            onZone(number, drawn);
+          }}
+        />
+      )}
+      {(draft?.rect ?? zone) && <div className="pointer-events-none absolute z-[6] rounded-[2px] border-2 border-kind-media bg-kind-media/10" style={place((draft?.rect ?? zone)!)} />}
+      {notes.map((note) => (
+        <div key={note.id} className="pointer-events-none absolute z-[7]" style={place(note.rect)}>
+          {note.state !== 'done' && <div className={cn('absolute inset-0 rounded-[2px] border-kind-media', note.id === activeNote ? 'border-2 bg-kind-media/10' : 'border border-dashed')} />}
+          <button type="button" aria-label={`${t.notes.title} ${note.n}`} onClick={(e) => { e.stopPropagation(); onNote(note.id); }} className="pointer-events-auto absolute -right-2.5 -top-2.5 cursor-pointer rounded-full shadow">
+            <Pin n={note.n} state={note.state} />
+          </button>
+        </div>
+      ))}
+      {draft && (
+        <div
+          className="absolute z-10"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          style={{ left: Math.max(4, Math.min(draft.rect[0] * scale, size.width * scale - 324)), top: (draft.rect[1] + draft.rect[3]) * scale + 8 }}
+        >
+          {draft.box}
+        </div>
+      )}
     </div>
   );
 }

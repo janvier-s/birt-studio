@@ -2,7 +2,7 @@ import { keysText } from '../lib/keys';
 import { useSetting } from '../lib/settings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
-import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, Contrast,
+import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast,
   Search, PanelLeft, Printer, Zap, Sparkles, Settings } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -27,7 +27,11 @@ import { ContextMenu } from './ContextMenu';
 import { PreviewTextBar, type PickedText } from './PreviewTextBar';
 import { PdfViewer, type PdfHandle } from './PdfViewer';
 import { chartsAsPictures, elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
-import type { PdfArea } from '../lib/pdf-areas';
+import { boxesOf, type PdfArea } from '../lib/pdf-areas';
+import { changeNotes } from '../lib/notes-store';
+import { nextNumber, noteRef, placeOf, spotOf, type Note, type Rect, type Spot } from '../lib/annotations';
+import type { ChatRef } from '../lib/chat-refs';
+import { NoteComposer, NotesPanel, useNotes } from './PdfNotes';
 import { isSecret, keepParams, keptParams, missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
@@ -67,6 +71,9 @@ interface Props {
   selectedId: number | null;
   onSelect: (id: number) => void;
   onSendReference: (id: number) => void;
+  /** The link of an element for the AI, or null when the report no longer has it */
+  referenceOf: (id: number) => string | null;
+  onSendNotes: (refs: ChatRef[]) => void;
   /** Changes each time the selected element must come into view */
   revealAsked: number;
   /** Points the AI chat at text selected in the preview */
@@ -109,7 +116,7 @@ function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
   );
 }
 
-export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, revealAsked, onAskText, textOf, onEditText, t }: Props) {
+export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, onSendNotes, revealAsked, onAskText, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -136,6 +143,78 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [pages, setPages] = useState<{ current: number; total: number } | null>(null);
   const viewer = useRef<PdfHandle>(null);
   const [searching, setSearching] = useState(false);
+  const notes = useNotes(reportPath);
+  const [annotating, setAnnotating] = useState(false);
+  const [listing, setListing] = useState(false);
+  const [draft, setDraft] = useState<Spot | null>(null);
+  const [activeNote, setActiveNote] = useState<string | null>(null);
+  const [noteProblem, setNoteProblem] = useState('');
+  useEffect(() => {
+    setAnnotating(false);
+    setDraft(null);
+    setActiveNote(null);
+    setNoteProblem('');
+  }, [reportPath, format]);
+  // New pages while a note is being written: its zone follows
+  useEffect(() => setDraft((old) => {
+    const place = old && pdf && placeOf(old, pdf.areas, Infinity);
+    return place ? { ...old, ...place } : null;
+  }), [pdf]);
+  useEffect(() => {
+    if (!annotating || draft) return;
+    const stop = (e: KeyboardEvent) => e.key === 'Escape' && setAnnotating(false);
+    window.addEventListener('keydown', stop);
+    return () => window.removeEventListener('keydown', stop);
+  }, [annotating, draft]);
+  const places = new Map(notes.map((note) => [note.id, pdf && placeOf(note, pdf.areas, pages?.total ?? Infinity)]));
+  const marks = notes.flatMap((note) => {
+    const place = places.get(note.id);
+    return place && (note.state !== 'done' || note.id === activeNote) ? [{ id: note.id, n: note.n, state: note.state, ...place }] : [];
+  });
+  const openNotes = notes.filter((note) => note.state !== 'done').length;
+  const labelOf = (spot: Spot) => `${spot.element == null ? t.notes.emptyPlace : nameOf(spot.element) ?? t.notes.emptyPlace} · ${t.notes.page(spot.page)}`;
+  const copiesOf = (spot: Spot) => (spot.element == null || !pdf ? 0 : boxesOf(pdf.areas, spot.element).length);
+  async function editNotes(change: (all: Note[]) => Note[]) {
+    setNoteProblem('');
+    try {
+      return await changeNotes(reportPath!, change);
+    } catch (e) {
+      setNoteProblem((e as Error).message);
+      setListing(true);
+      return null;
+    }
+  }
+  async function sendNotes(chosen: Note[]) {
+    const refs: ChatRef[] = [];
+    for (const note of chosen) {
+      const place = pdf && placeOf(note, pdf.areas, pages?.total ?? Infinity);
+      const picture = place ? await viewer.current?.picture(place.page, place.rect).catch(() => undefined) : undefined;
+      refs.push(noteRef(note, { report: reportPath!, place, copies: copiesOf(note), reference: referenceOf, picture }));
+    }
+    // Room for the PDF: the chat opens beside it
+    setListing(false);
+    onSendNotes(refs);
+  }
+  async function addNote(spot: Spot, text: string, send: boolean) {
+    const id = crypto.randomUUID();
+    const saved = await editNotes((all) => [...all, { ...spot, id, n: nextNumber(all), label: labelOf(spot), text, state: 'open' }]);
+    const note = saved?.find((one) => one.id === id);
+    if (!note) return;
+    setDraft(null);
+    setActiveNote(id);
+    if (send) {
+      setAnnotating(false);
+      await sendNotes([note]);
+    }
+  }
+  function annotateElement(id: number) {
+    const boxes = boxesOf(pdf?.areas ?? [], id);
+    const area = boxes.find((a) => a[0] === pages?.current) ?? boxes[0];
+    if (!area) return;
+    const rect: Rect = [area[2], area[3], area[4], area[5]];
+    setDraft({ page: area[0], rect, element: id, copy: boxes.indexOf(area), offset: [0, 0, area[4], area[5]], under: [] });
+    viewer.current?.showZone(area[0], rect);
+  }
   const [darkSetting, setDark] = useSetting('pdfDark');
   const dark = darkSetting === 'on' || (darkSetting === 'follow' && appDark);
   const [printNote, setPrintNote] = useState<Exclude<PrintResult, 'dialog'> | null>(null);
@@ -466,6 +545,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: openTab });
   }
   if (format === 'PDF' && pdfUrl) {
+    entries.push({ id: 'annotate', label: t.notes.region, icon: <SquareDashedMousePointer aria-hidden />, checked: annotating, onSelect: () => setAnnotating((v) => !v) });
+    entries.push({ id: 'notes', label: `${t.notes.title} (${openNotes})`, icon: <MessageSquareText aria-hidden />, checked: listing, onSelect: () => setListing((v) => !v) });
     entries.push({ id: 'thumbnails', label: t.pdfThumbnails, icon: <PanelLeft aria-hidden />, checked: thumbnails, onSelect: toggleThumbnails });
     if (output) entries.push({ id: 'print', label: t.pdfPrint, icon: <Printer aria-hidden />, shortcut: 'Cmd+P', onSelect: () => void print() });
     entries.push({ id: 'search', label: t.pdfSearch, icon: <Search aria-hidden />, onSelect: () => setSearching(true) });
@@ -511,7 +592,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           </Badge>
         )}
         {format === 'PDF' && pdfUrl && (
-          <IconButton label={t.pdfThumbnails} pressed={thumbnails} className="hidden @min-[400px]:inline-flex" onClick={toggleThumbnails}>
+          <IconButton label={t.pdfThumbnails} pressed={thumbnails} className="hidden @min-[520px]:inline-flex" onClick={toggleThumbnails}>
             <PanelLeft aria-hidden />
           </IconButton>
         )}
@@ -549,6 +630,17 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           <IconButton label={t.pdfSearch} pressed={searching} className="hidden @min-[240px]:inline-flex" onClick={() => setSearching((v) => !v)}>
             <Search aria-hidden />
           </IconButton>
+        )}
+        {format === 'PDF' && pdfUrl && (
+          <>
+            <IconButton label={t.notes.region} pressed={annotating} className="hidden @min-[400px]:inline-flex" onClick={() => setAnnotating((v) => !v)}>
+              <SquareDashedMousePointer aria-hidden />
+            </IconButton>
+            <IconButton label={`${t.notes.title} (${openNotes})`} pressed={listing} className="relative hidden @min-[400px]:inline-flex" onClick={() => setListing((v) => !v)}>
+              <MessageSquareText aria-hidden />
+              {openNotes > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-kind-media px-0.5 text-[9px] font-semibold text-background">{openNotes}</span>}
+            </IconButton>
+          </>
         )}
         {format === 'PDF' && pdfUrl && (
           <IconButton label={t.pdfDark} pressed={dark} className="hidden @min-[600px]:inline-flex" onClick={toggleDark}>
@@ -709,6 +801,16 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             onSelect={onSelect}
             onMenu={setMenu}
             onText={setPicked}
+            notes={marks}
+            activeNote={activeNote}
+            onNote={(id) => { setActiveNote(id); setListing(true); }}
+            annotating={annotating}
+            onZone={(page, rect) => { setPicked(null); setDraft(spotOf(pdf.areas, page, rect)); }}
+            draft={draft && {
+              page: draft.page,
+              rect: draft.rect,
+              box: <NoteComposer target={labelOf(draft)} copies={copiesOf(draft)} onSave={(text, send) => void addNote(draft, text, send)} onCancel={() => setDraft(null)} t={t} />,
+            }}
             onPage={(current, total) => setPages({ current, total })}
             t={t}
           />
@@ -727,6 +829,26 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           </div>
         )}
         </div>
+        {annotating && !draft && format === 'PDF' && pdf && (
+          <p role="status" className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-border bg-raised px-3 py-1 text-detail text-foreground shadow-float">{t.notes.regionHint}</p>
+        )}
+        {listing && format === 'PDF' && pdf && (
+          <NotesPanel
+            notes={notes}
+            active={activeNote}
+            missing={new Set(notes.filter((note) => !places.get(note.id)).map((note) => note.id))}
+            problem={noteProblem}
+            onGo={(note) => {
+              const place = places.get(note.id);
+              setActiveNote(note.id);
+              if (place) viewer.current?.showZone(place.page, place.rect);
+            }}
+            onChange={(change) => void editNotes(change)}
+            onSend={(chosen) => void sendNotes(chosen)}
+            onClose={() => setListing(false)}
+            t={t}
+          />
+        )}
         {!pdfUrl && !html && !loading && !errors && !paused && (
           <EmptyState icon={<FileText />} title={t.renderEmptyHint} className="absolute inset-0" />
         )}
@@ -776,6 +898,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           title={`#${menu.id}`}
           items={[
             { label: t.sendToAi, icon: <Sparkles aria-hidden />, onClick: () => onSendReference(menu.id) },
+            ...(format === 'PDF' ? [{ label: t.notes.annotate, icon: <MessageSquareText aria-hidden />, onClick: () => annotateElement(menu.id) }] : []),
           ]}
           onClose={() => setMenu(null)}
         />

@@ -17,7 +17,7 @@ import {
   FileText,
   History,
   MessageSquareShare,
-  MessagesSquare,
+  MessagesSquare, MessageSquareText,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { answerAuthor, inlineAlternative, sourceOf } from '../lib/ai-models';
+import { markSent } from '../lib/notes-store';
 import { ChatText } from './ChatText';
 import { TypedText } from './TypedText';
 import { QuotaMeter } from './QuotaMeter';
@@ -53,7 +54,7 @@ import type {
   ChatTestResult,
 } from '../types';
 import type { Lang, Messages } from '../i18n';
-import { addRef, MAX_CODE, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
+import { addRef, keepRefs, MAX_CODE, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
 import { COMMANDS, matchCommands, parseCommand, type ChatCommandId, type ChatMode, type CommandId, type RequestId } from '../lib/slash-commands';
 import { saveAiSettings, useAiSettings } from '../lib/ai-settings';
 import { useSetting } from '../lib/settings';
@@ -75,7 +76,7 @@ interface Props {
   onInserted: () => void;
 }
 
-type Insert = { id: number; ref: ChatRef };
+type Insert = { id: number; refs: ChatRef[] };
 
 /** What the shell of the tabs gives to each conversation */
 interface ViewProps extends Props {
@@ -137,7 +138,7 @@ function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove
     <ul aria-label={t.aiRefs} className="flex flex-wrap gap-1.5">
       {refs.map((ref) => (
         <li key={ref.text} title={ref.text} className={cn('flex h-7 min-w-0 items-center gap-1.5 rounded-card bg-fill pl-2 text-dense text-foreground', onRemove ? 'pr-0.5' : 'pr-2')}>
-          {ref.kind === 'code' ? <Code aria-hidden className="size-3.5 shrink-0 text-link" /> : ref.kind === 'chat' ? <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" /> : <Tag aria-hidden className="size-3.5 shrink-0 text-link" />}
+          {ref.kind === 'code' ? <Code aria-hidden className="size-3.5 shrink-0 text-link" /> : ref.kind === 'note' ? <MessageSquareText aria-hidden className="size-3.5 shrink-0 text-link" /> : ref.kind === 'chat' ? <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" /> : <Tag aria-hidden className="size-3.5 shrink-0 text-link" />}
           <span className="truncate">{ref.label}</span>
           {onRemove && (
             <IconButton label={`${t.aiRefRemove} ${ref.label}`} className="size-6 shrink-0" onClick={() => onRemove(ref)}>
@@ -182,6 +183,20 @@ export function AiChatPanel({ insert, onInserted, ...props }: Props) {
     setNews(({ [id]: _, ...rest }) => rest);
   }
   const full = tabs.length >= MAX_TABS;
+  /** An empty Chat: one that is open, or a new tab. With all tabs in use, the first Chat. */
+  function chatTab(): string | undefined {
+    const chats = tabs.filter((x) => modeOf(x) === 'report');
+    return (chats.find((x) => !news[x.id]?.messages.length) ?? (full ? chats[0] : undefined))?.id ?? (full ? undefined : add('report'));
+  }
+  // Annotations ask for changes: Aide would only talk about them
+  useEffect(() => {
+    if (!insert?.refs.some((ref) => ref.note) || modeOf(tabs.find((x) => x.id === active)!) === 'report') return;
+    const there = chatTab();
+    if (!there) return;
+    setTabs((old) => ({ ...old, active: there }));
+    setPassed({ ...insert, tab: there });
+    onInserted();
+  }, [insert]);
 
   const bar = (
     <div className="flex h-full min-w-0 flex-1 items-center gap-0.5">
@@ -244,16 +259,14 @@ export function AiChatPanel({ insert, onInserted, ...props }: Props) {
         }}
         tabCount={tabs.length}
         onChat={() => {
-          const chats = tabs.filter((x) => modeOf(x) === 'report');
-          const there = chats.find((x) => !news[x.id]?.messages.length) ?? (full ? chats[0] : undefined);
-          if (there) setTabs((old) => ({ ...old, active: there.id }));
-          else if (!full) add('report');
+          const there = chatTab();
+          if (there) setTabs((old) => ({ ...old, active: there }));
         }}
         onContinue={(mode, ref) => {
           const there = tabs.find((x) => x.id !== tab.id && modeOf(x) === mode);
           if (!there && full) return;
           if (there) setTabs((old) => ({ ...old, active: there.id }));
-          setPassed({ id: Date.now(), ref, tab: there?.id ?? add(mode) });
+          setPassed({ id: Date.now(), refs: [ref], tab: there?.id ?? add(mode) });
         }}
         lang={lang}
         t={t}
@@ -384,7 +397,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   useEffect(() => {
     // What the AI can do is read from its first line
     if (!messages.at(-1)?.suggestions) endRef.current?.scrollIntoView({ behavior: 'smooth' });
-    sessionStorage.setItem(tabKey('messages', tab.id), JSON.stringify(messages.slice(-40)));
+    sessionStorage.setItem(tabKey('messages', tab.id), keepRefs(messages.slice(-40)));
   }, [messages]);
 
   useEffect(() => sessionStorage.setItem(tabKey('conversation', tab.id), chatId), [chatId]);
@@ -430,13 +443,13 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   }, [input]);
 
   useEffect(() => {
-    sessionStorage.setItem(tabKey('refs', tab.id), JSON.stringify(refs));
+    sessionStorage.setItem(tabKey('refs', tab.id), keepRefs(refs));
   }, [refs]);
 
   useEffect(() => {
     if (!insert || insertedRef.current === insert.id) return;
     insertedRef.current = insert.id;
-    setRefs((prev) => addRef(prev, insert.ref));
+    setRefs((prev) => insert.refs.reduce(addRef, prev));
     setShowHistory(false);
     onInserted();
     requestAnimationFrame(() => {
@@ -570,7 +583,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   }
 
   async function send(textOverride?: string) {
-    const prompt = (textOverride ?? input).trim();
+    // Annotations say it all: the message can stay empty
+    const prompt = (textOverride ?? input).trim() || (refs.some((r) => r.note) ? t.notes.request : '');
     const command = parseCommand(prompt, mode);
     // A chat command is done here, also while an answer is coming: nothing goes to the agent
     if (command && !(command.id in t.aiRequests)) return chatCommand(command.id as ChatCommandId);
@@ -583,7 +597,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
     // The agent reads the whole request, the conversation shows what was typed
     const full = command ? [t.aiRequests[command.id as RequestId], command.rest].filter(Boolean).join('\n') : prompt;
 
-    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt, ...(command && { request: full }), ...(sentRefs.length && { refs: sentRefs }) };
+    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt, ...(command && { request: full }), ...(sentRefs.length && { refs: sentRefs.map(({ picture: _, ...ref }) => ref) }) };
     const assistantId = crypto.randomUUID();
     const author = answerAuthor(activeProvider, provider, model.trim());
     const turnId = crypto.randomUUID();
@@ -614,12 +628,14 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           lang,
           mode,
           message: withRefs(full, sentRefs),
+          pictures: sentRefs.flatMap((r) => (r.picture && r.note ? [{ label: `Annotation ${r.note.n}`, data: r.picture }] : [])),
           others,
           history: messages.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs) })),
         }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
       if (!res.body) throw new Error('No response stream');
+      markSent(sentRefs);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
@@ -1037,6 +1053,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
                 inputRef.current?.focus();
               }}
             />
+            {refs.some((r) => r.picture) && activeProvider && !activeProvider.pictures && <p className="pt-1 text-detail text-muted-foreground">{t.notes.noPicture(activeProvider.label)}</p>}
           </div>
         )}
         <textarea
@@ -1112,7 +1129,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
               size="icon"
               className="size-8 rounded-full"
               onClick={() => send()}
-              disabled={!input.trim() || (!canSend && !matchesChatCommand)}
+              disabled={(!input.trim() && !refs.some((r) => r.note)) || (!canSend && !matchesChatCommand)}
               aria-label={t.aiSend}
               title={t.aiSend}
             >

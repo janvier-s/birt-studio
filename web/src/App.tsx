@@ -799,14 +799,14 @@ export default function App() {
   }
 
   // Waits here until the chat panel, opened if needed, has put it in its message box
-  const [aiInsert, setAiInsert] = useState<{ id: number; ref: ChatRef } | null>(null);
+  const [aiInsert, setAiInsert] = useState<{ id: number; refs: ChatRef[] } | null>(null);
 
   const [renameAsked, setRenameAsked] = useState<number | null>(null);
   const [revealAsked, setRevealAsked] = useState(0);
 
-  function askAi(ref: ChatRef) {
+  function askAi(...refs: ChatRef[]) {
     if (!visible.ai) togglePanel('ai');
-    setAiInsert({ id: Date.now(), ref });
+    setAiInsert({ id: Date.now(), refs });
   }
 
   function elementRefOf(id: number): ChatRef | null {
@@ -1304,6 +1304,8 @@ export default function App() {
                   onSelect={handleSelect}
                   onSendReference={handleSendReference}
                   revealAsked={revealAsked}
+                  referenceOf={(id) => report && elementReference(report, id)}
+                  onSendNotes={(refs) => askAi(...refs)}
                   onAskText={(text, id) => askAi(previewRef(text, id === null || !report ? null : elementReference(report, id)))}
                   textOf={(id) => {
                     const node = report && findNodeInReport(report, id);

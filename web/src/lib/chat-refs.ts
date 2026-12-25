@@ -1,12 +1,19 @@
 // What the user points at in a chat message: a tag in the message box, and its full text for the agent.
 
 export interface ChatRef {
-  kind: 'element' | 'code' | 'chat';
+  kind: 'element' | 'code' | 'chat' | 'note';
   /** Short name on the tag */
   label: string;
   /** What the agent reads */
   text: string;
+  /** The annotation it comes from */
+  note?: { id: string; n: number; report: string };
+  /** Its place in the PDF, as a data address. Never kept: only the agent needs it. */
+  picture?: string;
 }
+
+/** Without the pictures, too large for the storage of the browser */
+export const keepRefs = (value: unknown) => JSON.stringify(value, (key, x) => (key === 'picture' ? undefined : x));
 
 /** Longer selections are cut: the agent can read the rest in the report. */
 export const MAX_CODE = 6000;

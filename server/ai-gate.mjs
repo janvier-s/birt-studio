@@ -10,6 +10,8 @@ const REFUSED = 'The user refused this action. Do not try it again or another wa
 const UNANSWERED = 'Nobody answered the question of BIRT Studio, so this action was refused. Go on without it, and say so.';
 const ENDED = 'This key is no longer valid.';
 const MAX_QUESTIONS = 5;
+// It reads the documentation of the app only: no report needed, and nothing of the user in it
+const DOCS_TOOL = 'birt_search_docs';
 
 export class Refusal extends Error {
   constructor(message, status = 403) {
@@ -129,6 +131,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     };
     requireLive();
     const args = cleanArguments(tool.inputSchema, rawArgs || {});
+    if (name === DOCS_TOOL) return run(name, args);
     if (tool.inputSchema.properties?.id && args.id === undefined) args.id = (await selected()) ?? undefined;
 
     const requireSameReport = (current) => {

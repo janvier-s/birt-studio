@@ -223,6 +223,11 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.39** | **Onglets de l'IA** | Cliquez sur **+**, passez le nouvel onglet en **Aide** et posez une question. Cliquez sur **Continuer dans Chat**. | L'autre conversation est intacte. La réponse arrive dans le message de l'onglet Chat, et **Voit : ...** nomme l'onglet Aide. |
 | [ ] | **4.40** | **Effacer** | Cliquez sur la gomme, puis ouvrez l'historique. | Seul cet onglet se vide, et la conversation est dans l'historique. |
 | [ ] | **4.41** | **Confiance** | Dans une copie de rapport, ajoutez un texte dynamique avec `Packages.java.io.File("/tmp").exists()`, puis cliquez sur **Générer**. | Une fenêtre explique le danger. **Ne pas exécuter** laisse l'aperçu en attente ; **Faire confiance et afficher** l'affiche, sans redemander ensuite. |
+| [ ] | **4.42** | **Annoter le PDF** | Dans l'aperçu PDF, cliquez sur **Annoter une zone**. Tracez un cadre autour du logo, écrivez « Plus grand », puis Entrée. Cliquez ensuite sur un titre et écrivez une deuxième note. | Deux pastilles numérotées sur la page. La liste **Annotations** montre les deux notes, et son bouton affiche leur nombre. |
+| [ ] | **4.43** | **Annotations conservées** | Fermez puis rouvrez BIRT Studio, et regardez le fichier `.rptdesign`. | Les notes sont toujours là. Le fichier du BIRT n'a pas changé. |
+| [ ] | **4.44** | **Annotations qui suivent** | Supprimez un élément placé plus haut dans la page, puis **Générer**. Supprimez ensuite un élément annoté, puis **Générer**. Annulez. | La pastille suit son élément. L'élément supprimé donne **Cible introuvable**, sans perdre la note. Après l'annulation et un nouveau rendu, la pastille revient. |
+| [ ] | **4.45** | **Envoyer les annotations** | Dans la liste, cliquez sur **Envoyer à l'IA**, puis envoyez le message, même vide. | Les notes deviennent des étiquettes au-dessus du message. L'IA reçoit le texte, les éléments et une petite image de la zone. Les notes passent à **Envoyée**, et restent jusqu'à **Marquer comme fait**. |
+| [ ] | **4.46** | **Documentation** | Dans **Aide**, demandez : « Comment faire un saut de page après chaque groupe ? » | La réponse s'appuie sur la documentation de BIRT et donne un lien vers sa source. |
 
 ---
 
