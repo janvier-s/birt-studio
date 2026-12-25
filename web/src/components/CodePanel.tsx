@@ -504,7 +504,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
                 ]}
                 trigger={
                   <Button variant="ghost" size="sm" className="min-w-0 max-w-32 px-1.5">
-                    <span className="truncate">{scriptName ? activeScript : tabs.find((x) => x.value === tab)?.label}</span>
+                    <span className="truncate">{scriptName ? `${tabs.find((x) => x.value === tab)?.label} · ${activeScript}` : tabs.find((x) => x.value === tab)?.label}</span>
                     <ChevronDown aria-hidden />
                   </Button>
                 }

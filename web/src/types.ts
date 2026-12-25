@@ -74,6 +74,10 @@ export interface CreateDataSourcePayload {
   xmlFile?: string;
 }
 
+export type ConnectionLogin = Pick<CreateDataSourcePayload, 'odaDriverClass' | 'odaURL' | 'odaUser' | 'odaPassword'>;
+export type ConnectionProblem = 'INCOMPLETE' | 'NO_DRIVER' | 'BAD_ADDRESS' | 'LOGIN' | 'NO_DATABASE' | 'UNREACHABLE' | 'TIMEOUT' | 'CALCULATED' | 'FAILED';
+export type ConnectionAnswer = { connected: true; database: string } | { connected: false; code: ConnectionProblem; detail: string };
+
 export interface CreateDataSetPayload {
   kind: 'oda' | 'script';
   name: string;
@@ -459,6 +463,8 @@ export interface ChatMessage {
   status?: string;
   error?: string;
   turnId?: string;
+  /** The user stopped this answer */
+  stopped?: boolean;
   /** Asked with the web on: the words searched and the pages opened */
   web?: { words: string[]; pages: string[] };
   /** The AI asks for the globe, or for the report after its search */

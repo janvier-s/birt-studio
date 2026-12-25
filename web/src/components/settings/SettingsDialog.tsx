@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, Copy, ExternalLink, Info, Palette, Plus, Settings, Sparkles, X } from 'lucide-react';
+import { ArrowUp, Check, Copy, ExternalLink, HardDrive, Info, Keyboard, Palette, Plus, ScrollText, Settings, Sparkles, X } from 'lucide-react';
 import { api } from '../../api';
-import type { Lang, Messages } from '../../i18n';
+import { getMessages, type Lang, type Messages } from '../../i18n';
 import { aboutText, APP_VERSION, commitLabel, LICENSE_ID, LICENSE_TEXT, NOTICE_TEXT, sourceUrl } from '../../lib/about';
 import { cn, FOCUS_RING } from '../../lib/cn';
 import { reportFolders, resetSettings, useSetting } from '../../lib/settings';
@@ -10,16 +10,19 @@ import { Dialog } from '../ui/dialog';
 import { Input } from '../ui/field';
 import { IconButton } from '../ui/icon-button';
 import { SegmentedControl } from '../ui/segmented-control';
+import { keysText } from '../../lib/keys';
+import { shortcutList } from '../../lib/shortcuts';
 import { themeNames } from '../../lib/themes';
 import { SETTING_ROWS, type LookTab } from '../../lib/settings-rows';
 import { AiSection, type AiTab } from './AiSection';
 import { LookSection } from './LookSection';
+import { Journal, Shortcuts, Storage } from './Pages';
 import { SettingRow, Switch } from './SettingRow';
 
-export type SettingsPage = 'general' | 'look' | 'ai' | 'about';
+export type SettingsPage = 'general' | 'look' | 'ai' | 'shortcuts' | 'storage' | 'journal' | 'about';
 /** Where the window opens. `find`: the title of the setting to show. */
 export type SettingsPlace = { page: SettingsPage; tab?: LookTab | AiTab; find?: string };
-const PAGES = [['general', Settings], ['look', Palette], ['ai', Sparkles], ['about', Info]] as const;
+const PAGES = [['general', Settings], ['look', Palette], ['ai', Sparkles], ['shortcuts', Keyboard], ['storage', HardDrive], ['journal', ScrollText], ['about', Info]] as const;
 
 interface Props {
   place: SettingsPlace;
@@ -45,6 +48,9 @@ function settingIndex(t: Messages): { title: string; hint: string; place: Settin
     ...at({ page: 'ai', tab: 'tools' }, [s.outside, s.outsideHint], [t.aiExternal, s.externalHint]),
     ...at({ page: 'ai', tab: 'context' }, [s.aiTabs.context, s.context.intro], ...Object.values(s.context.parts).map(([title, hint]) => [title, hint] as [string, string])),
     ...at({ page: 'ai', tab: 'usage' }, [s.quota, s.quotaNote], [s.aiTabs.usage, s.usageNote]),
+    ...at({ page: 'shortcuts' }, [s.shortcuts, ''], ...shortcutList(t).map((r): [string, string] => [r.label, keysText(r.keys)])),
+    ...at({ page: 'storage' }, [t.storage.browser, t.storage.browserHint], ...Object.values(t.storage.items)),
+    ...at({ page: 'journal' }, [s.journal, t.journal.intro]),
     ...at({ page: 'about' }, [s.source, s.sourceHint], [s.licence, LICENSE_ID], [s.credits, '']),
   ];
 }
@@ -110,6 +116,9 @@ export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersio
             {page === 'general' && <General lang={lang} defaultDir={defaultDir} t={t} />}
             {page === 'look' && <LookSection tab={(place.tab as LookTab) ?? 'app'} onTab={(tab) => onPlace({ page, tab })} t={t} />}
             {page === 'ai' && <AiSection tab={(place.tab as AiTab) ?? 'assistant'} onTab={(tab) => onPlace({ page, tab })} lang={lang} t={t} />}
+            {page === 'shortcuts' && <Shortcuts t={t} />}
+            {page === 'storage' && <Storage lang={lang} t={t} />}
+            {page === 'journal' && <Journal lang={lang} t={t} />}
             {page === 'about' && <About birtVersion={birtVersion} t={t} />}
           </>
         )}
@@ -243,7 +252,7 @@ function About({ birtVersion, t }: { birtVersion?: string; t: Messages }) {
         hint={s.sourceHint}
         control={<Button variant="outline" size="sm" asChild><a href={sourceUrl('')} target="_blank" rel="noreferrer"><ExternalLink aria-hidden />{s.sourceOpen}</a></Button>}
       />
-      {long(`${s.licence} : ${LICENSE_ID}`, LICENSE_TEXT)}
+      {long(`${s.licence}${t === getMessages('fr') ? '\u00a0' : ''}: ${LICENSE_ID}`, LICENSE_TEXT)}
       {long(s.credits, NOTICE_TEXT)}
     </>
   );

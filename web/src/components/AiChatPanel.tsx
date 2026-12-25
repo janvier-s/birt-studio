@@ -767,7 +767,10 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   // The server ends the stream itself once the CLI has exited
   async function stopStreaming() {
     goesOnRef.current = null;
-    if (turnIdRef.current) await api.chatStop(turnIdRef.current).catch(() => {});
+    if (!turnIdRef.current) return;
+    const turn = turnIdRef.current;
+    setMessages((list) => list.map((m, i) => (i === list.length - 1 && m.role === 'assistant' ? { ...m, stopped: true } : m)));
+    await api.chatStop(turn).catch(() => {});
   }
 
   /** The conversation stays in the history */
@@ -916,7 +919,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
       </div>
 
       {showHistory && (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setShowHistory(false); } }}>
           <ChatHistory
             list={history}
             current={chatId}
@@ -1021,6 +1024,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
                 <p className="text-dense text-link">{t.webSearch.wanted}</p>
               )}
               {m.webMark === 'next' && <p className="text-detail text-muted-foreground">{t.webSearch.goesOn}</p>}
+              {m.stopped && !m.error && <div className="text-dense text-muted-foreground">{t.aiStopped}</div>}
               {m.error && (
                 <div role="alert" className="rounded-card border border-border bg-destructive/10 px-3 py-2 text-dense text-destructive">
                   {m.error}

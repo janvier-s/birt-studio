@@ -238,6 +238,13 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.54** | **Changer la réponse** | Cliquez de nouveau sur le globe, puis sur « Changer ». Ouvrez ensuite un autre BIRT et cliquez sur le globe. | La question ne revient pas pour le même BIRT, sauf avec « Changer ». Elle revient pour un autre BIRT. |
 | [ ] | **4.55** | **L'IA demande le web (vrai message)** | Dans une nouvelle conversation, globe éteint, demandez une information récente, absente de la documentation. | L'IA dit qu'elle a besoin du web et le globe s'éclaire. Un clic repose la même question. |
 | [ ] | **4.56** | **Choisir une image** | Insérez une image, puis cliquez sur **Choisir une image...**, sur le canevas ou dans **Général**. | L'image choisie est enregistrée dans le BIRT et s'affiche. Une seule annulation la retire. |
+| [ ] | **4.57** | **Filtre simple** | Ouvrez **Données & Groupes** sur un tableau, onglet **Filtres**. Ajoutez : colonne `COUNTRY`, « est égal à », valeur `France`, sans guillemets. | Le filtre se lit comme une phrase. L'aperçu ne montre que les lignes voulues. |
+| [ ] | **4.58** | **Tester la connexion** | Dans **Données**, créez une source JDBC et cliquez sur **Tester la connexion**, avec une bonne adresse puis une mauvaise. Faites de même sur une source existante, dans **Propriétés**. | Le nom de la base s'affiche, ou une phrase qui dit ce qui ne va pas. Le BIRT ne change pas. |
+| [ ] | **4.59** | **Enregistrer sous** | Cliquez sur **Enregistrer sous**, changez le nom, puis le dossier. | Deux champs séparés. Le dossier propose ceux déjà utilisés. |
+| [ ] | **4.60** | **Zoom de l'aperçu HTML** | Affichez l'aperçu en HTML dans un panneau étroit, puis changez le zoom. | La page tient dans la largeur. Un texte sélectionné ou un clic droit ouvre son menu au bon endroit. |
+| [ ] | **4.61** | **Terminal gardé** | Ouvrez le terminal, puis rechargez la page. | Le terminal est encore ouvert, avec une nouvelle session. |
+| [ ] | **4.62** | **Raccourcis, Stockage et Journal** | Ouvrez **Réglages**, puis ces trois pages. Dans **Raccourcis**, cherchez une action, puis une touche. Dans **Journal**, cliquez sur **Exporter**. | Tous les raccourcis sont listés. Le stockage donne la taille de ce qui est gardé. L'export montre un texte sans chemin, adresse ni requête. |
+| [ ] | **4.63** | **Guides arc-en-ciel** | **Réglages > Apparence > Code**, puis **Guides d'indentation : Arc-en-ciel**. | Les lignes verticales du code prennent quatre couleurs, en clair comme en sombre. |
 
 ---
 

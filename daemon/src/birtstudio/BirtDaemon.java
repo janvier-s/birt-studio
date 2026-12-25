@@ -411,6 +411,31 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("POST".equals(method) && "/api/data/connection-test".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                String[] login = new String[4];
+                String[] names = { "odaDriverClass", "odaURL", "odaUser", "odaPassword" };
+                if (body.get("id") == null) {
+                    for (int i = 0; i < names.length; i++) login[i] = body.get(names[i]) instanceof String text ? text.trim() : null;
+                    if (body.get("odaPassword") instanceof String password) login[3] = password;
+                } else {
+                    synchronized (LOCK) {
+                        requireOpen();
+                        if (!(findElement(parseId(String.valueOf(body.get("id")))) instanceof OdaDataSourceHandle source)) {
+                            throw new IllegalArgumentException("This element is not a database.");
+                        }
+                        // The address was written by the author of the file, not by the user
+                        if (!trusted) ReportTrust.require(ReportTrust.parts(currentDesign), new ReportTrust.Guard(), serializeDesignBytes());
+                        if (DataService.hasPropertyBindings(source)) {
+                            sendJson(ex, 200, Map.of("connected", false, "code", "CALCULATED", "detail", ""));
+                            return;
+                        }
+                        for (int i = 0; i < names.length; i++) login[i] = DataService.safePropStr(source, names[i]);
+                    }
+                }
+                sendJson(ex, 200, DataService.testConnection(login[0], login[1], login[2], login[3]));
+                return;
+            }
             if ("POST".equals(method) && "/api/data/source".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {

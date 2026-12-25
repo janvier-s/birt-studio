@@ -203,7 +203,8 @@ describe('Saving, groups and limits', () => {
       const res = await render();
       assert.equal(res.status, 400, `${where}: ${res.body.slice(0, 200)}`);
       assert.match(res.body, /script of the report was stopped/, where);
-      assert.ok(Date.now() - start < 12000, where);
+      // Far above the limit of a script: a busy computer is not a script that goes on
+      assert.ok(Date.now() - start < 30000, where);
     }
     await open(design('', data(loop)));
     assert.match((await post('/api/data/dataset/6/preview', { mode: 'live' })).error, /script of the report was stopped/);

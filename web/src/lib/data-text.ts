@@ -1,4 +1,6 @@
 /** Texts of the data, format, font and expression tools. `{x}` parts are filled in by `fill`. */
+import type { ConnectionProblem } from '../types';
+
 const en = {
   columnsUnread: 'The data set is created, but its columns could not be read from the query: {reason}',
   columnsAuto: 'Leave empty: the columns are read from the query.',
@@ -27,6 +29,30 @@ const en = {
   formatLocale: 'en_US',
   imageFile: 'Image file',
   isLibrary: 'This file is a library, not a report. BIRT Studio cannot open it yet: open a report that uses it.',
+  connection: {
+    test: 'Test the connection', testing: 'Connecting...', works: 'The connection works: {database}.',
+    problems: {
+      INCOMPLETE: 'Fill in the driver and the address first.',
+      NO_DRIVER: 'The driver for this database is not installed.',
+      BAD_ADDRESS: 'The address does not suit this driver. Check how it starts.',
+      LOGIN: 'The database refuses this user or this password.',
+      NO_DATABASE: 'The server answers, but it has no database with this name.',
+      UNREACHABLE: 'The server cannot be reached. Check the address, the port and the network.',
+      TIMEOUT: 'The server did not answer within 10 seconds.',
+      CALCULATED: 'The address or the login is worked out when the BIRT runs. It can only be tested by previewing a data set.',
+      FAILED: 'The connection did not work.',
+    } as Record<ConnectionProblem, string>,
+  },
+  filter: {
+    column: 'Column', chooseColumn: 'Choose a column', otherExpression: 'Another expression...', keep: 'Keep the rows where',
+    quotes: 'Type the text as it is: the quotes are added for you.', list: 'Separate the values with commas.', like: '% replaces any letters: Par% finds Paris.',
+    and: 'and', value: 'Value', valueFrom: 'From', valueTo: 'To',
+    ops: {
+      eq: 'is equal to (=)', ne: 'is not equal to (≠)', lt: 'is less than (<)', le: 'is at most (≤)', gt: 'is greater than (>)', ge: 'is at least (≥)',
+      like: 'looks like', 'not-like': 'does not look like', between: 'is between', 'not-between': 'is not between', in: 'is one of', 'not-in': 'is none of',
+      'is-null': 'is empty', 'is-not-null': 'is not empty', 'is-true': 'is true', 'is-false': 'is false',
+    } as Record<string, string>,
+  },
   fields: { linkType: 'Kind of link', uri: 'Address', targetWindow: 'Opens in', toolTip: 'Tooltip' } as Record<string, string>,
 };
 
@@ -57,6 +83,30 @@ const fr: typeof en = {
   formatLocale: 'fr_FR',
   imageFile: 'Fichier image',
   isLibrary: "Ce fichier est une bibliothèque, pas un BIRT. BIRT Studio ne sait pas encore l'ouvrir : ouvrez un BIRT qui l'utilise.",
+  connection: {
+    test: 'Tester la connexion', testing: 'Connexion en cours...', works: 'La connexion fonctionne : {database}.',
+    problems: {
+      INCOMPLETE: "Remplissez d'abord le pilote et l'adresse.",
+      NO_DRIVER: "Le pilote de cette base de données n'est pas installé.",
+      BAD_ADDRESS: "L'adresse ne convient pas à ce pilote. Vérifiez son début.",
+      LOGIN: 'La base de données refuse cet utilisateur ou ce mot de passe.',
+      NO_DATABASE: "Le serveur répond, mais il n'a pas de base de données de ce nom.",
+      UNREACHABLE: "Le serveur est injoignable. Vérifiez l'adresse, le port et le réseau.",
+      TIMEOUT: "Le serveur n'a pas répondu en 10 secondes.",
+      CALCULATED: "L'adresse ou l'identifiant est calculé quand le BIRT s'exécute. Pour le tester, affichez les données d'un jeu de données.",
+      FAILED: "La connexion n'a pas fonctionné.",
+    },
+  },
+  filter: {
+    column: 'Colonne', chooseColumn: 'Choisir une colonne', otherExpression: 'Une autre expression...', keep: 'Garder les lignes où',
+    quotes: 'Écrivez le texte tel quel : les guillemets sont ajoutés pour vous.', list: 'Séparez les valeurs par des virgules.', like: '% remplace des lettres : Par% trouve Paris.',
+    and: 'et', value: 'Valeur', valueFrom: 'De', valueTo: 'À',
+    ops: {
+      eq: 'est égal à (=)', ne: 'est différent de (≠)', lt: 'est inférieur à (<)', le: 'est au plus (≤)', gt: 'est supérieur à (>)', ge: 'est au moins (≥)',
+      like: 'ressemble à', 'not-like': 'ne ressemble pas à', between: 'est entre', 'not-between': "n'est pas entre", in: 'fait partie de', 'not-in': 'ne fait pas partie de',
+      'is-null': 'est vide', 'is-not-null': "n'est pas vide", 'is-true': 'est vrai', 'is-false': 'est faux',
+    },
+  },
   fields: { linkType: 'Type de lien', uri: 'Adresse', targetWindow: "S'ouvre dans", toolTip: 'Info-bulle' },
 };
 

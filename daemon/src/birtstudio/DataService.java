@@ -562,6 +562,57 @@ final class DataService {
         return Map.of("installed", installed, "folder", System.getProperty("birt.drivers.dir", "drivers"));
     }
 
+    private static final int CONNECT_SECONDS = 10;
+
+    /** Opens a connection to a database and closes it at once: nothing is read, nothing is written. */
+    static Map<String, Object> testConnection(String driverClass, String url, String user, String password) {
+        if (driverClass == null || driverClass.isBlank() || url == null || url.isBlank()) return connectionProblem("INCOMPLETE", "");
+        java.sql.Driver driver;
+        try {
+            Class<?> type = Class.forName(driverClass, false, DataService.class.getClassLoader());
+            if (!java.sql.Driver.class.isAssignableFrom(type)) return connectionProblem("NO_DRIVER", driverClass);
+            driver = (java.sql.Driver) type.getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException | LinkageError e) {
+            return connectionProblem("NO_DRIVER", driverClass);
+        }
+        Properties login = new Properties();
+        if (user != null && !user.isBlank()) login.setProperty("user", user);
+        if (password != null && !password.isEmpty()) login.setProperty("password", password);
+        // Some drivers wait for minutes: the answer does not, and a connection that comes too late is closed
+        var answer = new java.util.concurrent.CompletableFuture<Map<String, Object>>();
+        Thread thread = new Thread(() -> {
+            try (java.sql.Connection connection = driver.connect(url, login)) {
+                if (connection == null) {
+                    answer.complete(connectionProblem("BAD_ADDRESS", ""));
+                    return;
+                }
+                var about = connection.getMetaData();
+                answer.complete(Map.of("connected", true,
+                    "database", (about.getDatabaseProductName() + " " + about.getDatabaseProductVersion()).lines().findFirst().orElse("").trim()));
+            } catch (Throwable e) {
+                String state = e instanceof java.sql.SQLException sql && sql.getSQLState() != null ? sql.getSQLState() : "";
+                String code = state.startsWith("28") || "08004".equals(state) ? "LOGIN"
+                    : state.startsWith("3D") ? "NO_DATABASE"
+                    : state.startsWith("08") ? "UNREACHABLE" : "FAILED";
+                answer.complete(connectionProblem(code, e.getMessage() == null ? e.toString() : e.getMessage()));
+            }
+        }, "connection-test");
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            return answer.get(CONNECT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            thread.interrupt();
+            return connectionProblem("TIMEOUT", "");
+        } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+            return connectionProblem("FAILED", String.valueOf(e.getMessage()));
+        }
+    }
+
+    private static Map<String, Object> connectionProblem(String code, String detail) {
+        return Map.of("connected", false, "code", code, "detail", detail);
+    }
+
     @SuppressWarnings("unchecked")
     static PreviewResult previewDataSet(
         IDesignEngine designEngine,

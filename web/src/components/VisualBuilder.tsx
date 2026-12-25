@@ -961,7 +961,10 @@ export function VisualBuilder({
     <>
       {opList(rowOps, close)}
       {rowId != null && (
+        <>
+        <span aria-hidden className="px-2 pt-1 text-detail text-muted-foreground">{t.fmt.height}</span>
         <ValueField key={rowId} label={t.fmt.height} width="w-full" value={findNodeInReport(report, rowId)?.height ?? ''} onCommit={(v) => format.run(onSetProperty(rowId, 'height', v, v === ''))} />
+        </>
       )}
     </>
   );
@@ -969,7 +972,10 @@ export function VisualBuilder({
     <>
       {opList(columnOps, close)}
       {place?.columnId != null && (
+        <>
+        <span aria-hidden className="px-2 pt-1 text-detail text-muted-foreground">{t.fmt.columnWidth}</span>
         <ValueField key={place.columnId} label={t.fmt.columnWidth} width="w-full" value={findNodeInReport(report, place.columnId)?.width ?? ''} onCommit={(v) => format.run(onSetProperty(place.columnId!, 'width', v, v === ''))} />
+        </>
       )}
     </>
   );
@@ -1384,11 +1390,11 @@ export function VisualBuilder({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onAddElement('Label', { parentId: masterPage.id, slotName: 'pageHeader', text: 'Header' });
+                        onAddElement('Label', { parentId: masterPage.id, slotName: 'pageHeader', text: t.newHeaderText });
                       }}
                       className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
                     >
-                      +Label
+                      +{t.canvasTypes.Label}
                     </button>
                     <button
                       onClick={(e) => {
@@ -1545,11 +1551,11 @@ export function VisualBuilder({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onAddElement('Label', { parentId: masterPage.id, slotName: 'pageFooter', text: 'Footer' });
+                        onAddElement('Label', { parentId: masterPage.id, slotName: 'pageFooter', text: t.newFooterText });
                       }}
                       className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
                     >
-                      +Label
+                      +{t.canvasTypes.Label}
                     </button>
                     <button
                       onClick={(e) => {
@@ -2527,7 +2533,7 @@ function CanvasNode({
                 {(cell.rowSpan || 1) === 1 && (
                   <div
                     onPointerDown={(e) => startRowResize(row, e)}
-                    title={`Resize row #${row.id}${row.height ? ` (${row.height})` : ''}`}
+                    title={`${t.resizeRow}${row.height ? ` (${row.height})` : ''}`}
                     className={`absolute left-0 bottom-0 h-1 touch-none cursor-row-resize hover:bg-primary/50 transition ${colHandle ? 'right-1.5' : 'right-0'}`}
                   />
                 )}

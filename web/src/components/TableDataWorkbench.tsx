@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
-import { filterValue, otherDirection } from '../lib/workbench-edit';
+import { columnOf, filterValue, otherDirection, shownValue } from '../lib/workbench-edit';
 import type { Messages } from '../i18n';
 import type {
   BindTableColumnPayload,
@@ -34,9 +34,10 @@ import { queryReason } from '../lib/data-text';
 import { elementName, typeName } from '../lib/element-name';
 import { bindingUses, hasEmptyDetailCell, unboundColumns } from '../lib/table-bindings';
 import { Modal } from './Modal';
+import { cn } from '../lib/cn';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { CONTROL_CLASS, Input } from './ui/field';
+import { CONTROL_CLASS, Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
 import { InlineAlert } from './ui/inline-alert';
 import { SegmentedControl } from './ui/segmented-control';
@@ -65,24 +66,9 @@ const AGG_FUNCTIONS = ['SUM', 'COUNT', 'AVE', 'MIN', 'MAX', 'RUNNINGSUM'] as con
 const DATA_TYPES = ['string', 'integer', 'decimal', 'float', 'date', 'date-time', 'boolean'];
 const PAGE_BREAK_BEFORE_OPTS = ['auto', 'always', 'always-excluding-first', 'avoid'];
 const PAGE_BREAK_AFTER_OPTS = ['auto', 'always', 'always-excluding-last', 'avoid'];
-const FILTER_OPERATORS = [
-  { value: 'eq', label: '= (eq)' },
-  { value: 'ne', label: '!= (ne)' },
-  { value: 'lt', label: '< (lt)' },
-  { value: 'le', label: '<= (le)' },
-  { value: 'gt', label: '> (gt)' },
-  { value: 'ge', label: '>= (ge)' },
-  { value: 'like', label: 'LIKE (like)' },
-  { value: 'not-like', label: 'NOT LIKE (not-like)' },
-  { value: 'between', label: 'BETWEEN (between)' },
-  { value: 'not-between', label: 'NOT BETWEEN (not-between)' },
-  { value: 'in', label: 'IN (in)' },
-  { value: 'not-in', label: 'NOT IN (not-in)' },
-  { value: 'is-null', label: 'IS NULL (is-null)' },
-  { value: 'is-not-null', label: 'IS NOT NULL (is-not-null)' },
-  { value: 'is-true', label: 'IS TRUE (is-true)' },
-  { value: 'is-false', label: 'IS FALSE (is-false)' },
-];
+const FILTER_OPERATORS = ['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'like', 'not-like', 'between', 'not-between', 'in', 'not-in', 'is-null', 'is-not-null', 'is-true', 'is-false'];
+/** In the list of columns: an expression is typed instead */
+const OTHER = '=expression';
 const UNARY_OPS = new Set(['is-null', 'is-not-null', 'is-true', 'is-false']);
 const RANGE_OPS = new Set(['between', 'not-between']);
 
@@ -190,6 +176,7 @@ export function TableDataWorkbench({
 
   // Filter form state
   const [filterExpr, setFilterExpr] = useState('');
+  const [filterByExpr, setFilterByExpr] = useState(false);
   const [filterOp, setFilterOp] = useState('eq');
   const [filterVal1, setFilterVal1] = useState('');
   const [filterVal2, setFilterVal2] = useState('');
@@ -343,6 +330,7 @@ export function TableDataWorkbench({
       await bindMissing(filterExpr, filterVal1, filterVal2);
       await onMutateStructure(table.id, 'filter', 'add', { item });
       setFilterExpr('');
+      setFilterByExpr(false);
       setFilterVal1('');
       setFilterVal2('');
       setAdding(false);
@@ -355,6 +343,7 @@ export function TableDataWorkbench({
     for (const c of dataSetCols) names.add(c.name);
     return Array.from(names);
   }, [boundColumns, dataSetCols]);
+  const byExpr = filterByExpr || quickRowExprOptions.length === 0;
 
   return (
     <Modal label={t.workbenchTitle} onClose={onClose}>
@@ -1165,21 +1154,20 @@ export function TableDataWorkbench({
                         className="flex items-center justify-between gap-2 px-3 py-2"
                       >
                         <div className="flex items-center gap-2 flex-wrap min-w-0 font-mono">
-                          <span>{fc.expr}</span>
+                          <span className={cn(columnOf(fc.expr) != null && 'font-sans font-medium')}>{columnOf(fc.expr) ?? fc.expr}</span>
                           {entryButton('filter', 'expr', idx, fc.expr, t.workbenchFilterTarget)}
-                          <Badge tone="warning">
-                            {fc.operator}
-                          </Badge>
+                          <span className="font-sans text-muted-foreground">{t.data.filter.ops[fc.operator] ?? fc.operator}</span>
                           {fc.value1 != null && fc.value1 !== '' && (
                             <>
-                              <span className="text-link">{fc.value1}</span>
+                              <span className="text-link">{shownValue(fc.value1)}</span>
                               {/* The first value: IN can hold several */}
                               {entryButton('filter', 'value1.0', idx, fc.value1, t.workbenchFilterVal1)}
                             </>
                           )}
                           {fc.value2 != null && fc.value2 !== '' && (
                             <>
-                              <span className="text-muted-foreground">.. {fc.value2}</span>
+                              <span className="font-sans text-muted-foreground">{t.data.filter.and}</span>
+                              <span className="text-link">{shownValue(fc.value2)}</span>
                               {entryButton('filter', 'value2', idx, fc.value2, t.workbenchFilterVal2)}
                             </>
                           )}
@@ -1208,87 +1196,75 @@ export function TableDataWorkbench({
                 onSubmit={handleAddFilter}
                 className="space-y-2.5 rounded-card border border-border bg-background p-3.5"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">
-                    {t.workbenchAddFilter}
-                  </span>
-                  {quickRowExprOptions.length > 0 && (
-                    <Select
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) setFilterExpr(`row[${JSON.stringify(e.target.value)}]`);
-                      }}
-                      className="w-56"
-                    >
-                      <option value="">{t.workbenchPickColumn}...</option>
-                      {quickRowExprOptions.map((c) => (
-                        <option key={c} value={c}>
-                          row["{c}"]
-                        </option>
-                      ))}
-                    </Select>
-                  )}
+                <span className="block font-semibold">{t.data.filter.keep}</span>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <Field label={t.data.filter.column}>
+                    {(id) => (
+                      <Select
+                        id={id}
+                        value={byExpr ? OTHER : columnOf(filterExpr) ?? ''}
+                        onChange={(e) => {
+                          const column = e.target.value;
+                          setFilterByExpr(column === OTHER);
+                          if (column !== OTHER) setFilterExpr(column && `row[${JSON.stringify(column)}]`);
+                        }}
+                      >
+                        <option value="">{t.data.filter.chooseColumn}</option>
+                        {quickRowExprOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                        <option value={OTHER}>{t.data.filter.otherExpression}</option>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label={t.workbenchFilterOp}>
+                    {(id) => (
+                      <Select id={id} value={filterOp} onChange={(e) => setFilterOp(e.target.value)}>
+                        {FILTER_OPERATORS.map((op) => <option key={op} value={op}>{t.data.filter.ops[op]}</option>)}
+                      </Select>
+                    )}
+                  </Field>
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchFilterTarget} *
-                    </label>
-                    <ExpressionField
-                      {...newEntry('filter', 'expr', t.workbenchFilterTarget)}
-                      required
-                      value={filterExpr}
-                      onChange={setFilterExpr}
-                      onApply={(edit) => setFilterExpr(edit.value)}
-                      placeholder='row["COUNTRY"]'
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchFilterOp}
-                    </label>
-                    <Select
-                      value={filterOp}
-                      onChange={(e) => setFilterOp(e.target.value)}
-                    >
-                      {FILTER_OPERATORS.map((op) => (
-                        <option key={op.value} value={op.value}>
-                          {op.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                </div>
+                {byExpr && (
+                  <ExpressionField
+                    {...newEntry('filter', 'expr', t.workbenchFilterTarget)}
+                    required
+                    value={filterExpr}
+                    onChange={setFilterExpr}
+                    onApply={(edit) => setFilterExpr(edit.value)}
+                    placeholder='row["COUNTRY"]'
+                  />
+                )}
 
                 {!UNARY_OPS.has(filterOp) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <label className="block truncate text-dense font-medium">
-                        {t.workbenchFilterVal1}
-                      </label>
-                      <ExpressionField
-                        {...newEntry('filter', 'value1', t.workbenchFilterVal1)}
-                        value={filterVal1}
-                        onChange={setFilterVal1}
-                        onApply={(edit) => setFilterVal1(edit.value)}
-                        placeholder='"USA"'
-                      />
+                  <div className="space-y-1">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <Field label={RANGE_OPS.has(filterOp) ? t.data.filter.valueFrom : t.data.filter.value}>
+                        {(id) => (
+                          <ExpressionField
+                            id={id}
+                            {...newEntry('filter', 'value1', RANGE_OPS.has(filterOp) ? t.data.filter.valueFrom : t.data.filter.value)}
+                            value={filterVal1}
+                            onChange={setFilterVal1}
+                            onApply={(edit) => setFilterVal1(edit.value)}
+                          />
+                        )}
+                      </Field>
+                      {RANGE_OPS.has(filterOp) && (
+                        <Field label={t.data.filter.valueTo}>
+                          {(id) => (
+                            <ExpressionField
+                              id={id}
+                              {...newEntry('filter', 'value2', t.data.filter.valueTo)}
+                              value={filterVal2}
+                              onChange={setFilterVal2}
+                              onApply={(edit) => setFilterVal2(edit.value)}
+                            />
+                          )}
+                        </Field>
+                      )}
                     </div>
-                    {RANGE_OPS.has(filterOp) && (
-                      <div className="space-y-1">
-                        <label className="block truncate text-dense font-medium">
-                          {t.workbenchFilterVal2}
-                        </label>
-                        <ExpressionField
-                          {...newEntry('filter', 'value2', t.workbenchFilterVal2)}
-                          value={filterVal2}
-                          onChange={setFilterVal2}
-                          onApply={(edit) => setFilterVal2(edit.value)}
-                          placeholder="1000"
-                        />
-                      </div>
-                    )}
+                    <p className="text-detail text-muted-foreground">
+                      {t.data.filter.quotes} {filterOp.endsWith('in') ? t.data.filter.list : filterOp.endsWith('like') ? t.data.filter.like : ''}
+                    </p>
                   </div>
                 )}
 
@@ -1300,7 +1276,7 @@ export function TableDataWorkbench({
                     variant="primary"
                     size="sm"
                     type="submit"
-                    disabled={busy || !filterExpr.trim()}
+                    disabled={busy || !filterExpr.trim() || (!UNARY_OPS.has(filterOp) && !filterVal1.trim()) || (RANGE_OPS.has(filterOp) && !filterVal2.trim())}
                   >
                     <Plus aria-hidden />
                     {t.add}

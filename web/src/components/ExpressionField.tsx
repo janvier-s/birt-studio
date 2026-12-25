@@ -26,6 +26,8 @@ export function ExpressionButton({ t, disabled, ...request }: ButtonProps) {
 }
 
 interface Props extends ButtonProps {
+  /** When a label of its own names the field */
+  id?: string;
   /** Typing in the field */
   onChange: (text: string) => void;
   /** Leaving the field, or Enter, after typing */
@@ -36,13 +38,15 @@ interface Props extends ButtonProps {
 }
 
 /** A text field for a BIRT expression, with its fx button. */
-export function ExpressionField({ onChange, onCommit, required, placeholder, className = '', ...builder }: Props) {
+export function ExpressionField({ id, onChange, onCommit, required, placeholder, className = '', ...builder }: Props) {
   // A single-line field would drop the line breaks: long scripts are only edited in the builder
   const multiline = builder.value.includes('\n');
 
   return (
     <div className="relative flex w-full min-w-0 items-center">
       <input
+        id={id}
+        aria-label={id ? undefined : builder.label}
         type="text"
         value={multiline ? builder.value.replace(/\s+/g, ' ') : builder.value}
         readOnly={multiline}

@@ -47,7 +47,7 @@ import { ExpressionBuilder } from './components/ExpressionBuilder';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Dialog } from './components/ui/dialog';
-import { Input } from './components/ui/field';
+import { Field, Input } from './components/ui/field';
 import { IconButton } from './components/ui/icon-button';
 import { Menu, type MenuEntry } from './components/ui/menu';
 import { SECTION_TITLE_CLASS } from './components/ui/section-title';
@@ -70,7 +70,8 @@ import { isEngineDown, openProblem } from './lib/plain-error';
 import { EmptyState, LoadingState } from './components/ui/empty';
 import { InlineAlert } from './components/ui/inline-alert';
 import { undoName } from './lib/undo-name';
-import { REPORT_EXT_RE, withReportExtension } from './lib/report-path';
+import { logEvent } from './lib/log';
+import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from './lib/report-path';
 import { Spinner } from './components/ui/spinner';
 import { TrustDialog } from './components/TrustDialog';
 import { SettingsDialog, type SettingsPlace } from './components/settings/SettingsDialog';
@@ -156,7 +157,12 @@ export default function App() {
   const [lang, setLang] = useSetting('lang');
   const [paneLabels, setPaneLabels] = useSetting('paneLabels');
   const [barMenu, setBarMenu] = useState<{ x: number; y: number } | null>(null);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(() => sessionStorage.getItem('birt-studio-terminal') === 'open');
+  useEffect(() => {
+    // It may have been turned off in the settings since
+    if (terminalOpen) api.terminal().then(({ on }) => on || setTerminalOpen(false), () => setTerminalOpen(false));
+  }, []);
+  useEffect(() => sessionStorage.setItem('birt-studio-terminal', terminalOpen ? 'open' : ''), [terminalOpen]);
   const [themeSetting, setTheme] = useSetting('theme');
   const theme = resolveTheme(themeSetting, useSyncExternalStore(watchDark, () => darkQuery.matches));
   const [savedFolders] = useSetting('folders');
@@ -234,7 +240,9 @@ export default function App() {
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
-  const [saveAsPath, setSaveAsPath] = useState('');
+  const [saveAsName, setSaveAsName] = useState('');
+  const [saveAsFolder, setSaveAsFolder] = useState('');
+  const saveAsPath = saveAsPathOf(saveAsFolder, saveAsName);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
   /** Another tab opened this report: ours is not the open one any more */
@@ -351,6 +359,7 @@ export default function App() {
         await loadInspector(initialId);
         setStatusMsg('');
         recordRecent(snap.path);
+        logEvent('info', t.journal.opened.replace('{name}', snap.fileName));
         setPickerOpen(false);
       } catch (e: any) {
         const message = String(e?.message || '');
@@ -386,6 +395,7 @@ export default function App() {
   );
 
   const shownFiles = filterFiles(files, fileFilter);
+  const shownRecent = filterFiles(recentFiles.map((path) => ({ path, name: path.split('/').pop()!, relPath: path })), fileFilter).map((f) => f.path);
 
   // Reloads the selection after the whole report changed; an element that is gone leaves the report selected
   const reselect = useCallback(
@@ -824,6 +834,8 @@ export default function App() {
     if (!report?.canUndo) return;
     const snap = await api.undo();
     setReport(snap);
+    // What it says may be undone
+    setStatusMsg('');
     setRenderVersion((v) => v + 1);
     await reselect(snap);
   }
@@ -889,6 +901,7 @@ export default function App() {
       recordRecent(res.path);
       setSaveAsOpen(false);
       setStatusMsg(`${t.saved} ${snap.fileName}`);
+      logEvent('info', t.journal.saved.replace('{name}', snap.fileName));
       if (left.length > 0) {
         // Show what changed, for the choice. The texts without an element have their own message.
         await refreshFromDaemon();
@@ -910,7 +923,8 @@ export default function App() {
 
   function openSaveAs() {
     if (!report) return;
-    setSaveAsPath(report.path);
+    setSaveAsName(report.fileName);
+    setSaveAsFolder(folderOf(report.path));
     setSaveError(null);
     setSaveAsOpen(true);
   }
@@ -962,7 +976,8 @@ export default function App() {
   ];
   const undone = undoName(report?.undoLabel, t.undoNames);
   const undoLabel = undone ? `${t.undo}: ${undone}` : t.undo;
-  const redoLabel = report?.redoLabel ? `${t.redo}: ${report.redoLabel}` : t.redo;
+  const redone = undoName(report?.redoLabel, t.undoNames);
+  const redoLabel = redone ? `${t.redo}: ${redone}` : t.redo;
   const downloadLabel = `${t.download} ${format}`;
   const layoutEntries: MenuEntry[] = [
     ...PRESETS.filter((keys) => !narrowWindow || keys.length <= NARROW_PANELS).map((keys, i) => ({
@@ -1122,7 +1137,7 @@ export default function App() {
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
           <div className="flex shrink-0">
-            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (${keysText('Cmd+Enter')})`} aria-busy={preview?.busy} disabled={preview?.busy} onClick={askRender}>
+            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (${keysText('Cmd+Enter')})`} aria-busy={preview?.busy} disabled={!report || preview?.busy} onClick={askRender}>
               {preview?.busy ? <Spinner /> : <RefreshCw aria-hidden />}
               <span className="max-[1100px]:hidden">{t.render}</span>
             </Button>
@@ -1401,11 +1416,11 @@ export default function App() {
       {pickerOpen && (
         <Dialog title={t.modalOpenTitle} closeLabel={t.closeDialog} onClose={() => setPickerOpen(false)} className="max-w-xl">
           <div className="flex flex-col gap-4">
-            {recentFiles.length > 0 && (
+            {shownRecent.length > 0 && (
               <section className="flex flex-col gap-1.5">
                 <h3 className={cn(SECTION_TITLE_CLASS, 'text-muted-foreground')}>{t.recentFiles}</h3>
                 <div className="max-h-44 overflow-y-auto rounded-card border border-border p-1">
-                  {recentFiles.map((path) => (
+                  {shownRecent.map((path) => (
                     <ReportRow
                       key={path}
                       name={path.split('/').pop()!}
@@ -1760,24 +1775,29 @@ export default function App() {
               <Button variant="ghost" size="sm" onClick={() => setSaveAsOpen(false)}>
                 {t.cancel}
               </Button>
-              <Button variant="primary" size="sm" disabled={!saveAsPath.trim() || saving} onClick={() => handleSave(saveAsPath.trim())}>
+              <Button variant="primary" size="sm" disabled={!saveAsPath || saving} onClick={() => handleSave(saveAsPath)}>
                 {saving ? t.saving : t.save}
               </Button>
             </>
           }
         >
-          <Input
-            type="text"
-            autoFocus
-            aria-label={t.saveAsPlaceholder}
-            value={saveAsPath}
-            onChange={(e) => setSaveAsPath(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && saveAsPath.trim()) handleSave(saveAsPath.trim());
-            }}
-            placeholder={t.saveAsPlaceholder}
-            className="font-mono"
-          />
+          <div className="flex flex-col gap-3">
+            <Field label={t.saveAsName}>
+              {(id) => <Input id={id} autoFocus value={saveAsName} onChange={(e) => setSaveAsName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />}
+            </Field>
+            <Field label={t.saveAsFolder}>
+              {(id) => (
+                <>
+                  <Input id={id} list="save-folders" value={saveAsFolder} onChange={(e) => setSaveAsFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />
+                  <datalist id="save-folders">
+                    {[...new Set([...reportFolders(savedFolders, defaultWorkspaceDir), ...recentFiles.map(folderOf)])].map((dir) => (
+                      <option key={dir} value={dir} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </Field>
+          </div>
           {saveError && <InlineAlert className="mt-2" title={saveError} />}
         </Dialog>
       )}

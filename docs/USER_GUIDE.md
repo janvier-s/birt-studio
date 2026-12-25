@@ -177,6 +177,12 @@ Dans la barre latérale gauche du panneau central, basculez sur l'onglet **Donn�
   - Badge **`beforeOpen`** : signale immédiatement qu'un jeu de données possède un script `beforeOpen` susceptible de réécrire `this.queryText` à l'exécution (fréquent sur les rapports Axelor). Vous savez ainsi d'un coup d'œil que le SQL statique diffère de la requête finale.
   - Badge **`DDL`** : signale que la requête SQL contient des instructions potentiellement destructrices ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), protégées automatiquement par la garde DDL.
 
+### Tester une connexion
+
+- **Tester la connexion** se trouve dans la fenêtre d'une nouvelle source JDBC, et dans **Propriétés > Général** d'une source existante.
+- Le test ouvre la connexion puis la referme. Il ne lit aucune donnée et ne change pas le BIRT.
+- Une adresse calculée à l'exécution ne peut être testée qu'en affichant les données d'un jeu de données.
+
 ### Aperçu des données : Live, Mock hors ligne et garde DDL
 Ouvrez l'**Aperçu des données** sur n'importe quel jeu de données pour inspecter les premières lignes sans quitter le studio :
 - **Mode Auto / Live :** exécute la requête sur votre source de données connectée (avec bascule automatique vers le mode Mock en mode `Auto` si la base n'est pas joignable).
@@ -199,7 +205,7 @@ Dès que vous sélectionnez un élément **Table** (ou une cellule à l'intérie
 - **Bindings & Agrégations :** consultez et ajoutez des liaisons de colonnes ainsi que des agrégations (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), avec expression BIRT, portée d'agrégation (tableau entier ou groupe donné) et filtre conditionnel.
 - **Groupes (`TableGroup`) :** ajoutez, modifiez ou supprimez des ruptures de groupe en définissant le nom du groupe, la clé (`row["..."]`), le sens de tri (`asc` / `desc`), l'ajout automatique de lignes d'en-tête et de pied de groupe, ainsi que les sauts de page avant/après.
 - **Tri (`Sort`) :** configurez les critères de tri du tableau (`asc` / `desc`).
-- **Filtres (`Filter`) :** ajoutez et modifiez les conditions de filtrage appliquées aux lignes du tableau.
+- **Filtres (`Filter`) :** choisissez une colonne, une comparaison et une valeur. Les guillemets sont ajoutés pour vous. **Une autre expression...** garde la saisie libre avec `fx`.
 
 ### Éditeur d'expression (bouton `fx`)
 Chaque champ qui contient une expression BIRT a un bouton **`fx`** : dans l'inspecteur ROM (visibilité, mise en forme conditionnelle, filtres, tris, paramètres, table des matières, variables de page...), dans l'atelier **Données & Groupes**, et sous le champ **Content** des textes, avec un bouton par partie dynamique (`<VALUE-OF>`).

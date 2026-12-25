@@ -2,7 +2,7 @@
 import http from 'node:http';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
@@ -450,6 +450,16 @@ const gate = createGate({
   workspace: async () => (await daemonJson('/api/health')).defaultDir,
   settings: () => aiSettings,
 });
+/** What is kept in the folder of BIRT Studio: names and sizes, never the content. The keys of `run` are not shown. */
+function storedFiles() {
+  const sizeOf = (file) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', web: 'web-chats.json' }).map(([name, entry]) => {
+    const at = path.join(HOME, entry);
+    const files = statSync(at, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(at).map((f) => path.join(at, f)) : existsSync(at) ? [at] : [];
+    return { name, count: files.length, bytes: files.reduce((sum, f) => sum + sizeOf(f), 0) };
+  });
+}
+
 const webChats = createWebChats(path.join(HOME, 'web-chats.json'));
 // Agents started outside BIRT Studio: their questions are shown in the page
 const externalTurn = gate.open({ mode: 'external', emit: (type, data) => broadcast(type, data), waitMs: questionTime('external'), key: externalKey });
@@ -1022,7 +1032,7 @@ async function handleAiTool(req, res, pathname) {
 }
 
 // Long, or without effect on the report: the AI does not wait for them
-const NO_CHANGE = /^\/api\/(render|render\/stop|element\/\d+\/copy|expression\/check|data\/dataset\/\d+\/preview)$/;
+const NO_CHANGE = /^\/api\/(render|render\/stop|element\/\d+\/copy|expression\/check|data\/dataset\/\d+\/preview|data\/connection-test)$/;
 
 async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
@@ -1116,6 +1126,9 @@ async function handleRequest(req, res) {
       ...(hasQuota(p.id) ? await quotaOf(p.id, p.bin, agentEnvironment(p.id, process.env), query.get('fresh') === '1') : { id: p.id, state: 'none', plan: '', windows: [], at: Date.now() }),
     })));
     return sendJson(res, 200, { ok: true, agents });
+  }
+  if (req.method === 'GET' && pathname === '/api/settings/storage') {
+    return sendJson(res, 200, { ok: true, folder: HOME, items: storedFiles() });
   }
   if (req.method === 'GET' && pathname === '/api/settings/usage') {
     const usage = readUsage();

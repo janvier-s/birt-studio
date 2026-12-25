@@ -40,3 +40,25 @@ export function sizeExamples(units?: string[] | null): string {
   const shown = Object.keys(usual).filter((unit) => !units?.length || units.includes(unit));
   return (shown.length ? shown : ['in', 'cm', 'pt']).slice(0, 3).map((unit) => usual[unit]).join(', ');
 }
+
+/** The column of an expression that is only a column: row["COUNTRY"] */
+export const columnOf = (expression: string): string | null => {
+  const quoted = /^\s*(?:dataSetRow|row)\[("(?:[^"\\]|\\.)*")\]\s*$/.exec(expression)?.[1];
+  try {
+    return quoted ? JSON.parse(quoted) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A value of a filter as it was typed, without the quotes that BIRT needs */
+export function shownValue(value: string): string {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed === 'string') return parsed;
+    if (Array.isArray(parsed)) return parsed.join(', ');
+  } catch {
+    // An expression: shown as it is
+  }
+  return value;
+}

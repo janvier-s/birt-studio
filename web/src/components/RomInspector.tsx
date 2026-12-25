@@ -11,6 +11,7 @@ import { propertyGroup, sizeExamples } from '../lib/workbench-edit';
 import { isValueFormat } from '../lib/value-format';
 import { ExpressionField } from './ExpressionField';
 import { FontWarning } from './FontWarning';
+import { ConnectionTest } from './ConnectionTest';
 import { ImagePicker, notAPicture, readFile } from './ImagePicker';
 import { ValueFormatField } from './ValueFormatField';
 import { Badge } from './ui/badge';
@@ -253,6 +254,11 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
             <span className="min-w-0 truncate text-dense text-muted-foreground">
               {properties.find((p) => p.name === 'source')?.value === 'embed' && String(properties.find((p) => p.name === 'imageName')?.value ?? '')}
             </span>
+          </div>
+        )}
+        {inspector.type === 'OdaDataSource' && properties.some((p) => p.name === 'odaURL') && !search && !onlyLocal && ['General', 'All'].includes(effectiveGroup) && (
+          <div className="flex min-h-9 items-center border-b border-border px-3 py-1.5">
+            <ConnectionTest t={t} source={{ id: inspector.id }} watch={`${inspector.id} ${properties.map((p) => p.value).join('\n')}`} />
           </div>
         )}
         {filtered.map((prop) => (

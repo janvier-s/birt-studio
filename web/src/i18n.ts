@@ -3,6 +3,7 @@ import { DATA_TEXT } from './lib/data-text';
 import { themeNames } from './lib/themes';
 import { RICH_TEXT } from './lib/rich-text-labels';
 import { SAFETY_TEXT } from './lib/safety-text';
+import { frenchTexts } from './lib/typography';
 export type Lang = 'en' | 'fr';
 
 const DICT = {
@@ -163,7 +164,6 @@ const DICT = {
     saveBadFolder: 'This folder does not exist, or nothing can be written in it: {dir}',
     insertRowWhere: 'Select a grid, a table or a row to insert a row.',
     pageNumberInFooter: 'The page number went to the page footer: it prints only in the header or the footer.',
-    saveAsPlaceholder: 'Destination path (.rptdesign / .rpttemplate)...',
     saving: 'Saving',
     saved: 'Saved',
     unsavedChanges: 'Unsaved changes',
@@ -222,6 +222,30 @@ const DICT = {
     // Names of the undo steps: the engine already gives them in English
     undoNames: null as Record<string, string> | null,
     resizeColumn: 'Resize the column',
+    shortcuts: {
+      search: 'Search by action or by key', none: 'Nothing found', remove: 'Delete the element', searchPdf: 'Search the PDF', send: 'Send', newLine: 'New line', commands: 'Commands',
+      places: { everywhere: 'Everywhere', visual: 'Visual', code: 'Code', preview: 'Preview', chat: 'AI' },
+    },
+    journal: {
+      intro: 'What happened since the page was opened. Nothing is written on the disk.', search: 'Search the log', level: 'Level', all: 'All', warnings: 'Warnings', errors: 'Errors',
+      levels: { info: 'Info', warning: 'Warning', error: 'Error' }, empty: 'Nothing to report yet', detail: 'Details', clear: 'Clear', export: 'Export',
+      exportTitle: 'What will be saved', exportHint: 'Paths, addresses, queries and quoted texts are masked. Read it before you send it to anyone.',
+      rendered: '{format} generated in {ms} ms', renderedErrors: '{format} generated, with errors', opened: 'Opened: {name}', saved: 'Saved: {name}',
+    },
+    storage: {
+      intro: 'What BIRT Studio keeps on this computer, besides your BIRT files.', browser: 'In the browser', browserHint: 'Settings, conversations, recent files and values of the parameters.', folder: 'Folder: {folder}',
+      items: {
+        settings: ['AI settings', 'Permissions, instructions and outside agents.'], annotations: ['PDF annotations', 'One file for each annotated BIRT.'], usage: ['AI usage', 'Messages and changes, by day and by agent.'],
+        trusted: ['Trusted BIRT files', 'Those you allowed to run Java.'], web: ['Web searches', 'Your answers about sensitive data.'],
+      } as Record<string, [string, string]>,
+    },
+    resizeRow: 'Resize the row',
+    newHeaderText: 'Header',
+    newFooterText: 'Footer',
+    aiStopped: 'Stopped',
+    sourceNameTaken: 'This BIRT already has something named {name}. Choose another name.',
+    saveAsName: 'File name',
+    saveAsFolder: 'Folder',
     redo: 'Redo',
     panelCode: 'Code',
     panelVisual: 'Visual',
@@ -344,7 +368,7 @@ const DICT = {
     deleteSelected: 'Delete',
     emptyBody: 'Empty report body. Use "Insert" above to add elements.',
     masterPage: 'Master Page',
-    selectElementHint: 'Select any element in the Body Outline or Visual Canvas to inspect all BIRT rom.def properties.',
+    selectElementHint: 'Select any element in the Body Outline or Visual Canvas to see its properties.',
     romFields: 'ROM fields',
     romGroups: 'Property groups',
     romProperties: 'Properties',
@@ -386,7 +410,7 @@ const DICT = {
     params: 'Params',
     applyAndRender: 'Apply & Render',
     previewMissingParam: 'This report needs the parameter {name}. Fill it in, then click Apply & Render.',
-    renderEmptyHint: 'Click Render to preview via warm BIRT ReportEngine.',
+    renderEmptyHint: 'Click Render to see the preview.',
     aiChat: 'AI Chat',
     aiStop: 'Stop',
     aiCommands: 'Commands',
@@ -532,7 +556,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       codeMinimap: { title: 'Minimap', hint: 'The file in small, on the right.' },
       codeLineHighlight: { title: 'Highlight the current line', hint: '', options: ['No', 'Number', 'Line', 'Both'] },
       codeLineNumbers: { title: 'Line numbers', hint: 'Relative: counted from the cursor.', options: ['Yes', 'Relative', 'No'] },
-      codeGuides: { title: 'Indentation guides', hint: 'Vertical lines under each tag.' },
+      codeGuides: { title: 'Indentation guides', hint: 'Vertical lines under each tag.', options: ['None', 'Grey', 'Rainbow'] },
       codeWhitespace: { title: 'Show spaces', hint: '', options: ['Never', 'Selection', 'Always'] },
       codeFoldingArrows: { title: 'Folding arrows', hint: 'To fold a block from the margin.', options: ['On hover', 'Always'] },
       codeBracketColors: { title: 'Coloured brackets', hint: 'One colour per level, in scripts and SQL.' },
@@ -567,7 +591,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       search: 'Search a setting', searchNone: 'No setting found.', resetOne: 'Back to the default', resetPage: 'Reset this page', systemFont: 'System font', accentOwn: 'Blue of the app', accentFree: 'Other colour', sample: 'Example',
       swatches: ['Green', 'Purple', 'Pink', 'Orange', 'Teal'],
       openCode: 'Editor settings...', openVisual: 'Visual settings...', openPreview: 'Preview settings...', showNames: 'Show names', openPanels: 'Panel settings...', openSidebar: 'Sidebar settings',
-      title: 'Settings', general: 'General', look: 'Appearance', ai: 'AI', about: 'About',
+      title: 'Settings', general: 'General', look: 'Appearance', ai: 'AI', shortcuts: 'Shortcuts', storage: 'Storage', journal: 'Log', about: 'About',
       lang: 'Language', langHint: 'Language of the interface. The report does not change.',
       startup: 'At startup', startupHint: 'What opens when no report is open yet.', startupLast: 'Last report', startupDialog: 'Open window',
       folders: 'Report folders', foldersHint: 'Offered in the open window. The first one is shown first.',
@@ -825,7 +849,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     workbenchAddAggregation: 'Add Aggregation',
     workbenchBindingModeCol: 'Column Binding',
     workbenchBindingModeAgg: 'Aggregation',
-    workbenchPickColumn: 'Pick from dataset',
+    workbenchPickColumn: 'Choose a column',
     workbenchCustomColumn: 'Custom expression',
     workbenchColumnName: 'Column / Source',
     workbenchBindingName: 'Binding Name',
@@ -1037,7 +1061,6 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     saveBadFolder: 'Ce dossier n’existe pas, ou on ne peut pas y écrire : {dir}',
     insertRowWhere: 'Sélectionnez une grille, un tableau ou une ligne pour insérer une ligne.',
     pageNumberInFooter: 'Le numéro de page est dans le pied de page : il ne s’imprime que dans l’en-tête ou le pied.',
-    saveAsPlaceholder: 'Chemin de destination (.rptdesign / .rpttemplate)...',
     saving: 'Enregistrement',
     saved: 'Enregistré',
     unsavedChanges: 'Modifications non enregistrées',
@@ -1104,6 +1127,30 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       'Add Element': 'ajout', 'Drop Element': 'suppression', 'Move Element': 'déplacement', 'Change Property:': 'propriété modifiée',
     } as Record<string, string> | null,
     resizeColumn: 'Changer la largeur de la colonne',
+    shortcuts: {
+      search: 'Rechercher une action ou une touche', none: 'Aucun résultat', remove: 'Supprimer l’élément', searchPdf: 'Rechercher dans le PDF', send: 'Envoyer', newLine: 'Aller à la ligne', commands: 'Commandes',
+      places: { everywhere: 'Partout', visual: 'Visuel', code: 'Code', preview: 'Aperçu', chat: 'IA' },
+    },
+    journal: {
+      intro: 'Ce qui s’est passé depuis l’ouverture de la page. Rien n’est écrit sur le disque.', search: 'Rechercher dans le journal', level: 'Niveau', all: 'Tout', warnings: 'Avertissements', errors: 'Erreurs',
+      levels: { info: 'Info', warning: 'Avertissement', error: 'Erreur' }, empty: 'Rien à signaler pour le moment', detail: 'Détail', clear: 'Vider', export: 'Exporter',
+      exportTitle: 'Ce qui sera enregistré', exportHint: 'Les chemins, adresses, requêtes et textes entre guillemets sont masqués. Relisez avant de l’envoyer à quelqu’un.',
+      rendered: '{format} généré en {ms} ms', renderedErrors: '{format} généré, avec des erreurs', opened: 'Ouvert : {name}', saved: 'Enregistré : {name}',
+    },
+    storage: {
+      intro: 'Ce que BIRT Studio garde sur cet ordinateur, en plus de vos fichiers BIRT.', browser: 'Dans le navigateur', browserHint: 'Réglages, conversations, fichiers récents et valeurs des paramètres.', folder: 'Dossier : {folder}',
+      items: {
+        settings: ['Réglages de l’IA', 'Permissions, instructions et agents extérieurs.'], annotations: ['Annotations du PDF', 'Un fichier par BIRT annoté.'], usage: ['Utilisation de l’IA', 'Messages et changements, par jour et par agent.'],
+        trusted: ['BIRT de confiance', 'Ceux que vous avez autorisés à exécuter du Java.'], web: ['Recherches sur le web', 'Vos réponses sur les données sensibles.'],
+      } as Record<string, [string, string]>,
+    },
+    resizeRow: 'Changer la hauteur de la ligne',
+    newHeaderText: 'En-tête',
+    newFooterText: 'Pied de page',
+    aiStopped: 'Arrêté',
+    sourceNameTaken: 'Ce BIRT a déjà un élément nommé « {name} ». Choisissez un autre nom.',
+    saveAsName: 'Nom du fichier',
+    saveAsFolder: 'Dossier',
     redo: 'Rétablir',
     panelCode: 'Code',
     panelVisual: 'Visuel',
@@ -1226,7 +1273,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     deleteSelected: 'Supprimer',
     emptyBody: 'Corps du BIRT vide. Utilisez « Insérer » ci-dessus.',
     masterPage: 'Page maître',
-    selectElementHint: 'Sélectionnez un élément dans la structure ou le canevas pour inspecter toutes les propriétés BIRT rom.def.',
+    selectElementHint: 'Sélectionnez un élément dans la structure ou le canevas pour voir ses propriétés.',
     romFields: 'champs ROM',
     romGroups: 'Groupes de propriétés',
     romProperties: 'Propriétés',
@@ -1414,7 +1461,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       codeMinimap: { title: 'Vue réduite', hint: 'Le fichier en petit, à droite.' },
       codeLineHighlight: { title: 'Surligner la ligne active', hint: '', options: ['Non', 'Numéro', 'Ligne', 'Les deux'] },
       codeLineNumbers: { title: 'Numéros de ligne', hint: 'Relatifs : comptés depuis le curseur.', options: ['Oui', 'Relatifs', 'Non'] },
-      codeGuides: { title: 'Guides d’indentation', hint: 'Lignes verticales sous chaque balise.' },
+      codeGuides: { title: 'Guides d’indentation', hint: 'Lignes verticales sous chaque balise.', options: ['Aucun', 'Gris', 'Arc-en-ciel'] },
       codeWhitespace: { title: 'Espaces visibles', hint: '', options: ['Jamais', 'Sélection', 'Toujours'] },
       codeFoldingArrows: { title: 'Flèches de repli', hint: 'Pour replier un bloc dans la marge.', options: ['Au survol', 'Toujours'] },
       codeBracketColors: { title: 'Parenthèses en couleur', hint: 'Chaque niveau a sa couleur, dans les scripts et le SQL.' },
@@ -1449,7 +1496,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       search: 'Chercher un réglage', searchNone: 'Aucun réglage trouvé.', resetOne: 'Remettre la valeur de départ', resetPage: 'Rétablir cette page', systemFont: 'Police du système', accentOwn: 'Bleu de l’application', accentFree: 'Autre couleur', sample: 'Exemple',
       swatches: ['Vert', 'Violet', 'Rose', 'Orange', 'Sarcelle'],
       openCode: 'Réglages de l’éditeur...', openVisual: 'Réglages du visuel...', openPreview: 'Réglages de l’aperçu...', showNames: 'Afficher les noms', openPanels: 'Réglages des panneaux...', openSidebar: 'Réglages de la barre latérale',
-      title: 'Réglages', general: 'Général', look: 'Apparence', ai: 'IA', about: 'À propos',
+      title: 'Réglages', general: 'Général', look: 'Apparence', ai: 'IA', shortcuts: 'Raccourcis', storage: 'Stockage', journal: 'Journal', about: 'À propos',
       lang: 'Langue', langHint: 'Langue de l’interface. Le BIRT ne change pas.',
       startup: 'Au démarrage', startupHint: 'Ce qui s’ouvre quand aucun BIRT n’est déjà ouvert.', startupLast: 'Dernier BIRT', startupDialog: 'Fenêtre d’ouverture',
       folders: 'Dossiers de BIRT', foldersHint: 'Proposés dans la fenêtre d’ouverture. Le premier est affiché d’abord.',
@@ -1497,7 +1544,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
     aiLevelRead: 'Lecture seule',
     aiLevelAsk: 'Demander avant chaque changement',
     aiLevelApply: 'Appliquer directement',
-    aiLevelAskShort: 'À valider',
+    aiLevelAskShort: 'Demander avant',
     aiLevelApplyShort: 'Automatique',
     aiLevelReadHint: 'L’IA lit le BIRT et répond. Elle ne change rien.',
     aiLevelAskHint: 'L’IA propose, vous acceptez ou refusez.',
@@ -1707,7 +1754,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
     workbenchAddAggregation: 'Ajouter une agrégation',
     workbenchBindingModeCol: 'Liaison colonne',
     workbenchBindingModeAgg: 'Agrégation',
-    workbenchPickColumn: 'Choisir du jeu de données',
+    workbenchPickColumn: 'Choisir une colonne',
     workbenchCustomColumn: 'Expression personnalisée',
     workbenchColumnName: 'Colonne / Source',
     workbenchBindingName: 'Nom de liaison',
@@ -1773,6 +1820,8 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
 
 export type Messages = typeof DICT.en;
 
+const FR = frenchTexts(DICT.fr);
+
 export function getMessages(lang: Lang): Messages {
-  return DICT[lang];
+  return lang === 'fr' ? FR : DICT.en;
 }

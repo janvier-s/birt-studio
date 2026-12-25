@@ -24,6 +24,7 @@ import type {
   ElementNode,
   ReportSnapshot,
 } from '../types';
+import { ConnectionTest } from './ConnectionTest';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { InlineAlert } from './ui/inline-alert';
@@ -340,6 +341,7 @@ export function DataExplorer({
       {/* Create Data Source Modal */}
       {createSourceOpen && (
         <CreateDataSourceModal
+          taken={report.dataSources.map((d) => d.name ?? '')}
           t={t}
           onClose={() => setCreateSourceOpen(false)}
           onSubmit={async (payload) => {
@@ -352,6 +354,7 @@ export function DataExplorer({
       {/* Create Data Set Modal */}
       {createDataSetOpen && (
         <CreateDataSetModal
+          taken={report.dataSets.map((d) => d.name ?? '')}
           dataSources={report.dataSources}
           t={t}
           onClose={() => setCreateDataSetOpen(false)}
@@ -366,10 +369,13 @@ export function DataExplorer({
 }
 
 function CreateDataSourceModal({
+  taken,
   t,
   onClose,
   onSubmit,
 }: {
+  /** Names already used: BIRT would add a number without a word */
+  taken: string[];
   t: Messages;
   onClose: () => void;
   onSubmit: (payload: CreateDataSourcePayload) => Promise<void>;
@@ -406,6 +412,7 @@ function CreateDataSourceModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
+    if (taken.includes(name.trim())) return setError(fill(t.sourceNameTaken, { name: name.trim() }));
     setBusy(true);
     setError(null);
     try {
@@ -497,6 +504,7 @@ function CreateDataSourceModal({
                 {(id, hint) => <Input id={id} type="password" aria-describedby={hint} value={odaPassword} onChange={(e) => setOdaPassword(e.target.value)} />}
               </Field>
             </div>
+            <ConnectionTest t={t} source={{ odaDriverClass, odaURL, odaUser, odaPassword }} watch={[odaDriverClass, odaURL, odaUser, odaPassword].join('\n')} />
           </>
         )}
 
@@ -531,11 +539,13 @@ const SCRIPT_COLUMNS = [
 ];
 
 function CreateDataSetModal({
+  taken,
   dataSources,
   t,
   onClose,
   onSubmit,
 }: {
+  taken: string[];
   dataSources: ElementNode[];
   t: Messages;
   onClose: () => void;

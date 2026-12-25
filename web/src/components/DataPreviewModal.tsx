@@ -52,6 +52,8 @@ function getCellValue(
 function formatCellValue(val: unknown): string {
   if (val === null || val === undefined) return '';
   if (typeof val === 'object') return JSON.stringify(val);
+  // 85328.56999999998 is a rounding of the computer, not a value of the database
+  if (typeof val === 'number' && !Number.isInteger(val)) return String(Number(val.toPrecision(15)));
   return String(val);
 }
 

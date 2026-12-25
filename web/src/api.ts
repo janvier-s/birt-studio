@@ -1,4 +1,5 @@
 import { apiFetch } from './lib/page-key';
+import { logEvent } from './lib/log';
 import { parseProblems } from './lib/render-problems';
 import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
@@ -14,6 +15,8 @@ import type {
   AiContext,
   ChatProvider,
   ChatTestResult,
+  ConnectionAnswer,
+  ConnectionLogin,
   CreateDataSetPayload,
   CreateDataSourcePayload,
   DataPreviewResult,
@@ -41,7 +44,12 @@ export type WritingQueries = { mark: string; queries: { name: string; source: st
 export type VersionNeed = { from: string; to: string; birt: string; features: string[]; keepable: boolean };
 export type VersionChoice = 'keep' | 'raise';
 
-const apiError = (message: string, code?: string, detail?: string): ApiError => Object.assign(new Error(message), { code, detail });
+const apiError = (message: string, code?: string, detail?: string): ApiError => {
+  // With a code the page asks a question: not a failure
+  // An empty window asks too: nothing is wrong
+  if (!message.startsWith('No report open')) logEvent(code ? 'warning' : 'error', message);
+  return Object.assign(new Error(message), { code, detail });
+};
 
 /** The latest edit of an element: reading an expression waits for it */
 let lastEdit: Promise<unknown> = Promise.resolve();
@@ -75,6 +83,9 @@ export const api = {
   fonts: () => jsonReq<{ families: string[] }>('/api/fonts'),
   dataDriver: (className: string) =>
     jsonReq<{ installed: boolean; folder: string }>(`/api/data/drivers?class=${encodeURIComponent(className)}`),
+  storage: () => jsonReq<{ folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web'; bytes: number; count: number }[] }>('/api/settings/storage'),
+  testConnection: (source: { id: number } | ConnectionLogin) =>
+    jsonReq<ConnectionAnswer>('/api/data/connection-test', { method: 'POST', body: JSON.stringify(source) }),
   /** Writes the columns of a preview in the report. The notice makes the window read the report again. */
   keepColumns: async (id: number, columns: unknown[]) => {
     await editReq(`/api/data/dataset/${id}/columns`, { columns });

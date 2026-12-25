@@ -24,12 +24,15 @@ export function Modal({ label, onClose, onKey, closeOnBackdrop = true, className
   const handlers = useRef({ onClose, onKey });
   handlers.current = { onClose, onKey };
 
+  // Read before the window is drawn: a field that takes the focus by itself does it before the effect below
+  const opener = useRef(document.activeElement);
+
   useEffect(() => {
     const root = rootRef.current!;
-    const previous = document.activeElement;
+    const previous = opener.current;
     const isTop = () => stack.at(-1) === root;
     stack.push(root);
-    if (!root.contains(previous)) root.focus();
+    if (!root.contains(document.activeElement)) root.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (!isTop()) return;

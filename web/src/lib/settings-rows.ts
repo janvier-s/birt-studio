@@ -39,7 +39,7 @@ export const SETTING_ROWS = [
   { name: 'codeMinimap', tab: 'code', group: 'display', control: { type: 'switch' } },
   { name: 'codeLineHighlight', tab: 'code', group: 'display', control: { type: 'choice', values: ['none', 'gutter', 'line', 'all'] } },
   { name: 'codeLineNumbers', tab: 'code', group: 'display', control: { type: 'choice', values: ['on', 'relative', 'off'] } },
-  { name: 'codeGuides', tab: 'code', group: 'display', control: { type: 'switch' } },
+  { name: 'codeGuides', tab: 'code', group: 'display', control: { type: 'choice', values: ['off', 'on', 'rainbow'] } },
   { name: 'codeWhitespace', tab: 'code', group: 'display', control: { type: 'choice', values: ['none', 'selection', 'all'] } },
   { name: 'codeFoldingArrows', tab: 'code', group: 'display', control: { type: 'choice', values: ['mouseover', 'always'] } },
   { name: 'codeBracketColors', tab: 'code', group: 'display', control: { type: 'switch' } },

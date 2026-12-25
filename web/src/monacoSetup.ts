@@ -1,3 +1,4 @@
+import { getSetting, subscribeSettings } from './lib/settings';
 import * as monaco from 'monaco-editor';
 import { loader } from '@monaco-editor/react';
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
@@ -26,6 +27,17 @@ typescript.javascriptDefaults.setCompilerOptions({
 typescript.javascriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true, diagnosticCodesToIgnore: [1108] });
 
 // The two looks of the editor: the colours of the app, and syntax colours taken from the mockups
+/** Rainbow indentation lines: the colours of the extension Indent Rainbow Plus (MIT), by the same author */
+const RAINBOW = {
+  light: ['#a87800b3', '#148244b3', '#962db4b3', '#007894b3'],
+  dark: ['#ffff4099', '#7fff7f99', '#ff7fff99', '#4fecec99'],
+};
+const guideColors = (mode: 'light' | 'dark', on: boolean) =>
+  // Monaco counts six levels: the four colours start again
+  Object.fromEntries(on ? Array.from({ length: 6 }, (_, i) => [`editorIndentGuide.background${i + 1}`, RAINBOW[mode][i % 4]]).concat(
+    Array.from({ length: 6 }, (_, i) => [`editorIndentGuide.activeBackground${i + 1}`, RAINBOW[mode][i % 4].slice(0, 7)]),
+  ) : []);
+
 function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'text' | 'muted' | 'fill' | 'border' | 'tag' | 'attr' | 'str' | 'com' | 'key', string> & { selection?: string }) {
   const rule = (token: string, color: string, fontStyle?: string) => ({ token, foreground: color.slice(1), fontStyle });
   monaco.editor.defineTheme(name, {
@@ -54,22 +66,33 @@ function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'tex
       'editor.lineHighlightBorder': '#00000000',
       'editorWidget.background': c.bg,
       'editorWidget.border': c.border,
+      ...guideColors(base === 'vs' ? 'light' : 'dark', getSetting('codeGuides') === 'rainbow'),
       ...(c.selection && { 'editor.selectionBackground': c.selection, 'editorCursor.foreground': c.text }),
     },
   });
 }
 
-defineTheme('birt-light', 'vs', {
-  bg: '#ffffff', text: '#0a0a0a', muted: '#646464', fill: '#ececec', border: '#d9d9d9',
-  tag: '#116329', attr: '#953800', str: '#0a3069', com: '#6a737d', key: '#cf222e',
-});
-defineTheme('birt-dark', 'vs-dark', {
-  bg: '#0d0d0d', text: '#fafafa', muted: '#9b9b9b', fill: '#222222', border: '#252525',
-  tag: '#7ee787', attr: '#ffa657', str: '#a5d6ff', com: '#8b949e', key: '#ff7b72',
-});
-for (const mode of ['light', 'dark'] as Mode[]) {
-  for (const [id, theme] of Object.entries(THEMES[mode])) defineTheme(`${id}-${mode}`, mode === 'dark' ? 'vs-dark' : 'vs', codeColors(theme, mode));
+function defineThemes() {
+  defineTheme('birt-light', 'vs', {
+    bg: '#ffffff', text: '#0a0a0a', muted: '#646464', fill: '#ececec', border: '#d9d9d9',
+    tag: '#116329', attr: '#953800', str: '#0a3069', com: '#6a737d', key: '#cf222e',
+  });
+  defineTheme('birt-dark', 'vs-dark', {
+    bg: '#0d0d0d', text: '#fafafa', muted: '#9b9b9b', fill: '#222222', border: '#252525',
+    tag: '#7ee787', attr: '#ffa657', str: '#a5d6ff', com: '#8b949e', key: '#ff7b72',
+  });
+  for (const mode of ['light', 'dark'] as Mode[]) {
+    for (const [id, theme] of Object.entries(THEMES[mode])) defineTheme(`${id}-${mode}`, mode === 'dark' ? 'vs-dark' : 'vs', codeColors(theme, mode));
+  }
 }
+defineThemes();
+// Defined again, a theme changes at once in the open editors
+let guides = getSetting('codeGuides');
+subscribeSettings(() => {
+  if (guides === getSetting('codeGuides')) return;
+  guides = getSetting('codeGuides');
+  defineThemes();
+});
 
 /** Shared by the editors and the comparison */
 export const EDITOR_OPTIONS = {

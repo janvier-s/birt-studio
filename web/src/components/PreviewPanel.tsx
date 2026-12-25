@@ -12,9 +12,11 @@ import { Select } from './ui/select';
 import { SegmentedControl } from './ui/segmented-control';
 import { Menu, type MenuEntry } from './ui/menu';
 import { EmptyState } from './ui/empty';
+import { HtmlZoom, contentWidth } from './HtmlZoom';
 import { Dialog } from './ui/dialog';
 import { InlineAlert } from './ui/inline-alert';
 import { Spinner } from './ui/spinner';
+import { logEvent } from '../lib/log';
 import { askTrust } from '../lib/trust';
 import { isOwnAddress } from '../lib/page-key';
 import { cn, FOCUS_RING } from '../lib/cn';
@@ -136,6 +138,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [pdf, setPdf] = useState<{ url: string; areas: PdfArea[] } | null>(null);
   const pdfUrl = pdf?.url ?? null;
   const htmlFrame = useRef<HTMLIFrameElement>(null);
+  const [htmlWidth, setHtmlWidth] = useState(0);
   const [html, setHtml] = useState<string | null>(null);
   const prevUrlRef = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
@@ -324,6 +327,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         return;
       }
       setRenderMs(res.renderMs);
+      logEvent(res.errors ? 'warning' : 'info', fill(res.errors ? t.journal.renderedErrors : t.journal.rendered, { format: res.format, ms: String(Math.round(res.renderMs)) }), res.errors || undefined);
       setErrors(res.errors);
       setProblems(res.problems);
       setFailed(false);
@@ -474,9 +478,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       const range = selection.getRangeAt(0);
       const box = frame.getBoundingClientRect();
       const r = range.getBoundingClientRect();
+      const scale = box.width / frame.offsetWidth;
       const id = idOf(range.startContainer.parentElement);
       if (id != null) selectRef.current(id);
-      setPicked({ text, id, box: { left: box.left + r.left, top: box.top + r.top, bottom: box.top + r.bottom, width: r.width } });
+      setPicked({ text, id, box: { left: box.left + r.left * scale, top: box.top + r.top * scale, bottom: box.top + r.bottom * scale, width: r.width * scale } });
     }));
     doc.addEventListener('auxclick', followLink);
     doc.addEventListener('click', (e) => {
@@ -492,7 +497,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       e.preventDefault();
       selectRef.current(id);
       const box = frame.getBoundingClientRect();
-      setMenu({ x: box.left + e.clientX, y: box.top + e.clientY, id });
+      const scale = box.width / frame.offsetWidth;
+      setMenu({ x: box.left + e.clientX * scale, y: box.top + e.clientY * scale, id });
     });
   }
 
@@ -847,17 +853,18 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           />
         )}
         {format === 'HTML' && html && (
-          <div className="h-full p-4">
+          <HtmlZoom needed={htmlWidth} t={t}>{(style) => (
           <iframe
+            style={style}
             ref={htmlFrame}
             srcDoc={html}
             // No allow-scripts: a script in the report would act as the app. The app itself still reads the page.
             sandbox="allow-same-origin"
-            title="BIRT HTML Preview"
-            onLoad={(e) => watchHtml(e.currentTarget)}
-            className="size-full border-0 bg-paper shadow"
+            title={t.previewFormat}
+            onLoad={(e) => { setHtmlWidth(contentWidth(e.currentTarget)); watchHtml(e.currentTarget); }}
+            className="origin-top-left border-0 bg-paper shadow"
           />
-          </div>
+          )}</HtmlZoom>
         )}
         </div>
         {annotating && !draft && format === 'PDF' && pdf && (

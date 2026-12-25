@@ -361,7 +361,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
               />
             </span>
           )}
-          <IconButton label={t.cancel} onClick={requestClose}>
+          <IconButton label={t.closeDialog} onClick={requestClose}>
             <X aria-hidden />
           </IconButton>
         </div>
@@ -417,6 +417,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
               }}
               options={{
                 ...codeOptions,
+                ariaLabel: label,
                 minimap: { enabled: false },
                 stickyScroll: { enabled: false },
                 wordWrap: 'on',

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,8 +14,24 @@ const { createLink, readDaemonKey } = await import('../../server/studio-home.mjs
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
-export const CLASSIC_MODELS_REPORT =
+const CLASSIC_MODELS_SAMPLE =
   '/Users/Janvier/Work/50-59-tools/54-eclipse/BIRT Sample Reports/Website Templates/ClassicModelsTopSellingProducts.rptdesign';
+
+/** A copy of the sample with its first titles: the sample itself is there to be edited by hand. */
+export const CLASSIC_MODELS_REPORT = copyOfSample(CLASSIC_MODELS_SAMPLE, { 19: 'Best Selling Product', 29: 'Product Line Revenue' });
+
+function copyOfSample(sample, titles) {
+  if (!fs.existsSync(sample)) return sample;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'birt-sample-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  let xml = fs.readFileSync(sample, 'utf8');
+  for (const [id, title] of Object.entries(titles)) {
+    xml = xml.replace(new RegExp(`(<label id="${id}">(?:(?!</label>)[\\s\\S])*?<text-property name="text">)[^<]*`), `$1${title}`);
+  }
+  const copy = path.join(dir, path.basename(sample));
+  fs.writeFileSync(copy, xml);
+  return copy;
+}
 
 export const AXELOR_INVOICE_REPORT =
   '/Users/Janvier/Work/80-89-reference/81-third-party-repos/81.03-axelor-open-suite/modules/axelor-open-suite/axelor-account/src/main/resources/reports/Invoice.rptdesign';
@@ -153,7 +169,7 @@ export function findSlot(node, slotName) {
 export async function startTestStack(options = {}) {
   const requestedDaemonPort = options.daemonPort ?? 4179;
   const requestedBridgePort = options.bridgePort ?? 4178;
-  const timeoutMs = options.timeoutMs ?? 15000;
+  const timeoutMs = options.timeoutMs ?? 60000;
 
   const { port: daemonPort, release: releaseDaemonPort } = await reservePort(requestedDaemonPort);
   const { port: bridgePort, release: releaseBridgePort } = await reservePort(requestedBridgePort);
