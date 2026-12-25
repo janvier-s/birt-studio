@@ -51,6 +51,7 @@ import { VisualBuilder, type TableOpPayload, findNodeInReport } from './componen
 import { PreviewPanel, type OutputFormat, type PreviewState } from './components/PreviewPanel';
 import { elementReference } from './lib/element-ref';
 import { AiChatPanel } from './components/AiChatPanel';
+import { aiSelection } from './lib/ai-context';
 
 const DEFAULT_DIR = '/Users/Janvier/Work/50-59-tools/54-eclipse';
 const AXELOR_REPORTS_DIR =
@@ -146,11 +147,23 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   // An answer can arrive after another element was selected: it must not show under that one
   const selectedRef = useRef<number | null>(null);
+  // The element taken out of the AI chat, until another one is selected
+  const [aiDropped, setAiDropped] = useState<number | null>(null);
+  const aiDroppedRef = useRef<number | null>(null);
   const markSelected = useCallback((id: number) => {
     selectedRef.current = id;
     setSelectedId(id);
-    api.setSelection(id);
+    const ai = aiSelection(id, aiDroppedRef.current);
+    aiDroppedRef.current = ai.dropped;
+    setAiDropped(ai.dropped);
+    api.setSelection(ai.sent);
   }, []);
+  /** Takes the selected element out of the AI chat; it stays selected on the canvas */
+  const dropFromAi = () => {
+    aiDroppedRef.current = selectedRef.current;
+    setAiDropped(selectedRef.current);
+    api.setSelection(null);
+  };
   /** Counts the reports opened: each gets its own code editor, so that Cmd+Z never brings back the XML of another one */
   const [opened, setOpened] = useState(0);
   const [clipboardId, setClipboardId] = useState<number | null>(null);
@@ -295,6 +308,8 @@ export default function App() {
         changeDrafts(() => []);
         setRenderVersion((v) => v + 1);
         const initialId = snap.body[0]?.id ?? snap.id;
+        // Another report may use the same ids
+        aiDroppedRef.current = null;
         markSelected(initialId);
         await loadInspector(initialId);
         setStatusMsg('');
@@ -346,14 +361,18 @@ export default function App() {
     try {
       const snap = await api.getReport();
       // Another client opened another report
-      if (pathRef.current !== snap.path) setOpened((n) => n + 1);
+      if (pathRef.current !== snap.path) {
+        setOpened((n) => n + 1);
+        aiDroppedRef.current = null;
+        if (selectedRef.current != null) markSelected(selectedRef.current);
+      }
       setReport(snap);
       setRenderVersion((v) => v + 1);
       await reselect(snap);
     } catch {
       // ignore
     }
-  }, [reselect]);
+  }, [reselect, markSelected]);
 
   useEffect(() => {
     (async () => {
@@ -1097,7 +1116,7 @@ export default function App() {
                 />
               )}
 
-              {key === 'ai' && <AiChatPanel inspector={inspector} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
+              {key === 'ai' && <AiChatPanel whole={selectedId != null && aiDropped === selectedId} onWhole={selectedId != null && report && selectedId !== report.id ? dropFromAi : undefined} inspector={inspector} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
               </div>
               {key === 'visual' && shown && statusBar}
             </div>

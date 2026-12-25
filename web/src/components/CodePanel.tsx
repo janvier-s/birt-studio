@@ -1,6 +1,6 @@
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
-import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, WrapText } from 'lucide-react';
+import { AArrowDown, AArrowUp, ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, WrapText } from 'lucide-react';
 import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import type { ElementInspector } from '../types';
 import type { Messages } from '../i18n';
@@ -14,9 +14,11 @@ import { Menu, type MenuEntry } from './ui/menu';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { EDITOR_OPTIONS } from '../monacoSetup';
 import { AUTO_APPLY_DELAY, shouldAutoApply } from '../lib/auto-apply';
+import { CODE_FONT, codeFontSize, codeLineHeight } from '../lib/code-font';
 
 const AUTO_APPLY_KEY = 'birt-studio-auto-apply';
 const WRAP_KEY = 'birt-studio-code-wrap';
+const FONT_KEY = 'birt-studio-code-font-size';
 
 export interface CodePanelHandle {
   /** Applies the XML typed in the panel */
@@ -156,6 +158,13 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
   const [wrap, setWrap] = useState(() => localStorage.getItem(WRAP_KEY) !== 'off');
   const applyRef = useRef(() => {});
+  const [fontSize, setFontSize] = useState(() => codeFontSize(localStorage.getItem(FONT_KEY)));
+  const resizeText = (step: number) => {
+    const next = codeFontSize(fontSize + step);
+    setFontSize(next);
+    localStorage.setItem(FONT_KEY, String(next));
+  };
+  const textSize = { fontSize, lineHeight: codeLineHeight(fontSize) };
 
   function selectAtCursor() {
     const editor = editorRef.current;
@@ -292,6 +301,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     editorRef.current?.focus();
     editorRef.current?.getAction('actions.find')?.run();
   };
+  const run = (action: string) => () => {
+    editorRef.current?.focus();
+    editorRef.current?.getAction(action)?.run();
+  };
   const tools = [
     { id: 'find', label: `${t.codeFind} (Cmd+F)`, icon: <Search aria-hidden />, disabled: !hasEditor, onSelect: find },
     {
@@ -304,6 +317,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         localStorage.setItem(WRAP_KEY, wrap ? 'off' : 'on');
       },
     },
+    { id: 'fold', label: `${t.codeFoldAll} (Cmd+K Cmd+0)`, icon: <ChevronsDownUp aria-hidden />, disabled: !hasEditor, onSelect: run('editor.foldAll') },
+    { id: 'unfold', label: `${t.codeUnfoldAll} (Cmd+K Cmd+J)`, icon: <ChevronsUpDown aria-hidden />, disabled: !hasEditor, onSelect: run('editor.unfoldAll') },
+    { id: 'smaller', label: t.codeSmaller, icon: <AArrowDown aria-hidden />, disabled: fontSize <= CODE_FONT.min, onSelect: () => resizeText(-1) },
+    { id: 'larger', label: t.codeLarger, icon: <AArrowUp aria-hidden />, disabled: fontSize >= CODE_FONT.max, onSelect: () => resizeText(1) },
   ];
   const localScripts = scripts.filter((s) => s.isLocal).length;
   const tabs: { value: CodeTab; label: string; tooltip?: string }[] = [{ value: 'xml', label: 'XML' }];
@@ -474,7 +491,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
               setDraftXml(val ?? '');
               setDirty(true);
             }}
-            options={{ ...EDITOR_OPTIONS, lineNumbers: 'on', wordWrap: wrap ? 'on' : 'off', tabSize: 4 }}
+            options={{ ...EDITOR_OPTIONS, ...textSize, lineNumbers: 'on', wordWrap: wrap ? 'on' : 'off', tabSize: 4 }}
           />
         )}
         {tab !== 'xml' && inspector && outdated && codeDraft && (
@@ -488,7 +505,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
                 {t.draftTakeReport}
               </Button>
             </div>
-            <CodeDiff original={savedCode} modified={codeDraft.text} language={tab === 'sql' ? 'sql' : 'javascript'} theme={monacoTheme} wrap={wrap} />
+            <CodeDiff original={savedCode} modified={codeDraft.text} language={tab === 'sql' ? 'sql' : 'javascript'} theme={monacoTheme} wrap={wrap} textSize={textSize} />
           </div>
         )}
         {tab !== 'xml' && inspector && !outdated && (
@@ -501,7 +518,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             value={codeDraft?.text ?? savedCode}
             onMount={onMount}
             onChange={handleCodeChange}
-            options={{ ...EDITOR_OPTIONS, wordWrap: wrap ? 'on' : 'off' }}
+            options={{ ...EDITOR_OPTIONS, ...textSize, wordWrap: wrap ? 'on' : 'off' }}
           />
         )}
       </div>

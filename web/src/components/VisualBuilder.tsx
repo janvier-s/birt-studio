@@ -1,3 +1,4 @@
+import { api } from '../api';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { startDrag } from '../lib/drag';
 import { createPortal } from 'react-dom';
@@ -54,14 +55,13 @@ import type {
 } from '../types';
 import type { Messages } from '../i18n';
 import {
-  columnPercents,
+  columnDrag, columnPercents,
   expandColumns,
   lengthToPx,
   orderTableBands,
   pageSizePx,
   parseTextContent,
   canMergeDown,
-  resizeWidth,
   birtToCss,
   cellStartColumns,
   cellPlace,
@@ -833,6 +833,9 @@ export function VisualBuilder({
 
   const format = useFormat({ inspector, xml: report.xml, t, onSetProperty });
   const resizeElement = (id: number, name: 'width' | 'height', value: string) => format.run(onSetProperty(id, name, value));
+  // Both columns in one change: one undo step, or none if a width is refused
+  const resizeColumns = (widths: { id: number; width: string }[]) =>
+    format.run(api.setProperties(widths[0].id, widths.map(({ id, width }) => ({ id, name: 'width', value: width }))));
   const [copiedFormat, setCopiedFormat] = useState<Record<string, string> | null>(null);
 
   const kind = inspector && inspector.id === selectedId ? inspector.type : null;
@@ -1379,6 +1382,7 @@ export function VisualBuilder({
                         onCommitInlineEdit={commitInlineEdit}
                         onCancelInlineEdit={() => setInlineEditId(null)}
                         onResize={resizeElement}
+                        onResizeColumns={resizeColumns}
                         onDragStartNode={setDragId}
                         onDragEndNode={() => {
                           setDragId(null);
@@ -1435,6 +1439,7 @@ export function VisualBuilder({
                   onCommitInlineEdit={commitInlineEdit}
                   onCancelInlineEdit={() => setInlineEditId(null)}
                   onResize={resizeElement}
+                  onResizeColumns={resizeColumns}
                   onDragStartNode={setDragId}
                   onDragEndNode={() => {
                     setDragId(null);
@@ -1535,6 +1540,7 @@ export function VisualBuilder({
                         onCommitInlineEdit={commitInlineEdit}
                         onCancelInlineEdit={() => setInlineEditId(null)}
                         onResize={resizeElement}
+                        onResizeColumns={resizeColumns}
                         onDragStartNode={setDragId}
                         onDragEndNode={() => {
                           setDragId(null);
@@ -2063,6 +2069,7 @@ function CanvasNode({
   onCommitInlineEdit,
   onCancelInlineEdit,
   onResize,
+  onResizeColumns,
   onDragStartNode,
   onDragEndNode,
   onSetDropIndicator,
@@ -2094,6 +2101,7 @@ function CanvasNode({
   onCancelInlineEdit: () => void;
   /** Resolves to false when the size is refused */
   onResize: (id: number, name: 'width' | 'height', value: string) => Promise<boolean>;
+  onResizeColumns: (widths: { id: number; width: string }[]) => Promise<boolean>;
   onDragStartNode: (id: number) => void;
   onDragEndNode: () => void;
   onSetDropIndicator: (ind: DropIndicator | null) => void;
@@ -2190,26 +2198,26 @@ function CanvasNode({
       columnDropTarget.cellId == null;
 
     // The border follows the pointer: the sizes are shown while dragging and saved on release
-    function startColumnResize(col: ElementNode, e: React.PointerEvent<HTMLElement>) {
+    function startColumnResize(index: number, e: React.PointerEvent<HTMLElement>) {
       e.stopPropagation();
-      const td = e.currentTarget.closest('td');
-      const cols = td?.closest('table')?.querySelectorAll<HTMLElement>(':scope > colgroup > col');
-      if (!td || !cols) return;
-      const startW = td.getBoundingClientRect().width;
+      const table = e.currentTarget.closest('table');
+      const cols = table?.querySelectorAll<HTMLElement>(':scope > colgroup > col');
+      if (!cols) return;
+      const screen = Array.from(cols, (c) => c.getBoundingClientRect().width);
       const before = Array.from(cols, (c) => c.style.width);
-      let width: string | null = null;
+      const restore = () => cols.forEach((c, i) => (c.style.width = before[i]));
+      let drag: ReturnType<typeof columnDrag> = null;
       startDrag(
         e,
         (dx) => {
-          const endW = Math.max(12, startW + dx);
-          width = Math.abs(endW - startW) >= 3 ? resizeWidth(col.width, startW, endW, zoom) : null;
-          const widths = columns.map((c) => (c.id === col.id && width ? width : c.width));
+          drag = columnDrag(columns, screen, index, dx, zoom);
+          if (!drag) return restore();
+          const { widths } = drag;
           const shares = columnPercents(widths);
           cols.forEach((c, i) => (c.style.width = shares ? `${shares[i]}%` : widths[i] || ''));
         },
         () => {
-          const restore = () => cols.forEach((c, i) => (c.style.width = before[i]));
-          if (width) onResize(col.id, 'width', width).then((saved) => saved || restore());
+          if (drag) onResizeColumns(drag.changes).then((saved) => saved || restore());
           else restore();
         },
       );
@@ -2257,8 +2265,8 @@ function CanvasNode({
             // A column has no box of its own on the page: its cells show the selection
             const inSelectedColumn = columns.slice(cellStartCol, cellStartCol + span).some((c) => c.id === selectedId);
             // Only a border that follows the pointer gets a handle: the table's outer edge stays put,
-            // and a merged cell's width is not the width of one column
-            const colHandle = span === 1 && cellStartCol < columns.length - 1 ? columns[cellStartCol] : undefined;
+            // a merged cell's width is not the width of one column, and a repeated column has no border of its own
+            const colHandle = span === 1 && columns[cellStartCol + 1] && columns[cellStartCol + 1].id !== columns[cellStartCol].id ? columns[cellStartCol] : undefined;
             const conditionalCol = columns[cellStartCol]?.visibilitySummary;
             const cellTag = `${bandLabel ? `${bandLabel} · ` : ''}${cell.displayLabel || `cell #${cell.id}`}${
               span > 1 || (cell.rowSpan || 1) > 1 ? ` (${span}×${cell.rowSpan || 1})` : ''
@@ -2376,6 +2384,7 @@ function CanvasNode({
                       onCommitInlineEdit={onCommitInlineEdit}
                       onCancelInlineEdit={onCancelInlineEdit}
                       onResize={onResize}
+                      onResizeColumns={onResizeColumns}
                       onDragStartNode={onDragStartNode}
                       onDragEndNode={onDragEndNode}
                       onSetDropIndicator={onSetDropIndicator}
@@ -2392,7 +2401,7 @@ function CanvasNode({
                 {/* Column width resize handle */}
                 {colHandle && (
                   <div
-                    onPointerDown={(e) => startColumnResize(colHandle, e)}
+                    onPointerDown={(e) => startColumnResize(cellStartCol, e)}
                     title={`Resize column #${colHandle.id}${colHandle.width ? ` (${colHandle.width})` : ''}`}
                     className="absolute top-0 right-0 bottom-0 w-1.5 touch-none cursor-col-resize hover:bg-primary/50 transition"
                   />

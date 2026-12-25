@@ -281,3 +281,38 @@ export function canMergeDown(nodes: CellNode[], cellId: number): boolean {
   }
   return false;
 }
+
+/**
+ * A drag of the border right of column `index` by `dx` screen pixels: what one column gains, the next one loses.
+ * `screen` holds the widths on screen. Columns are expanded: a repeated one appears several times.
+ * Null when nothing is to be changed.
+ */
+export function columnDrag(
+  columns: { id: number; width?: string | null }[],
+  screen: number[],
+  index: number,
+  dx: number,
+  zoom: number,
+  min = 12,
+): { changes: { id: number; width: string }[]; widths: (string | null | undefined)[] } | null {
+  const a = columns[index];
+  const b = columns[index + 1];
+  if (!a || !b || a.id === b.id || Math.abs(dx) < 3) return null;
+  // The instances of a repeated column share its width
+  const na = columns.filter((c) => c.id === a.id).length;
+  const nb = columns.filter((c) => c.id === b.id).length;
+  const lo = Math.min(0, na * (min - screen[index]));
+  const hi = Math.max(0, nb * (screen[index + 1] - min));
+  const d = Math.min(hi, Math.max(lo, dx));
+  if (Math.abs(d) < 0.5 || !(screen[index] > 0) || !(screen[index + 1] > 0)) return null;
+  // The declared unit is kept; a column without a width gets pixels
+  const resized = (declared: string | null | undefined, from: number, to: number) => {
+    const len = parseLength(declared);
+    return len ? `${Number(((len.n * to) / from).toFixed(3))}${len.unit}` : `${Number((to / zoom).toFixed(3))}px`;
+  };
+  const changes = [
+    { id: a.id, width: resized(a.width, screen[index], screen[index] + d / na) },
+    { id: b.id, width: resized(b.width, screen[index + 1], screen[index + 1] - d / nb) },
+  ];
+  return { changes, widths: columns.map((c) => changes.find((x) => x.id === c.id)?.width ?? c.width) };
+}

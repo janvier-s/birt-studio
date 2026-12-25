@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { printPdf } from '../lib/print-pdf';
 import { AlertTriangle, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, Contrast,
-  Search,
-} from 'lucide-react';
+  Search, PanelLeft, Printer } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
@@ -16,6 +16,8 @@ import type { PdfArea } from '../lib/pdf-areas';
 import { missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
+
+const THUMBS_KEY = 'birt-studio-pdf-thumbs';
 
 export type OutputFormat = 'PDF' | 'HTML';
 
@@ -263,6 +265,11 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   useEffect(() => () => onState(null), []);
 
   const entries: MenuEntry[] = [];
+  const [thumbnails, setThumbnails] = useState(() => localStorage.getItem(THUMBS_KEY) === 'on');
+  const toggleThumbnails = () => {
+    setThumbnails(!thumbnails);
+    localStorage.setItem(THUMBS_KEY, thumbnails ? 'off' : 'on');
+  };
   const paramsLabel = `${t.params} (${parameters.length})`;
   const openTab = () => window.open(pdfUrl!, '_blank', 'noopener');
   // A narrow panel moves the icons of the header into the menu
@@ -273,6 +280,8 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: openTab });
   }
   if (format === 'PDF' && pdfUrl) {
+    entries.push({ id: 'thumbnails', label: t.pdfThumbnails, icon: <PanelLeft aria-hidden />, checked: thumbnails, onSelect: toggleThumbnails });
+    entries.push({ id: 'print', label: t.pdfPrint, icon: <Printer aria-hidden />, shortcut: 'Cmd+P', onSelect: () => printPdf(pdfUrl) });
     entries.push({ id: 'search', label: t.pdfSearch, icon: <Search aria-hidden />, onSelect: () => setSearching(true) });
     entries.push({ id: 'dark', label: t.pdfDark, icon: <Contrast aria-hidden />, checked: dark, onSelect: toggleDark });
   }
@@ -292,9 +301,11 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       className="flex flex-col h-full bg-background min-w-0 @container focus:outline-none"
       tabIndex={-1}
       onKeyDown={(e) => {
-        if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f' || format !== 'PDF' || !pdfUrl) return;
+        const key = e.key.toLowerCase();
+        if (!(e.metaKey || e.ctrlKey) || (key !== 'f' && key !== 'p') || format !== 'PDF' || !pdfUrl) return;
         e.preventDefault();
-        setSearching(true);
+        if (key === 'f') setSearching(true);
+        else printPdf(pdfUrl);
       }}
     >
       <div role="toolbar" aria-label={t.previewBar} className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1 @min-[340px]:gap-1 @min-[340px]:px-2">
@@ -308,9 +319,14 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           ]}
         />
         {renderMs !== null && (
-          <Badge tone={errors ? 'warning' : 'success'} className="ml-1 hidden font-mono @min-[420px]:inline-flex">
+          <Badge tone={errors ? 'warning' : 'success'} className="ml-1 hidden font-mono @min-[440px]:inline-flex">
             {(renderMs / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s
           </Badge>
+        )}
+        {format === 'PDF' && pdfUrl && (
+          <IconButton label={t.pdfThumbnails} pressed={thumbnails} className="hidden @min-[400px]:inline-flex" onClick={toggleThumbnails}>
+            <PanelLeft aria-hidden />
+          </IconButton>
         )}
         <span className="flex-1" />
         {format === 'PDF' && pdf && pages && (
@@ -348,16 +364,21 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           </IconButton>
         )}
         {format === 'PDF' && pdfUrl && (
-          <IconButton label={t.pdfDark} pressed={dark} className="hidden @min-[500px]:inline-flex" onClick={toggleDark}>
+          <IconButton label={t.pdfDark} pressed={dark} className="hidden @min-[600px]:inline-flex" onClick={toggleDark}>
             <Contrast aria-hidden />
           </IconButton>
         )}
+        {format === 'PDF' && pdfUrl && (
+          <IconButton label={`${t.pdfPrint} (Cmd+P)`} className="hidden @min-[480px]:inline-flex" onClick={() => printPdf(pdfUrl)}>
+            <Printer aria-hidden />
+          </IconButton>
+        )}
         {output && (
-          <IconButton label={`${t.download} ${format}`} className="hidden @min-[540px]:inline-flex" onClick={handleDownload}>
+          <IconButton label={`${t.download} ${format}`} className="hidden @min-[640px]:inline-flex" onClick={handleDownload}>
             <Download aria-hidden />
           </IconButton>
         )}
-        <div className="hidden shrink-0 items-center gap-0.5 @min-[460px]:flex">
+        <div className="hidden shrink-0 items-center gap-0.5 @min-[560px]:flex">
           {(parameters.length > 0 || pdfUrl) && <span aria-hidden className="mx-1 h-[18px] w-px bg-border" />}
           {parameters.length > 0 && (
             <IconButton label={paramsLabel} pressed={showParams} onClick={() => setShowParams((v) => !v)}>
@@ -429,6 +450,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           <PdfViewer
             dark={dark}
             searching={searching}
+            thumbnails={thumbnails}
             onCloseSearch={() => setSearching(false)}
             ref={viewer}
             url={pdf.url}

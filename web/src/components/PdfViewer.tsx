@@ -8,6 +8,7 @@ import { boxesOf, elementAt, type PdfArea } from '../lib/pdf-areas';
 import type { Messages } from '../i18n';
 import { PdfSearch, type Mark } from './PdfSearch';
 import { cn } from '../lib/cn';
+import { PdfThumbnails } from './PdfThumbnails';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -50,6 +51,8 @@ interface Props {
   ref?: Ref<PdfHandle>;
   /** Dark pages on screen; the file does not change */
   dark?: boolean;
+  /** The strip of small pages on the left */
+  thumbnails?: boolean;
   searching: boolean;
   onCloseSearch: () => void;
 }
@@ -58,7 +61,7 @@ export interface PdfHandle {
   goTo: (page: number) => void;
 }
 
-export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t, ref, dark, searching, onCloseSearch }: Props) {
+export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t, ref, dark, searching, onCloseSearch, thumbnails }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -189,7 +192,11 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
   }
 
   return (
-    <div className="absolute inset-0">
+    <div className="absolute inset-0 flex">
+      {thumbnails && loaded && (
+        <PdfThumbnails doc={loaded.doc} size={loaded} current={Math.min(current, loaded.doc.numPages)} dark={dark} onGo={goTo} t={t} />
+      )}
+      <div className="relative min-w-0 flex-1">
       <div
         ref={scroller}
         data-testid="pdf-viewer"
@@ -242,6 +249,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onPage, t,
         onReset={() => setZoom('fit')}
         labels={{ bar: t.zoom, zoomOut: t.pdfZoomOut, zoomIn: t.pdfZoomIn, reset: t.pdfZoomFit }}
       />
+      </div>
     </div>
   );
 }

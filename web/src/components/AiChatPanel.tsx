@@ -40,6 +40,10 @@ import type { Lang, Messages } from '../i18n';
 import { matchCommands, parseCommand, type ChatCommand } from '../lib/slash-commands';
 
 interface Props {
+  /** The selected element was taken out of the chat */
+  whole: boolean;
+  /** Takes it out; absent when no element is selected */
+  onWhole?: () => void;
   inspector: ElementInspector | null;
   lang: Lang;
   t: Messages;
@@ -104,7 +108,7 @@ function getInitialMessages(): ChatMessage[] {
   }
 }
 
-export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
+export function AiChatPanel({ whole, onWhole, inspector, lang, t, insert, onInserted }: Props) {
   const [mode, setMode] = useState<AiChatMode>(getInitialAiMode);
   const [providers, setProviders] = useState<ChatProvider[]>([]);
   const [provider, setProvider] = useState<string>('claude');
@@ -442,7 +446,9 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
         : [t.aiQuick1, t.aiQuick2, t.aiQuick3];
 
   const title = messages.find((m) => m.role === 'user')?.content || t.aiChat;
-  const context = inspector
+  const context = whole
+    ? t.aiWholeReport
+    : inspector
     ? `${(t.canvasTypes as Record<string, string>)[inspector.type] || inspector.type}${inspector.displayLabel || inspector.name ? ` · ${inspector.displayLabel || inspector.name}` : ''} #${inspector.id}`
     : t.reportRoot;
   const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
@@ -864,6 +870,11 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
         <span className="min-w-0 flex-1 truncate" title={context}>
           {t.context}: {context}
         </span>
+        {onWhole && !whole && (
+          <IconButton label={t.aiTalkWhole} className="-my-1 size-5 shrink-0" onClick={onWhole}>
+            <X aria-hidden />
+          </IconButton>
+        )}
         <span className="flex shrink-0 items-center gap-1 text-detail" title={`MCP: ${mcpCmd}`}>
           <Cpu aria-hidden className="size-3.5 text-success" />
           <span className="hidden @xs:inline">{t.mcpLive}</span>

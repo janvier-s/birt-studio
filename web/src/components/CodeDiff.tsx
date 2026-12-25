@@ -8,15 +8,17 @@ interface Props {
   language: string;
   theme: string;
   wrap: boolean;
+  textSize: { fontSize: number; lineHeight: number };
 }
 
 /** Read-only comparison of two versions of a script. */
-export function CodeDiff({ original, modified, language, theme, wrap }: Props) {
+export function CodeDiff({ original, modified, language, theme, wrap, textSize }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const editor = monaco.editor.createDiffEditor(ref.current!, {
       ...EDITOR_OPTIONS,
+      ...textSize,
       theme,
       readOnly: true,
       renderSideBySide: false,
@@ -30,7 +32,7 @@ export function CodeDiff({ original, modified, language, theme, wrap }: Props) {
       models.original.dispose();
       models.modified.dispose();
     };
-  }, [original, modified, language, theme, wrap]);
+  }, [original, modified, language, theme, wrap, textSize.fontSize]);
 
   return <div ref={ref} className="flex-1 min-h-0" />;
 }

@@ -59,7 +59,7 @@ export const api = {
   setProperty: (id: number, name: string, value: unknown, clear = false) =>
     editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/property`, { name, value, clear }),
   /** Several properties in one undo step. The notice makes the window read the report again. */
-  setProperties: async (id: number, changes: { name: string; value?: string; clear?: boolean }[]) => {
+  setProperties: async (id: number, changes: { id?: number; name: string; value?: string; clear?: boolean }[]) => {
     await editReq(`/api/element/${id}/properties`, { changes });
     await jsonReq('/api/notify', { method: 'POST', body: JSON.stringify({ reason: 'format' }) });
   },

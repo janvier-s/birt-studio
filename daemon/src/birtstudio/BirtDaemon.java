@@ -1157,7 +1157,10 @@ public final class BirtDaemon {
         h.setProperty(propName, value);
     }
 
-    /** Several properties in one transaction: one undo step, or no change at all if one is refused. */
+    /**
+     * Several properties in one transaction: one undo step, or no change at all if one is refused.
+     * A change with an "id" goes to that element instead of the one of the address.
+     */
     private static void changeProperties(DesignElementHandle h, Object changes) throws Exception {
         if (!(changes instanceof List<?> list) || list.isEmpty()) {
             throw new IllegalArgumentException("No changes given");
@@ -1169,13 +1172,14 @@ public final class BirtDaemon {
                 if (!(entry instanceof Map<?, ?> change) || !(change.get("name") instanceof String name)) {
                     throw new IllegalArgumentException("Each change needs a property name");
                 }
-                if (h.getPropertyDefn(name) == null) {
+                DesignElementHandle target = change.get("id") instanceof Number n ? findElement(n.longValue()) : h;
+                if (target.getPropertyDefn(name) == null) {
                     throw new IllegalArgumentException("Unknown property: " + name);
                 }
                 if (Boolean.TRUE.equals(change.get("clear"))) {
-                    h.clearProperty(name);
+                    target.clearProperty(name);
                 } else {
-                    setSmartProperty(h, name, change.get("value"));
+                    setSmartProperty(target, name, change.get("value"));
                 }
             }
             cs.commit();
