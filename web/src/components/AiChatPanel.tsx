@@ -439,7 +439,7 @@ export function AiChatPanel({ inspector, lang, t, insert, onInserted }: Props) {
       ? [t.aiHelpQuick1, t.aiHelpQuick2, t.aiHelpQuick3, t.aiHelpQuick4]
       : mode === 'app'
         ? [t.aiAppQuick1, t.aiAppQuick2, t.aiAppQuick3, t.aiAppQuick4]
-        : [t.aiQuick1, t.aiQuick2, t.aiQuick3, t.aiQuick4];
+        : [t.aiQuick1, t.aiQuick2, t.aiQuick3];
 
   const title = messages.find((m) => m.role === 'user')?.content || t.aiChat;
   const context = inspector

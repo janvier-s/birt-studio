@@ -47,7 +47,7 @@ import { Tooltip } from './components/ui/tooltip';
 import { cn, FOCUS_RING } from './lib/cn';
 import { startDrag } from './lib/drag';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
-import { VisualBuilder, type TableOpPayload } from './components/VisualBuilder';
+import { VisualBuilder, type TableOpPayload, findNodeInReport } from './components/VisualBuilder';
 import { PreviewPanel, type OutputFormat, type PreviewState } from './components/PreviewPanel';
 import { elementReference } from './lib/element-ref';
 import { AiChatPanel } from './components/AiChatPanel';
@@ -1010,6 +1010,10 @@ export default function App() {
                 (report ? (
                   <CodePanel
                     ref={codePanelRef}
+                    nameOf={(id) => {
+                      const node = findNodeInReport(report, id);
+                      return node?.displayLabel || node?.name;
+                    }}
                     report={report.path}
                     xml={report.xml}
                     selectedId={selectedId}

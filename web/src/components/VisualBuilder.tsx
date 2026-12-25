@@ -315,7 +315,7 @@ function findNodeInList(nodes: ElementNode[], id: number): ElementNode | null {
   return null;
 }
 
-function findNodeInReport(report: ReportSnapshot, id: number): ElementNode | null {
+export function findNodeInReport(report: ReportSnapshot, id: number): ElementNode | null {
   return (
     findNodeInList(report.body, id) ||
     findNodeInList(report.masterPages, id) ||
@@ -1253,7 +1253,7 @@ export function VisualBuilder({
                 >
                   {!node
                     ? t.reportRoot
-                    : (last && (node.displayLabel || node.name || getNodeLabel(node).fallback)) || `${typeName(t, node)} #${node.id}`}
+                    : node.displayLabel || node.name || (last && getNodeLabel(node).fallback) || `${typeName(t, node)} #${node.id}`}
                 </button>
               </Fragment>
             );
@@ -2187,38 +2187,49 @@ function CanvasNode({
       columnDropTarget?.tableId === node.id &&
       columnDropTarget.cellId == null;
 
-    function startColumnResize(col: ElementNode, e: React.MouseEvent) {
-      e.preventDefault();
+    // The border follows the pointer: the sizes are shown while dragging and saved on release
+    function startColumnResize(col: ElementNode, e: React.PointerEvent<HTMLElement>) {
       e.stopPropagation();
-      const td = (e.currentTarget as HTMLElement).closest('td');
-      if (!td) return;
-      const startX = e.clientX;
+      const td = e.currentTarget.closest('td');
+      const cols = td?.closest('table')?.querySelectorAll<HTMLElement>(':scope > colgroup > col');
+      if (!td || !cols) return;
       const startW = td.getBoundingClientRect().width;
-      const onUp = (ev: MouseEvent) => {
-        window.removeEventListener('mouseup', onUp);
-        const endW = Math.max(12, startW + (ev.clientX - startX));
-        if (Math.abs(endW - startW) >= 3) {
-          onSetProperty(col.id, 'width', resizeWidth(col.width, startW, endW, zoom), false);
-        }
-      };
-      window.addEventListener('mouseup', onUp);
+      const before = Array.from(cols, (c) => c.style.width);
+      let width: string | null = null;
+      startDrag(
+        e,
+        (dx) => {
+          const endW = Math.max(12, startW + dx);
+          width = Math.abs(endW - startW) >= 3 ? resizeWidth(col.width, startW, endW, zoom) : null;
+          const widths = columns.map((c) => (c.id === col.id && width ? width : c.width));
+          const shares = columnPercents(widths);
+          cols.forEach((c, i) => (c.style.width = shares ? `${shares[i]}%` : widths[i] || ''));
+        },
+        () => {
+          if (width) onSetProperty(col.id, 'width', width, false);
+          else cols.forEach((c, i) => (c.style.width = before[i]));
+        },
+      );
     }
 
-    function startRowResize(row: ElementNode, e: React.MouseEvent) {
-      e.preventDefault();
+    function startRowResize(row: ElementNode, e: React.PointerEvent<HTMLElement>) {
       e.stopPropagation();
-      const tr = (e.currentTarget as HTMLElement).closest('tr');
+      const tr = e.currentTarget.closest('tr');
       if (!tr) return;
-      const startY = e.clientY;
       const startH = tr.getBoundingClientRect().height;
-      const onUp = (ev: MouseEvent) => {
-        window.removeEventListener('mouseup', onUp);
-        const endH = Math.max(10, startH + (ev.clientY - startY));
-        if (Math.abs(endH - startH) >= 3) {
-          onSetProperty(row.id, 'height', `${Math.round(endH / zoom)}px`, false);
-        }
-      };
-      window.addEventListener('mouseup', onUp);
+      const before = tr.style.height;
+      let height: string | null = null;
+      startDrag(
+        e,
+        (_, dy) => {
+          const endH = Math.max(10, startH + dy);
+          height = Math.abs(endH - startH) >= 3 ? `${Math.round(endH / zoom)}px` : null;
+          tr.style.height = height ?? before;
+        },
+        () => {
+          if (height) onSetProperty(row.id, 'height', height, false);
+        },
+      );
     }
 
     const renderRow = (row: ElementNode, bandLabel: string | null, starts: number[]) => {
@@ -2378,17 +2389,17 @@ function CanvasNode({
                 {/* Column width resize handle */}
                 {colHandle && (
                   <div
-                    onMouseDown={(e) => startColumnResize(colHandle, e)}
+                    onPointerDown={(e) => startColumnResize(colHandle, e)}
                     title={`Resize column #${colHandle.id}${colHandle.width ? ` (${colHandle.width})` : ''}`}
-                    className="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/50 transition"
+                    className="absolute top-0 right-0 bottom-0 w-1.5 touch-none cursor-col-resize hover:bg-primary/50 transition"
                   />
                 )}
                 {/* Row height resize handle: the bottom of a cell spanning rows is not this row's border */}
                 {(cell.rowSpan || 1) === 1 && (
                   <div
-                    onMouseDown={(e) => startRowResize(row, e)}
+                    onPointerDown={(e) => startRowResize(row, e)}
                     title={`Resize row #${row.id}${row.height ? ` (${row.height})` : ''}`}
-                    className={`absolute left-0 bottom-0 h-1 cursor-row-resize hover:bg-primary/50 transition ${colHandle ? 'right-1.5' : 'right-0'}`}
+                    className={`absolute left-0 bottom-0 h-1 touch-none cursor-row-resize hover:bg-primary/50 transition ${colHandle ? 'right-1.5' : 'right-0'}`}
                   />
                 )}
               </td>

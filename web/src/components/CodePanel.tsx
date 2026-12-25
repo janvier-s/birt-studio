@@ -1,6 +1,6 @@
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
-import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, LocateFixed, RotateCcw, Search, WrapText } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, WrapText } from 'lucide-react';
 import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import type { ElementInspector } from '../types';
 import type { Messages } from '../i18n';
@@ -24,6 +24,8 @@ export interface CodePanelHandle {
 }
 
 interface Props {
+  /** The name shown for an element, when it has one */
+  nameOf?: (id: number) => string | null | undefined;
   /** Path of the report */
   report: string;
   xml: string;
@@ -63,7 +65,7 @@ function pathTo(xml: string, id: number): { id: number; type: string }[] {
 }
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, status, version, onSelect },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, status, version, onSelect, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -152,6 +154,12 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     if (id != null) onSelect?.(id);
   }
 
+  const clickRef = useRef(selectAtCursor);
+  clickRef.current = () => {
+    // A drag that selects text is not a click
+    if (tab === 'xml' && editorRef.current?.getSelection()?.isEmpty()) selectAtCursor();
+  };
+
   function onMount(ed: any) {
     editorRef.current = ed;
     // Cmd+Enter in the editor applies the text; it does not render
@@ -162,6 +170,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
       applyRef.current();
     });
     setCursor(ed.getPosition() ?? { lineNumber: 1, column: 1 });
+    ed.onMouseUp((e: any) => e.target.position && clickRef.current());
     ed.onDidChangeCursorPosition((e: any) => setCursor(e.position));
   }
 
@@ -277,9 +286,6 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   };
   const tools = [
     { id: 'find', label: `${t.codeFind} (Cmd+F)`, icon: <Search aria-hidden />, disabled: !hasEditor, onSelect: find },
-    ...(tab === 'xml' && onSelect
-      ? [{ id: 'locate', label: t.codeLocate, icon: <LocateFixed aria-hidden />, onSelect: selectAtCursor }]
-      : []),
     {
       id: 'wrap',
       label: t.codeWrap,
@@ -418,7 +424,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         <nav aria-label={t.codePath} className="flex h-7 shrink-0 items-center gap-1 overflow-hidden border-b border-border px-2 text-[12.5px] text-muted-foreground">
           {path.map((step, i) => {
             const last = i === path.length - 1;
-            const named = last && step.id === inspector?.id ? inspector.displayLabel || inspector.name : '';
+            const named = nameOf?.(step.id);
             return (
               <Fragment key={step.id}>
                 {i > 0 && <ChevronRight aria-hidden className="size-3 shrink-0" />}

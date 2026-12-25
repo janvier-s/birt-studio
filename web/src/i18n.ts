@@ -10,7 +10,6 @@ const DICT = {
     findPrevious: 'Previous match',
     findNext: 'Next match',
     findClose: 'Close',
-    codeLocate: "Select the element at the cursor",
     codeWrap: "Wrap long lines",
     fmt: {
       group: 'Format', table: 'Table', font: 'Font', size: 'Size', bold: 'Bold', italic: 'Italic', underline: 'Underline', align: 'Alignment',
@@ -220,10 +219,9 @@ const DICT = {
     aiIntroDesc:
       'Runs your local subscription CLI wired directly to BIRT Studio’s IDesignEngine. Edits and renames appear instantly across all 4 panels with Ctrl+Z undo.',
     aiPlaceholder: 'Ask the AI agent to edit, style, or rename elements...',
-    aiQuick1: 'Inspect the selected element and summarize its styling',
-    aiQuick2: 'Rename the body elements clearly according to their content',
-    aiQuick3: 'Make the selected element bold and navy (#1e3a8a)',
-    aiQuick4: 'Check if the report renders cleanly to PDF',
+    aiQuick1: 'Explain the selected element: its data, expressions and visibility',
+    aiQuick2: 'Rename every body element clearly according to its content, including tables, grids, rows, cells and columns',
+    aiQuick3: 'Check the report: render errors, broken bindings, unused columns',
     aiModeReport: 'Report',
     aiModeHelp: 'Help',
     aiModeApp: 'Edit App',
@@ -452,7 +450,6 @@ const DICT = {
     findPrevious: 'Résultat précédent',
     findNext: 'Résultat suivant',
     findClose: 'Fermer',
-    codeLocate: "Sélectionner l'élément sous le curseur",
     codeWrap: "Retour à la ligne",
     fmt: {
       group: 'Format', table: 'Tableau', font: 'Police', size: 'Taille', bold: 'Gras', italic: 'Italique', underline: 'Souligné', align: 'Alignement',
@@ -662,10 +659,9 @@ const DICT = {
     aiIntroDesc:
       'Exécute votre CLI d’abonnement connecté directement à IDesignEngine. Les modifications et renommages apparaissent instantanément dans les 4 panneaux avec Ctrl+Z.',
     aiPlaceholder: 'Demandez à l’IA de modifier, styler ou renommer des éléments...',
-    aiQuick1: 'Inspecte l’élément sélectionné et résume son style',
-    aiQuick2: 'Renomme clairement les éléments du corps selon leur contenu',
-    aiQuick3: 'Mets l’élément sélectionné en gras et bleu marine (#1e3a8a)',
-    aiQuick4: 'Vérifie que le rapport se génère sans erreur en PDF',
+    aiQuick1: 'Explique l’élément sélectionné : ses données, ses expressions et sa visibilité',
+    aiQuick2: 'Renomme clairement tous les éléments du corps selon leur contenu, y compris les tableaux, grilles, lignes, cellules et colonnes',
+    aiQuick3: 'Vérifie le rapport : erreurs de génération, liaisons cassées, colonnes inutilisées',
     aiModeReport: 'Rapport',
     aiModeHelp: 'Aide',
     aiModeApp: 'Éditer l’app',
