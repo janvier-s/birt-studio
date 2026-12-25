@@ -7,13 +7,11 @@ import {
   CircleCheck,
   Download,
   FileChartColumn,
-  CodeXml,
-  Eye,
   FolderOpen,
   LayoutGrid,
   LayoutPanelLeft,
   ListTree,
-  LayoutPanelTop,
+  LayoutTemplate,
   Moon,
   MoreHorizontal,
   Redo2,
@@ -27,6 +25,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import { DocumentPdf, FileCodeCorner } from './components/ui/extra-icons';
 import { meanReport, REPORT_CHANGED } from './lib/page-key';
 import { api, type ApiError, type InUse, type PasteMissing } from './api';
 import { databasesOf } from './lib/database';
@@ -956,9 +955,9 @@ export default function App() {
   }
 
   const panelItems = [
-    { key: 'code' as PanelKey, label: t.panelCode, icon: CodeXml },
-    { key: 'visual' as PanelKey, label: t.panelVisual, icon: LayoutPanelTop },
-    { key: 'preview' as PanelKey, label: t.panelPreview, icon: Eye },
+    { key: 'code' as PanelKey, label: t.panelCode, icon: FileCodeCorner },
+    { key: 'visual' as PanelKey, label: t.panelVisual, icon: LayoutTemplate },
+    { key: 'preview' as PanelKey, label: t.panelPreview, icon: DocumentPdf },
     { key: 'ai' as PanelKey, label: t.panelAi, icon: Sparkles },
   ];
   const undone = undoName(report?.undoLabel, t.undoNames);
