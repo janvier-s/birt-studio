@@ -713,7 +713,8 @@ export async function runTool(name, args = {}) {
       const res = await fetch(`${DAEMON}/api/render`, {
         method: 'POST',
         headers: { ...host.headers(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ format, params: args.params || {} }),
+        // Set by the bridge once the user agreed, never by the agent
+        body: JSON.stringify({ format, params: args.params || {}, allowDdl: args.allowDdl === true }),
       });
       const buf = Buffer.from(await res.arrayBuffer());
       if (!res.ok) {

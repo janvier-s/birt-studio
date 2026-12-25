@@ -1,6 +1,6 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AXELOR_INVOICE_REPORT, CLASSIC_MODELS_REPORT, findNode, startTestStack } from './_harness.mjs';
@@ -80,8 +80,11 @@ describe('Visibility', () => {
   });
 
   test('typed parameters are accepted as text, and a bad value is explained', async () => {
-    await post('/api/open', { path: AXELOR_INVOICE_REPORT });
-    const render = (params) => post('/api/render', { format: 'PDF', params });
+    // A copy without its database address: the queries of this report create functions
+    const copy = path.join(mkdtempSync(path.join(os.tmpdir(), 'birt-params-')), 'Invoice.rptdesign');
+    writeFileSync(copy, readFileSync(AXELOR_INVOICE_REPORT, 'utf8').replaceAll('5432', '9'));
+    await post('/api/open', { path: copy });
+    const render = (params) => post('/api/render', { format: 'PDF', params, allowDdl: true });
     // The integer gets through: BIRT moves on to the next requirement
     assert.match((await render({ AddressPositionSelect: '0' })).error, /Required parameter ReportType/);
     assert.match((await render({ AddressPositionSelect: 'abc' })).error, /AddressPositionSelect \(integer\)/);

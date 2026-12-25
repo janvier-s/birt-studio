@@ -24,7 +24,8 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { api, type ApiError } from './api';
+import { api, type ApiError, type InUse, type PasteMissing } from './api';
+import { databasesOf } from './lib/database';
 import type { VersionChoice, VersionNeed } from './api';
 import { getMessages, type Lang } from './i18n';
 import type {
@@ -176,7 +177,11 @@ export default function App() {
   };
   /** Counts the reports opened: each gets its own code editor, so that Cmd+Z never brings back the XML of another one */
   const [opened, setOpened] = useState(0);
-  const [clipboardId, setClipboardId] = useState<number | null>(null);
+  const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
+  // Questions before a change that breaks something else, and copies that do not fit
+  const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; run: () => Promise<void> } | null>(null);
+  const [deleteAsk, setDeleteAsk] = useState<{ detail: InUse; id: number } | null>(null);
+  const [pasteMissing, setPasteMissing] = useState<PasteMissing | null>(null);
   const [inspector, setInspector] = useState<ElementInspector | null>(null);
   const [renderVersion, setRenderVersion] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
@@ -238,6 +243,7 @@ export default function App() {
   const [openError, setOpenError] = useState<{ path: string; at: OpenedFrom; text: string; detail: string } | null>(null);
   const [folderError, setFolderError] = useState('');
 
+  const databases = useMemo(() => (report ? databasesOf(report) : []), [report]);
   const isDirty = Boolean(report?.needsSave || codeDirty || codeDrafts.length > 0);
 
   useEffect(() => {
@@ -340,7 +346,6 @@ export default function App() {
         const initialId = snap.body[0]?.id ?? snap.id;
         // Another report may use the same ids
         aiDroppedRef.current = null;
-        setClipboardId(null);
         markSelected(initialId);
         await loadInspector(initialId);
         setStatusMsg('');
@@ -398,7 +403,6 @@ export default function App() {
       if (pathRef.current !== snap.path) {
         setOpened((n) => n + 1);
         aiDroppedRef.current = null;
-        setClipboardId(null);
         if (selectedRef.current != null) markSelected(selectedRef.current);
       }
       setReport(snap);
@@ -501,8 +505,8 @@ export default function App() {
         handleDuplicateElement(selectedId);
       } else if (k === 'c' && !inEditable && !window.getSelection()?.toString() && selectedId && report && selectedId !== report.id) {
         e.preventDefault();
-        setClipboardId(selectedId);
-      } else if (k === 'v' && !inEditable && clipboardId != null && report) {
+        void handleCopyElement(selectedId);
+      } else if (k === 'v' && !inEditable && copied && report) {
         e.preventDefault();
         handlePasteElement(selectedId ?? report.id);
       }
@@ -517,21 +521,40 @@ export default function App() {
     await scanDirectory(scannedDir || defaultWorkspaceDir);
   }
 
-  async function handleRenameElement(id: number, name: string) {
+  /** The report reads parameters by name, and so does the program that runs it: the user decides. True when the question is on screen. */
+  function askRename(e: ApiError, name: string, run: () => Promise<void>): boolean {
+    if (e.code !== 'PARAM_NAME' && e.code !== 'PARAM_LEFT') return false;
+    setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'PARAM_LEFT', run });
+    return true;
+  }
+
+  async function handleRenameElement(id: number, name: string, agreed?: boolean): Promise<void> {
     let res;
     try {
       setErrorMsg(null);
-      res = await api.renameElement(id, name);
+      res = await api.renameElement(id, name, agreed);
     } catch (e: any) {
+      if (askRename(e, name, () => handleRenameElement(id, name, true))) return;
       setErrorMsg(e.message);
       throw e;
     }
     setReport(res.report);
     if (selectedRef.current === id) setInspector(res.element);
+    if (agreed) setRenderVersion((v) => v + 1);
   }
 
-  async function handleSetProperty(id: number, name: string, value: unknown, clear = false) {
-    await showEdit(id, await api.setProperty(id, name, value, clear));
+  async function handleSetProperty(id: number, name: string, value: unknown, clear = false, agreed?: boolean): Promise<void> {
+    let res;
+    try {
+      res = await api.setProperty(id, name, value, clear, agreed);
+    } catch (e) {
+      if (!askRename(e as ApiError, String(value ?? ''), () => handleSetProperty(id, name, value, clear, true))) throw e;
+      // Drawn anew, the field shows the name the parameter still has
+      setInspector(null);
+      await loadInspector(selectedRef.current);
+      return;
+    }
+    await showEdit(id, res);
   }
 
   async function showEdit(id: number, res: { report: ReportSnapshot; element: ElementInspector }) {
@@ -552,7 +575,7 @@ export default function App() {
 
   async function handleAddElement(
     type: string,
-    opts?: { parentId?: number; slotName?: string; text?: string },
+    opts?: { parentId?: number; slotName?: string; text?: string; pageId?: number },
   ) {
     if (!report) return;
     let parentId = opts?.parentId ?? report.id;
@@ -569,7 +592,7 @@ export default function App() {
       }
     }
     // BIRT prints a page number only in the header or the footer of the page
-    const page = type === 'AutoText' ? report.masterPages[0] : undefined;
+    const page = type === 'AutoText' ? (report.masterPages.find((p) => p.id === opts?.pageId) ?? report.masterPages[0]) : undefined;
     const toFooter = !!page && parentId !== page.id && !findNodeInReport({ ...report, body: [] }, parentId);
     try {
       const res = await api.addElement({
@@ -614,16 +637,31 @@ export default function App() {
     }
   }
 
+  async function handleCopyElement(id: number) {
+    if (!report) return;
+    try {
+      const { copyId } = await api.copyElement(id);
+      setCopied({ id, path: report.path, copyId });
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
+  }
+
   async function handlePasteElement(targetParentId: number, targetSlotName?: string) {
-    if (clipboardId == null) return;
+    if (!copied) return;
     try {
       setErrorMsg(null);
-      const res = await api.pasteElement(clipboardId, { targetParentId, targetSlotName });
+      const target = { targetParentId, targetSlotName };
+      const res = copied.path === report?.path ? await api.pasteElement(copied.id, target) : await api.pasteCopied(copied.copyId, target);
       setReport(res.report);
       setRenderVersion((v) => v + 1);
       handleSelect(res.newId);
     } catch (e: any) {
-      setErrorMsg(e.message);
+      if (e.code === 'PASTE_MISSING') setPasteMissing(e.detail);
+      else if (e.code === 'COPY_GONE') {
+        setCopied(null);
+        setErrorMsg(t.safety.copyGone);
+      } else setErrorMsg(e.message);
     }
   }
 
@@ -697,15 +735,16 @@ export default function App() {
     }
   }
 
-  async function handleDeleteElement(id: number) {
+  async function handleDeleteElement(id: number, agreed = false) {
     if (!report) return;
     try {
-      const res = await api.deleteElement(id);
+      const res = await api.deleteElement(id, agreed);
       setReport(res.report);
       setRenderVersion((v) => v + 1);
       handleSelect(report.id);
     } catch (e: any) {
-      setErrorMsg(groupMessage(e));
+      if (e.code === 'IN_USE') setDeleteAsk({ detail: e.detail, id });
+      else setErrorMsg(groupMessage(e));
     }
   }
 
@@ -1169,7 +1208,7 @@ export default function App() {
                     report={report}
                     selectedId={selectedId}
                     inspector={inspector}
-                    clipboardId={clipboardId}
+                    clipboardId={copied?.id ?? null}
                     renderVersion={renderVersion}
                     t={t}
                     onSelect={handleSelect}
@@ -1177,10 +1216,10 @@ export default function App() {
                     onSetProperty={handleSetProperty}
                     onMutateStructure={handleMutateStructure}
                     onAddElement={handleAddElement}
-                    onDeleteElement={handleDeleteElement}
+                    onDeleteElement={(id) => handleDeleteElement(id)}
                     onMoveElement={handleMoveElement}
                     onDuplicateElement={handleDuplicateElement}
-                    onCopyElement={setClipboardId}
+                    onCopyElement={handleCopyElement}
                     onCopyReference={handleCopyReference}
                     onSendReference={handleSendReference}
                     onPasteElement={handlePasteElement}
@@ -1206,6 +1245,7 @@ export default function App() {
                   reportName={report?.fileName}
                   parameters={report?.parameters || []}
                   dataSets={report?.dataSets || []}
+                  databases={databases}
                   nameOf={(id) => {
                     if (!report) return null;
                     if (id === report.id) return t.reportRoot;
@@ -1380,6 +1420,95 @@ export default function App() {
       )}
 
       {/* A save that would erase a file: the "save as" window comes back after "cancel" */}
+      {renameAsk && (
+        <Dialog
+          title={t.safety.renameTitle}
+          closeLabel={t.closeDialog}
+          onClose={() => setRenameAsk(null)}
+          closeOnBackdrop={false}
+          className="max-w-md"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => setRenameAsk(null)}>{renameAsk.left ? t.closeDialog : t.cancel}</Button>
+              {!renameAsk.left && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setRenameAsk(null);
+                    renameAsk.run().catch((e) => setErrorMsg(e.message));
+                  }}
+                >
+                  {t.safety.rename}
+                </Button>
+              )}
+            </>
+          }
+        >
+          {renameAsk.left ? (
+            <p>{fill(t.safety.renameLeft, { name: renameAsk.detail.name })}</p>
+          ) : (
+            <>
+              <p>{fill(t.safety.renameText, { old: renameAsk.detail.name, name: renameAsk.name, n: String(renameAsk.detail.ids.length) })}</p>
+              <p className="mt-2 text-warning">{t.safety.renameWarning}</p>
+            </>
+          )}
+        </Dialog>
+      )}
+
+      {deleteAsk && report && (
+        <Dialog
+          title={fill(t.safety.deleteTitle, { name: deleteAsk.detail.name })}
+          closeLabel={t.closeDialog}
+          onClose={() => setDeleteAsk(null)}
+          closeOnBackdrop={false}
+          className="max-w-md"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => setDeleteAsk(null)}>{t.cancel}</Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                onClick={() => {
+                  setDeleteAsk(null);
+                  void handleDeleteElement(deleteAsk.id, true);
+                }}
+              >
+                {t.safety.deleteAnyway}
+              </Button>
+            </>
+          }
+        >
+          <p>{t.safety.deleteText}</p>
+          <ul className="mt-2 list-disc space-y-0.5 pl-5">
+            {deleteAsk.detail.ids.slice(0, 12).map((id) => {
+              const node = findNodeInReport(report, id);
+              return <li key={id}>{id === report.id ? t.reportRoot : node ? elementName(t, node) : `#${id}`}</li>;
+            })}
+            {deleteAsk.detail.ids.length > 12 && <li>{fill(t.safety.andMore, { n: String(deleteAsk.detail.ids.length - 12) })}</li>}
+          </ul>
+        </Dialog>
+      )}
+
+      {pasteMissing && (
+        <Dialog
+          title={t.safety.notPastedTitle}
+          closeLabel={t.closeDialog}
+          onClose={() => setPasteMissing(null)}
+          className="max-w-md"
+          footer={<Button variant="ghost" size="sm" autoFocus onClick={() => setPasteMissing(null)}>{t.closeDialog}</Button>}
+        >
+          <p>{t.safety.notPastedText}</p>
+          <ul className="mt-2 list-disc space-y-0.5 pl-5">
+            {Object.entries(pasteMissing).map(([kind, names]) => (
+              <li key={kind}>{fill(t.safety.missingLine, { kind: t.safety.missing[kind as keyof PasteMissing], names: names.join(', ') })}</li>
+            ))}
+          </ul>
+          <p className="mt-2">{t.safety.notPastedHint}</p>
+        </Dialog>
+      )}
+
       {overwrite && report && (
         <Dialog
           title={overwrite.code === 'FILE_CHANGED' ? t.fileChangedTitle : t.fileExistsTitle}

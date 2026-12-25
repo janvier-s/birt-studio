@@ -930,7 +930,7 @@ async function handleAiTool(req, res, pathname) {
 }
 
 // Long, or without effect on the report: the AI does not wait for them
-const NO_CHANGE = /^\/api\/(render|expression\/check|data\/dataset\/\d+\/preview)$/;
+const NO_CHANGE = /^\/api\/(render|element\/\d+\/copy|expression\/check|data\/dataset\/\d+\/preview)$/;
 
 async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);

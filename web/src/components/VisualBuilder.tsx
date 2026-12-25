@@ -12,6 +12,7 @@ import {
   ChevronsUpDown,
   Columns3,
   Copy,
+  Box,
   Database,
   EyeOff,
   FileText,
@@ -76,6 +77,8 @@ import {
   cellHolding,
   cellPlace,
   PAPER_THEME,
+  shownText,
+  translationKey,
 } from '../lib/canvas';
 import { imageDpi } from '../lib/image-dpi';
 import { RomInspector } from './RomInspector';
@@ -93,6 +96,7 @@ import { Input } from './ui/field';
 import { Menu, type MenuEntry } from './ui/menu';
 import { EmptyState } from './ui/empty';
 import { SectionStack } from './ui/section-stack';
+import { readsDatabase } from '../lib/database';
 import { elementName, firstContent, typeName } from '../lib/element-name';
 import { Toolbar, type ToolbarItem } from './ui/toolbar';
 import { TreeRow } from './ui/tree-row';
@@ -127,7 +131,7 @@ interface Props {
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
   ) => Promise<void>;
-  onAddElement: (type: string, opts?: { parentId?: number; slotName?: string; text?: string }) => Promise<void>;
+  onAddElement: (type: string, opts?: { parentId?: number; slotName?: string; text?: string; pageId?: number }) => Promise<void>;
   onDeleteElement: (id: number) => Promise<void>;
   onMoveElement: (
     id: number,
@@ -249,10 +253,13 @@ const DRAGGABLE_TYPES = new Set([
   'List',
 ]);
 
+/** What can be moved, copied and duplicated: not the parts of a crosstab */
+const canMove = (node: ElementNode) => DRAGGABLE_TYPES.has(node.type) && !node.fixed;
+
 function getNodeLabel(node: ElementNode): { custom: string | null; fallback: string } {
   const custom = node.displayLabel || node.name || node.comments || null;
   const fallback =
-    (node.text ? node.text.replace(/<[^>]+>/g, '').trim().slice(0, 40) : '') ||
+    shownText(node).slice(0, 40) ||
     (node.resultSetColumn ? `[${node.resultSetColumn}]` : '') ||
     (node.autoTextType ? `[${node.autoTextType}]` : '') ||
     '';
@@ -261,7 +268,7 @@ function getNodeLabel(node: ElementNode): { custom: string | null; fallback: str
 
 function nodeMatchesFilter(node: ElementNode, q: string): boolean {
   if (!q) return true;
-  const text = `${node.type} ${node.displayLabel || ''} ${node.name || ''} ${node.comments || ''} ${node.text || ''} ${node.resultSetColumn || ''} ${node.autoTextType || ''} #${node.id}`.toLowerCase();
+  const text = `${node.type} ${node.displayLabel || ''} ${node.name || ''} ${node.comments || ''} ${node.text || ''} ${node.bindingHint || ''} ${node.resultSetColumn || ''} ${node.autoTextType || ''} #${node.id}`.toLowerCase();
   if (text.includes(q)) return true;
   for (const s of node.slots || []) {
     if (s.children.some((c) => nodeMatchesFilter(c, q))) return true;
@@ -283,6 +290,7 @@ const TYPE_ICON: Record<string, [typeof Tag, string]> = {
   AutoText: [Hash, 'text-kind-text'],
   ExtendedItem: [PieChart, 'text-kind-media'],
   Chart: [PieChart, 'text-kind-media'],
+  Crosstab: [Table, 'text-kind-layout'],
   List: [List, 'text-kind-layout'],
   SimpleMasterPage: [FileText, 'text-muted-foreground'],
 };
@@ -346,6 +354,7 @@ export function findNodeInReport(report: ReportSnapshot, id: number): ElementNod
     findNodeInList(report.masterPages, id) ||
     findNodeInList(report.dataSources, id) ||
     findNodeInList(report.dataSets, id) ||
+    findNodeInList(report.cubes, id) ||
     findNodeInList(report.parameters, id) ||
     findNodeInList(report.styles, id)
   );
@@ -520,6 +529,7 @@ export function VisualBuilder({
   const resourceCount =
     report.dataSources.length +
     report.dataSets.length +
+    report.cubes.length +
     report.parameters.length +
     report.styles.length +
     report.masterPages.length;
@@ -558,14 +568,29 @@ export function VisualBuilder({
   }
 
   function startInlineEdit(node: ElementNode) {
-    if (node.type !== 'Label' && node.type !== 'Text') return;
+    const key = translationKey(node);
+    if (key == null && node.type !== 'Label' && node.type !== 'Text') return;
     setInlineEditId(node.id);
-    setInlineDraft(node.text || '');
+    // The words come from a translation: its key is edited, not the code that reads it
+    setInlineDraft(key ?? node.text ?? '');
+  }
+
+  async function changeKey(id: number, key: string, next: string) {
+    const bindings = (await api.getElement(id)).properties.find((p) => p.name === 'paramBindings')?.value;
+    const list = (Array.isArray(bindings) ? bindings : []) as { expression?: string }[];
+    const index = list.findIndex(({ expression }) => /^\s*(["'])([\s\S]*)\1\s*$/.exec(expression || '')?.[2] === key);
+    if (index < 0) throw new Error(t.canvasKeyGone);
+    await onMutateStructure(id, 'paramBindings', 'update', { index, item: { ...list[index], expression: JSON.stringify(next) } });
   }
 
   async function commitInlineEdit(node: ElementNode) {
     const val = inlineDraft;
     setInlineEditId(null);
+    const key = translationKey(node);
+    if (key != null) {
+      if (val.trim() && val.trim() !== key) await format.run(changeKey(node.id, key, val.trim()));
+      return;
+    }
     if (val === (node.text || '')) return;
     const propName = node.type === 'Label' ? 'text' : 'content';
     await format.run(onSetProperty(node.id, propName, val, false));
@@ -574,7 +599,9 @@ export function VisualBuilder({
   function canDropOn(sourceId: number | null, targetId: number): boolean {
     if (sourceId == null || sourceId === targetId) return false;
     const srcNode = findNodeInReport(report, sourceId);
-    if (!srcNode || !DRAGGABLE_TYPES.has(srcNode.type)) return false;
+    if (!srcNode || !canMove(srcNode)) return false;
+    const target = findNodeInReport(report, targetId);
+    if (target && (target.fixed || target.slots?.some((slot) => slot.name === 'crosstab'))) return false;
     if (isDescendant(srcNode, targetId)) return false;
     return true;
   }
@@ -602,7 +629,7 @@ export function VisualBuilder({
     const items: ContextMenuItem[] = [];
     const parentCtx = findParentContext(report, node.id);
     const isContainer = node.type === 'Cell' || node.type === 'SimpleMasterPage';
-    const isDraggable = DRAGGABLE_TYPES.has(node.type);
+    const isDraggable = canMove(node);
 
     items.push({
       label: t.rename,
@@ -842,7 +869,15 @@ export function VisualBuilder({
 
   const filterLower = outlineFilter.trim().toLowerCase();
   const shownBody = report.body.filter((n) => nodeMatchesFilter(n, filterLower));
-  const masterPage = report.masterPages[0];
+  // The page model that holds the selection, and the same one until another is chosen
+  const [pageModel, setPageModel] = useState<{ report: string; id: number } | null>(null);
+  const chosenPage = selectedId == null ? undefined : report.masterPages.find((p) => isDescendant(p, selectedId));
+  useEffect(() => {
+    if (chosenPage) setPageModel({ report: report.path, id: chosenPage.id });
+  }, [chosenPage?.id, report.path]);
+  const masterPage =
+    chosenPage ?? (report.masterPages.find((p) => pageModel?.report === report.path && p.id === pageModel.id) || report.masterPages[0]);
+  const pageModelName = report.masterPages.length > 1 && masterPage ? ` · ${elementName(t, masterPage)}` : '';
   const masterHeaderSlot = masterPage?.slots?.find((s) => s.name === 'pageHeader');
   const masterFooterSlot = masterPage?.slots?.find((s) => s.name === 'pageFooter');
 
@@ -905,7 +940,7 @@ export function VisualBuilder({
 
   const folded = (under: number) => canvasWidth > 0 && canvasWidth < under;
   const tinyCanvas = folded(TINY_CANVAS);
-  const canDuplicate = !!(selectedId && selectedNode && DRAGGABLE_TYPES.has(selectedNode.type));
+  const canDuplicate = !!(selectedId && selectedNode && canMove(selectedNode));
   const canDelete = !!selectedId && selectedId !== report.id;
   const deleteLabel = canDelete ? `${t.deleteSelected} #${selectedId}` : t.deleteSelected;
   const inserts = [
@@ -920,7 +955,7 @@ export function VisualBuilder({
     id: type,
     label: text ? t.canvasPageNumber : typeName(t, type),
     icon: <Icon aria-hidden />,
-    onSelect: () => void onAddElement(type, text ? { text } : undefined),
+    onSelect: () => void onAddElement(type, text ? { text, pageId: masterPage?.id } : undefined),
   }));
 
   // The canvas is drawn again when the fonts of the PDF are known
@@ -1168,7 +1203,7 @@ export function VisualBuilder({
                   id: 'data',
                   title: t.sidebarData,
                   icon: <Database aria-hidden className="text-muted-foreground" />,
-                  count: report.dataSources.length + report.dataSets.length + report.parameters.length,
+                  count: report.dataSources.length + report.dataSets.length + report.cubes.length + report.parameters.length,
                   body: (
               <DataExplorer
                 report={report}
@@ -1199,6 +1234,7 @@ export function VisualBuilder({
                 />
                 <ResourceSubGroup {...resourceRows} title={t.dataSources} icon={<Server className="text-kind-data" />} nodes={report.dataSources} />
                 <ResourceSubGroup {...resourceRows} title={t.dataSets} icon={<Database className="text-kind-data" />} nodes={report.dataSets} />
+                {report.cubes.length > 0 && <ResourceSubGroup {...resourceRows} title={t.safety.cubes} icon={<Box className="text-kind-data" />} nodes={report.cubes} />}
                 <ResourceSubGroup {...resourceRows} title={t.parameters} icon={<SlidersHorizontal className="text-link" />} nodes={report.parameters} />
                 <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} />
                 <ResourceSubGroup {...resourceRows} title={t.masterPages} icon={<FileText className="text-muted-foreground" />} nodes={report.masterPages} />
@@ -1393,7 +1429,7 @@ export function VisualBuilder({
                 }`}
               >
                 <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
-                  <span>{t.pageHeader}</span>
+                  <span>{t.pageHeader}{pageModelName}</span>
                   {/* The zoom of the page is taken off: 24px at every zoom */}
                   <div style={{ zoom: 1 / zoom }} className="flex items-center gap-1 text-detail">
                     <button
@@ -1552,7 +1588,7 @@ export function VisualBuilder({
                 }`}
               >
                 <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
-                  <span>{t.pageFooter}</span>
+                  <span>{t.pageFooter}{pageModelName}</span>
                   {/* The zoom of the page is taken off: 24px at every zoom */}
                   <div style={{ zoom: 1 / zoom }} className="flex items-center gap-1 text-detail">
                     <button
@@ -1687,6 +1723,7 @@ export function VisualBuilder({
       {previewDataSet && (
         <DataPreviewModal
           dataSet={previewDataSet}
+          database={readsDatabase(report, previewDataSet)}
           t={t}
           onClose={() => setPreviewDataSetId(null)}
         />
@@ -1790,7 +1827,7 @@ function BodyTreeNode({
 
   const isSelected = selectedId === node.id;
   const isEditing = editingId === node.id;
-  const isDraggable = DRAGGABLE_TYPES.has(node.type) && Boolean(onDragStartNode);
+  const isDraggable = canMove(node) && Boolean(onDragStartNode);
   const { custom, fallback } = getNodeLabel(node);
   // Rows and cells look alike: their first content tells them apart
   const hint = custom ? '' : node.type === 'Row' || node.type === 'Cell' ? firstContent(node) || t.emptyCell : !fallback && node.type !== 'Chart' ? node.dataSet : '';
@@ -1831,7 +1868,7 @@ function BodyTreeNode({
             e.stopPropagation();
             onSetDropIndicator({ targetId: node.id, mode: 'inside', slotName: 'content' });
           } else if (
-            DRAGGABLE_TYPES.has(node.type) &&
+            canMove(node) &&
             parentId != null &&
             canDropOn(dragId, parentId) &&
             dragId !== node.id
@@ -1850,7 +1887,7 @@ function BodyTreeNode({
             e.stopPropagation();
             onDropMove(dragId, node.id, 'content');
           } else if (
-            DRAGGABLE_TYPES.has(node.type) &&
+            canMove(node) &&
             parentId != null &&
             indexInParent != null &&
             canDropOn?.(dragId, parentId) &&
@@ -2232,7 +2269,7 @@ function CanvasNode({
 }) {
   const isSelected = selectedId === node.id;
   const isInlineEditing = inlineEditId === node.id;
-  const isDraggable = DRAGGABLE_TYPES.has(node.type) && !isInlineEditing;
+  const isDraggable = canMove(node) && !isInlineEditing;
   const isDropBefore = dropIndicator?.targetId === node.id && dropIndicator.mode === 'before';
   const isDropAfter = dropIndicator?.targetId === node.id && dropIndicator.mode === 'after';
 
@@ -2300,6 +2337,43 @@ function CanvasNode({
       onDropMove(dragId, parentId, parentSlotName, pos);
     },
   };
+
+  // What the items inside need too
+  const inner = {
+    selectedId, inlineEditId, inlineDraft, dragId, dropIndicator, columnDropTarget, renderVersion, zoom, t, onSelect,
+    onStartInlineEdit, onInlineChange, onCommitInlineEdit, onCancelInlineEdit, onResize, onResizeColumns, onDragStartNode,
+    onDragEndNode, onSetDropIndicator, onSetColumnDropTarget, onDropColumn, onOpenTableWorkbench, canDropOn, onDropMove, onContextMenuNode,
+  };
+
+  if (node.type === 'List') {
+    const bands = orderTableBands(node.slots || []);
+    return (
+      <div
+        {...dragProps}
+        onClick={handleClick}
+        onContextMenu={handleContext}
+        title={tip(`${kindOf(t, node)}${node.displayLabel ? ` · ${node.displayLabel}` : ''} #${node.id}`, node.dataSet && `[${node.dataSet}]`)}
+        style={boxStyle}
+        className={`min-w-0 cursor-pointer border border-dashed border-border ${ring}`}
+      >
+        {visibilityMark}
+        <div className="truncate px-1 text-detail text-muted-foreground">
+          {kindOf(t, node)} #{node.id}{node.displayLabel ? ` · ${node.displayLabel}` : ''}{node.dataSet ? ` [${node.dataSet}]` : ''}
+        </div>
+        {bands.map(({ band, rows }, i) => (
+          <div key={`${band}-${i}`} className="border-t border-dashed border-border-soft p-1">
+            <div className="text-detail text-muted-foreground">{bandName(t, band)}</div>
+            {rows.map((child) => {
+              const at = findParentContextInList([node], 0, '', child.id)!;
+              return (
+                <CanvasNode key={child.id} {...inner} node={child} parentId={at.parentId} parentSlotName={at.slotName} indexInParent={at.index} enclosingTableId={enclosingTableId} />
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   if (node.type === 'Grid' || node.type === 'Table') {
     const slots = node.slots || [];
@@ -2486,32 +2560,8 @@ function CanvasNode({
                       parentId={cell.id}
                       parentSlotName="content"
                       indexInParent={cIdx}
+                      {...inner}
                       enclosingTableId={activeTableId}
-                      selectedId={selectedId}
-                      inlineEditId={inlineEditId}
-                      inlineDraft={inlineDraft}
-                      dragId={dragId}
-                      dropIndicator={dropIndicator}
-                      columnDropTarget={columnDropTarget}
-                      renderVersion={renderVersion}
-                      zoom={zoom}
-                      t={t}
-                      onSelect={onSelect}
-                      onStartInlineEdit={onStartInlineEdit}
-                      onInlineChange={onInlineChange}
-                      onCommitInlineEdit={onCommitInlineEdit}
-                      onCancelInlineEdit={onCancelInlineEdit}
-                      onResize={onResize}
-                      onResizeColumns={onResizeColumns}
-                      onDragStartNode={onDragStartNode}
-                      onDragEndNode={onDragEndNode}
-                      onSetDropIndicator={onSetDropIndicator}
-                      onSetColumnDropTarget={onSetColumnDropTarget}
-                      onDropColumn={onDropColumn}
-                      onOpenTableWorkbench={onOpenTableWorkbench}
-                      canDropOn={canDropOn}
-                      onDropMove={onDropMove}
-                      onContextMenuNode={onContextMenuNode}
                     />
                   ))}
                 </div>
@@ -2678,12 +2728,12 @@ function CanvasNode({
         onClick={handleClick}
         onContextMenu={handleContext}
         onDoubleClick={(e) => {
-          if (node.type === 'Text') {
+          if (node.type === 'Text' || translationKey(node) != null) {
             e.stopPropagation();
             onStartInlineEdit(node);
           }
         }}
-        title={tip(node.bindingHint, node.text, node.type === 'Text' ? t.dblClickEditHint : null)}
+        title={tip(node.bindingHint, node.text, node.type === 'Text' || translationKey(node) != null ? t.dblClickEditHint : null)}
         style={boxStyle}
         className={`px-0.5 cursor-pointer text-xs ${isInlineEditing ? '' : 'whitespace-pre-line break-words'} ${ring}`}
       >
@@ -2691,12 +2741,12 @@ function CanvasNode({
         {isInlineEditing ? (
           <textarea
             autoFocus
-            rows={3}
+            rows={translationKey(node) == null ? 3 : 1}
             value={inlineDraft}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => onInlineChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onCommitInlineEdit(node);
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || translationKey(node) != null)) onCommitInlineEdit(node);
               if (e.key === 'Escape') onCancelInlineEdit();
             }}
             onBlur={() => onCommitInlineEdit(node)}
@@ -2707,7 +2757,7 @@ function CanvasNode({
             seg.kind === 'text' ? (
               <span key={i}>{seg.value}</span>
             ) : (
-              <span key={i} title={seg.raw} className="inline-block max-w-full truncate align-bottom font-mono text-link">
+              <span key={i} title={seg.raw} className="inline-block max-w-full truncate border-b border-dotted border-link/50 align-bottom">
                 {seg.label}
               </span>
             ),
@@ -2731,7 +2781,7 @@ function CanvasNode({
         className={`px-0.5 cursor-pointer text-xs truncate ${ring}`}
       >
         {visibilityMark}
-        <span className="font-mono text-link">[{node.resultSetColumn || node.name || 'data'}]</span>
+        <span className="border-b border-dotted border-link/50">[{node.resultSetColumn || node.name || 'data'}]</span>
       </div>
     );
   }
@@ -2780,12 +2830,14 @@ function CanvasNode({
     );
   }
 
+  // The parts of a crosstab are in the structure only: its box shows that one of them is selected
+  const holdsSelection = !isSelected && selectedId != null && isDescendant(node, selectedId);
   return (
     <div
       {...dragProps}
       onClick={handleClick}
       onContextMenu={handleContext}
-      className={`cursor-pointer border border-border px-2 py-1 text-xs ${ring}`}
+      className={`cursor-pointer border border-border px-2 py-1 text-xs ${holdsSelection ? 'relative outline-2 -outline-offset-2 outline-dashed outline-primary' : ring}`}
     >
       {kindOf(t, node)} #{node.id} {node.displayLabel || node.name || ''}
     </div>

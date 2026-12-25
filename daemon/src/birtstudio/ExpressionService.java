@@ -230,7 +230,7 @@ final class ExpressionService {
     // ---- Groups named by totals ---------------------------------------------
 
     /** Dynamic parts of a text: expressions kept inside its content. */
-    private static final Pattern VALUE_OF =
+    static final Pattern VALUE_OF =
         Pattern.compile("(<value-of\\b[^>]*>)(.*?)(</value-of>)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     private record Labelled(String label, Place place) {}
@@ -271,12 +271,16 @@ final class ExpressionService {
         found.sort(Comparator.comparingInt(AstNode::getAbsolutePosition).reversed());
         for (StringLiteral s : found) {
             int start = s.getAbsolutePosition();
-            char quote = source.charAt(start);
-            String text = DataService.escapeJsString(name);
-            if (quote == '\'') text = text.replace("\\\"", "\"").replace("'", "\\'");
-            out.replace(start, start + s.getLength(), quote + text + quote);
+            out.replace(start, start + s.getLength(), quoted(name, source.charAt(start)));
         }
         return out.toString();
+    }
+
+    /** `name` as a JavaScript text between these quotes. */
+    static String quoted(String name, char quote) {
+        String text = DataService.escapeJsString(name);
+        if (quote == '\'') text = text.replace("\\\"", "\"").replace("'", "\\'");
+        return quote + text + quote;
     }
 
     /** Where `source` gives this group to a total: always the last argument, as in Total.sum(row["x"], null, "Group"). */
@@ -301,6 +305,10 @@ final class ExpressionService {
             Context.exit();
         }
         return out;
+    }
+
+    static List<Place> places(DesignElementHandle h) {
+        return expressions(h).stream().map(Labelled::place).toList();
     }
 
     /** Every JavaScript expression of an element, also those inside its lists: bindings, filters, sorts, rules... */

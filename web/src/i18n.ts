@@ -1,10 +1,12 @@
 import { FR_ROM_CHOICES, FR_ROM_LABELS } from './lib/rom-labels';
 import { DATA_TEXT } from './lib/data-text';
+import { SAFETY_TEXT } from './lib/safety-text';
 export type Lang = 'en' | 'fr';
 
 const DICT = {
   en: {
     data: DATA_TEXT.en,
+    safety: SAFETY_TEXT.en,
     aiQuickActions: 'Quick actions',
     engineDown: "The BIRT engine does not answer",
     engineDownHint: "Your files are not touched. Restart BIRT Studio, then try again.",
@@ -405,6 +407,7 @@ const DICT = {
     canvasHiddenWhen: 'Hidden when:',
     canvasAlwaysHidden: 'Always hidden in the rendered report',
     canvasColumnHiddenWhen: 'Column hidden when:',
+    canvasKeyGone: 'The key of this text was not found. Change it in Properties, under Parameter bindings.',
     canvasEmptyText: '(empty text)',
     canvasEmptyLabel: '(empty label)',
     pickerFolderPlaceholder: 'Paste a folder or a .rptdesign file path...',
@@ -601,6 +604,7 @@ const DICT = {
   },
   fr: {
     data: DATA_TEXT.fr,
+    safety: SAFETY_TEXT.fr,
     aiQuickActions: 'Actions rapides',
     engineDown: "Le moteur BIRT ne répond pas",
     engineDownHint: "Vos fichiers ne sont pas touchés. Relancez BIRT Studio, puis réessayez.",
@@ -1009,6 +1013,7 @@ const DICT = {
     canvasHiddenWhen: 'Masqué si :',
     canvasAlwaysHidden: 'Toujours masqué dans le rapport final',
     canvasColumnHiddenWhen: 'Colonne masquée si :',
+    canvasKeyGone: 'La clé de ce texte est introuvable. Changez-la dans Propriétés, sous « Liaisons de paramètres ».',
     canvasEmptyText: '(texte vide)',
     canvasEmptyLabel: '(label vide)',
     pickerFolderPlaceholder: 'Collez le chemin d’un dossier ou d’un fichier .rptdesign...',

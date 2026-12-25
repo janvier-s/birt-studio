@@ -74,7 +74,7 @@ Three limits in today's code, found by reading:
 
 - The write guard is a word list (`DROP`, `CREATE`, `ALTER`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`). It misses `MERGE`, `CALL`, `EXEC` and `GRANT`.
 - The AI lifts that guard itself, with `allowDdl: true`.
-- The guard covers the data preview only. Rendering has no such check, so a render started by the AI must apply the same rule to all the report's queries.
+- The guard covers the data preview and the render. A render with a write query is refused until the user has seen the queries and agreed (`DDL_BLOCKED`): at every render, and again if the report changed since. The AI cannot lift it: `allowDdl` is set by the gate after the user's answer.
 
 Even a `SELECT` can call a function that writes. Only a read-only database account guarantees "no writes". The guide should recommend one.
 

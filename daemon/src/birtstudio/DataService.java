@@ -30,7 +30,9 @@ import java.util.regex.Pattern;
 
 final class DataService {
     private static final Pattern DDL_PATTERN = Pattern.compile(
-        "\\b(DROP|CREATE|ALTER|INSERT|UPDATE|DELETE|TRUNCATE|MERGE|CALL|EXEC|EXECUTE|GRANT|REVOKE)\\b",
+        // The words of the AI permissions (server/ai-permissions.mjs)
+        "\\b(INSERT|UPDATE|DELETE|MERGE|UPSERT|INTO|DROP|CREATE|ALTER|TRUNCATE|CALL|EXEC|EXECUTE|GRANT|REVOKE|DENY|LOCK|BACKUP|RESTORE"
+            + "|SHUTDOWN|KILL|DBCC|BULK|RECONFIGURE|OPENROWSET|OPENQUERY|OPENDATASOURCE|WAITFOR|HANDLER|DECLARE|BEGIN|COMMIT|ROLLBACK)\\b",
         Pattern.CASE_INSENSITIVE
     );
 
@@ -46,10 +48,36 @@ final class DataService {
     }
 
     static boolean hasDdlStatements(DataSetHandle dsh) {
-        if (dsh instanceof OdaDataSetHandle odsh) {
-            return hasDdlStatements(odsh.getQueryText());
+        // They run the queries of others
+        if (dsh instanceof JointDataSetHandle || dsh instanceof DerivedDataSetHandle) {
+            return !writingQueries((ReportDesignHandle) dsh.getModuleHandle()).isEmpty();
         }
-        return false;
+        return writingQuery(dsh) != null;
+    }
+
+    /** The query, or the code that makes it, when it may change the database. Null when it only reads. */
+    private static String writingQuery(DataSetHandle dsh) {
+        if (!(dsh instanceof OdaDataSetHandle odsh)) return null;
+        String script = odsh.getBeforeOpen();
+        for (String text : new String[] {odsh.getQueryText(), odsh.getPropertyBinding("queryText"), script != null && script.contains("queryText") ? script : null}) {
+            if (hasDdlStatements(text)) return text;
+        }
+        return null;
+    }
+
+    /** What a render would run and that may change the database: {name, source, text}. */
+    static List<Map<String, Object>> writingQueries(ReportDesignHandle design) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object o : design.getAllDataSets()) {
+            if (!(o instanceof DataSetHandle dsh)) continue;
+            String text = writingQuery(dsh);
+            if (text != null) out.add(Map.of("name", String.valueOf(dsh.getName()), "source", str(dsh.getDataSourceName(), ""), "text", text));
+        }
+        for (String name : List.of("initialize", "beforeFactory")) {
+            String script = design.getStringProperty(name);
+            if (script != null && script.contains("queryText") && hasDdlStatements(script)) out.add(Map.of("name", name, "source", "", "text", script));
+        }
+        return out;
     }
 
     static boolean hasPropertyBindings(DesignElementHandle h) {
@@ -804,13 +832,9 @@ final class DataService {
         String fallbackReason,
         List<String> warnings
     ) {
-        List<Map<String, Object>> cols = cachedColumns;
-        if (cols == null || cols.isEmpty()) {
-            cols = fallbackSampleColumns();
-            warnings.add("No column metadata cached; generated fallback sample columns.");
-        }
-
-        int count = Math.min(maxRows, 15);
+        // Without known columns there is nothing to make up: the page says so
+        List<Map<String, Object>> cols = cachedColumns == null ? List.of() : cachedColumns;
+        int count = cols.isEmpty() ? 0 : Math.min(maxRows, 15);
         List<Map<String, Object>> rows = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -835,25 +859,6 @@ final class DataService {
         out.put("fallbackReason", fallbackReason);
         out.put("warnings", warnings);
         return new PreviewResult(200, out);
-    }
-
-    private static List<Map<String, Object>> fallbackSampleColumns() {
-        List<Map<String, Object>> list = new ArrayList<>();
-        list.add(colMap("id", "integer", "ID"));
-        list.add(colMap("name", "string", "Name"));
-        list.add(colMap("amount", "decimal", "Amount"));
-        list.add(colMap("created_at", "date", "Created At"));
-        return list;
-    }
-
-    private static Map<String, Object> colMap(String name, String dataType, String displayName) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("name", name);
-        m.put("dataType", dataType);
-        m.put("displayName", displayName);
-        m.put("isComputed", false);
-        m.put("expression", null);
-        return m;
     }
 
     private static Object generateMockValue(String colName, String dataType, int i) {

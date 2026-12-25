@@ -24,6 +24,8 @@ import { Select } from './ui/select';
 
 interface Props {
   dataSet: ElementNode;
+  /** Its real rows are in a database: nothing connects to it until asked */
+  database: boolean;
   t: Messages;
   onClose: () => void;
 }
@@ -51,8 +53,8 @@ function formatCellValue(val: unknown): string {
   return String(val);
 }
 
-export function DataPreviewModal({ dataSet, t, onClose }: Props) {
-  const [mode, setMode] = useState<PreviewMode>('auto');
+export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
+  const [mode, setMode] = useState<PreviewMode>(database ? 'mock' : 'auto');
   const [maxRows, setMaxRows] = useState<number>(25);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -219,8 +221,8 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
             actions={<Button variant="outline" size="sm" onClick={() => setMode('mock')}>{t.data.showSample}</Button>}
           />
         )}
-        {result?.ok && result.mode === 'mock' && !failed && (
-          <p className="shrink-0 border-b border-border px-5 py-1.5 text-dense text-warning">{t.data.sampleRows}</p>
+        {result?.ok && result.mode === 'mock' && !failed && columns.length > 0 && (
+          <p className="shrink-0 border-b border-border px-5 py-1.5 text-dense text-warning">{database ? t.safety.previewAsk : t.data.sampleRows}</p>
         )}
         {differs && (
           <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-1.5 text-dense">
@@ -280,8 +282,8 @@ export function DataPreviewModal({ dataSet, t, onClose }: Props) {
               <span>{t.previewLoading}</span>
             </div>
           ) : isDdlBlocked || error || failed ? null : columns.length === 0 || allRows.length === 0 ? (
-            <div className="flex items-center justify-center h-64 text-dense text-muted-foreground">
-              {t.previewNoRows}
+            <div className="flex h-64 items-center justify-center px-8 text-center text-dense text-muted-foreground">
+              {result?.mode === 'mock' && columns.length === 0 ? (database ? t.safety.noColumnsDatabase : t.safety.noColumns) : t.previewNoRows}
             </div>
           ) : filteredRows.length === 0 ? (
             <div className="flex items-center justify-center h-64 text-dense text-muted-foreground">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Box,
   AlertTriangle,
   Code2,
   Database,
@@ -123,6 +124,8 @@ export function DataExplorer({
       .toLowerCase()
       .includes(q);
   });
+
+  const filteredCubes = report.cubes.filter((c) => !q || `${c.name || ''} ${c.displayLabel || ''} ${c.dataSet || ''}`.toLowerCase().includes(q));
 
   function isDataSetExpanded(id: number): boolean {
     if (q) return true;
@@ -285,6 +288,26 @@ export function DataExplorer({
               );
             })}
           </div>
+        )}
+
+        {filteredCubes.length > 0 && (
+          <>
+            {heading(t.safety.cubes)}
+            <div role="tree" aria-label={t.safety.cubes} className="space-y-px">
+              {filteredCubes.map((cube, i) => (
+                <TreeRow
+                  key={cube.id}
+                  depth={0}
+                  tabIndex={selectedId === cube.id || i === 0 ? 0 : -1}
+                  selected={selectedId === cube.id}
+                  icon={<Box className="text-kind-data" />}
+                  label={cube.name || cube.displayLabel || `#${cube.id}`}
+                  meta={cube.dataSet}
+                  onClick={() => onSelect(cube.id)}
+                />
+              ))}
+            </div>
+          </>
         )}
 
         {heading(t.parameters)}

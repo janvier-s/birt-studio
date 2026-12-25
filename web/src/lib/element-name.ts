@@ -1,4 +1,5 @@
 import type { ElementNode } from '../types';
+import { shownText, translationKey } from './canvas.ts';
 
 /** The part of the messages that names the elements */
 interface Names {
@@ -12,14 +13,14 @@ export function typeName(t: Names, type: string, extension?: string | null): str
 }
 
 type Named = Pick<ElementNode, 'id' | 'type'> &
-  Partial<Pick<ElementNode, 'displayLabel' | 'name' | 'text' | 'resultSetColumn' | 'dataSet' | 'extensionName'>>;
+  Partial<Pick<ElementNode, 'displayLabel' | 'name' | 'text' | 'resultSetColumn' | 'dataSet' | 'extensionName' | 'bindingHint'>>;
 
 /** The one name of an element, in the paths above the panels: its own name, or its kind and what tells it apart */
 export function elementName(t: Names, node: Named): string {
   const own = node.displayLabel || node.name;
   if (own) return own;
   const kind = typeName(t, node.type, node.extensionName);
-  const text = node.text?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+  const text = (translationKey(node) == null ? node.text : shownText(node))?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
   const detail = node.resultSetColumn || text || node.dataSet;
   return detail ? `${kind} · ${detail}` : `${kind} #${node.id}`;
 }
@@ -28,7 +29,7 @@ export function elementName(t: Names, node: Named): string {
 export function firstContent(node: ElementNode): string {
   for (const slot of node.slots || []) {
     for (const child of slot.children) {
-      const text = child.text?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const text = (translationKey(child) == null ? child.text : shownText(child))?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const own = child.displayLabel || text || (child.resultSetColumn && `[${child.resultSetColumn}]`) || child.imageName || firstContent(child);
       if (own) return own.slice(0, 60);
     }

@@ -10,17 +10,20 @@ import { Select } from './ui/select';
 import { SegmentedControl } from './ui/segmented-control';
 import { Menu, type MenuEntry } from './ui/menu';
 import { EmptyState } from './ui/empty';
+import { Dialog } from './ui/dialog';
 import { InlineAlert } from './ui/inline-alert';
 import { Spinner } from './ui/spinner';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { renderProblem } from '../lib/plain-error';
 import { explainProblem, failedDataSet, type RenderProblem } from '../lib/render-problems';
-import { api } from '../api';
+import { api, type ApiError, type WritingQueries } from '../api';
+import { agreeToConnect, mayConnect } from '../lib/database';
+import { fill } from '../lib/data-text';
 import { ContextMenu } from './ContextMenu';
 import { PdfViewer, type PdfHandle } from './PdfViewer';
 import { chartsAsPictures, elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
 import type { PdfArea } from '../lib/pdf-areas';
-import { missingParameter, startingParams } from '../lib/preview';
+import { isSecret, keepParams, keptParams, missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
 
@@ -52,6 +55,8 @@ interface Props {
   /** The name shown for an element, or null when the report no longer has it */
   nameOf: (id: number) => string | null;
   dataSets: ElementNode[];
+  /** The databases the report reads: nothing is rendered by itself until the user agreed to connect */
+  databases: string[];
   selectedId: number | null;
   onSelect: (id: number) => void;
   onCopyReference: (id: number) => void;
@@ -91,7 +96,7 @@ function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
   );
 }
 
-export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, selectedId, onSelect, onCopyReference, onSendReference, t }: Props) {
+export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onCopyReference, onSendReference, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -132,7 +137,11 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   // The HTML page keeps its listeners while the app changes
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
-  const shownReport = useRef(reportPath);
+  const shownReport = useRef<string | undefined>(undefined);
+  // Why a change was not rendered by itself
+  const [paused, setPaused] = useState<'pausedDatabase' | 'pausedWrites' | null>(null);
+  // Queries that change the database wait for an answer, at every render
+  const [writes, setWrites] = useState<(WritingQueries & { format: OutputFormat }) | null>(null);
   // Read by the delayed render, which must not use the values of the previous report
   const paramsRef = useRef<Record<string, string>>({});
   const missingParam = missingParameter(errors);
@@ -140,6 +149,11 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
   function updateParams(next: Record<string, string>) {
     paramsRef.current = next;
     setParamValues(next);
+  }
+
+  function typeParam(name: string, value: string) {
+    updateParams({ ...paramsRef.current, [name]: value });
+    if (reportPath) keepParams(reportPath, parameters, paramsRef.current);
   }
 
   function showPdf(url: string | null, areas: PdfArea[] = []) {
@@ -160,7 +174,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
 
   useEffect(() => {
     const sameReport = shownReport.current === reportPath;
-    updateParams(startingParams(parameters, paramsRef.current, sameReport));
+    updateParams(startingParams(parameters, sameReport ? paramsRef.current : keptParams(reportPath, parameters), true));
     if (sameReport) return;
     // Never leave the pages of another report on screen
     shownReport.current = reportPath;
@@ -171,16 +185,26 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
     setFailed(false);
     setRenderedAt(null);
     setNeeded([]);
+    setWrites(null);
+    setPaused(null);
     setRenderMs(null);
     setLoading(false);
   }, [parameters, reportPath]);
 
-  async function runRender(targetFormat = format) {
+  /** Asked by the user, unlike the renders that follow a change */
+  function renderNow() {
+    if (reportPath) agreeToConnect(reportPath, databases);
+    void runRender(format);
+  }
+
+  async function runRender(targetFormat = format, acceptWrites?: string, askedByUser = true) {
     const seq = ++renderSeq.current;
     clearTimeout(delayed.current);
     setLoading(true);
+    setPaused(null);
+    setWrites(null);
     try {
-      const res = await api.render(targetFormat, paramsRef.current);
+      const res = await api.render(targetFormat, paramsRef.current, acceptWrites);
       // A newer render has started: ignore this late answer
       if (seq !== renderSeq.current) {
         if (res.pdfUrl) URL.revokeObjectURL(res.pdfUrl);
@@ -206,6 +230,13 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       }
     } catch (e: any) {
       if (seq !== renderSeq.current) return;
+      const { code, detail: asked } = e as ApiError;
+      if (code === 'DDL_BLOCKED' && asked) {
+        setErrors('');
+        if (askedByUser) setWrites({ ...(asked as unknown as WritingQueries), format: targetFormat });
+        setPaused('pausedWrites');
+        return;
+      }
       const message = e.message || 'Render failed';
       setErrors(message);
       setProblems([]);
@@ -223,14 +254,17 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
 
   useEffect(() => {
     if (renderVersion === 0 || !autoRender) return;
-    delayed.current = window.setTimeout(() => runRender(format), 200);
+    const why = dataSets.some((d) => d.hasDdlStatements) ? 'pausedWrites' : mayConnect(reportPath || '', databases) ? null : 'pausedDatabase';
+    setPaused(why);
+    if (why) return;
+    delayed.current = window.setTimeout(() => runRender(format, undefined, false), 200);
     return () => clearTimeout(delayed.current);
   }, [renderVersion, format, autoRender]);
 
   useEffect(() => {
     if (!renderAsked) return;
     onRenderTaken();
-    runRender(format);
+    renderNow();
   }, [renderAsked]);
 
   // Outline the selected element in the HTML preview
@@ -356,7 +390,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           id={id}
           aria-invalid={(needed.includes(p.name || '') && !paramValues[p.name || '']) || undefined}
           value={paramValues[p.name || ''] || ''}
-          onChange={(e) => updateParams({ ...paramsRef.current, [p.name || '']: e.target.value })}
+          onChange={(e) => typeParam(p.name || '', e.target.value)}
         >
           <option value="">--</option>
           {paramValues[p.name || ''] && !p.choices.some((c) => c.value === paramValues[p.name || '']) && (
@@ -369,9 +403,9 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
       ) : (
         <ParamInput
           id={id}
-          secret={p.concealed || /password|passwd|pwd|mot.?de.?passe/i.test(p.name || '')}
+          secret={isSecret(p)}
           value={paramValues[p.name || ''] || ''}
-          onChange={(text) => updateParams({ ...paramsRef.current, [p.name || '']: text })}
+          onChange={(text) => typeParam(p.name || '', text)}
           placeholder={p.dataType || 'value'}
           missing={needed.includes(p.name || '') && !paramValues[p.name || '']}
           t={t}
@@ -514,7 +548,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           className="flex max-h-[70%] shrink-0 flex-col border-b border-border bg-background"
           onSubmit={(e) => {
             e.preventDefault();
-            runRender(format);
+            renderNow();
           }}
         >
           <div className="flex min-h-0 flex-col gap-2 overflow-auto p-3 pb-2">
@@ -551,6 +585,15 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
         <InlineAlert tone="warning" title={t.pdfPrintNotes[printNote]} actions={<Button variant="ghost" size="sm" onClick={() => setPrintNote(null)}>{t.closeDialog}</Button>} />
       )}
 
+      {paused && !loading && (
+        <InlineAlert
+          tone="warning"
+          className="m-2 shrink-0"
+          title={t.safety[paused]}
+          actions={<Button variant="outline" size="sm" onClick={renderNow}>{t.render}</Button>}
+        />
+      )}
+
       {errors && !(missingParam && showParams && needed.length > 0) && (
         <InlineAlert
           tone={failed ? 'destructive' : 'warning'}
@@ -559,7 +602,7 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           actions={
             <>
               {failed && (
-                <Button variant="outline" size="sm" disabled={loading} onClick={() => runRender(format)}>
+                <Button variant="outline" size="sm" disabled={loading} onClick={renderNow}>
                   {loading ? <Spinner /> : <RefreshCw aria-hidden />}
                   {t.retry}
                 </Button>
@@ -638,10 +681,35 @@ export function PreviewPanel({ format, onFormatChange, autoRender, onAutoRenderC
           </div>
         )}
         </div>
-        {!pdfUrl && !html && !loading && !errors && (
+        {!pdfUrl && !html && !loading && !errors && !paused && (
           <EmptyState icon={<FileText />} title={t.renderEmptyHint} className="absolute inset-0" />
         )}
       </div>
+
+      {writes && (
+        <Dialog
+          title={t.safety.writesTitle}
+          closeLabel={t.closeDialog}
+          onClose={() => setWrites(null)}
+          closeOnBackdrop={false}
+          className="max-w-2xl"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => setWrites(null)}>{t.safety.writesRefuse}</Button>
+              <Button variant="outline" size="sm" className="text-destructive" onClick={() => void runRender(writes.format, writes.mark)}>{t.safety.writesRun}</Button>
+            </>
+          }
+        >
+          <p>{t.safety.writesText}</p>
+          {writes.queries.map((q) => (
+            <section key={q.name} className="mt-3">
+              <h3 className="font-medium">{q.name}</h3>
+              {q.source && <p className="text-detail text-muted-foreground">{fill(t.safety.writesSource, { source: q.source })}</p>}
+              <pre tabIndex={0} className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-control bg-field p-2 font-mono text-detail">{q.text}</pre>
+            </section>
+          ))}
+        </Dialog>
+      )}
 
       {menu && (
         <ContextMenu

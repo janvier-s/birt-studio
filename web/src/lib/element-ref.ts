@@ -15,7 +15,7 @@ function pathTo(nodes: ElementNode[] | undefined, id: number): ElementNode[] | n
 }
 
 export function findElementPath(report: Tree, id: number): ElementNode[] | null {
-  for (const list of [report.body, report.masterPages, report.dataSets, report.dataSources, report.parameters, report.styles]) {
+  for (const list of [report.body, report.masterPages, report.dataSets, report.dataSources, report.cubes, report.parameters, report.styles]) {
     const path = pathTo(list, id);
     if (path) return path;
   }

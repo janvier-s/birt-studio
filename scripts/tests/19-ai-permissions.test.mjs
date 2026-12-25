@@ -181,6 +181,13 @@ describe('Questions', () => {
     assert.deepEqual(state.ran, [['birt_rename_element', { id: 9, name: 'Total' }]]);
   });
 
+  test('the agent cannot lift the guard on writing queries itself, also for a render', async () => {
+    const { state, gate, turn } = setup();
+    for (const name of ['birt_render_preview', 'birt_preview_data']) await gate.call(turn.key, name, { id: 9, allowDdl: true }).catch(() => {});
+    assert.ok(state.ran.some(([name]) => name === 'birt_render_preview'));
+    for (const [, args] of state.ran) assert.equal(args.allowDdl, false);
+  });
+
   test('refused, unanswered, stopped: nothing runs, and a late click does nothing', async () => {
     const refused = setup();
     const a = refused.rename();

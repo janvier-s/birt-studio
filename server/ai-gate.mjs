@@ -151,7 +151,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     const needsAnswer = ({ reasons }) => reasons.length > 0 || (cls !== 'run' && levelOf(turn) === 'ask' && !turn.allowAll);
     const note = (list, action) => list.push({ tool: name, target: action.target, kinds: action.reasons.map((r) => r.kind) });
     // The daemon has its own guard on writing queries: lifted by the user's agreement only
-    const execute = (agreed) => run(name, name === 'birt_preview_data' ? { ...args, allowDdl: agreed } : args);
+    const execute = (agreed) => run(name, TOOL_CLASSES[name] === 'run' ? { ...args, allowDdl: agreed } : args);
 
     let accepted = null;
     for (let i = 0; i <= MAX_QUESTIONS; i++) {

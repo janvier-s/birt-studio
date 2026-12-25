@@ -142,6 +142,23 @@ export function pageSizePx(
   return orientation === 'landscape' ? { width: h, height: w } : { width: w, height: h };
 }
 
+type TextNode = { type: string; text?: string | null; bindingHint?: string | null };
+
+/** The key a text prints the translation of, when its data set is given one */
+export const translationKey = (node: TextNode): string | null =>
+  node.bindingHint && /\brow\s*\[\s*["']translation["']\s*\]/.test(node.text || '') ? node.bindingHint : null;
+
+/** The words of a text as the page shows them, on one line: the key in place of `row["translation"]` */
+export function shownText(node: TextNode): string {
+  const text = node.text || '';
+  if (translationKey(node) == null) return text.replace(/<[^>]+>/g, '').trim();
+  return parseTextContent(node.type === 'TextData' ? `<VALUE-OF>${text}</VALUE-OF>` : text, node.bindingHint)
+    .map((s) => (s.kind === 'text' ? s.value : s.label))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 interface SlotLike<R> {
   name: string;
   children: R[];

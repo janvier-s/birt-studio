@@ -28,6 +28,8 @@ import type {
   TableGroupInfo,
 } from '../types';
 import { ExpressionButton, ExpressionField } from './ExpressionField';
+import { readsDatabase } from '../lib/database';
+import { queryReason } from '../lib/data-text';
 import { elementName, typeName } from '../lib/element-name';
 import { bindingUses, hasEmptyDetailCell, unboundColumns } from '../lib/table-bindings';
 import { Modal } from './Modal';
@@ -107,20 +109,30 @@ export function TableDataWorkbench({
     return report.dataSets.find((ds) => ds.name === table.dataSet) || null;
   }, [report.dataSets, table.dataSet]);
 
-  // Many reports do not keep the columns of a data set: ask the database, without writing anything in the report
+  // Many reports do not keep the columns of a data set: read them without writing anything in the report.
+  // A database is asked only when the user wants it.
   const [readCols, setReadCols] = useState<{ id: number; columns: DataSetColumn[] } | null>(null);
   const askId = linkedDataSet && !linkedDataSet.columns?.length && !linkedDataSet.hasDdlStatements ? linkedDataSet.id : null;
+  const askFirst = linkedDataSet != null && readsDatabase(report, linkedDataSet);
+  const [asked, setAsked] = useState<number | null>(null);
+  const [readError, setReadError] = useState('');
+  const readId = askFirst && asked !== askId ? null : askId;
   useEffect(() => {
-    if (askId == null) return;
+    if (readId == null) return;
+    setReadError('');
     let gone = false;
     api
-      .previewDataSet(askId, { mode: 'live', maxRows: 1 })
-      .then((res) => !gone && res.ok && setReadCols({ id: askId, columns: res.columns }))
-      .catch(() => {});
+      .previewDataSet(readId, { mode: 'live', maxRows: 1 })
+      .then((res) => !gone && res.ok && setReadCols({ id: readId, columns: res.columns }))
+      .catch((e) => {
+        if (gone || !askFirst) return;
+        setReadError(e instanceof Error ? queryReason(e.message) : String(e));
+        setAsked(null);
+      });
     return () => {
       gone = true;
     };
-  }, [askId]);
+  }, [readId]);
   const dataSetCols: DataSetColumn[] = askId != null ? (readCols?.id === askId ? readCols.columns : []) : linkedDataSet?.columns || [];
 
   /** row["X"] only works once X is linked to the table: link the columns of the data set that an expression needs */
@@ -401,6 +413,14 @@ export function TableDataWorkbench({
           ]}
         />
 
+        {askFirst && askId != null && readCols?.id !== askId && (
+          <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-1.5 text-dense">
+            <span role={readError ? 'alert' : undefined} className={`min-w-0 flex-1 break-words ${readError ? 'text-destructive' : 'text-muted-foreground'}`}>
+              {readError || t.safety.columnsUnknown}
+            </span>
+            <Button variant="outline" size="sm" disabled={asked === askId} onClick={() => setAsked(askId)}>{t.safety.readColumns}</Button>
+          </div>
+        )}
         {error && (
           <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-5 py-1 text-dense text-destructive">
             <span>{error}</span>

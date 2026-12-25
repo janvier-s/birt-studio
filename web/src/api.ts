@@ -23,6 +23,13 @@ import type {
 /** `code` names the errors that the page explains itself, with `detail` in its message */
 export type ApiError = Error & { code?: string; detail?: string };
 
+/** Detail of PARAM_NAME, PARAM_LEFT and IN_USE errors: the element, and what uses it */
+export type InUse = { name: string; ids: number[] };
+/** Detail of a PASTE_MISSING error: the names this report lacks, by kind */
+export type PasteMissing = Partial<Record<'dataSet' | 'otherDataSet' | 'column' | 'parameter' | 'style' | 'image' | 'other', string[]>>;
+/** Detail of a DDL_BLOCKED render: `mark` stands for the report as it was when these queries were shown */
+export type WritingQueries = { mark: string; queries: { name: string; source: string; text: string }[] };
+
 /** Detail of a VERSION error: what the BIRT version of the file does not know. `features` is empty for a file too old to be kept as it was. */
 export type VersionNeed = { from: string; to: string; birt: string; features: string[]; keepable: boolean };
 export type VersionChoice = 'keep' | 'raise';
@@ -72,8 +79,9 @@ export const api = {
     jsonReq<ReportSnapshot>('/api/open', { method: 'POST', body: JSON.stringify({ path }) }),
   getReport: () => jsonReq<ReportSnapshot>('/api/report'),
   getElement: (id: number) => jsonReq<ElementInspector>(`/api/element/${id}`),
-  setProperty: (id: number, name: string, value: unknown, clear = false) =>
-    editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/property`, { name, value, clear }),
+  /** `agreed`: the user said yes to rename a parameter and its uses */
+  setProperty: (id: number, name: string, value: unknown, clear = false, agreed?: boolean) =>
+    editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/property`, { name, value, clear, agreed }),
   /** Several properties in one undo step. The notice makes the window read the report again. */
   setProperties: async (id: number, changes: { id?: number; name: string; value?: string; clear?: boolean }[]) => {
     await editReq(`/api/element/${id}/properties`, { changes });
@@ -88,10 +96,10 @@ export const api = {
   },
   checkExpression: (expression: string) =>
     jsonReq<ExpressionCheck>('/api/expression/check', { method: 'POST', body: JSON.stringify({ expression }) }),
-  renameElement: (id: number, name: string) =>
+  renameElement: (id: number, name: string, agreed?: boolean) =>
     jsonReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(
       `/api/element/${id}/rename`,
-      { method: 'POST', body: JSON.stringify({ name }) },
+      { method: 'POST', body: JSON.stringify({ name, agreed }) },
     ),
   batchRename: (items: { id: number; name: string }[]) =>
     jsonReq<{ ok: boolean; count: number; report: ReportSnapshot }>('/api/elements/rename-batch', {
@@ -118,8 +126,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  deleteElement: (id: number) =>
-    jsonReq<{ ok: boolean; report: ReportSnapshot }>(`/api/element/${id}`, { method: 'DELETE' }),
+  /** `agreed`: also when other elements use it */
+  deleteElement: (id: number, agreed = false) =>
+    jsonReq<{ ok: boolean; report: ReportSnapshot }>(`/api/element/${id}${agreed ? '?agreed=1' : ''}`, { method: 'DELETE' }),
   moveElement: (
     id: number,
     payload: {
@@ -145,6 +154,13 @@ export const api = {
     jsonReq<{ ok: boolean; newId: number; report: ReportSnapshot }>(`/api/element/${sourceId}/paste`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  /** Keeps the element as it is now, to paste it in another report */
+  copyElement: (id: number) => jsonReq<{ copyId: string }>(`/api/element/${id}/copy`, { method: 'POST', body: '{}' }),
+  pasteCopied: (copyId: string, payload: { targetParentId: number; targetSlotName?: string; position?: number }) =>
+    jsonReq<{ ok: boolean; newId: number; report: ReportSnapshot }>('/api/paste', {
+      method: 'POST',
+      body: JSON.stringify({ copyId, ...payload }),
     }),
   tableOp: (
     id: number,
@@ -269,15 +285,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ turnId }),
     }),
-  render: async (format: 'PDF' | 'HTML', params: Record<string, string>) => {
+  /** `acceptWrites`: the mark of the queries the user agreed to run (see WritingQueries) */
+  render: async (format: 'PDF' | 'HTML', params: Record<string, string>, acceptWrites?: string) => {
     const res = await fetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ format, params }),
+      body: JSON.stringify({ format, params, acceptWrites }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      throw new Error(err.error || `Render failed (${res.status})`);
+      throw apiError(err.error || `Render failed (${res.status})`, err.code, err.detail);
     }
     const renderMs = Number(res.headers.get('x-render-ms') || 0);
     const errors = decodeURIComponent(res.headers.get('x-render-errors') || '');

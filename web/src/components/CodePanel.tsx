@@ -58,14 +58,15 @@ interface Props {
 type CodeTab = 'xml' | 'script' | 'sql';
 
 /** The selected element and its parents, from the outside in */
-function pathTo(xml: string, id: number): { id: number; type: string }[] {
+type PathStep = { id: number; type: string; extension: string | null };
+function pathTo(xml: string, id: number): PathStep[] {
   let el: Element | null = new DOMParser().parseFromString(xml, 'application/xml').querySelector(`[id="${id}"]`);
-  const path: { id: number; type: string }[] = [];
+  const path: PathStep[] = [];
   for (; el; el = el.parentElement) {
     const own = el.getAttribute('id');
     // "text-data" is the TextData of the app; the report itself is not a step
     if (own && el.tagName !== 'report') {
-      path.unshift({ id: Number(own), type: el.tagName.replace(/(^|-)(\w)/g, (_, __, letter) => letter.toUpperCase()) });
+      path.unshift({ id: Number(own), type: el.tagName.replace(/(^|-)(\w)/g, (_, __, letter) => letter.toUpperCase()), extension: el.getAttribute('extensionName') });
     }
   }
   return path;
@@ -117,7 +118,11 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const hasDraft = (name: string) => findDraft(drafts, { ...place, name }) !== undefined;
   const monacoTheme = theme === 'dark' ? 'birt-dark' : 'birt-light';
   const [cursor, setCursor] = useState({ lineNumber: 1, column: 1 });
-  const path = useMemo(() => (selectedId ? pathTo(xml, selectedId) : []), [xml, selectedId]);
+  const path = useMemo(() => {
+    const steps = selectedId ? pathTo(xml, selectedId) : [];
+    // The inner boxes of a crosstab have no name in the app: only what they hold is shown
+    return steps.filter((step) => step.id === selectedId || !step.extension || t.canvasTypes[step.extension]);
+  }, [xml, selectedId, t]);
   const xmlProblem = useMemo(() => checkXml(draftXml), [draftXml]);
   const wellFormed = xmlProblem === null;
   // Typed XML that a change made elsewhere has replaced, until the user takes it back or drops it
@@ -279,8 +284,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     // A block taller than the editor shows from its opening tag
     const seen = editor.getVisibleRanges()[0];
     if (seen && (from.lineNumber < seen.startLineNumber || from.lineNumber > seen.endLineNumber)) editor.revealLineNearTop(from.lineNumber);
-    // In a tall block the data may still be below the view
-    if (marks.data.length) {
+    // In a tall block the data may still be below the view. A data set starts with its name, source and columns: it stays there.
+    if (marks.data.length && !/^<[\w-]*data-set\b/.test(model.getValue().slice(block.start, block.start + 40))) {
       const line = model.getPositionAt(marks.data[0].start).lineNumber;
       if (!editor.getVisibleRanges().some((r: any) => line >= r.startLineNumber && line <= r.endLineNumber)) editor.revealLineInCenter(line);
     }
@@ -516,7 +521,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
                     FOCUS_RING,
                   )}
                 >
-                  {named || `${typeName(t, step.type)} #${step.id}`}
+                  {named || `${typeName(t, step.type, step.extension)} #${step.id}`}
                 </button>
               </Fragment>
             );

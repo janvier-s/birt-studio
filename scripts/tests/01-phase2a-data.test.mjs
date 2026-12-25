@@ -404,7 +404,8 @@ describe('Milestone 2A: Data Explorer, Preview, Bindings, and Table Groups', () 
   test('Final warm PDF render after 2A mutations returns HTTP 200 and valid %PDF-', async () => {
     const res = await stack.bridgeFetch('/api/render', {
       method: 'POST',
-      json: { format: 'PDF' },
+      // A data set added above holds a DROP: the render needs the user's agreement
+      json: { format: 'PDF', allowDdl: true },
     });
     assert.equal(res.status, 200, 'Final PDF render must return HTTP 200');
     const buf = Buffer.from(await res.arrayBuffer());

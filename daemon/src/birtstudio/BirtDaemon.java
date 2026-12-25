@@ -246,7 +246,10 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     DesignElementHandle h = findElement(id);
-                    if (clear && !propName.contains(".")) {
+                    requireNoContents(h, propName);
+                    if (h instanceof ParameterHandle param && "name".equals(propName) && !clear && !isBlank(value)) {
+                        References.renameParameter(param, String.valueOf(value).trim(), Boolean.TRUE.equals(body.get("agreed")));
+                    } else if (clear && !propName.contains(".")) {
                         h.clearProperty(propName);
                     } else if (clear) {
                         setSmartProperty(h, propName, null);
@@ -296,7 +299,11 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     DesignElementHandle h = findElement(id);
-                    renameElement(h, newName);
+                    if (h instanceof ParameterHandle param && !newName.isEmpty()) {
+                        References.renameParameter(param, newName, Boolean.TRUE.equals(body.get("agreed")));
+                    } else {
+                        renameElement(h, newName);
+                    }
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
                     out.put("element", buildElementInspector(id));
@@ -360,6 +367,29 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     long newId = pasteElement(id, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("newId", newId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/copy")) {
+                long id = parseId(path.substring("/api/element/".length(), path.length() - "/copy".length()));
+                synchronized (LOCK) {
+                    requireOpen();
+                    DesignElementHandle h = findElement(id);
+                    requireMovable(h);
+                    sendJson(ex, 200, Map.of("ok", true, "copyId", Clipboard.keep(h)));
+                }
+                return;
+            }
+            if ("POST".equals(method) && "/api/paste".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    long newId = pasteFromOtherReport(body);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
                     out.put("newId", newId);
@@ -525,6 +555,7 @@ public final class BirtDaemon {
                 synchronized (LOCK) {
                     requireOpen();
                     DesignElementHandle h = findElement(id);
+                    if (!"1".equals(parseQuery(ex.getRequestURI().getRawQuery()).get("agreed"))) References.requireUnused(h);
                     deleteElement(h);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
@@ -627,6 +658,7 @@ public final class BirtDaemon {
                     requireOpen();
                     xmlBytes = serializeDesignBytes();
                     baseName = currentPath;
+                    if (!Boolean.TRUE.equals(body.get("allowDdl"))) requireNoWriting(xmlBytes, body.get("acceptWrites"));
                 }
                 takeSlowPlace();
                 try {
@@ -639,12 +671,28 @@ public final class BirtDaemon {
             sendError(ex, 404, "Not found: " + method + " " + path);
         } catch (ExpressionService.Conflict e) {
             sendJson(ex, 409, Map.of("error", e.getMessage(), "code", e.code, "detail", e.detail));
+        } catch (References.Question e) {
+            sendJson(ex, 409, Map.of("error", e.getMessage(), "code", e.code, "detail", e.detail));
         } catch (ReportVersion.Choice e) {
             sendJson(ex, 409, Map.of("error", e.getMessage(), "code", "VERSION", "detail", e.detail));
         } catch (Throwable e) {
             // Errors too, such as a stack overflow: the client would wait forever for an answer
             sendError(ex, 400, messageOf(e));
         }
+    }
+
+    /**
+     * A render runs every query of the report: those that may change the database need the agreement of the user, as in
+     * the data preview. `accepted` is the mark of the report as it was shown: after any change it asks again.
+     */
+    private static void requireNoWriting(byte[] xml, Object accepted) throws Exception {
+        List<Map<String, Object>> queries = DataService.writingQueries(currentDesign);
+        if (queries.isEmpty()) return;
+        String mark = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(xml));
+        if (mark.equals(accepted)) return;
+        throw new References.Question("DDL_BLOCKED", "Not rendered: this report has SQL that may change the database ("
+            + String.join(", ", queries.stream().map(q -> String.valueOf(q.get("name"))).toList()) + "). Only the user can accept it.",
+            Map.of("mark", mark, "queries", queries));
     }
 
     /** BIRT fails while writing the message of some of its own errors. */
@@ -813,6 +861,7 @@ public final class BirtDaemon {
         out.put("body", serializeSlot(currentDesign.getBody()));
         out.put("dataSources", serializeSlot(currentDesign.getDataSources()));
         out.put("dataSets", serializeSlot(currentDesign.getDataSets()));
+        out.put("cubes", serializeSlot(currentDesign.getCubes()));
         out.put("parameters", serializeSlot(currentDesign.getParameters()));
         out.put("styles", serializeSlot(currentDesign.getStyles()));
         out.put("xml", new String(xml, StandardCharsets.UTF_8));
@@ -961,9 +1010,29 @@ public final class BirtDaemon {
             sMap.put("children", serializeSlot(sh));
             slots.add(sMap);
         }
+        if (h instanceof ExtendedItemHandle) {
+            List<Map<String, Object>> inside = new ArrayList<>();
+            addContents(h.getElement(), inside);
+            if (!inside.isEmpty()) slots.add(Map.of("slotId", -1, "name", "crosstab", "displayName", "Crosstab", "children", inside));
+        }
         if (!slots.isEmpty()) node.put("slots", slots);
 
         return node;
+    }
+
+    /** The texts and values of a crosstab, without its own parts: views, levels, cells. */
+    private static void addContents(DesignElement owner, List<Map<String, Object>> out) {
+        Module module = currentDesign.getModule();
+        for (Iterator<DesignElement> it = new org.eclipse.birt.report.model.util.LevelContentIterator(module, owner, 1); it.hasNext();) {
+            DesignElement child = it.next();
+            if (child instanceof org.eclipse.birt.report.model.elements.ExtendedItem) {
+                addContents(child, out);
+            } else {
+                Map<String, Object> node = serializeElementNode(child.getHandle(module));
+                node.put("fixed", true);
+                out.add(node);
+            }
+        }
     }
 
     private static final java.util.function.Predicate<String> ALWAYS_HIDDEN_RULE =
@@ -1079,6 +1148,8 @@ public final class BirtDaemon {
                 }
                 continue;
             }
+
+            if (holdsElements(pd)) continue;
 
             // Structure list vs scalar value
             if (pd.getTypeCode() == IPropertyType.STRUCT_TYPE) {
@@ -1241,7 +1312,8 @@ public final class BirtDaemon {
                 long id = idVal instanceof Number n ? n.longValue() : parseId(String.valueOf(idVal));
                 String newName = m.get("name") != null ? String.valueOf(m.get("name")).trim() : "";
                 DesignElementHandle h = findElement(id);
-                renameElement(h, newName);
+                if (h instanceof ParameterHandle param && !newName.isEmpty()) References.renameParameter(param, newName, false);
+                else renameElement(h, newName);
                 count++;
             }
             cs.commit();
@@ -1359,8 +1431,23 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            // Several names, such as the resource files: shown joined by ";", and written one by one
+            if (tc == IPropertyType.LIST_TYPE && value instanceof String s) {
+                h.setProperty(propName, java.util.Arrays.stream(s.split(";")).map(String::trim).filter(x -> !x.isEmpty()).toList());
+                return;
+            }
         }
         h.setProperty(propName, value);
+    }
+
+    /** The dimensions of a crosstab and the like are elements, not a value: writing text over them deletes them. */
+    private static void requireNoContents(DesignElementHandle h, String propName) {
+        IElementPropertyDefn pd = h.getPropertyDefn(propName);
+        if (pd != null && holdsElements(pd)) throw new IllegalArgumentException("This property holds other elements and cannot be written: " + propName);
+    }
+
+    static boolean holdsElements(IElementPropertyDefn pd) {
+        return pd.getTypeCode() == IPropertyType.ELEMENT_TYPE || pd.getTypeCode() == IPropertyType.CONTENT_ELEMENT_TYPE;
     }
 
     /**
@@ -1382,7 +1469,10 @@ public final class BirtDaemon {
                 if (target.getPropertyDefn(name) == null) {
                     throw new IllegalArgumentException("Unknown property: " + name);
                 }
-                if (Boolean.TRUE.equals(change.get("clear"))) {
+                requireNoContents(target, name);
+                if (target instanceof ParameterHandle param && "name".equals(name)) {
+                    References.renameParameter(param, String.valueOf(change.get("value")), false);
+                } else if (Boolean.TRUE.equals(change.get("clear"))) {
                     target.clearProperty(name);
                 } else {
                     setSmartProperty(target, name, change.get("value"));
@@ -1695,6 +1785,28 @@ public final class BirtDaemon {
 
     private static long pasteElement(long sourceId, Map<String, Object> body) throws Exception {
         DesignElementHandle src = findElement(sourceId);
+        requireMovable(src);
+        return paste(src.copy(), src instanceof RowHandle, body);
+    }
+
+    private static long pasteFromOtherReport(Map<String, Object> body) throws Exception {
+        Clipboard kept = Clipboard.get(body.get("copyId"));
+        kept.requireAll(currentDesign);
+        IDesignElement copy = kept.fresh(currentDesign);
+        CommandStack cs = currentDesign.getCommandStack();
+        cs.startTrans("Paste");
+        try {
+            long id = paste(copy, copy instanceof org.eclipse.birt.report.model.elements.TableRow, body);
+            kept.requireColumns(findElement(id));
+            cs.commit();
+            return id;
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    private static long paste(IDesignElement copy, boolean isRow, Map<String, Object> body) throws Exception {
         long targetParentId = body.get("targetParentId") instanceof Number n
             ? n.longValue() : currentDesign.getID();
         String slotName = body.get("targetSlotName") != null ? String.valueOf(body.get("targetSlotName")) : null;
@@ -1714,13 +1826,12 @@ public final class BirtDaemon {
             targetSlot = targetParent.getContainerSlotHandle();
             insertPos = targetSlot.findPosn(targetParent) + 1;
         } else {
+            requireOutsideCrosstab(targetParent);
             targetSlot = currentDesign.getBody();
             insertPos = targetSlot.getCount();
         }
 
-        requireMovable(src);
-        if (src instanceof RowHandle) requireNoMerge(targetSlot, insertPos);
-        IDesignElement copy = src.copy();
+        if (isRow) requireNoMerge(targetSlot, insertPos);
         giveFreeNames(copy);
         targetSlot.paste(copy, insertPos);
         DesignElementHandle pasted = targetSlot.get(insertPos);
@@ -2114,8 +2225,16 @@ public final class BirtDaemon {
         }
     }
 
+    /** What a crosstab holds has its place in it: it is not in a slot like the rest. */
+    private static void requireOutsideCrosstab(DesignElementHandle h) {
+        if (h.getContainerPropertyHandle() != null) {
+            throw new IllegalArgumentException("The contents of a crosstab cannot be copied or moved, and nothing can be pasted there.");
+        }
+    }
+
     /** Copying or moving a row is fine as long as no merged cell is cut. */
     private static void requireMovable(DesignElementHandle h) {
+        requireOutsideCrosstab(h);
         if (h instanceof CellHandle || h instanceof ColumnHandle) {
             throw new IllegalArgumentException("A cell or a column cannot be copied or moved alone. Use the table operations.");
         }

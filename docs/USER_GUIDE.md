@@ -138,6 +138,7 @@ Ouvrez l'**Aperçu des données** sur n'importe quel jeu de données pour inspec
 - **Mode Auto / Live :** exécute la requête sur votre source de données connectée (avec bascule automatique vers le mode Mock en mode `Auto` si la base n'est pas joignable).
 - **Mode Mock hors ligne :** génère instantanément des lignes de données synthétiques cohérentes avec les types de colonnes déclarés (`integer`, `decimal`, `string`, `date`...). Contrairement à la boîte *Preview Results* d'Eclipse BIRT qui échoue dès qu'une base de données ou un service Tomcat/Axelor n'est pas disponible, vous pouvez vérifier la structure et travailler la mise en page **100 % hors ligne**.
 - **Garde DDL (DDL Safety Guard) :** en mode Live, si un jeu de données contient une instruction DDL ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), BIRT Studio **bloque l'exécution par défaut** tant que vous ne confirmez pas explicitement l'autorisation. Vos bases de pré-production et de test restent protégées.
+- **Rapports qui lisent une base de données :** l'aperçu des données s'ouvre en mode Mock, et le rapport n'est pas rendu tout seul tant que vous n'avez pas cliqué une première fois sur **Rendre**. Si ses requêtes modifient la base, BIRT Studio les montre et demande à chaque rendu.
 
 ### Glisser-déposer une colonne directement sur un Tableau
 Pour afficher un champ dans un tableau sans jongler entre trois onglets :

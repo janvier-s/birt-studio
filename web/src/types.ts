@@ -187,6 +187,8 @@ export interface ElementNode {
   /** Never shown: "No Display", or a rule that is always true */
   hidden?: boolean;
   bindingHint?: string;
+  /** Part of a crosstab: it can be selected and edited, not moved or copied */
+  fixed?: boolean;
   dataSet?: string | null;
   styleName?: string | null;
   style?: Record<string, string>;
@@ -210,6 +212,7 @@ export interface ReportSnapshot {
   dataSets: ElementNode[];
   parameters: ElementNode[];
   styles: ElementNode[];
+  cubes: ElementNode[];
   xml: string;
 }
 
