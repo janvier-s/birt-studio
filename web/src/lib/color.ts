@@ -17,20 +17,26 @@ export function contrast(a: string, b: string): number {
   return (high + 0.05) / (low + 0.05);
 }
 
+/** `part` from 0 (all `a`) to 1 (all `b`) */
+export function mix(a: string, b: string, part: number): string {
+  const [from, to] = [parse(a), parse(b)];
+  return format(from.map((n, i) => n + (to[i] - n) * part) as Rgb);
+}
+
 /** The colour, moved toward `toward` until it can be read on `background`. */
 export function readable(color: string, background: string, toward: '#000000' | '#ffffff', least: number): string {
-  const [from, to] = [parse(color), parse(toward)];
   for (let part = 0; part < 1; part += 0.05) {
-    const mixed = format(from.map((n, i) => n + (to[i] - n) * part) as Rgb);
+    const mixed = mix(color, toward, part);
     if (contrast(mixed, background) >= least) return mixed;
   }
   return toward;
 }
 
-/** The variables of index.css that follow the accent colour. */
-export function accentVariables(accent: string, dark: boolean): Record<string, string> {
+/** The variables of index.css that follow the accent colour. `surface`: the background, when a theme changes it. */
+export function accentVariables(accent: string, dark: boolean, surface?: string): Record<string, string> {
   if (!accent) return {};
-  const [background, toward] = dark ? (['#121212', '#ffffff'] as const) : (['#ffffff', '#000000'] as const);
+  const background = surface ?? (dark ? '#121212' : '#ffffff');
+  const toward = dark ? '#ffffff' : '#000000';
   return {
     '--primary': accent,
     '--primary-foreground': contrast(accent, '#ffffff') >= 4.5 ? '#ffffff' : contrast(accent, '#0a0a0a') >= 4.5 ? '#0a0a0a' : '#ffffff',

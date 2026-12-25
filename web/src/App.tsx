@@ -1280,7 +1280,7 @@ export default function App() {
                 />
               )}
 
-              {key === 'ai' && <AiChatPanel onSettings={() => openSettings({ page: 'ai', tab: 'assistant' })} reportName={report?.fileName ?? ''} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
+              {key === 'ai' && <AiChatPanel onSettings={(tab = 'assistant') => openSettings({ page: 'ai', tab })} reportName={report?.fileName ?? ''} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
               </div>
               {key === 'visual' && shown && statusBar}
             </div>

@@ -380,6 +380,23 @@ export interface UsageRow {
   changes: number;
 }
 
+/** One limit of a subscription. `minutes`: its length, null for a month. `scope`: the models that share it, empty for all. */
+export interface QuotaWindow {
+  minutes: number | null;
+  used: number;
+  resets: number | null;
+  scope: string;
+}
+
+export interface AgentQuota {
+  id: string;
+  label: string;
+  state: 'ok' | 'none';
+  plan: string;
+  windows: QuotaWindow[];
+  at: number;
+}
+
 export type AiLevel = 'read' | 'ask' | 'apply';
 
 export interface AiSettings {

@@ -13,6 +13,7 @@ import { Input } from '../ui/field';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Spinner } from '../ui/spinner';
 import { Tabs } from '../ui/tabs';
+import { QuotaList } from './Quota';
 import { SettingRow, Switch } from './SettingRow';
 
 export type AiTab = 'assistant' | 'agents' | 'tools' | 'usage';
@@ -239,11 +240,12 @@ function Usage({ lang, t }: { lang: Lang; t: Messages }) {
     api.aiUsage().then((res) => setRows(res.agents), (e) => setFailed(e.message));
   }, []);
   if (failed) return <p role="alert" className="text-dense text-destructive">{failed}</p>;
-  if (!rows) return <Spinner />;
   const number = (n: number) => n.toLocaleString(lang);
   return (
     <>
-      {rows.length === 0 ? (
+      <QuotaList lang={lang} t={t} />
+      <h3 className="mt-3 text-dense font-semibold">{s.usageHere}</h3>
+      {!rows ? <Spinner /> : rows.length === 0 ? (
         <p className="py-6 text-center text-dense text-muted-foreground">{s.usageNone}</p>
       ) : (
         <table className="w-full text-left text-dense">

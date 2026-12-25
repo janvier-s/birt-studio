@@ -100,11 +100,11 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
 - Tapez **`/`** pour voir les commandes : `/expliquer`, `/vérifier`, `/axelor`, `/renommer`, `/formats`, `/traduire`, `/total`, `/style`, `/corriger`, et pour le chat `/nouveau`, `/historique`, `/modèle`, `/mode`, `/aide`. Vous pouvez préciser la demande : `/vérifier surtout les dates`.
 - L'IA travaille sur tout le rapport. Pour viser l'élément sélectionné, cliquez sur **Ajouter la sélection** sous le message.
 - **+** commence une nouvelle conversation. L'horloge ouvre l'**historique** : cherchez, rouvrez, épinglez ou supprimez une conversation. L'historique reste dans ce navigateur.
-- Le mode se choisit avec le bouton au bouclier, sous le message :
+- Le mode se choisit en haut du panneau, au centre :
   - **Modifier** : l'IA modifie votre rapport.
   - **Aide** : l'IA répond, sans rien changer.
   - **Développeur** : l'IA modifie BIRT Studio lui-même. Ce mode est caché. Pour l'activer : **Réglages**, **IA**, **Assistant**, puis **Mode Développeur**. L'IA pourra modifier les fichiers de BIRT Studio et lancer des commandes sur votre ordinateur.
-- En mode **Modifier**, le même bouton règle ce que l'IA a le droit de faire :
+- En mode **Modifier**, le bouton au bouclier, sous le message, règle ce que l'IA a le droit de faire :
   - **Lecture seule** : elle lit le rapport et répond.
   - **Demander avant chaque changement** (par défaut) : une carte montre l'ancienne et la nouvelle valeur. Cliquez sur **Refuser**, **Autoriser** ou **Tout autoriser pour cette réponse**.
   - **Appliquer directement** : elle modifie le rapport ouvert, et vous pouvez annuler.
@@ -125,9 +125,9 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
   - **Assistant** : vos **Instructions**, ajoutées à chaque demande, les autorisations, la sélection jointe à chaque message, l'historique.
   - **Agents** : tester, se connecter, choisir les modèles favoris et les agents affichés dans le chat.
   - **Outils (MCP)** : utiliser BIRT Studio depuis un autre outil.
-  - **Utilisation** : messages et modifications par agent sur 7 jours, comptés par BIRT Studio seulement.
+  - **Utilisation** : ce qu'il reste de vos abonnements (Claude Code, Codex, Antigravity, Copilot), avec l'heure de remise à zéro. Les lire ne consomme rien. En dessous : messages et modifications des 7 derniers jours, comptés par BIRT Studio seulement. Le petit anneau sous le message montre la limite la plus utilisée de l'agent choisi. Cliquez dessus pour le détail.
 - Les autres pages des **Réglages** : **Général** (langue, démarrage, dossiers de rapports, aperçu des données), **Apparence** et **À propos**. Un champ de recherche trouve un réglage par son nom, et une petite flèche remet sa valeur de départ.
-- **Apparence** a cinq onglets : **Application** (thème, couleur d'accent, police, angles), **Éditeur de code** (police, taille, affichage, curseur, saisie, avec un exemple en direct), **Visuel**, **Aperçu** et **Panneaux**.
+- **Apparence** a cinq onglets : **Application** (thèmes comme GitHub, Dracula, Sonokai, Solarized ou Nord, un pour le mode clair et un pour le mode sombre, couleur d'accent, police, angles), **Éditeur de code** (thème du code s'il doit être différent, police, taille, affichage, curseur, saisie, avec un exemple en direct), **Visuel**, **Aperçu** et **Panneaux**.
 - Le menu **...** du code, du visuel et de l'aperçu ouvre directement les réglages de ce panneau. La barre latérale a son engrenage.
 
 ### 10. Piloter BIRT Studio depuis un autre outil IA via MCP

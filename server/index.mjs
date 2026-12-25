@@ -21,6 +21,7 @@ import {
 } from './ai-plan.mjs';
 import { createGate } from './ai-gate.mjs';
 import { checkLock } from './ai-locks.mjs';
+import { hasQuota, quotaOf } from './ai-quota.mjs';
 import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
 import {
   newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey, readInstructions, readUsage, recordUsage, saveInstructions } from './studio-home.mjs';
@@ -990,6 +991,16 @@ async function handleRequest(req, res) {
       gate.levelChanged();
     }
     return sendJson(res, 200, { ok: true, ...aiSettings, instructions: readInstructions() });
+  }
+  // What is left of the subscriptions, asked to each program of the agent. `?agent=` for one, `?fresh=1` to ask again.
+  if (req.method === 'GET' && pathname === '/api/settings/quota') {
+    const query = url.searchParams;
+    const asked = PROVIDERS.filter((p) => p.bin && (!query.has('agent') || p.id === query.get('agent')));
+    const agents = await Promise.all(asked.map(async (p) => ({
+      label: p.label,
+      ...(hasQuota(p.id) ? await quotaOf(p.id, p.bin, agentEnvironment(p.id, process.env), query.get('fresh') === '1') : { id: p.id, state: 'none', plan: '', windows: [], at: Date.now() }),
+    })));
+    return sendJson(res, 200, { ok: true, agents });
   }
   if (req.method === 'GET' && pathname === '/api/settings/usage') {
     const usage = readUsage();

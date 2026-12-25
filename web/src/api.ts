@@ -2,6 +2,7 @@ import { parseProblems } from './lib/render-problems';
 import type { PdfArea } from './lib/pdf-areas';
 import type {
   AiSettings,
+  AgentQuota,
   UsageRow,
   AppChanges,
   ApprovalDecision,
@@ -268,6 +269,8 @@ export const api = {
   chatTest: (body: { provider: string; model?: string; effort?: string; lang: string }) =>
     jsonReq<ChatTestResult>('/api/chat/test', { method: 'POST', body: JSON.stringify({ ...body, live: true }) }),
   aiUsage: () => jsonReq<{ agents: UsageRow[] }>('/api/settings/usage'),
+  aiQuota: ({ agent, fresh }: { agent?: string; fresh?: boolean }) =>
+    jsonReq<{ agents: AgentQuota[] }>(`/api/settings/quota?${new URLSearchParams({ ...(agent && { agent }), ...(fresh && { fresh: '1' }) })}`),
   aiSettings: () => jsonReq<AiSettings>('/api/settings/ai'),
   saveAiSettings: (change: Partial<Omit<AiSettings, 'problem'>>) =>
     jsonReq<AiSettings>('/api/settings/ai', { method: 'POST', body: JSON.stringify(change) }),

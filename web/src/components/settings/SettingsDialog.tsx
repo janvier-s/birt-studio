@@ -10,6 +10,7 @@ import { Dialog } from '../ui/dialog';
 import { Input } from '../ui/field';
 import { IconButton } from '../ui/icon-button';
 import { SegmentedControl } from '../ui/segmented-control';
+import { themeNames } from '../../lib/themes';
 import { SETTING_ROWS, type LookTab } from '../../lib/settings-rows';
 import { AiSection, type AiTab } from './AiSection';
 import { LookSection } from './LookSection';
@@ -37,12 +38,12 @@ function settingIndex(t: Messages): { title: string; hint: string; place: Settin
   const at = (place: SettingsPlace, ...rows: [string, string][]) => rows.map(([title, hint]) => ({ title, hint, place: { ...place, find: title } }));
   return [
     ...at({ page: 'general' }, [s.lang, s.langHint], [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [s.reset, s.resetHint]),
-    ...at({ page: 'look', tab: 'app' }, [s.theme, s.themeHint]),
+    ...at({ page: 'look', tab: 'app' }, [s.theme, `${s.themeHint} ${[...themeNames('light'), ...themeNames('dark')].join(' ')}`]),
     ...SETTING_ROWS.flatMap((row) => at({ page: 'look', tab: row.tab }, [t.settingRows[row.name].title, t.settingRows[row.name].hint])),
     ...at({ page: 'ai', tab: 'assistant' }, [s.instructions, s.instructionsHint], [t.aiLevel, s.levelHint], [s.join, s.joinHint], [s.keep, s.keepHint], [s.clear, s.clearHint], [t.aiModeAppBadge, t.aiModeAppDesc]),
     ...at({ page: 'ai', tab: 'agents' }, [s.aiTabs.agents, s.favorites]),
     ...at({ page: 'ai', tab: 'tools' }, [s.outside, s.outsideHint], [t.aiExternal, s.externalHint]),
-    ...at({ page: 'ai', tab: 'usage' }, [s.aiTabs.usage, s.usageNote]),
+    ...at({ page: 'ai', tab: 'usage' }, [s.quota, s.quotaNote], [s.aiTabs.usage, s.usageNote]),
     ...at({ page: 'about' }, [s.source, s.sourceHint], [s.licence, LICENSE_ID], [s.credits, '']),
   ];
 }

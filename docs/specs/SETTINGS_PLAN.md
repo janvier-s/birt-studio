@@ -1,6 +1,6 @@
 # Plan: all the settings
 
-Status: **first part built on 2026-12-25**: search, reset of one setting and of one page, the tab Éditeur de code (without themes, colours, closing tags and Vim), accent, app font, radius, contrast, animations, background behind the page, preview, panels, and the toolbar entries of the code, visual, preview, layout menu and sidebar. The rest is a proposal. It replaces the decisions of [SETTINGS.md](SETTINGS.md), section "Every Oleafly setting, one by one". The new test is: can it work in BIRT Studio, with a real and visible effect?
+Status: **first part built on 2026-12-25**: search, reset of one setting and of one page, the tab Éditeur de code (without colours one by one, closing tags and Vim), accent, app font, radius, contrast, animations, background behind the page, preview, panels, and the toolbar entries of the code, visual, preview, layout menu and sidebar. Then: themes of the app and of the code (`web/src/lib/themes.ts`), and the quota of the subscriptions (`server/ai-quota.mjs`). The rest is a proposal. It replaces the decisions of [SETTINGS.md](SETTINGS.md), section "Every Oleafly setting, one by one". The new test is: can it work in BIRT Studio, with a real and visible effect?
 
 Sources: the code of Oleafly at commit `a02c591` (list of sections, texts, defaults), and the code of BIRT Studio on 2026-12-25, with changes not committed yet. Another session was editing `web/src`: line numbers can have moved.
 

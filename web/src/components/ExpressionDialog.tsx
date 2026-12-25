@@ -1,4 +1,5 @@
 import { useCodeOptions } from '../lib/code-options';
+import { useCodeTheme } from '../lib/look';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { useMonaco, type OnMount } from '@monaco-editor/react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from 'lucide-react';
@@ -88,6 +89,7 @@ function describeError(e: unknown, t: Messages): string {
 
 export function ExpressionDialog({ value, place, label, report, t, javascriptOnly, onApply, onClose }: Props) {
   const codeOptions = useCodeOptions();
+  const codeThemeName = useCodeTheme();
   const initial = useMemo(() => value.replace(/\r\n?/g, '\n'), []);
   const [text, setText] = useState(initial);
   const [context, setContext] = useState<ExpressionContext | null>(null);
@@ -397,7 +399,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
             <Editor
               height="100%"
               language={isConstant ? 'plaintext' : 'javascript'}
-              theme={document.documentElement.classList.contains('dark') ? 'birt-dark' : 'birt-light'}
+              theme={codeThemeName}
               defaultValue={initial}
               onChange={(next) => changeText(next ?? '')}
               onMount={(editor) => {

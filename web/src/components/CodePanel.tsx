@@ -22,6 +22,7 @@ import { EDITOR_OPTIONS } from '../monacoSetup';
 import { shouldAutoApply } from '../lib/auto-apply';
 import { typeName } from '../lib/element-name';
 import { CODE_FONT, codeFontSize } from '../lib/code-font';
+import { useCodeTheme } from '../lib/look';
 import { useCodeOptions } from '../lib/code-options';
 import { useSetting } from '../lib/settings';
 
@@ -130,7 +131,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     editor.focus();
   }
   const hasDraft = (name: string) => findDraft(drafts, { ...place, name }) !== undefined;
-  const monacoTheme = theme === 'dark' ? 'birt-dark' : 'birt-light';
+  const monacoTheme = useCodeTheme();
   const [cursor, setCursor] = useState({ lineNumber: 1, column: 1 });
   const path = useMemo(() => {
     const steps = selectedId ? pathTo(xml, selectedId) : [];

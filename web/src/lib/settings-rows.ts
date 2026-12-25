@@ -1,5 +1,6 @@
 // What the Apparence page shows, in order. The texts are in i18n (`settingRows`), `options` in the order of `values`.
 import type { SettingName } from './settings';
+import { DARK_THEMES, LIGHT_THEMES } from './themes.ts';
 
 export type LookTab = 'app' | 'code' | 'visual' | 'preview' | 'panels';
 export const LOOK_TABS: LookTab[] = ['app', 'code', 'visual', 'preview', 'panels'];
@@ -25,6 +26,8 @@ export const SETTING_ROWS = [
   { name: 'appFont', tab: 'app', group: 'text', control: { type: 'font', own: 'Geist' } },
   { name: 'radius', tab: 'app', group: 'shape', control: { type: 'range', min: 0, max: 16, step: 1, unit: 'px' } },
   { name: 'motion', tab: 'app', group: 'shape', control: { type: 'choice', values: ['system', 'reduced'] } },
+  { name: 'codeThemeLight', tab: 'code', group: 'theme', control: { type: 'choice', values: ['app', ...LIGHT_THEMES] } },
+  { name: 'codeThemeDark', tab: 'code', group: 'theme', control: { type: 'choice', values: ['app', ...DARK_THEMES] } },
   { name: 'codeFontSize', tab: 'code', group: 'text', control: { type: 'range', min: 10, max: 24, step: 1, unit: 'px' } },
   { name: 'codeFont', tab: 'code', group: 'text', control: { type: 'font', own: 'Geist Mono' } },
   { name: 'codeFontWeight', tab: 'code', group: 'text', control: { type: 'choice', values: ['normal', '500', '600'] } },

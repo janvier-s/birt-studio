@@ -2,6 +2,7 @@ import * as monaco from 'monaco-editor';
 import { loader } from '@monaco-editor/react';
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import scriptWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import { codeColors, THEMES, type Mode } from './lib/themes';
 import { reportXml } from './lib/xml-language';
 
 // Bundle Monaco locally so XML/JS/SQL loads 100% offline with zero CDN dependency
@@ -25,7 +26,7 @@ typescript.javascriptDefaults.setCompilerOptions({
 typescript.javascriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true, diagnosticCodesToIgnore: [1108] });
 
 // The two looks of the editor: the colours of the app, and syntax colours taken from the mockups
-function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'text' | 'muted' | 'fill' | 'border' | 'tag' | 'attr' | 'str' | 'com' | 'key', string>) {
+function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'text' | 'muted' | 'fill' | 'border' | 'tag' | 'attr' | 'str' | 'com' | 'key', string> & { selection?: string }) {
   const rule = (token: string, color: string, fontStyle?: string) => ({ token, foreground: color.slice(1), fontStyle });
   monaco.editor.defineTheme(name, {
     base,
@@ -35,6 +36,8 @@ function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'tex
       rule('metatag', c.muted),
       rule('attribute.name', c.attr),
       rule('attribute.value', c.str),
+      // The light base of Monaco has its own colour for XML
+      rule('attribute.value.xml', c.str),
       rule('string', c.str),
       rule('string.sql', c.str),
       rule('keyword', c.key),
@@ -51,6 +54,7 @@ function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'tex
       'editor.lineHighlightBorder': '#00000000',
       'editorWidget.background': c.bg,
       'editorWidget.border': c.border,
+      ...(c.selection && { 'editor.selectionBackground': c.selection, 'editorCursor.foreground': c.text }),
     },
   });
 }
@@ -63,6 +67,9 @@ defineTheme('birt-dark', 'vs-dark', {
   bg: '#0d0d0d', text: '#fafafa', muted: '#9b9b9b', fill: '#222222', border: '#252525',
   tag: '#7ee787', attr: '#ffa657', str: '#a5d6ff', com: '#8b949e', key: '#ff7b72',
 });
+for (const mode of ['light', 'dark'] as Mode[]) {
+  for (const [id, theme] of Object.entries(THEMES[mode])) defineTheme(`${id}-${mode}`, mode === 'dark' ? 'vs-dark' : 'vs', codeColors(theme, mode));
+}
 
 /** Shared by the editors and the comparison */
 export const EDITOR_OPTIONS = {

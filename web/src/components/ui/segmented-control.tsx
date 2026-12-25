@@ -8,15 +8,19 @@ export interface SegmentedOption<Value extends string> {
   label: string;
   icon?: ReactNode;
   tooltip?: string;
+  /** Colours of the chosen option, instead of the solid ones */
+  chosenClass?: string;
 }
 
 /** A choice between 2 to 6 options. Arrows, Home and End move the choice. */
-export function SegmentedControl<Value extends string>({ value, onValueChange, options, label, className }: {
+export function SegmentedControl<Value extends string>({ value, onValueChange, options, label, className, compact }: {
   value: Value;
   onValueChange: (value: Value) => void;
   options: readonly SegmentedOption<Value>[];
   label: string;
   className?: string;
+  /** In a narrow container (`@container`), only the chosen option keeps its text */
+  compact?: boolean;
 }) {
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const chosen = options.findIndex((o) => o.value === value);
@@ -49,16 +53,17 @@ export function SegmentedControl<Value extends string>({ value, onValueChange, o
             type="button"
             role="radio"
             aria-checked={checked}
+            aria-label={option.label}
             tabIndex={i === Math.max(chosen, 0) ? 0 : -1}
             onClick={() => onValueChange(option.value)}
             className={cn(
               'flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-dense font-medium transition-colors [&_svg]:size-3.5',
-              checked ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+              checked ? (option.chosenClass ?? 'bg-primary text-primary-foreground') : 'text-muted-foreground hover:text-foreground',
               FOCUS_RING,
             )}
           >
             {option.icon}
-            {option.label}
+            <span className={cn(compact && !checked && 'hidden @[30rem]:inline')}>{option.label}</span>
           </button>
         );
         return option.tooltip ? <Tooltip key={option.value} label={option.tooltip}>{item}</Tooltip> : item;

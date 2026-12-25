@@ -1,5 +1,6 @@
 // The settings of the app: one `localStorage` key each. No secret is ever stored here.
 import { useCallback, useSyncExternalStore } from 'react';
+import { DARK_THEMES, LIGHT_THEMES } from './themes.ts';
 
 export const KEY_PREFIX = 'birt-studio-';
 export const FONT_SIZE_MIN = 10;
@@ -93,6 +94,11 @@ export const SETTINGS = {
   folders: list('folders'),
   dataPreviewMode: choice<PreviewModeSetting>('data-preview-mode', ['auto', 'live', 'mock'], () => 'auto'),
   theme: choice<ThemeSetting>('theme', ['system', 'light', 'dark'], () => 'system'),
+  /** Two themes: the app changes between them with the light and dark modes */
+  themeLight: choice('theme-light', LIGHT_THEMES, () => 'birt'),
+  themeDark: choice('theme-dark', DARK_THEMES, () => 'birt'),
+  codeThemeLight: choice('code-theme-light', ['app', ...LIGHT_THEMES], () => 'app'),
+  codeThemeDark: choice('code-theme-dark', ['app', ...DARK_THEMES], () => 'app'),
   codeFontSize,
   accent: color('accent'),
   contrast: choice('contrast', ['system', 'more'] as const, () => 'system'),

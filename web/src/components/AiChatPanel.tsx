@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { answerAuthor, inlineAlternative, sourceOf } from '../lib/ai-models';
+import { QuotaMeter } from './QuotaMeter';
+import { SegmentedControl } from './ui/segmented-control';
 import { ApprovalCard, PermissionList } from './ApprovalCard';
 import type {
   AiLevel,
@@ -52,7 +54,7 @@ import { AgentPicker } from './AgentPicker';
 import { ChatHistory } from './ChatHistory';
 
 interface Props {
-  onSettings: () => void;
+  onSettings: (tab?: 'assistant' | 'usage') => void;
   /** Name of the open report, kept with each conversation */
   reportName: string;
   /** The selected element: its name, and the text that points the agent at it */
@@ -565,14 +567,13 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
   // Help never changes anything; Developer mode never touches the report
   const level: AiLevel = mode === 'help' ? 'read' : settings.reportLevel;
   const modes: ChatMode[] = ['report', 'help', ...(settings.appMode ? (['app'] as const) : [])];
-  const ModeIcon = { report: Shield, help: CircleHelp, app: Code }[mode];
-  /** The mode, then what the AI may do in it: one button for both */
-  const modeEntries: MenuEntry[] = [
-    ...headed(t.aiMode, modes.map((m) => ({ id: `mode:${m}`, label: modeNames[m], hint: modeHints[m], checked: mode === m, onSelect: () => changeMode(m) }))),
-    ...(mode === 'report'
-      ? headed(t.aiLevel, LEVELS.map((l) => ({ id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, onSelect: () => void saveSettings({ reportLevel: l }) })))
-      : []),
-  ];
+  /** What the AI may do to the report. The other modes leave no choice. */
+  const levelEntries: MenuEntry[] = headed(t.aiLevel, LEVELS.map((l) => ({ id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, onSelect: () => void saveSettings({ reportLevel: l }) })));
+  const modeLooks = {
+    report: { icon: <Pencil aria-hidden />, chosenClass: 'bg-primary/15 text-link' },
+    help: { icon: <CircleHelp aria-hidden />, chosenClass: 'bg-kind-data/15 text-kind-data' },
+    app: { icon: <Code aria-hidden />, chosenClass: 'bg-warning/15 text-warning' },
+  };
   const canTest = Boolean(activeProvider?.available && !activeProvider.terminalOnly);
   const moreEntries: MenuEntry[] = [
     {
@@ -588,7 +589,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
     ...(activeProvider?.available
       ? [{ id: 'login', label: t.aiSignIn, icon: <Terminal aria-hidden />, onSelect: () => void openTerminal() }]
       : []),
-    { id: 'settings', label: t.settings.openAi, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: onSettings },
+    { id: 'settings', label: t.settings.openAi, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: () => onSettings() },
   ];
   const statusOk = testResult?.ok && !testing;
   const typedCommand = parseCommand(input, mode);
@@ -602,14 +603,22 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
   return (
     <div className="@container flex h-full min-w-0 flex-col bg-background">
       {/* Conversation bar */}
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+      <div className="grid h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-border px-2">
         <div className="flex h-full min-w-0 items-center">
           <span className="relative flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-dense text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary">
             <Sparkles aria-hidden className="size-3.5 shrink-0 text-primary" />
             <span className="max-w-52 truncate" title={title}>{title}</span>
           </span>
         </div>
-        <span className="flex-1" />
+        <SegmentedControl
+          compact
+          label={t.aiMode}
+          value={mode}
+          onValueChange={changeMode}
+          options={modes.map((m) => ({ value: m, label: modeNames[m], tooltip: modeHints[m], ...modeLooks[m] }))}
+          className="border border-border bg-transparent"
+        />
+        <div className="flex items-center justify-end gap-1">
         {(refreshingModels || testing) && (
           <RefreshCw role="img" aria-label={testing ? t.aiTesting : t.aiRefreshModels} className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
         )}
@@ -627,6 +636,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
             </IconButton>
           }
         />
+        </div>
       </div>
 
       {showHistory && (
@@ -891,13 +901,9 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
               t={t}
             />
             {/* Always in sight, whatever the width */}
-            <PickMenu
-              className="shrink-0"
-              icon={<ModeIcon aria-hidden />}
-              label={mode === 'report' ? levelShort[level] : modeNames[mode]}
-              title={`${t.aiMode} : ${modeNames[mode]}. ${mode === 'report' ? `${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}` : modeHints[mode]}`}
-              entries={modeEntries}
-            />
+            {mode === 'report' && (
+              <PickMenu className="shrink-0" icon={<Shield aria-hidden />} label={levelShort[level]} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />
+            )}
           </div>
 
           {streaming ? (
@@ -926,6 +932,7 @@ export function AiChatPanel({ onSettings, reportName, selection, lang, t, insert
           <FileText aria-hidden className="size-3.5" />
           {t.aiWholeReport}
         </span>
+        <QuotaMeter agent={activeProvider?.id} model={model} busy={streaming} onOpen={() => onSettings('usage')} t={t} />
         {mode !== 'app' &&
           (selectionAdded ? (
             <span className="ml-auto flex min-w-0 items-center gap-1 pr-1.5 text-success">

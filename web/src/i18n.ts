@@ -1,5 +1,6 @@
 import { FR_ROM_CHOICES, FR_ROM_LABELS } from './lib/rom-labels';
 import { DATA_TEXT } from './lib/data-text';
+import { themeNames } from './lib/themes';
 import { SAFETY_TEXT } from './lib/safety-text';
 export type Lang = 'en' | 'fr';
 
@@ -389,6 +390,8 @@ const DICT = {
       appFont: { title: 'App font', hint: 'Menus, panels and windows.' },
       radius: { title: 'Corner radius', hint: 'Buttons, cards and windows.' },
       motion: { title: 'Animations', hint: 'Reduced: no movement effects.', options: ['Normal', 'Reduced'] },
+      codeThemeLight: { title: 'Light code theme', hint: 'When the app is light.', options: ['Same as the app', ...themeNames('light')] },
+      codeThemeDark: { title: 'Dark code theme', hint: 'When the app is dark.', options: ['Same as the app', ...themeNames('dark')] },
       codeFontSize: { title: 'Text size', hint: 'XML, scripts, SQL and expressions.' },
       codeFont: { title: 'Code font', hint: 'A fixed-width font is easier to read.' },
       codeFontWeight: { title: 'Font weight', hint: '', options: ['Normal', 'Medium', 'Semi-bold'] },
@@ -451,7 +454,11 @@ const DICT = {
       outside: 'Use BIRT Studio from another tool', outsideHint: 'Copies the command to paste into your agent.', copy: 'Copy', copied: 'Copied',
       externalHint: 'What these tools may do in the open report.',
       usageDays: 'Last 7 days', usageMessages: 'Messages', usageChanges: 'Changes', usageNone: 'No message in the last 7 days.',
-      usageNote: 'Counted by BIRT Studio only. See your agent for what is left of your subscription.',
+      usageNote: 'Counted by BIRT Studio only.', usageHere: 'In BIRT Studio',
+      quota: 'Your subscriptions', quotaRefresh: 'Refresh', quotaLeft: '{n}% left', quotaUsed: '{n}% used', quotaMonth: 'Month', quotaWeek: 'Week', quotaHours: '{n} hours',
+      quotaResetIn: 'resets in {when}', quotaResetOn: 'resets on {when}', quotaOpen: 'Click for details.',
+      quotaSilent: 'No figures from: {names}.', quotaNote: 'Figures given by each agent, for everything you do with it, even outside BIRT Studio. Reading them uses nothing.',
+      themesLight: 'Light theme', themesDark: 'Dark theme',
       copyInfo: 'Copy the information', modified: 'modified', unknown: 'unknown',
       source: 'Source code', sourceHint: 'The code of BIRT Studio is public.', sourceOpen: 'Open', licence: 'Licence', credits: 'Credits',
     },
@@ -1118,6 +1125,8 @@ const DICT = {
       appFont: { title: 'Police de l’application', hint: 'Menus, panneaux et fenêtres.' },
       radius: { title: 'Arrondi des angles', hint: 'Boutons, cartes et fenêtres.' },
       motion: { title: 'Animations', hint: 'Réduites : coupe les effets de mouvement.', options: ['Normales', 'Réduites'] },
+      codeThemeLight: { title: 'Thème clair du code', hint: 'Quand l’application est claire.', options: ['Comme l’application', ...themeNames('light')] },
+      codeThemeDark: { title: 'Thème sombre du code', hint: 'Quand l’application est sombre.', options: ['Comme l’application', ...themeNames('dark')] },
       codeFontSize: { title: 'Taille du texte', hint: 'XML, scripts, SQL et expressions.' },
       codeFont: { title: 'Police du code', hint: 'Une police à largeur fixe est plus lisible.' },
       codeFontWeight: { title: 'Graisse du code', hint: '', options: ['Normal', 'Moyen', 'Demi-gras'] },
@@ -1180,7 +1189,11 @@ const DICT = {
       outside: 'Utiliser BIRT Studio depuis un autre outil', outsideHint: 'Copie la commande à coller dans votre agent.', copy: 'Copier', copied: 'Copié',
       externalHint: 'Ce que ces outils ont le droit de faire dans le rapport ouvert.',
       usageDays: '7 derniers jours', usageMessages: 'Messages', usageChanges: 'Modifications', usageNone: 'Aucun message ces 7 derniers jours.',
-      usageNote: 'Compté par BIRT Studio seulement. Le quota restant de votre abonnement se consulte chez l’agent.',
+      usageNote: 'Compté par BIRT Studio seulement.', usageHere: 'Dans BIRT Studio',
+      quota: 'Vos abonnements', quotaRefresh: 'Actualiser', quotaLeft: '{n} % restants', quotaUsed: '{n} % utilisés', quotaMonth: 'Mois', quotaWeek: 'Semaine', quotaHours: '{n} heures',
+      quotaResetIn: 'remis à zéro dans {when}', quotaResetOn: 'remis à zéro : {when}', quotaOpen: 'Cliquez pour le détail.',
+      quotaSilent: 'Pas de chiffres pour : {names}.', quotaNote: 'Chiffres donnés par chaque agent, pour tout ce que vous faites avec lui, même hors de BIRT Studio. Les lire ne consomme rien.',
+      themesLight: 'Thème clair', themesDark: 'Thème sombre',
       copyInfo: 'Copier les informations', modified: 'modifié', unknown: 'inconnu',
       source: 'Code source', sourceHint: 'Le code de BIRT Studio est public.', sourceOpen: 'Ouvrir', licence: 'Licence', credits: 'Crédits',
     },

@@ -4,9 +4,11 @@ import { RotateCcw } from 'lucide-react';
 import type { Messages } from '../../i18n';
 import { cn, FOCUS_RING } from '../../lib/cn';
 import { useCodeOptions } from '../../lib/code-options';
+import { useCodeTheme } from '../../lib/look';
 import { useFonts } from '../../lib/fonts';
 import { isDefault, resetSome, useSetting, type SettingName } from '../../lib/settings';
 import { LOOK_TABS, SETTING_ROWS, type LookTab, type RowName, type SettingControl, type SettingRowSpec } from '../../lib/settings-rows';
+import { DARK_THEMES, LIGHT_THEMES, THEMES, themeNames, type Mode } from '../../lib/themes';
 import { EDITOR_OPTIONS } from '../../monacoSetup';
 import { Button } from '../ui/button';
 import { IconButton } from '../ui/icon-button';
@@ -19,7 +21,7 @@ export function LookSection({ tab, onTab, t }: { tab: LookTab; onTab: (tab: Look
   const s = t.settings;
   const rows: readonly (SettingRowSpec & { name: RowName })[] = SETTING_ROWS.filter((row) => row.tab === tab);
   const groups = [...new Set(rows.map((row) => row.group))];
-  const names: SettingName[] = [...rows.map((row) => row.name), ...(tab === 'app' ? (['theme'] as const) : [])];
+  const names: SettingName[] = [...rows.map((row) => row.name), ...(tab === 'app' ? (['theme', 'themeLight', 'themeDark'] as const) : [])];
   return (
     <>
       <Tabs label={s.look} idBase="settings-look" value={tab} onValueChange={onTab} className="h-9 shrink-0 border-b border-border" tabs={LOOK_TABS.map((value) => ({ value, label: s.lookTabs[value] }))} />
@@ -28,7 +30,7 @@ export function LookSection({ tab, onTab, t }: { tab: LookTab; onTab: (tab: Look
         {groups.map((group) => (
           <section key={group} className="flex flex-col gap-2">
             <h3 className="mt-2 text-detail font-semibold uppercase tracking-wide text-muted-foreground">{s.groups[group]}</h3>
-            {group === 'theme' && <Theme t={t} />}
+            {tab === 'app' && group === 'theme' && <Theme t={t} />}
             {rows.filter((row) => row.group === group).map((row) => <Row key={row.name} row={row} t={t} />)}
           </section>
         ))}
@@ -56,7 +58,49 @@ function Theme({ t }: { t: Messages }) {
       title={s.theme}
       hint={s.themeHint}
       control={<SegmentedControl label={s.theme} value={theme} onValueChange={setTheme} options={[{ value: 'system', label: s.themeSystem }, { value: 'light', label: s.themeLight }, { value: 'dark', label: s.themeDark }]} />}
-    />
+    >
+      <ThemeCards mode="light" label={s.themesLight} />
+      <ThemeCards mode="dark" label={s.themesDark} />
+    </SettingRow>
+  );
+}
+
+/** The colours of index.css, for the card of BIRT Studio */
+const OWN = {
+  light: { bg: '#ffffff', desk: '#f5f5f5', border: '#d9d9d9', text: '#0a0a0a', accent: '#195be3', tag: '#116329', attr: '#953800', str: '#0a3069' },
+  dark: { bg: '#0d0d0d', desk: '#121212', border: '#252525', text: '#fafafa', accent: '#195be3', tag: '#7ee787', attr: '#ffa657', str: '#a5d6ff' },
+};
+
+/** Each theme as a small picture of the app: a sidebar, a button and some code */
+function ThemeCards({ mode, label }: { mode: Mode; label: string }) {
+  const [value, setValue] = useSetting(mode === 'dark' ? 'themeDark' : 'themeLight');
+  const names = themeNames(mode);
+  return (
+    <div className="mt-2">
+      <div className="mb-1.5 text-detail font-medium text-muted-foreground">{label}</div>
+      <div role="group" aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2">
+        {(mode === 'dark' ? DARK_THEMES : LIGHT_THEMES).map((id, i) => {
+          const c = THEMES[mode][id] ?? OWN[mode];
+          return (
+            <button key={id} type="button" aria-pressed={value === id} onClick={() => setValue(id)} className={cn('cursor-pointer rounded-control text-left', FOCUS_RING)}>
+              <span aria-hidden className={cn('flex h-14 overflow-hidden rounded-control border', value === id && 'outline-2 outline-offset-1 outline-ring')} style={{ background: c.bg, borderColor: c.border }}>
+                <span className="flex w-7 flex-col gap-1 border-r p-1.5" style={{ background: c.desk, borderColor: c.border }}>
+                  <i className="h-1.5 rounded-full" style={{ background: c.accent }} />
+                  <i className="h-1 rounded-full opacity-50" style={{ background: c.text }} />
+                  <i className="h-1 rounded-full opacity-50" style={{ background: c.text }} />
+                </span>
+                <span className="flex flex-1 flex-col justify-center gap-1.5 p-2">
+                  <span className="flex gap-1"><i className="h-1 w-5 rounded-full" style={{ background: c.tag }} /><i className="h-1 w-4 rounded-full" style={{ background: c.attr }} /></span>
+                  <span className="flex gap-1 pl-2"><i className="h-1 w-3 rounded-full" style={{ background: c.attr }} /><i className="h-1 w-7 rounded-full" style={{ background: c.str }} /></span>
+                  <i className="h-1 w-9 rounded-full" style={{ background: c.text }} />
+                </span>
+              </span>
+              <span className={cn('block truncate px-0.5 pt-1 text-detail', value === id ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{names[i]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -134,7 +178,7 @@ function Control({ label, options = [], control, value, onChange, t }: { label: 
         <div role="group" aria-label={label} className="flex items-center gap-2.5 p-1">
           {['', ...SWATCHES].map((c, i) => {
             const name = i ? s.swatches[i - 1] : s.accentOwn;
-            return <button key={c} type="button" aria-pressed={value === c} aria-label={name} title={name} onClick={() => onChange(c)} className={ring(value === c)} style={{ background: c || '#195be3' }} />;
+            return <button key={c} type="button" aria-pressed={value === c} aria-label={name} title={name} onClick={() => onChange(c)} className={ring(value === c)} style={{ background: c || 'var(--own-accent, #195be3)' }} />;
           })}
           <label title={s.accentFree} className={cn(ring(free), 'relative overflow-hidden')} style={{ background: free ? String(value) : 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)' }}>
             <input type="color" aria-label={s.accentFree} value={String(value) || '#195be3'} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
@@ -161,11 +205,10 @@ const SAMPLE = `<table id="23" name="Factures">
 /** A real editor, to see the settings at once */
 function CodeSample({ label }: { label: string }) {
   const options = useCodeOptions();
-  const [theme] = useSetting('theme');
-  const dark = theme === 'dark' || (theme === 'system' && document.documentElement.classList.contains('dark'));
+  const theme = useCodeTheme();
   return (
     <div className="h-44 shrink-0 overflow-hidden rounded-card border border-border">
-      <Editor height="100%" path="settings-sample.xml" language="xml" theme={dark ? 'birt-dark' : 'birt-light'} defaultValue={SAMPLE} options={{ ...EDITOR_OPTIONS, ...options, ariaLabel: label }} />
+      <Editor height="100%" path="settings-sample.xml" language="xml" theme={theme} defaultValue={SAMPLE} options={{ ...EDITOR_OPTIONS, ...options, ariaLabel: label }} />
     </div>
   );
 }
