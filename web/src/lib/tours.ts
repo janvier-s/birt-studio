@@ -1,7 +1,7 @@
 // Guided tours: what each step points at. The texts are in tour-text.ts.
 import type { Messages } from '../i18n';
 
-export const TOUR_IDS = ['start', 'layout', 'data', 'properties', 'ai', 'pdf'] as const;
+export const TOUR_IDS = ['start', 'layout', 'data', 'tables', 'properties', 'rules', 'scripts', 'ai', 'pdf', 'axelor'] as const;
 export type TourId = (typeof TOUR_IDS)[number];
 
 export interface TourStep {
@@ -18,13 +18,22 @@ const inBar = (label: (t: Messages) => string) => (t: Messages) => `nav${named(t
 export const sidebar = inBar((t) => t.sidebarOutline);
 const visual = inBar((t) => t.panelVisual);
 const preview = inBar((t) => t.panelPreview);
+const code = inBar((t) => t.panelCode);
 const assistant = inBar((t) => t.panelAi);
 
 const VISUAL = '[data-panel="visual"]';
 const PREVIEW = '[data-panel="preview"]';
+const CODE = '[data-panel="code"]';
 const AI = '[data-panel="ai"]';
 const PROPERTIES = '[data-tour="properties"]';
+const CANVAS = `${VISUAL} [data-testid="visual-canvas"]`;
+/** The button on top of each data table. Grids do not have one, and look the same otherwise. */
+const workbench = (t: Messages) => [`${CANVAS} button${named(t.dataAndGroups)}`, `${VISUAL} button${named(t.dataAndGroups)}`, CANVAS];
+const dataTable = (t: Messages) => [`${CANVAS} div:has(> div > button${named(t.dataAndGroups)}) > table`, CANVAS];
 const propertiesOpen = (t: Messages) => [visual(t), `${PROPERTIES} button${named(t.romProperties)}`];
+const propertyTabs = (t: Messages) => [`${PROPERTIES} ${named(t.romGroups)}`, PROPERTIES];
+const formula = (t: Messages) => [`${PROPERTIES} button[aria-label^="${t.exprOpen}"]`, PROPERTIES];
+const codeTabs = (t: Messages) => [`${CODE} [role="radiogroup"]${named(t.codeToolbar)}`, CODE];
 const dataOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${named(t.sidebarData)}`];
 const resourcesOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${named(t.reportResources)}`];
 
@@ -63,6 +72,17 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'parameters', target: () => ['[data-tour="data-parameters"]'], show: dataOpen },
     ],
   },
+  tables: {
+    needsReport: true,
+    steps: [
+      { id: 'rows', target: dataTable, show: (t) => [visual(t)] },
+      { id: 'workbench', target: workbench, show: (t) => [visual(t)] },
+      { id: 'totals', target: workbench, show: (t) => [visual(t)] },
+      { id: 'groups', target: workbench, show: (t) => [visual(t)] },
+      { id: 'sorting', target: workbench, show: (t) => [visual(t)] },
+      { id: 'repeat', target: propertyTabs, show: propertiesOpen },
+    ],
+  },
   properties: {
     needsReport: true,
     steps: [
@@ -71,6 +91,28 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'search', target: () => [`${PROPERTIES} [data-tour="properties-search"]`], show: propertiesOpen },
       { id: 'modified', target: (t) => [`${PROPERTIES} button${named(t.modifiedOnly)}`], show: propertiesOpen },
       { id: 'formula', target: (t) => [`${PROPERTIES} button[aria-label^="${t.exprOpen}"]`], show: propertiesOpen },
+    ],
+  },
+  rules: {
+    needsReport: true,
+    steps: [
+      { id: 'parameters', target: () => ['[data-tour="data-parameters"]'], show: dataOpen },
+      { id: 'lists', target: () => ['[data-tour="data-parameters"]'], show: dataOpen },
+      { id: 'query', target: () => ['[data-tour="data-sets"]'], show: dataOpen },
+      { id: 'visibility', target: propertyTabs, show: propertiesOpen },
+      { id: 'highlight', target: propertyTabs, show: propertiesOpen },
+      { id: 'map', target: propertyTabs, show: propertiesOpen },
+    ],
+  },
+  scripts: {
+    needsReport: true,
+    steps: [
+      { id: 'formula', target: formula, show: propertiesOpen },
+      { id: 'rows', target: formula, show: propertiesOpen },
+      { id: 'functions', target: formula, show: propertiesOpen },
+      { id: 'code', target: codeTabs, show: (t) => [code(t)] },
+      { id: 'events', target: codeTabs, show: (t) => [code(t)] },
+      { id: 'check', target: () => [CODE], show: (t) => [code(t)] },
     ],
   },
   ai: {
@@ -91,6 +133,18 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'search', target: (t) => [`${PREVIEW} button${named(t.pdfSearch)}`] },
       { id: 'notes', target: (t) => [`${PREVIEW} button${named(t.notes.region)}`] },
       { id: 'print', target: (t) => [`${PREVIEW} button[aria-label^="${t.pdfPrint}"]`, `${PREVIEW} button${named(t.moreActions)}`] },
+    ],
+  },
+  axelor: {
+    needsReport: true,
+    steps: [
+      { id: 'parameters', target: () => ['[data-tour="data-parameters"]'], show: dataOpen },
+      { id: 'source', target: () => ['[data-tour="data-sources"]'], show: dataOpen },
+      { id: 'files', target: () => ['[data-tour="data-parameters"]'], show: dataOpen },
+      { id: 'locale', target: () => ['[data-tour="data-parameters"]'], show: dataOpen },
+      { id: 'translations', target: () => [`${VISUAL} [data-testid="visual-canvas"]`], show: (t) => [visual(t)] },
+      { id: 'fonts', target: (t) => [`button${named(t.settings.title)}`] },
+      { id: 'check', target: () => [`${AI} textarea`], show: (t) => [assistant(t)] },
     ],
   },
 };

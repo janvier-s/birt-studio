@@ -27,6 +27,18 @@ test('a tour only knows the page: no request, no report, no AI', () => {
   }
 });
 
+test('the AI can offer every tour, and only those', () => {
+  const offered = readFileSync(path.join(ROOT_DIR, 'server/ai-plan.mjs'), 'utf8').matchAll(/\[\[tour:(\w+)\]\]/g);
+  assert.deepEqual([...new Set([...offered].map((m) => m[1]))].sort(), [...TOUR_IDS].sort());
+});
+
+test('no tour text uses an em dash, and each tour has a takeaway', () => {
+  for (const lang of ['fr', 'en']) {
+    assert.doesNotMatch(JSON.stringify(TOUR_TEXT[lang]), /\u2014/);
+    for (const id of TOUR_IDS) assert.ok(TOUR_TEXT[lang].tips[id], `${id} in ${lang}`);
+  }
+});
+
 test('missing steps are jumped over, in both directions', () => {
   const missing = new Set([1, 2, 5]);
   assert.equal(stepAfter(0, 1, 6, missing), 3);

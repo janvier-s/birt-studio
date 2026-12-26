@@ -1,6 +1,6 @@
 // Adapted from Oleafly (src/components/tour/TourGuide.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Database, FileDown, Footprints, LayoutTemplate, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { ArrowLeft, Building2, Check, Database, FileDown, Footprints, LayoutTemplate, ListChecks, Play, SlidersHorizontal, Sparkles, SquareFunction, TableProperties, X } from 'lucide-react';
 import { TourText } from './TourText';
 import type { Messages } from '../i18n';
 import { cn } from '../lib/cn';
@@ -9,6 +9,11 @@ import { cardPlace, pauseTour, pausedTour, rememberTour, sidebar, stepAfter, TOU
 import { DataPractice } from './DataPractice';
 import { LayoutPractice } from './LayoutPractice';
 import { Modal } from './Modal';
+import type { PracticeProps } from './PracticeDialog';
+import { TablesPractice } from './TablesPractice';
+import { RulesPractice } from './RulesPractice';
+import { ScriptsPractice } from './ScriptsPractice';
+import { AxelorPractice } from './AxelorPractice';
 import { SettingRow } from './settings/SettingRow';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -97,6 +102,16 @@ export function Spotlight({ what, onDone, t }: { what: Pick<UiRef, 'target' | 's
   // Dimmed for a moment, and still: a pulsing veil is tiring to watch
   return box && <div aria-hidden style={box} className="pointer-events-none fixed z-[80] rounded-card shadow-[0_0_0_9999px_rgb(0_0_0/0.4)] outline-3 outline-primary outline-solid" />;
 }
+
+/** The tours that also have an exercise, done on an example kept in memory */
+const PRACTICES: Partial<Record<TourId, { Practice: ComponentType<PracticeProps>; copy: (t: Messages) => { intro: string; start: string } }>> = {
+  layout: { Practice: LayoutPractice, copy: (t) => t.tour.layoutPractice },
+  data: { Practice: DataPractice, copy: (t) => t.tour.practice },
+  tables: { Practice: TablesPractice, copy: (t) => t.tour.tablesPractice },
+  axelor: { Practice: AxelorPractice, copy: (t) => t.tour.axelorPractice },
+  scripts: { Practice: ScriptsPractice, copy: (t) => t.tour.scriptsPractice },
+  rules: { Practice: RulesPractice, copy: (t) => t.tour.rulesPractice },
+};
 
 /** One tour. It only shows and hides panels: it never touches the report, and its card keeps the keys and the clicks for itself. */
 export function TourGuide({
@@ -246,19 +261,13 @@ export function TourGuide({
     onClose();
   }
 
-  if (practicing) {
-    return tour === 'layout'
-      ? <LayoutPractice t={t} onClose={leave} onFinish={finish} />
-      : <DataPractice t={t} onClose={leave} onFinish={finish} />;
-  }
-  const hasPractice = tour === 'data' || tour === 'layout';
-  const practiceIntro = tour === 'layout' ? t.tour.layoutPractice.intro : t.tour.practice.intro;
-  const practiceStart = tour === 'layout' ? t.tour.layoutPractice.start : t.tour.practice.start;
-  const practice = hasPractice && (
+  const exercise = PRACTICES[tour];
+  if (practicing && exercise) return <exercise.Practice t={t} onClose={leave} onFinish={finish} />;
+  const practice = exercise && (
     <Button className="mt-3" size="sm" variant="outline" onClick={() => {
       pauseTour(null);
       setPracticing(true);
-    }}>{practiceStart}</Button>
+    }}>{exercise.copy(t).start}</Button>
   );
   if (closed) {
     const canAct = Boolean(onOpenDemo || onOpenReport);
@@ -280,7 +289,7 @@ export function TourGuide({
           )
         }
       >
-        <p>{practice ? practiceIntro : t.tour.needsBirtText}</p>
+        <p>{exercise ? exercise.copy(t).intro : t.tour.needsBirtText}</p>
         {practice}
       </Dialog>
     );
@@ -427,7 +436,7 @@ export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from:
   );
 }
 
-export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, layout: LayoutTemplate, data: Database, properties: SlidersHorizontal, ai: Sparkles, pdf: FileDown };
+export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, layout: LayoutTemplate, data: Database, tables: TableProperties, properties: SlidersHorizontal, rules: ListChecks, scripts: SquareFunction, ai: Sparkles, pdf: FileDown, axelor: Building2 };
 
 /** The page of the settings */
 export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: Messages }) {
