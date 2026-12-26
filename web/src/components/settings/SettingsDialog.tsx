@@ -44,7 +44,7 @@ interface Props {
   /** The open report */
   reportName?: string;
   onNewBirt: (template: string) => void;
-  onTour: (tour: TourId) => void;
+  onTour: (tour: TourId, from?: number) => void;
   t: Messages;
 }
 

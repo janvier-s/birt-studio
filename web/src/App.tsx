@@ -7,7 +7,7 @@ import { isAxelorReport } from './lib/form-text';
 import { undeclaredParameters } from './lib/preview';
 import { renderText } from './lib/render-text';
 import { explainProblem } from './lib/render-problems';
-import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react';
+import { createElement, Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -95,13 +95,13 @@ import { Spinner } from './components/ui/spinner';
 import { TrustDialog } from './components/TrustDialog';
 import { SettingsDialog, type SettingsPlace } from './components/settings/SettingsDialog';
 import { NewBirtDialog } from './components/Templates';
-import { PracticeBadge, Spotlight, TOUR_ICONS, TourGuide, TourOffer } from './components/TourGuide';
+import { Spotlight, StepCount, TOUR_ICONS, TourGuide, TourOffer } from './components/TourGuide';
 import { UiActions } from './components/UiChip';
 import { elementRef, UI_REFS, type UiRef } from './lib/ui-refs';
 import { RUN_EVENT } from './lib/run-in-terminal';
 import { BirtieIcon } from './components/BirtieIcon';
-import { LevelHeading, TourProgress, TourReward } from './components/TourReward';
-import { finishTour, hasPractice, toursSeen, TOUR_LEVELS, type TourId } from './lib/tours';
+import { TourProgress, TourReward } from './components/TourReward';
+import { finishTour, nextTour, pausedTour, toursSeen, type TourId } from './lib/tours';
 import { problemText, VERSIONS_CHANGED } from './lib/versions';
 import { getSetting, reportFolders, resolveTheme, useSetting } from './lib/settings';
 
@@ -301,6 +301,9 @@ export default function App() {
   const [reward, setReward] = useState<ReturnType<typeof finishTour> | null>(null);
   const dismissReward = useCallback(() => setReward(null), []);
   const [tour, setTour] = useState<TourId | null>(null);
+  // The offer to resume was answered: the Help menu reads the paused tour again
+  const [, refreshTours] = useReducer((n: number) => n + 1, 0);
+  const upNext = nextTour(completedTours, tour ? null : pausedTour());
   useEffect(() => { if (tour) dismissReward(); }, [tour, dismissReward]);
   // Above 0 when a tour is taken up again
   const [tourFrom, setTourFrom] = useState(0);
@@ -461,6 +464,11 @@ export default function App() {
     },
     [changeDrafts, markSelected, loadInspector, recordRecent, t],
   );
+
+  const openTour = (id: TourId, from = 0) => {
+    setTourFrom(from);
+    setTour(id);
+  };
 
   const openDemoForTour = useCallback(
     async (id: TourId) => {
@@ -1409,7 +1417,7 @@ export default function App() {
                   ...officeEntries.map((entry, i) => (i ? entry : { ...entry, dividerBefore: true, group: extraText().export.hint })),
                 ]}
                 trigger={
-                  <IconButton label={extraText().export.menu} side="bottom" disabled={!preview?.exportAs}>
+                  <IconButton label={extraText().export.menu} side="bottom" data-tour="export" disabled={!preview?.exportAs}>
                     <Download aria-hidden />
                   </IconButton>
                 }
@@ -1506,25 +1514,15 @@ export default function App() {
           </IconButton>
           <Menu
             entries={[
-              ...TOUR_LEVELS.flatMap((level, l) => level.tours.map((id, i) => ({
-                id,
-                dividerBefore: l > 0 && i === 0,
-                group: i === 0 ? (
-                  <>
-                    {l === 0 && <div className="mb-1 border-b border-border pb-1"><TourProgress count={completedTours.length} t={t} /></div>}
-                    <LevelHeading level={level} done={completedTours} t={t} />
-                  </>
-                ) : undefined,
-                label: t.tour.list[id].title,
-                icon: createElement(TOUR_ICONS[id], { 'aria-hidden': true }),
-                status: (
-                  <>
-                    {hasPractice(id) && <PracticeBadge t={t} />}
-                    {completedTours.includes(id) && <CircleCheck aria-label={t.tour.done} className="text-success" />}
-                  </>
-                ),
-                onSelect: () => setTour(id),
-              }))),
+              ...(upNext ? [{
+                id: 'next',
+                group: <TourProgress count={completedTours.length} t={t} />,
+                label: fill(upNext.resume ? t.tour.resumeOne : t.tour.nextOne, { name: t.tour.list[upNext.tour].title }),
+                icon: createElement(TOUR_ICONS[upNext.tour], { 'aria-hidden': true }),
+                status: <StepCount id={upNext.tour} t={t} />,
+                onSelect: () => openTour(upNext.tour, upNext.step),
+              }] : []),
+              { id: 'all', group: upNext ? undefined : <TourProgress count={completedTours.length} t={t} />, label: t.tour.all, icon: <ListTree aria-hidden />, onSelect: () => openSettings({ page: 'tours' }) },
               { id: 'shortcuts', label: t.tour.shortcuts, icon: <Keyboard aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'shortcuts' }) },
               { id: 'about', label: t.tour.about, icon: <Info aria-hidden />, onSelect: () => openSettings({ page: 'about' }) },
             ]}
@@ -1818,9 +1816,9 @@ export default function App() {
             setSettingsOpen(false);
             setNewBirt({ template });
           }}
-          onTour={(id) => {
+          onTour={(id, from) => {
             setSettingsOpen(false);
-            setTour(id);
+            openTour(id, from);
           }}
           t={t}
         />
@@ -1859,7 +1857,7 @@ export default function App() {
           t={t}
         />
       ) : (
-        (report || start !== 'loading') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={(id, from) => { setTourFrom(from); setTour(id); }} still={visible.ai} t={t} />
+        (report || start !== 'loading') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={openTour} onAnswer={refreshTours} still={visible.ai} t={t} />
       )}
 
       {newBirt && (

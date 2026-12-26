@@ -6,7 +6,7 @@ import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
 import { keysText } from '../lib/keys';
 import { keysOf } from '../lib/shortcuts';
-import { levelProgress, TOUR_IDS, type finishTour, type TOUR_LEVELS, type TourId } from '../lib/tours';
+import { topicProgress, TOUR_IDS, type finishTour, type TOUR_TOPICS, type TourId } from '../lib/tours';
 import { Mascot } from './Mascot';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
@@ -31,17 +31,17 @@ export function TourProgress({ count, t }: { count: number; t: Messages }) {
   );
 }
 
-/** The name of a level, and how many of its tours are done */
-export function LevelHeading({ level, done, t }: { level: (typeof TOUR_LEVELS)[number]; done: readonly TourId[]; t: Messages }) {
-  const n = levelProgress(done)[level.id];
-  const total = level.tours.length;
+/** The name of a topic, and how many of its tours are done */
+export function TopicHeading({ topic, done, t }: { topic: (typeof TOUR_TOPICS)[number]; done: readonly TourId[]; t: Messages }) {
+  const n = topicProgress(done)[topic.id];
+  const total = topic.tours.length;
   return (
     <span className={cn(SECTION_TITLE_CLASS, 'flex items-center justify-between gap-3 text-muted-foreground')}>
-      {t.tour.levels[level.id]}
+      {t.tour.topics[topic.id]}
       <span className={cn('flex items-center gap-1 tabular-nums', n === total && 'text-success')}>
         {n === total && <Award aria-hidden className="size-4" />}
         <span aria-hidden>{n}/{total}</span>
-        <span className="sr-only">{fill(t.tour.levelCount, { n: String(n), total: String(total) })}</span>
+        <span className="sr-only">{fill(t.tour.topicCount, { n: String(n), total: String(total) })}</span>
       </span>
     </span>
   );
@@ -68,7 +68,7 @@ export function TourReward({ result, t, onDismiss, onStart }: {
   onDismiss: () => void;
   onStart: (tour: TourId) => void;
 }) {
-  const { id, next, done, level } = result;
+  const { id, next, done, topic } = result;
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   useEffect(() => {
@@ -87,15 +87,15 @@ export function TourReward({ result, t, onDismiss, onStart }: {
       <div role="status">
         <div className="flex items-center gap-3 pr-7">
           <div className="relative shrink-0" aria-hidden>
-            <Confetti pieces={!next ? 28 : level ? 20 : 14} />
+            <Confetti pieces={!next ? 28 : topic ? 20 : 14} />
             <div className="tour-hop">
               <Mascot still className={next ? 'w-12' : 'w-16'} />
               {!next && <GraduationCap className="absolute -top-5 right-0 size-9 rotate-12 fill-raised text-foreground" />}
-              {next && level && <Award className="absolute -top-5 -right-3 size-6 rotate-12 fill-raised text-success" />}
+              {next && topic && <Award className="absolute -top-5 -right-3 size-6 rotate-12 fill-raised text-success" />}
             </div>
           </div>
           <div>
-            <p className="text-ui font-semibold">{!next ? t.tour.graduated : level ? fill(t.tour.levelDone, { name: t.tour.levels[level] }) : t.tour.congratulations}</p>
+            <p className="text-ui font-semibold">{!next ? t.tour.graduated : topic ? fill(t.tour.topicDone, { name: t.tour.topics[topic] }) : t.tour.congratulations}</p>
             {/* The user may have left this action without keys */}
             {(tipKeys || !t.tour.tips[id].includes('{keys}')) && <p className="text-dense text-muted-foreground"><strong className="block text-foreground">{t.tour.takeaway}</strong><TourText>{fill(t.tour.tips[id], { keys: keysText(tipKeys) })}</TourText></p>}
           </div>

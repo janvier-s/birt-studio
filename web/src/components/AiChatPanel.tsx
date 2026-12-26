@@ -8,8 +8,8 @@ import {
   AlertTriangle,
   ArrowUp,
   Bot,
+  Building2,
   Check,
-  CheckCheck,
   CheckCircle2,
   CircleHelp,
   Code,
@@ -32,6 +32,7 @@ import {
   Tag,
   Terminal,
   Undo2,
+  Wrench,
   X,
   Wifi,
 } from 'lucide-react';
@@ -1117,53 +1118,100 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
                 <p className="mx-auto max-w-80 text-balance text-dense text-muted-foreground">{t.aiTabsTalk}</p>
               )}
             </div>
+            {mode === 'help' && (
+              <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-kind-text/25 bg-kind-text/10 px-2.5 py-1 text-detail font-medium text-kind-text">
+                <ShieldOff aria-hidden className="size-3.5 shrink-0" />
+                <span>{t.aiWelcomeHelpBadge}</span>
+              </div>
+            )}
             {mode !== 'app' && (
               <Button variant="outline" size="sm" className="mx-auto rounded-full px-3" onClick={showAbilities}>
                 <Sparkles aria-hidden className="text-link" />
                 {t.aiAbilities.button}
               </Button>
             )}
-            <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
-              {mode === 'report' &&
-                (
-                  [
-                    ['explain', refs.length ? t.aiSuggest.explainThis : t.aiSuggest.explain, Search],
-                    ['check', t.aiSuggest.check, CheckCheck],
-                    ['rename', t.aiSuggest.rename, Pencil],
-                  ] as const
-                ).map(([id, label, Icon]) => (
+            {mode !== 'app' ? (
+              <div className="space-y-2.5" data-tour="ai-welcome">
+                <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border bg-surface/60">
+                  {(mode === 'report'
+                    ? ([
+                        ['explain', refs.length ? t.aiWelcomeCards.explainThisTitle : t.aiWelcomeCards.explainTitle, t.aiWelcomeCards.explainHint, Search, () => send(`/${COMMANDS.find((c) => c.id === 'explain')![lang]}`), t.aiRequests.explain],
+                        ['rename', t.aiWelcomeCards.bulkTitle, t.aiWelcomeCards.bulkHint, Pencil, () => send(`/${COMMANDS.find((c) => c.id === 'rename')![lang]}`), t.aiRequests.rename],
+                        ['fix', t.aiWelcomeCards.fixTitle, t.aiWelcomeCards.fixHint, Wrench, () => send(`/${COMMANDS.find((c) => c.id === 'fix')![lang]}`), t.aiRequests.fix],
+                      ] as const)
+                    : ([
+                        ['explain', refs.length ? t.aiWelcomeCards.helpExplainThisTitle : t.aiWelcomeCards.helpExplainTitle, t.aiWelcomeCards.helpExplainHint, Search, () => send(`/${COMMANDS.find((c) => c.id === 'explain')![lang]}`), t.aiRequests.explain],
+                        ['axelor', t.aiWelcomeCards.helpAxelorTitle, t.aiWelcomeCards.helpAxelorHint, Building2, () => send(`/${COMMANDS.find((c) => c.id === 'axelor')![lang]}`), t.aiRequests.axelor],
+                        ['how', t.aiWelcomeCards.helpHowTitle, t.aiWelcomeCards.helpHowHint, CircleHelp, () => send(t.aiHelpQuick4), t.aiHelpQuick4],
+                      ] as const)
+                  ).map(([id, label, hint, Icon, run, tooltip]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      title={tooltip}
+                      onClick={run}
+                      disabled={!canSend}
+                      className={cn(
+                        'flex w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 text-left hover:bg-fill disabled:cursor-default disabled:opacity-50',
+                        FOCUS_RING,
+                        'focus-visible:-outline-offset-2',
+                      )}
+                    >
+                      <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', mode === 'help' ? 'text-kind-text' : 'text-link')} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-dense font-medium text-foreground">{label}</span>
+                        <span className="mt-0.5 block text-detail leading-snug text-muted-foreground">{hint}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {(mode === 'report'
+                    ? ([
+                        ['total', t.aiWelcomeCards.chipTotal, () => send(`/${COMMANDS.find((c) => c.id === 'total')![lang]}`), t.aiRequests.total],
+                        ['formats', t.aiWelcomeCards.chipFormats, () => send(`/${COMMANDS.find((c) => c.id === 'formats')![lang]}`), t.aiRequests.formats],
+                        ['axelor', t.aiWelcomeCards.chipAxelor, () => send(`/${COMMANDS.find((c) => c.id === 'axelor')![lang]}`), t.aiRequests.axelor],
+                      ] as const)
+                    : ([
+                        ['check', t.aiWelcomeCards.helpChipCheck, () => send(`/${COMMANDS.find((c) => c.id === 'check')![lang]}`), t.aiRequests.check],
+                        ['data', t.aiWelcomeCards.helpChipData, () => send(t.aiHelpQuick2), t.aiHelpQuick2],
+                      ] as const)
+                  ).map(([id, label, run, tooltip]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      title={tooltip}
+                      onClick={run}
+                      disabled={!canSend}
+                      className={cn(
+                        'cursor-pointer rounded-full border border-border bg-background px-2.5 py-1 text-detail font-medium text-foreground hover:bg-fill disabled:cursor-default disabled:opacity-50',
+                        FOCUS_RING,
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
+                {modeQuickPrompts.map((q) => (
                   <button
-                    key={id}
+                    key={q}
                     type="button"
-                    title={t.aiRequests[id]}
-                    onClick={() => send(`/${COMMANDS.find((c) => c.id === id)![lang]}`)}
+                    onClick={() => send(q)}
                     disabled={!canSend}
                     className={cn(
-                      'flex h-[38px] w-full cursor-pointer items-center gap-2.5 px-3 text-left text-dense font-medium text-foreground hover:bg-fill disabled:cursor-default disabled:opacity-50',
+                      'block w-full cursor-pointer px-3 py-2 text-left text-dense text-foreground hover:bg-fill disabled:cursor-default disabled:opacity-50',
                       FOCUS_RING,
                       'focus-visible:-outline-offset-2',
                     )}
                   >
-                    <Icon aria-hidden className="size-4 shrink-0 text-link" />
-                    <span className="truncate">{label}</span>
+                    {q}
                   </button>
                 ))}
-              {modeQuickPrompts.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => send(q)}
-                  disabled={!canSend}
-                  className={cn(
-                    'block w-full cursor-pointer px-3 py-2 text-left text-dense text-foreground hover:bg-fill disabled:cursor-default disabled:opacity-50',
-                    FOCUS_RING,
-                    'focus-visible:-outline-offset-2',
-                  )}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
+              </div>
+            )}
           </div>
         )}
 

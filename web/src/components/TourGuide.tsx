@@ -1,11 +1,11 @@
 // Adapted from Oleafly (src/components/tour/TourGuide.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
-import { ArrowLeft, Building2, Check, CodeXml, Database, Dumbbell, FileDown, Footprints, GraduationCap, History, LayoutTemplate, ListChecks, Play, SlidersHorizontal, Sparkles, SquareFunction, TableProperties, X } from 'lucide-react';
+import { ArrowLeft, Building2, Check, CodeXml, Database, Dumbbell, FileDown, Footprints, GraduationCap, History, LayoutTemplate, ListChecks, Play, SlidersHorizontal, Sparkles, SquareFunction, TableProperties, Wand2, Wrench, X } from 'lucide-react';
 import { TourText } from './TourText';
 import type { Messages } from '../i18n';
 import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
-import { cardPlace, hasPractice, pauseTour, pausedTour, rememberTour, sidebar, stepAfter, TOUR_LEVELS, TOURS, toursSeen, type PracticeId, type TourId } from '../lib/tours';
+import { cardPlace, hasPractice, nextTour, pauseTour, pausedTour, rememberTour, sidebar, stepAfter, TOUR_TOPICS, TOURS, toursSeen, type PracticeId, type TourId } from '../lib/tours';
 import { DataPractice } from './DataPractice';
 import { LayoutPractice } from './LayoutPractice';
 import { Modal } from './Modal';
@@ -16,12 +16,15 @@ import { ScriptsPractice } from './ScriptsPractice';
 import { AxelorPractice } from './AxelorPractice';
 import { CodePractice } from './CodePractice';
 import { VersionsPractice } from './VersionsPractice';
+import { AiExplorePractice } from './AiExplorePractice';
+import { AiBulkPractice } from './AiBulkPractice';
+import { AiProPractice } from './AiProPractice';
 import { SettingRow } from './settings/SettingRow';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { IconButton } from './ui/icon-button';
-import { LevelHeading, TourProgress } from './TourReward';
+import { TopicHeading, TourProgress } from './TourReward';
 import { Mascot } from './Mascot';
 import type { UiRef } from '../lib/ui-refs';
 
@@ -108,12 +111,15 @@ export function Spotlight({ what, onDone, t }: { what: Pick<UiRef, 'target' | 's
 const PRACTICES: Record<PracticeId, { Practice: ComponentType<PracticeProps>; copy: (t: Messages) => { intro: string; start: string } }> = {
   layout: { Practice: LayoutPractice, copy: (t) => t.tour.layoutPractice },
   data: { Practice: DataPractice, copy: (t) => t.tour.practice },
+  ai: { Practice: AiExplorePractice, copy: (t) => t.tour.aiExplorePractice },
   tables: { Practice: TablesPractice, copy: (t) => t.tour.tablesPractice },
   axelor: { Practice: AxelorPractice, copy: (t) => t.tour.axelorPractice },
   scripts: { Practice: ScriptsPractice, copy: (t) => t.tour.scriptsPractice },
   rules: { Practice: RulesPractice, copy: (t) => t.tour.rulesPractice },
+  aiBulk: { Practice: AiBulkPractice, copy: (t) => t.tour.aiBulkPractice },
   code: { Practice: CodePractice, copy: (t) => t.tour.codePractice },
   versions: { Practice: VersionsPractice, copy: (t) => t.tour.versionsPractice },
+  aiPro: { Practice: AiProPractice, copy: (t) => t.tour.aiProPractice },
 };
 
 /** One tour. It only shows and hides panels: it never touches the report, and its card keeps the keys and the clicks for itself. */
@@ -413,7 +419,7 @@ function withHelpIcon(text: string, label: string) {
   return <>{before}<GraduationCap role="img" aria-label={label} className="inline size-4 align-text-bottom text-foreground" />{after}</>;
 }
 
-export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from: number) => void; still: boolean; t: Messages }) {
+export function TourOffer({ onStart, onAnswer, still, t }: { onStart: (tour: TourId, from: number) => void; onAnswer: () => void; still: boolean; t: Messages }) {
   const [paused, setPaused] = useState(pausedTour);
   const [open, setOpen] = useState(() => paused !== null || !toursSeen().offered);
   if (!open) return null;
@@ -422,6 +428,7 @@ export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from:
     pauseTour(null);
     setPaused(null);
     setOpen(false);
+    onAnswer();
   };
   const start = (tour: TourId, from: number) => {
     answer();
@@ -445,24 +452,39 @@ export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from:
   );
 }
 
-export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, layout: LayoutTemplate, data: Database, tables: TableProperties, properties: SlidersHorizontal, rules: ListChecks, scripts: SquareFunction, ai: Sparkles, pdf: FileDown, axelor: Building2, code: CodeXml, versions: History };
+export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, layout: LayoutTemplate, data: Database, tables: TableProperties, properties: SlidersHorizontal, rules: ListChecks, scripts: SquareFunction, ai: Sparkles, aiBulk: Wand2, aiPro: Wrench, pdf: FileDown, axelor: Building2, code: CodeXml, versions: History };
+
+export function StepCount({ id, t }: { id: TourId; t: Messages }) {
+  return <span className="shrink-0 text-detail font-normal text-muted-foreground">{fill(t.tour.stepCount, { n: String(TOURS[id].steps.length) })}</span>;
+}
 
 /** On the tours that also have an exercise */
-export function PracticeBadge({ t }: { t: Messages }) {
+function PracticeBadge({ t }: { t: Messages }) {
   return <Badge className="shrink-0"><Dumbbell aria-hidden className="size-3" />{t.tour.exercise}</Badge>;
 }
 
 /** The page of the settings */
-export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: Messages }) {
+export function ToursPage({ onStart, t }: { onStart: (tour: TourId, from?: number) => void; t: Messages }) {
   const { done } = toursSeen();
+  const next = nextTour(done);
   return (
     <>
       <p className="text-dense text-muted-foreground">{t.tour.intro}</p>
       <TourProgress count={done.length} t={t} />
-      {TOUR_LEVELS.map((level) => (
-        <section key={level.id} aria-label={t.tour.levels[level.id]} className="mt-2 flex flex-col gap-2">
-          <h3><LevelHeading level={level} done={done} t={t} /></h3>
-          {level.tours.map((id) => {
+      {next && (
+        <div className="flex items-center gap-3 rounded-card border border-border bg-raised p-3">
+          <span className="min-w-0 flex-1">
+            <span className="block text-ui font-semibold">{fill(next.resume ? t.tour.resumeOne : t.tour.nextOne, { name: t.tour.list[next.tour].title })}</span>
+            <span className="block text-dense text-muted-foreground">{t.tour.list[next.tour].about}</span>
+          </span>
+          <StepCount id={next.tour} t={t} />
+          <Button variant="primary" size="sm" onClick={() => onStart(next.tour, next.step)}><Play aria-hidden />{next.resume ? t.tour.resume : t.tour.start}</Button>
+        </div>
+      )}
+      {TOUR_TOPICS.map((topic) => (
+        <section key={topic.id} aria-label={t.tour.topics[topic.id]} className="mt-2 flex flex-col gap-2">
+          <h3><TopicHeading topic={topic} done={done} t={t} /></h3>
+          {topic.tours.map((id) => {
             const Icon = TOUR_ICONS[id];
             return (
               <SettingRow
@@ -470,6 +492,7 @@ export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: 
                 title={
                   <span className="flex flex-wrap items-center gap-2">
                     <Icon aria-hidden className="size-4 shrink-0 text-primary" />{t.tour.list[id].title}
+                    <StepCount id={id} t={t} />
                     {hasPractice(id) && <PracticeBadge t={t} />}
                   </span>
                 }

@@ -1,18 +1,21 @@
 // Guided tours: what each step points at. The texts are in tour-text.ts.
 import type { Messages } from '../i18n';
 
-/** From the first steps to the finer tools. The tours are offered in this order. */
-export const TOUR_LEVELS = [
-  { id: 'essentials', tours: ['start', 'layout', 'data', 'pdf'] },
-  { id: 'further', tours: ['properties', 'tables', 'rules', 'ai'] },
-  { id: 'mastery', tours: ['scripts', 'axelor', 'code', 'versions'] },
-] as const;
-export type TourLevel = (typeof TOUR_LEVELS)[number]['id'];
-export const TOUR_IDS = TOUR_LEVELS.flatMap((level): readonly (typeof TOUR_LEVELS)[number]['tours'][number][] => level.tours);
+/** The recommended order, from the first steps to the finer tools: the next tour is suggested from it. */
+export const TOUR_IDS = ['start', 'layout', 'data', 'pdf', 'ai', 'properties', 'tables', 'rules', 'aiBulk', 'scripts', 'axelor', 'code', 'versions', 'aiPro'] as const;
 export type TourId = (typeof TOUR_IDS)[number];
 
+/** How the full list is arranged, to find a subject */
+export const TOUR_TOPICS = [
+  { id: 'basics', tours: ['start', 'layout', 'properties', 'pdf', 'versions'] },
+  { id: 'data', tours: ['data', 'tables', 'rules', 'scripts'] },
+  { id: 'ai', tours: ['ai', 'aiBulk', 'aiPro'] },
+  { id: 'expert', tours: ['code', 'axelor'] },
+] as const satisfies readonly { id: string; tours: readonly TourId[] }[];
+export type TourTopic = (typeof TOUR_TOPICS)[number]['id'];
+
 /** The tours that also have an exercise, done on an example kept in memory */
-export const PRACTICE_IDS = ['layout', 'data', 'tables', 'rules', 'scripts', 'axelor', 'code', 'versions'] as const satisfies readonly TourId[];
+export const PRACTICE_IDS = ['layout', 'data', 'ai', 'tables', 'rules', 'aiBulk', 'scripts', 'axelor', 'code', 'versions', 'aiPro'] as const satisfies readonly TourId[];
 export type PracticeId = (typeof PRACTICE_IDS)[number];
 export const hasPractice = (id: TourId): id is PracticeId => (PRACTICE_IDS as readonly TourId[]).includes(id);
 
@@ -140,6 +143,24 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'write', target: () => [`${AI} textarea`], show: (t) => [assistant(t)] },
     ],
   },
+  aiBulk: {
+    needsReport: true,
+    steps: [
+      { id: 'welcome', target: () => ['[data-tour="ai-welcome"]', `${AI} textarea`, AI], show: (t) => [assistant(t)] },
+      { id: 'commands', target: () => [`${AI} textarea`, AI], show: (t) => [assistant(t)] },
+      { id: 'selection', target: (t) => [`${AI} [title="${t.aiSeesReport}"]`, `${AI} textarea`, AI], show: (t) => [assistant(t)] },
+      { id: 'annotate', target: (t) => [`${PREVIEW} button${named(t.notes.region)}`, PREVIEW], show: (t) => [preview(t)] },
+    ],
+  },
+  aiPro: {
+    needsReport: true,
+    steps: [
+      { id: 'fix', target: () => [`${AI} textarea`, AI], show: (t) => [assistant(t)] },
+      { id: 'complex', target: () => [`${AI} textarea`, AI], show: (t) => [assistant(t)] },
+      { id: 'tabs', target: (t) => [`${AI} button${named(t.aiNewTab)}`, AI], show: (t) => [assistant(t)] },
+      { id: 'axelor', target: () => [`${AI} textarea`, AI], show: (t) => [assistant(t)] },
+    ],
+  },
   pdf: {
     needsReport: true,
     steps: [
@@ -234,17 +255,24 @@ export function rememberTour(done?: TourId): Seen {
   return seen;
 }
 
-/** How many tours are done in each level */
-export const levelProgress = (done: readonly TourId[]) =>
-  Object.fromEntries(TOUR_LEVELS.map((level) => [level.id, level.tours.filter((id) => done.includes(id)).length])) as Record<TourLevel, number>;
+/** How many tours are done in each topic */
+export const topicProgress = (done: readonly TourId[]) =>
+  Object.fromEntries(TOUR_TOPICS.map((topic) => [topic.id, topic.tours.filter((id) => done.includes(id)).length])) as Record<TourTopic, number>;
 
-/** Suggest the first remaining tour, including when tours are taken out of order. `level`: the one this tour has just completed. */
+/** What to offer first: the tour left in the middle, else the first one not done. Null when all are done. */
+export function nextTour(done: readonly TourId[], paused = pausedTour()): { tour: TourId; step: number; resume: boolean } | null {
+  if (paused) return { ...paused, resume: true };
+  const tour = TOUR_IDS.find((id) => !done.includes(id));
+  return tour ? { tour, step: 0, resume: false } : null;
+}
+
+/** Suggest the first remaining tour, including when tours are taken out of order. `topic`: the one this tour has just completed. */
 export function finishTour(id: TourId) {
   const before = toursSeen().done;
   const { done } = rememberTour(id);
   const complete = (tours: readonly TourId[], among: readonly TourId[]) => tours.every((other) => among.includes(other));
-  const level = TOUR_LEVELS.find(({ tours }) => complete(tours, done) && !complete(tours, before))?.id;
-  return { id, done, next: TOUR_IDS.find((other) => !done.includes(other)), level };
+  const topic = TOUR_TOPICS.find(({ tours }) => complete(tours, done) && !complete(tours, before))?.id;
+  return { id, done, next: TOUR_IDS.find((other) => !done.includes(other)), topic };
 }
 
 const PAUSED_KEY = 'birt-studio-tour-paused';

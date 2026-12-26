@@ -85,7 +85,7 @@ describe('Answers while they are written', () => {
     const request = { mode: 'report', lang: 'fr', message: 'Bonjour', root: ROOT_DIR, context: 'CTX', wishes: 'W', history: [{ role: 'user', content: 'Avant' }] };
     assert.deepEqual(promptParts(request).map((p) => p.id), ['rules', 'guides', 'wishes', 'report', 'others', 'history', 'files', 'request']);
     const others = [{ title: 'Totaux', mode: 'help', messages: [{ role: 'user', content: 'Un total ?' }, { role: 'assistant', content: 'Oui' }] }];
-    assert.match(buildPrompt({ ...request, others }), /CTX\n\nOther open tabs, for information:\n--- "Totaux" \(Aide\) ---\nUser: Un total \?\nAssistant: Oui\n\nRecent/);
+    assert.match(buildPrompt({ ...request, others }), /CTX\n\nOther open tabs, for information:\n--- "Totaux" \(Comprendre\) ---\nUser: Un total \?\nAssistant: Oui\n\nRecent/);
     assert.match(buildPrompt(request), /W\n\nCTX\n\nRecent conversation:\nUser: Avant\n\n\nUser request: Bonjour$/);
   });
 });

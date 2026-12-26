@@ -6,7 +6,7 @@ import { beforeEach, describe, test } from 'node:test';
 import { ROOT_DIR } from './_harness.mjs';
 import { createTemplates } from '../../server/templates.mjs';
 import { TOUR_TEXT } from '../../web/src/lib/tour-text.ts';
-import { cardPlace, finishTour, rememberTour, levelProgress, PRACTICE_IDS, stepAfter, TOUR_IDS, TOUR_LEVELS, TOURS, toursSeen } from '../../web/src/lib/tours.ts';
+import { cardPlace, finishTour, nextTour, pauseTour, rememberTour, PRACTICE_IDS, stepAfter, topicProgress, TOUR_IDS, TOUR_TOPICS, TOURS, toursSeen } from '../../web/src/lib/tours.ts';
 
 test('each step has its words in both languages, and nothing more', () => {
   for (const lang of ['fr', 'en']) {
@@ -20,17 +20,14 @@ test('each step has its words in both languages, and nothing more', () => {
   }
 });
 
-test('three levels of four tours, in the order they are offered', () => {
-  assert.deepEqual(TOUR_LEVELS.map((level) => [level.id, [...level.tours]]), [
-    ['essentials', ['start', 'layout', 'data', 'pdf']],
-    ['further', ['properties', 'tables', 'rules', 'ai']],
-    ['mastery', ['scripts', 'axelor', 'code', 'versions']],
-  ]);
-  assert.deepEqual(TOUR_LEVELS.flatMap((level) => [...level.tours]), [...TOUR_IDS]);
-  assert.deepEqual(levelProgress(['pdf', 'start', 'ai']), { essentials: 2, further: 1, mastery: 0 });
-  assert.deepEqual(Object.values(TOUR_TEXT.fr.levels), ['Essentiels', 'Aller plus loin', 'Maîtrise']);
-  assert.deepEqual(Object.values(TOUR_TEXT.en.levels), ['Essentials', 'Going further', 'Mastery']);
-  for (const lang of ['fr', 'en']) assert.deepEqual(Object.keys(TOUR_TEXT[lang].levels), TOUR_LEVELS.map((level) => level.id));
+test('each tour is in one topic, and the topics have a name in both languages', () => {
+  assert.deepEqual(TOUR_TOPICS.flatMap((topic) => [...topic.tours]).sort(), [...TOUR_IDS].sort());
+  assert.deepEqual(topicProgress(['pdf', 'start', 'ai', 'aiBulk']), { basics: 2, data: 0, ai: 2, expert: 0 });
+  for (const lang of ['fr', 'en']) {
+    const { topics, list } = TOUR_TEXT[lang];
+    assert.deepEqual(Object.keys(topics), TOUR_TOPICS.map((topic) => topic.id));
+    for (const { title } of Object.values(list)) assert.ok(!Object.values(topics).includes(title), title);
+  }
 });
 
 test('the badge is on each tour with an exercise, and only there', () => {
@@ -105,14 +102,22 @@ describe('What was seen', () => {
     assert.deepEqual(finishTour('data').done, ['data']);
     assert.equal(finishTour('start').next, 'layout');
     for (const id of TOUR_IDS) finishTour(id);
-    assert.deepEqual(finishTour('ai'), { id: 'ai', done: TOUR_IDS, next: undefined, level: undefined });
+    assert.deepEqual(finishTour('ai'), { id: 'ai', done: TOUR_IDS, next: undefined, topic: undefined });
     assert.deepEqual(toursSeen().done, TOUR_IDS);
   });
-  test('a level is celebrated once, by the tour that completes it', () => {
-    for (const id of ['start', 'layout', 'data', 'properties']) assert.equal(finishTour(id).level, undefined, id);
-    assert.equal(finishTour('pdf').level, 'essentials');
-    assert.equal(finishTour('pdf').level, undefined);
-    assert.equal(finishTour('tables').next, 'rules');
+  test('a topic is celebrated once, by the tour that completes it', () => {
+    for (const id of ['start', 'layout', 'data', 'pdf', 'properties']) assert.equal(finishTour(id).topic, undefined, id);
+    assert.equal(finishTour('versions').topic, 'basics');
+    assert.equal(finishTour('versions').topic, undefined);
+    assert.equal(finishTour('ai').next, 'tables');
+  });
+  test('the next tour is the one left in the middle, else the first one not done', () => {
+    assert.deepEqual(nextTour([]), { tour: 'start', step: 0, resume: false });
+    assert.deepEqual(nextTour(['start', 'data']), { tour: 'layout', step: 0, resume: false });
+    pauseTour({ tour: 'tables', step: 2 });
+    assert.deepEqual(nextTour(['start']), { tour: 'tables', step: 2, resume: true });
+    assert.deepEqual(nextTour(['start'], null), { tour: 'layout', step: 0, resume: false });
+    assert.equal(nextTour(TOUR_IDS, null), null);
   });
   test('damaged or blocked storage does not matter', () => {
     localStorage.setItem('birt-studio-tours', '{"done":["other",3]');

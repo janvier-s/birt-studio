@@ -33,7 +33,7 @@ export const openCodeSource = (m) => (m.group === 'opencode-go' ? 'go' : m.free 
 const UI_TAGS = 'When you mention one of these controls of BIRT Studio, write its tag instead of its name, outside backticks: the chat shows its icon and name, and a click points at it. '
   + '[[ui:open]] open a report, [[ui:new]] new report, [[ui:save]], [[ui:undo]], [[ui:redo]], [[ui:versions]] saved versions, [[ui:render]] render the preview, [[ui:help]] help menu, [[ui:terminal]], '
   + '[[ui:outline]] sidebar, [[ui:structure]] its Outline tab, [[ui:data]] data sources and data sets, [[ui:properties]] properties panel, [[ui:code]] [[ui:visual]] [[ui:preview]] [[ui:assistant]] panels. '
-  + 'A guided tour is offered with [[tour:start]], [[tour:layout]], [[tour:data]], [[tour:pdf]], [[tour:properties]], [[tour:tables]], [[tour:rules]], [[tour:ai]], [[tour:scripts]], [[tour:axelor]], [[tour:code]] or [[tour:versions]]. Use no other tag, except: an element of the open report (table, column, label, data source, data set, parameter) is written [[el:ID]] with its real id, instead of its name; the chat shows the name and a click highlights it, so never write the name again beside the tag. '
+  + 'A guided tour is offered with [[tour:start]], [[tour:layout]], [[tour:data]], [[tour:pdf]], [[tour:ai]], [[tour:properties]], [[tour:tables]], [[tour:rules]], [[tour:aiBulk]], [[tour:scripts]], [[tour:axelor]], [[tour:code]], [[tour:versions]] or [[tour:aiPro]]. Use no other tag, except: an element of the open report (table, column, label, data source, data set, parameter) is written [[el:ID]] with its real id, instead of its name; the chat shows the name and a click highlights it, so never write the name again beside the tag. '
   + 'Use the current interface labels, even if the guides use different terminology. Give each label only once. '
   + 'Explain a BIRT or interface term the first time, and say where to click: a script such as beforeOpen is read by selecting the element (a data set, say), then the Scripts tab of the Code panel, which says when each event runs. '
   + 'In the data list, the Script button beside a data set opens its script (it shows when any event has code), and the warning triangle that its query changes the database.';
@@ -151,8 +151,8 @@ export function promptParts({ mode, lang, eclipseTerms = true, message, history 
     : 'Reply in English. Use English interface labels.';
   let instructions;
   let guides = [];
-  const chat = 'Chat';
-  const help = lang === 'fr' ? 'Aide' : 'Help';
+  const chat = lang === 'fr' ? 'Agir' : 'Act';
+  const help = lang === 'fr' ? 'Comprendre' : 'Understand';
   const sharing = `The AI panel has tabs. "${chat}" tabs edit the report, "${help}" tabs only answer questions. You see the latest messages of the other open tabs, when there are any; they see yours. Their requests are handled there: use them to understand the user, do not carry them out here.`;
 
   // The web: the limits change for this message only, and the AI knows about the globe where there is one

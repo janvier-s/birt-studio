@@ -519,7 +519,7 @@ const DICT = {
     aiContinueHint: 'Takes this answer to the other tab, where you can go on from it',
     aiAbilities: {
       button: 'What I can do',
-      openChat: 'Open a Chat',
+      openChat: 'Open an Act tab',
       tabs: 'I also see the latest messages of your other tabs, so you can talk to me about them.',
       report: {
         text: `**Here is what I can do in your report.**
@@ -544,7 +544,7 @@ I cannot run commands, open your other files or go on the web. When a command wo
 - **BIRT reports**: I can explain tables, groups, totals, parameters, page breaks and expressions.
 - **Your report**: I can read it, then tell you what it does or where an error comes from.
 
-Here I only explain: nothing changes in your report. To change it, open a **Chat** with the button below.{tabs}
+Here I only explain: nothing changes in your report. To change it, open an **Act** tab with the button below.{tabs}
 
 **What would you like to understand first?** Ask your question in your own words, or start with one of these.`,
         next: ['What does this report do?', 'How do I add a total at the end of a table?', 'How do groups work?'],
@@ -554,9 +554,31 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     aiSend: 'Send',
     aiRefs: 'What the message points at',
     aiWelcome: { start: 'What would you like to', accent: 'create or change?' },
-    aiWelcomeHelp: { start: 'What would you like', accent: 'to know?' },
+    aiWelcomeHelp: { start: 'What would you like', accent: 'to understand?' },
+    aiWelcomeHelpBadge: 'Read only: never modifies your BIRT',
     aiWelcomeHelpHint: 'A formula, an error, a button you cannot find? I answer without touching your BIRT.',
     aiWelcomeHint: 'I edit your BIRT for you: texts, tables, data, layout, and more.',
+    aiWelcomeCards: {
+      explainTitle: 'Explain safely',
+      explainThisTitle: 'Explain the selection',
+      explainHint: 'What this report shows, its data and expressions, without editing anything',
+      bulkTitle: 'Clean up in bulk',
+      bulkHint: 'Give clear names to every table, grid, row and cell in one step',
+      fixTitle: 'Fix a render error',
+      fixHint: 'Find why the preview fails, apply the smallest fix and check again',
+      chipTotal: '+ Total',
+      chipFormats: 'Formats',
+      chipAxelor: 'Axelor audit',
+      helpExplainTitle: 'Understand this report',
+      helpExplainThisTitle: 'Understand the selection',
+      helpExplainHint: 'Read its data, tables, expressions and visibility without editing anything',
+      helpAxelorTitle: 'Audit for Axelor',
+      helpAxelorHint: 'Check parameters, translations, images, fonts and scripts before deployment',
+      helpHowTitle: 'How do I do this in BIRT?',
+      helpHowHint: 'Get step-by-step instructions (totals, groups, rules, scripts)',
+      helpChipCheck: 'Check report',
+      helpChipData: 'Preview without DB',
+    },
     aiPlaceholder: 'Ask for a change, or type /',
     aiSuggest: { explain: 'Explain this report', explainThis: 'Explain the selection', check: 'Check the report', rename: 'Rename the elements' },
     aiWholeReport: 'Report',
@@ -626,8 +648,8 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     notInstalled: '(not installed)',
     aiIntroTitle: 'Local CLI Agents + Live BIRT MCP',
     aiIntroDesc: 'The AI edits your report',
-    aiModeReport: 'Chat',
-    aiModeHelp: 'Help',
+    aiModeReport: 'Act',
+    aiModeHelp: 'Understand',
     aiModeApp: 'Developer',
     lookColors: LOOK_TEXT.en.colors,
     settingRows: {
@@ -717,7 +739,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       aiTabs: { assistant: 'Assistant', agents: 'Agents', tools: 'Tools (MCP)', context: 'Context', voice: VOICE_TEXT.en.tab, usage: 'Usage' },
       openAi: 'AI settings...', save: 'Save',
       instructions: 'Instructions', instructionsHint: 'Added to every request. Do not put a password here.', instructionsExample: 'For example: always use dates as dd/mm/yyyy.',
-      levelHint: 'Applies to Chat.',
+      levelHint: 'Applies to Act.',
       join: 'Attach the selection', joinHint: 'Adds the selected element to every message.',
       share: 'Chats see each other', shareHint: 'Each open tab knows the latest messages of the others. They are sent with your message to the agent you chose.',
       keep: 'Keep the history', keepHint: 'The conversations stay in this browser.',
@@ -803,7 +825,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       birt_clean_axelor_logins: 'Take out the database logins',
       birt_save: 'Save',
     },
-    aiHelpIntroTitle: 'BIRT Studio Help (Read-Only Q&A)',
+    aiHelpIntroTitle: 'Understand (Read-Only Q&A)',
     aiHelpIntroDesc: 'The AI answers and changes nothing',
     aiHelpPlaceholder: 'Ask a question about BIRT Studio or BIRT reports...',
     aiHelpQuick1: 'How do I use Columns, totals and groups on a table?',
@@ -1518,7 +1540,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
     aiContinueHint: 'Emporte cette réponse dans l’autre onglet, pour repartir de là',
     aiAbilities: {
       button: 'Ce que je peux faire',
-      openChat: 'Ouvrir un Chat',
+      openChat: 'Ouvrir un onglet Agir',
       tabs: 'Je vois aussi les derniers messages de vos autres onglets : vous pouvez m’en parler.',
       report: {
         text: `**Voici ce que je peux faire dans votre BIRT.**
@@ -1543,7 +1565,7 @@ Je ne peux pas lancer de commandes, ouvrir vos autres fichiers ni aller sur le W
 - **Le fonctionnement de BIRT** : je peux vous expliquer les tableaux, les groupes, les totaux, les paramètres, les sauts de page et les expressions.
 - **Votre BIRT** : je peux le lire, puis vous dire ce qu’il fait ou d’où vient une erreur.
 
-Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifier, ouvrez un **Chat** avec le bouton ci-dessous.{tabs}
+Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifier, ouvrez un onglet **Agir** avec le bouton ci-dessous.{tabs}
 
 **Que voulez-vous comprendre en premier ?** Posez votre question avec vos mots, ou commencez par l’une de celles-ci.`,
         next: ['Que fait ce BIRT ?', 'Comment ajouter un total à la fin d’un tableau ?', 'Comment fonctionnent les groupes ?'],
@@ -1553,9 +1575,31 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
     aiSend: 'Envoyer',
     aiRefs: 'Ce que vise le message',
     aiWelcome: { start: 'Que voulez-vous', accent: 'créer ou changer ?' },
-    aiWelcomeHelp: { start: 'Que voulez-vous', accent: 'savoir ?' },
+    aiWelcomeHelp: { start: 'Que voulez-vous', accent: 'comprendre ?' },
+    aiWelcomeHelpBadge: 'Lecture seule : ne modifie jamais votre BIRT',
     aiWelcomeHelpHint: 'Une formule, une erreur, un bouton introuvable ? Je vous réponds sans toucher à votre BIRT.',
     aiWelcomeHint: 'Je modifie votre BIRT pour vous : textes, tableaux, données, mise en page, et plus encore.',
+    aiWelcomeCards: {
+      explainTitle: 'Expliquer sans risque',
+      explainThisTitle: 'Expliquer la sélection',
+      explainHint: 'Ce que montre ce BIRT, ses données et ses expressions, sans rien modifier',
+      bulkTitle: 'Nettoyer en masse',
+      bulkHint: 'Renommer d’un coup chaque tableau, grille, ligne et cellule selon son contenu',
+      fixTitle: 'Réparer une erreur',
+      fixHint: 'Trouver la cause d’une erreur d’aperçu, corriger et vérifier aussitôt',
+      chipTotal: '+ Total',
+      chipFormats: 'Formats',
+      chipAxelor: 'Audit Axelor',
+      helpExplainTitle: 'Comprendre ce BIRT',
+      helpExplainThisTitle: 'Comprendre la sélection',
+      helpExplainHint: 'Lire ses données, tableaux, expressions et visibilité sans rien toucher',
+      helpAxelorTitle: 'Auditer avant Axelor',
+      helpAxelorHint: 'Vérifier paramètres, traductions, images, polices et scripts avant déploiement',
+      helpHowTitle: 'Comment faire dans BIRT ?',
+      helpHowHint: 'Obtenir la marche à suivre pas à pas (totaux, groupes, règles, scripts)',
+      helpChipCheck: 'Vérifier le BIRT',
+      helpChipData: 'Données sans base',
+    },
     aiPlaceholder: 'Demandez une modification, ou tapez /',
     aiSuggest: { explain: 'Expliquer ce BIRT', explainThis: 'Expliquer la sélection', check: 'Vérifier le BIRT', rename: 'Renommer les éléments' },
     aiWholeReport: 'BIRT',
@@ -1625,8 +1669,8 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
     notInstalled: '(non installé)',
     aiIntroTitle: 'Agents CLI locaux + MCP BIRT en direct',
     aiIntroDesc: 'L’IA modifie votre BIRT',
-    aiModeReport: 'Chat',
-    aiModeHelp: 'Aide',
+    aiModeReport: 'Agir',
+    aiModeHelp: 'Comprendre',
     aiModeApp: 'Développeur',
     lookColors: LOOK_TEXT.fr.colors,
     settingRows: {
@@ -1716,7 +1760,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       aiTabs: { assistant: 'Assistant', agents: 'Agents', tools: 'Outils (MCP)', context: 'Contexte', voice: VOICE_TEXT.fr.tab, usage: 'Utilisation' },
       openAi: 'Réglages de l’IA...', save: 'Enregistrer',
       instructions: 'Instructions', instructionsHint: 'Ajoutées à chaque demande. N’y mettez pas de mot de passe.', instructionsExample: 'Par exemple : utilise toujours des dates au format jj/mm/aaaa.',
-      levelHint: 'S’applique à Chat.',
+      levelHint: 'S’applique à Agir.',
       join: 'Joindre la sélection', joinHint: 'Ajoute l’élément sélectionné à chaque message.',
       share: 'Les conversations se voient', shareHint: 'Chaque onglet ouvert connaît les derniers messages des autres. Ils partent avec votre message, vers l’agent choisi.',
       keep: 'Garder l’historique', keepHint: 'Les conversations restent dans ce navigateur.',
@@ -1802,7 +1846,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       birt_clean_axelor_logins: 'Retirer les accès à la base',
       birt_save: 'Enregistrer',
     },
-    aiHelpIntroTitle: 'Aide BIRT Studio (Questions en lecture seule)',
+    aiHelpIntroTitle: 'Comprendre (Questions en lecture seule)',
     aiHelpIntroDesc: 'L’IA répond, sans rien changer',
     aiHelpPlaceholder: 'Posez une question sur BIRT Studio ou les BIRT...',
     aiHelpQuick1: 'Comment utiliser Colonnes, totaux et groupes sur un tableau ?',
