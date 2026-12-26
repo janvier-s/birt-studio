@@ -12,16 +12,17 @@ import { readExternalKey } from './studio-home.mjs';
 const DAEMON = process.env.BIRT_DAEMON_URL || 'http://127.0.0.1:4170';
 
 /** How the bridge reaches the daemon, the page and the selection. Set by the bridge only. */
-let host = { headers: () => ({}), notify: () => {}, selected: () => null };
+let host = { headers: () => ({}), notify: () => {}, selected: () => null, withConnection: (_url, body) => body };
 export function connectTools(next) {
   host = { ...host, ...next };
 }
 
 async function api(base, path, opts = {}) {
+  const body = opts.body && base === DAEMON ? await host.withConnection(path, opts.body) : opts.body;
   const res = await fetch(`${base}${path}`, {
     method: opts.method || 'GET',
     headers: { ...host.headers(), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
   let data;
@@ -730,7 +731,7 @@ export async function runTool(name, args = {}) {
         method: 'POST',
         headers: { ...host.headers(), 'Content-Type': 'application/json' },
         // Set by the bridge once the user agreed, never by the agent
-        body: JSON.stringify({ format, params: args.params || {}, allowDdl: args.allowDdl === true }),
+        body: JSON.stringify(await host.withConnection('/api/render', { format, params: args.params || {}, allowDdl: args.allowDdl === true })),
       });
       const buf = Buffer.from(await res.arrayBuffer());
       if (!res.ok) {

@@ -252,7 +252,7 @@ const DICT = {
       intro: 'What BIRT Studio keeps on this computer, besides your BIRT files.', browser: 'In the browser', browserHint: 'Settings, conversations, recent files and values of the parameters.', folder: 'Folder: {folder}',
       items: {
         settings: ['AI settings', 'Permissions, instructions and outside agents.'], annotations: ['PDF annotations', 'One file for each annotated BIRT.'], usage: ['AI usage', 'Messages and changes, by day and by agent.'],
-        trusted: ['Trusted BIRT files', 'Those you allowed to run Java.'], web: ['Web searches', 'Your answers about sensitive data.'], versions: ['Versions', 'The earlier states of your BIRT files. See the Versions page.'], fonts: ['Downloaded fonts', 'See the Fonts page.'], templates: ['Your templates', 'See the Templates page.'],
+        connections: ['Saved connections', 'Addresses and passwords of your databases.'], trusted: ['Trusted BIRT files', 'Those you allowed to run Java.'], web: ['Web searches', 'Your answers about sensitive data.'], versions: ['Versions', 'The earlier states of your BIRT files. See the Versions page.'], fonts: ['Downloaded fonts', 'See the Fonts page.'], templates: ['Your templates', 'See the Templates page.'],
       } as Record<string, [string, string]>,
     },
     resizeRow: 'Resize the row',
@@ -1169,7 +1169,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       intro: 'Ce que BIRT Studio garde sur cet ordinateur, en plus de vos fichiers BIRT.', browser: 'Dans le navigateur', browserHint: 'Réglages, conversations, fichiers récents et valeurs des paramètres.', folder: 'Dossier : {folder}',
       items: {
         settings: ['Réglages de l’IA', 'Permissions, instructions et agents extérieurs.'], annotations: ['Annotations du PDF', 'Un fichier par BIRT annoté.'], usage: ['Utilisation de l’IA', 'Messages et changements, par jour et par agent.'],
-        trusted: ['BIRT de confiance', 'Ceux que vous avez autorisés à exécuter du Java.'], web: ['Recherches sur le web', 'Vos réponses sur les données sensibles.'], versions: ['Versions', 'Les états antérieurs de vos BIRT. Voir la page Versions.'], fonts: ['Polices téléchargées', 'Voir la page Polices.'], templates: ['Vos modèles', 'Voir la page Modèles.'],
+        connections: ['Connexions enregistrées', 'Adresses et mots de passe de vos bases de données.'], trusted: ['BIRT de confiance', 'Ceux que vous avez autorisés à exécuter du Java.'], web: ['Recherches sur le web', 'Vos réponses sur les données sensibles.'], versions: ['Versions', 'Les états antérieurs de vos BIRT. Voir la page Versions.'], fonts: ['Polices téléchargées', 'Voir la page Polices.'], templates: ['Vos modèles', 'Voir la page Modèles.'],
       } as Record<string, [string, string]>,
     },
     resizeRow: 'Changer la hauteur de la ligne',

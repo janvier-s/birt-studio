@@ -1,0 +1,38 @@
+export const CONNECTION_TEXT = {
+  fr: {
+    title: 'Connexions enregistrées', menu: 'Base de données', own: 'Celle du BIRT', ownHint: 'L’adresse écrite dans le BIRT ou donnée par ses paramètres.',
+    intro: 'La connexion choisie sert à ce BIRT dans BIRT Studio. Elle n’est jamais écrite dans le fichier.',
+    add: 'Nouvelle connexion', edit: 'Modifier', remove: 'Supprimer', removeSure: 'Supprimer vraiment ?', back: 'Retour', save: 'Enregistrer', close: 'Fermer', choose: 'Base de données de ce BIRT',
+    name: 'Nom', namePlaceholder: 'ex. Axelor développement', url: 'Adresse JDBC', driver: 'Pilote', user: 'Utilisateur', password: 'Mot de passe',
+    kept: 'Enregistré. Laissez vide pour le garder.', local: 'Gardé sur cet ordinateur, dans un fichier lisible par vous seul.',
+    test: 'Tester', testing: 'Test en cours...', works: 'La connexion fonctionne.', fails: 'La connexion ne fonctionne pas.',
+    writes: 'SQL qui modifie la base', never: 'Interdire', ask: 'Demander', allow: 'Autoriser',
+    neverHint: 'Lecture seule. Un BIRT qui modifie la base n’est pas généré.', askHint: 'BIRT Studio montre les requêtes et vous demande à chaque fois.',
+    allowHint: 'Aucune question. À réserver aux bases de développement.', ai: 'Autoriser aussi l’IA, sans me demander',
+    readOnly: 'Ce BIRT contient du SQL qui peut modifier la base, et la connexion choisie est en lecture seule. Vous pouvez le changer dans le menu, Base de données.',
+    problems: { NAME: 'Donnez un nom.', NAME_TAKEN: 'Ce nom existe déjà.', ADDRESS: 'L’adresse doit commencer par jdbc:', DRIVER: 'Indiquez le pilote.', NO_REPORT: 'Ouvrez d’abord un BIRT.' } as Record<string, string>,
+  },
+  en: {
+    title: 'Saved connections', menu: 'Database', own: 'The one of the BIRT', ownHint: 'The address written in the BIRT or given by its parameters.',
+    intro: 'The chosen connection is used for this BIRT in BIRT Studio. It is never written in the file.',
+    add: 'New connection', edit: 'Edit', remove: 'Delete', removeSure: 'Really delete?', back: 'Back', save: 'Save', close: 'Close', choose: 'Database of this BIRT',
+    name: 'Name', namePlaceholder: 'e.g. Axelor development', url: 'JDBC address', driver: 'Driver', user: 'User', password: 'Password',
+    kept: 'Saved. Leave empty to keep it.', local: 'Kept on this computer, in a file only you can read.',
+    test: 'Test', testing: 'Testing...', works: 'The connection works.', fails: 'The connection does not work.',
+    writes: 'SQL that changes the database', never: 'Refuse', ask: 'Ask', allow: 'Allow',
+    neverHint: 'Read only. A BIRT that changes the database is not rendered.', askHint: 'BIRT Studio shows the queries and asks you each time.',
+    allowHint: 'No question. Keep it for development databases.', ai: 'Allow the AI too, without asking me',
+    readOnly: 'This BIRT has SQL that may change the database, and the chosen connection only reads. You can change it in the menu, Database.',
+    problems: { NAME: 'Give a name.', NAME_TAKEN: 'This name is taken.', ADDRESS: 'The address must start with jdbc:', DRIVER: 'Give the driver.', NO_REPORT: 'Open a BIRT first.' } as Record<string, string>,
+  },
+};
+
+const DRIVERS: [RegExp, string][] = [
+  [/^jdbc:postgresql:/i, 'org.postgresql.Driver'],
+  [/^jdbc:mysql:/i, 'com.mysql.cj.jdbc.Driver'],
+  [/^jdbc:mariadb:/i, 'org.mariadb.jdbc.Driver'],
+  [/^jdbc:sqlserver:/i, 'com.microsoft.sqlserver.jdbc.SQLServerDriver'],
+  [/^jdbc:oracle:/i, 'oracle.jdbc.OracleDriver'],
+];
+/** The usual driver of an address, '' when unknown */
+export const driverOf = (url: string) => DRIVERS.find(([start]) => start.test(url.trim()))?.[1] ?? '';

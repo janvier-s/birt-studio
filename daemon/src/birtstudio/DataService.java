@@ -26,6 +26,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.Callable;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class DataService {
@@ -78,6 +79,50 @@ final class DataService {
             if (script != null && script.contains("queryText") && hasDdlStatements(script)) out.add(Map.of("name", name, "source", "", "text", script));
         }
         return out;
+    }
+
+    private static final String JDBC = "org.eclipse.birt.report.data.oda.jdbc";
+    private static final Pattern BOUND_TO = Pattern.compile("\\s*params\\[\\s*[\"']([^\"']+)[\"']\\s*\\](?:\\.value)?\\s*;?\\s*");
+
+    static boolean readsOnly(Map<String, Object> body) {
+        return body.get("connection") instanceof Map<?, ?> c && Boolean.TRUE.equals(c.get("readOnly"));
+    }
+
+    /**
+     * Gives a copy of the report the database the user chose instead of its own address: every JDBC source, whether its
+     * address is written or bound to a parameter, as Axelor does. Returns the values of these parameters, which the
+     * scripts and the check of required parameters still read. `design` is a copy: nothing of it is ever saved.
+     */
+    static Map<String, Object> useConnection(ReportDesignHandle design, Object chosen) throws Exception {
+        Map<String, Object> values = new LinkedHashMap<>();
+        if (!(chosen instanceof Map<?, ?> c)) return values;
+        String url = String.valueOf(c.get("url"));
+        if (Boolean.TRUE.equals(c.get("readOnly"))) url = readOnlyAddress(url);
+        Map<String, String> login = new LinkedHashMap<>();
+        login.put("odaDriverClass", String.valueOf(c.get("driver")));
+        login.put("odaURL", url);
+        login.put("odaUser", String.valueOf(c.get("user")));
+        login.put("odaPassword", String.valueOf(c.get("password")));
+        for (Object source : design.getAllDataSources()) {
+            if (!(source instanceof OdaDataSourceHandle oda) || !JDBC.equals(oda.getExtensionID())) continue;
+            for (Map.Entry<String, String> e : login.entrySet()) {
+                String formula = oda.getPropertyBinding(e.getKey());
+                Matcher parameter = BOUND_TO.matcher(formula == null ? "" : formula);
+                if (parameter.matches()) values.put(parameter.group(1), e.getValue());
+                if (formula != null) oda.setPropertyBinding(e.getKey(), (String) null);
+                oda.setProperty(e.getKey(), e.getValue());
+            }
+        }
+        return values;
+    }
+
+    /** PostgreSQL then refuses every change itself, whatever the SQL or its functions do */
+    private static String readOnlyAddress(String url) {
+        if (!url.startsWith("jdbc:postgresql:")) return url;
+        String option = "-c%20default_transaction_read_only=on";
+        Matcher m = Pattern.compile("([?&]options=)([^&]*)").matcher(url);
+        if (m.find()) return m.replaceFirst(Matcher.quoteReplacement(m.group(1) + m.group(2) + "%20" + option));
+        return url + (url.contains("?") ? "&" : "?") + "options=" + option;
     }
 
     static boolean hasPropertyBindings(DesignElementHandle h) {
@@ -490,7 +535,8 @@ final class DataService {
             try {
                 if (guard != null) ReportTrust.require(ReportTrust.parts(copy), guard, xml);
                 PreviewResult result = previewDataSet(designEngine, xml, baseName, 0, name,
-                    false, List.of(), Map.of("mode", "live", "maxRows", 1), guard);
+                    false, List.of(), body.get("connection") == null ? Map.of("mode", "live", "maxRows", 1)
+                        : Map.of("mode", "live", "maxRows", 1, "connection", body.get("connection")), guard);
                 if (guard != null) ReportTrust.require(List.of(), guard, xml);
                 if (result.status() != 200) throw new Unread(String.valueOf(result.payload().get("error")));
                 List<Map<String, Object>> columns = new ArrayList<>();
@@ -640,6 +686,10 @@ final class DataService {
 
         // DDL Safety Guard
         if (hasDdl && !allowDdl) {
+            if ("live".equals(mode) && readsOnly(body)) {
+                return new PreviewResult(409, new LinkedHashMap<>(Map.of("ok", false, "code", "READ_ONLY_CONNECTION",
+                    "error", "Not run: this query may change the database, and the chosen connection only reads.")));
+            }
             if ("live".equals(mode)) {
                 Map<String, Object> err = new LinkedHashMap<>();
                 err.put("ok", false);
@@ -697,6 +747,13 @@ final class DataService {
         SessionHandle tmpSession = designEngine.newSessionHandle(ULocale.ENGLISH);
         ReportDesignHandle tmpDesign = tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
         try {
+            Map<String, Object> login = useConnection(tmpDesign, body.get("connection"));
+            if (!login.isEmpty()) {
+                login.putAll(params == null ? Map.of() : params.entrySet().stream()
+                    .filter(e -> !login.containsKey(e.getKey()) && e.getValue() != null)
+                    .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
+                params = login;
+            }
             DataSetHandle dsh = tmpDesign.findDataSet(dataSetName);
             if (dsh == null) {
                 throw new IllegalArgumentException("DataSet not found in design: " + dataSetName);

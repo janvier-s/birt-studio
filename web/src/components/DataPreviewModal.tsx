@@ -1,3 +1,4 @@
+import { connectionText } from './Connections';
 import { getSetting } from '../lib/settings';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -77,7 +78,7 @@ export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
         });
         setResult(res);
       } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : 'Preview failed';
+        const msg = (e as { code?: string }).code === 'READ_ONLY_CONNECTION' ? connectionText().readOnly : e instanceof Error ? e.message : 'Preview failed';
         setError(msg);
         setResult(null);
         askTrust(e, () => void runPreview(reqMode, reqMaxRows, allowDdl));

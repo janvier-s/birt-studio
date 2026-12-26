@@ -101,7 +101,7 @@ export function Journal({ lang, t }: { lang: Lang; t: Messages }) {
   );
 }
 
-type Kept = { folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web' | 'attachments' | 'voice' | 'tools' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] };
+type Kept = { folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'connections' | 'web' | 'attachments' | 'voice' | 'tools' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] };
 
 export function Storage({ lang, t }: { lang: Lang; t: Messages }) {
   const own = t.storage;

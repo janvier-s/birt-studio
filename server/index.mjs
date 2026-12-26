@@ -33,6 +33,7 @@ import { checkLock } from './ai-locks.mjs';
 import { PRIVATE_FREE, createSetup } from './ai-setup.mjs';
 import { createFontLibrary } from './font-library.mjs';
 import { createTemplates } from './templates.mjs';
+import { connectionRoutes, createConnections } from './connections.mjs';
 import { folderRoutes } from './folders.mjs';
 import { templateRoutes } from './template-routes.mjs';
 import { createTerminal, loadPty } from './terminal.mjs';
@@ -477,6 +478,7 @@ connectTools({
   headers: daemonHeaders,
   notify: (reason) => broadcast('report-updated', { reason }),
   selected: () => selectedElementId,
+  withConnection: async (url, body) => connections.withConnection(url, body, await openReport(), 'ai'),
 });
 const gate = createGate({
   tools: TOOLS,
@@ -486,11 +488,12 @@ const gate = createGate({
   selected: () => selectedElementId,
   workspace: async () => (await daemonJson('/api/health')).defaultDir,
   settings: () => aiSettings,
+  mayWrite: (report) => connections.aiMayWrite(report),
 });
 /** What is kept in the folder of BIRT Studio: names and sizes, never the content. The keys of `run` are not shown. */
 function storedFiles() {
   const sizeOf = (file) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', web: 'web-chats.json', attachments: 'attachments', tools: 'tools', voice: 'voice', versions: 'versions', fonts: 'fonts', templates: 'templates' }).map(([name, entry]) => {
+  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', connections: 'connections.json', web: 'web-chats.json', attachments: 'attachments', tools: 'tools', voice: 'voice', versions: 'versions', fonts: 'fonts', templates: 'templates' }).map(([name, entry]) => {
     const at = path.join(HOME, entry);
     const files = statSync(at, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(at, { recursive: true }).map((f) => path.join(at, f)).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()) : existsSync(at) ? [at] : [];
     return { name, count: files.length, bytes: files.reduce((sum, f) => sum + sizeOf(f), 0) };
@@ -610,6 +613,12 @@ async function readJson(req) {
 }
 const handleTemplates = templateRoutes({ templates: createTemplates({ home: HOME }), daemonJson, readJson, sendJson });
 const handleFolders = folderRoutes({ sendJson });
+const connections = createConnections(path.join(HOME, 'connections.json'));
+const openReport = async () => (await daemonJson('/api/health')).openPath;
+const handleConnections = connectionRoutes({
+  connections, openReport, readJson, sendJson,
+  test: async (login) => (await daemonFetch('/api/data/connection-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(login) })).json(),
+});
 const handleVersions = versionRoutes({ versions, daemonJson, readJson, sendJson });
 
 const OPENCODE_LIVE = fileURLToPath(new URL('./opencode-live.mjs', import.meta.url));
@@ -1299,6 +1308,7 @@ async function handleRequest(req, res) {
   }
 
   if (await handleFolders(req, res, url)) return;
+  if (await handleConnections(req, res, pathname)) return;
   if (await handleTemplates(req, res, pathname)) return;
   if (pathname === '/api/fonts/library') {
     if (req.method === 'GET') return sendJson(res, 200, { ok: true, ...fontLibrary.list() });
@@ -1391,7 +1401,10 @@ async function handleRequest(req, res) {
   // Proxy all other /api/* requests to Java BIRT daemon
   if (pathname.startsWith('/api/')) {
     try {
-      const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : undefined;
+      let body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : undefined;
+      if (req.method === 'POST' && /^\/api\/(render|data\/dataset)/.test(pathname)) {
+        body = JSON.stringify(connections.withConnection(pathname, JSON.parse(String(body) || '{}'), await openReport(), 'page'));
+      }
       const send = async () => {
         const answer = await daemonFetch(`${pathname}${url.search}`, {
           method: req.method,

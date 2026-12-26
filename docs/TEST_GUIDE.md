@@ -262,6 +262,8 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.78** | **Visites guidées** | À la première ouverture, une carte propose une visite. Lancez aussi les autres depuis l'icône **Aide**, avancez, reculez, puis quittez avec Échap. | Chaque étape montre le bon endroit. Votre BIRT ne change pas. |
 | [ ] | **4.79** | **Enregistrer sous, Parcourir** | **Enregistrer sous**, puis **Parcourir** : entrez dans un dossier, remontez avec **Dossier parent**, puis enregistrez. | Le champ **Dossier** suit chaque clic. Le fichier est dans le dossier choisi. |
 | [ ] | **4.80** | **Zoom de la page** | Dans une petite fenêtre, faites défiler la page visuelle jusqu'en bas. | Le bouton de zoom ne cache plus « +N° Page ». |
+| [ ] | **4.81** | **Connexions enregistrées** | Dans **Aperçu**, ouvrez le menu **…**, puis **Base de données** et **Nouvelle connexion**. Remplissez, **Tester**, **Enregistrer**, puis générez le BIRT. | Le BIRT utilise cette base. Ni l'adresse ni le mot de passe ne sont ajoutés au fichier. |
+| [ ] | **4.82** | **SQL qui modifie la base** | Sur un BIRT dont le SQL modifie la base, essayez **Interdire**, **Demander** puis **Autoriser** dans la connexion. | Interdire : refus expliqué. Demander : les requêtes sont montrées. Autoriser : le BIRT est généré sans question. |
 
 ---
 

@@ -95,12 +95,23 @@ export interface AiSetupState {
   agents: { id: string; label: string; installed: boolean; canInstall: boolean }[];
 }
 
+/** A saved connection as the page knows it: its password stays with the server */
+export interface SavedConnection { id: string; name: string; driver: string; url: string; user: string; hasPassword: boolean; writes: 'never' | 'ask' | 'allow'; aiWrites: boolean }
+export interface SavedConnections { connections: SavedConnection[]; chosen: string | null }
+type ConnectionDraft = Partial<SavedConnection> & { password?: string };
+
 export interface FolderList { dir: string; parent: string | null; folders: { name: string; path: string }[]; drives: string[] }
 
 export const api = {
   health: () =>
     jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null; defaultDir?: string }>('/api/health'),
   /** The fonts the PDF can print. The first answer takes some seconds. */
+  connections: () => jsonReq<SavedConnections>('/api/connections'),
+  saveConnection: (draft: ConnectionDraft) => jsonReq<{ connection: SavedConnection }>('/api/connections', { method: 'POST', body: JSON.stringify(draft) }),
+  removeConnection: (id: string) => jsonReq<SavedConnections>(`/api/connections/${id}`, { method: 'DELETE' }),
+  /** For the open BIRT. null: its own address */
+  chooseConnection: (id: string | null) => jsonReq<SavedConnections>('/api/connections/choose', { method: 'POST', body: JSON.stringify({ id }) }),
+  testSavedConnection: (draft: ConnectionDraft) => jsonReq<{ connected: boolean; code: string; detail?: string }>('/api/connections/test', { method: 'POST', body: JSON.stringify(draft) }),
   /** The folders inside `dir`, for "Parcourir" */
   folders: (dir: string) => jsonReq<FolderList>(`/api/folders?dir=${encodeURIComponent(dir)}`),
   fonts: () => jsonReq<{ families: string[] }>('/api/fonts'),

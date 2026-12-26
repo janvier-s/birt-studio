@@ -3,7 +3,8 @@ import { useSetting } from '../lib/settings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast,
-  Search, PanelLeft, Printer, Zap, Sparkles, Settings } from 'lucide-react';
+  Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings } from 'lucide-react';
+import { ConnectionsDialog, connectionText, useConnections } from './Connections';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
@@ -245,6 +246,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   // Queries that change the database wait for an answer, at every render
   const [writes, setWrites] = useState<(WritingQueries & { format: OutputFormat }) | null>(null);
   // Read by the delayed render, which must not use the values of the previous report
+  const [saved, setSaved] = useConnections(reportPath);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
   const paramsRef = useRef<Record<string, string>>({});
   const missingParam = missingParameter(errors);
 
@@ -366,7 +369,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         setPaused('pausedTrust');
         return;
       }
-      const message = e.message || 'Render failed';
+      const message = code === 'READ_ONLY_CONNECTION' ? connectionText().readOnly : e.message || 'Render failed';
       setErrors(message);
       setProblems([]);
       setFailed(true);
@@ -533,6 +536,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   useEffect(() => () => onState(null), []);
 
   const entries: MenuEntry[] = [];
+  const usedConnection = saved.connections.find((c) => c.id === saved.chosen);
   const [thumbsSetting, setThumbnails] = useSetting('pdfThumbs');
   const thumbnails = thumbsSetting === 'on';
   const toggleThumbnails = () => setThumbnails(thumbnails ? 'off' : 'on');
@@ -585,6 +589,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   if (parameters.length > 0) {
     entries.push({ id: 'params', label: paramsLabel, icon: <SlidersHorizontal aria-hidden />, checked: showParams, onSelect: () => setShowParams((v) => !v) });
   }
+  entries.push({
+    id: 'database', label: connectionText().menu, hint: usedConnection?.name ?? connectionText().own, icon: <Database aria-hidden />,
+    onSelect: () => setConnectionsOpen(true),
+  });
   if (format === 'PDF' && output) {
     entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: openTab });
   }
@@ -943,6 +951,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           onClose={() => setMenu(null)}
         />
       )}
+      {connectionsOpen && <ConnectionsDialog saved={saved} onChange={setSaved} onClose={() => setConnectionsOpen(false)} />}
     </div>
   );
 }

@@ -24,7 +24,7 @@ export class Refusal extends Error {
  * `tools`: definitions; `run(name, args)`: does the work; `report()`, `element(id)`, `selected()`, `workspace()`: read the
  * daemon; `settings()`: the levels now.
  */
-export function createGate({ tools, run, report, element, selected, workspace, settings }) {
+export function createGate({ tools, run, report, element, selected, workspace, settings, mayWrite = () => false }) {
   const turns = new Map(); // key -> turn
   const questions = new Map(); // id -> { turn, always, settle }
   let last = Promise.resolve();
@@ -161,6 +161,12 @@ export function createGate({ tools, run, report, element, selected, workspace, s
       const current = await report();
       requireSameReport(current);
       const action = await describeAction(name, args, { report: current, element, workspace: await workspace() });
+      // The user allowed it for the connection of this report. Not to a program outside, nor to an answer that reads the web
+      if (cls === 'run' && !turn.careful && turn.mode !== 'external' && mayWrite(current.path)) {
+        const asked = action.reasons.length;
+        action.reasons = action.reasons.filter((r) => r.kind !== 'sql');
+        action.mayWrite = action.reasons.length < asked;
+      }
       // As the other reasons: asked each time, without "all of them"
       if (turn.careful && cls === 'change' && !action.reasons.length) action.reasons = [{ kind: 'web', text: '' }];
       return { action, mark: hashOf(JSON.stringify([current.path, current.xml, current.undoLabel])) };
@@ -183,7 +189,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
       });
       if (outcome.run) {
         // Long: the page must not wait for it. The daemon works on the report as it is now
-        const result = await execute(outcome.run.reasons.length > 0);
+        const result = await execute(outcome.run.reasons.length > 0 || Boolean(outcome.run.mayWrite));
         if (outcome.run.reasons.length) note(turn.applied, outcome.run);
         await requireSame();
         return seen(result);

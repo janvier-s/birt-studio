@@ -22,7 +22,7 @@ export function sameSecret(a, b) {
   return Boolean(a) && Boolean(b) && timingSafeEqual(x, y);
 }
 
-function writePrivate(file, text) {
+export function writePrivate(file, text) {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const next = `${file}.${process.pid}.tmp`;
   writeFileSync(next, text, { mode: 0o600 });

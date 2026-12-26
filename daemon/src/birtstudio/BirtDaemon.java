@@ -775,13 +775,14 @@ public final class BirtDaemon {
                         requireOpen();
                         xmlBytes = serializeDesignBytes();
                         baseName = currentPath;
-                        if (!Boolean.TRUE.equals(body.get("allowDdl"))) requireNoWriting(xmlBytes, body.get("acceptWrites"));
+                        if (DataService.readsOnly(body)) requireNothingWrites();
+                        else if (!Boolean.TRUE.equals(body.get("allowDdl"))) requireNoWriting(xmlBytes, body.get("acceptWrites"));
                         guard = trusted ? null : new ReportTrust.Guard();
                         if (guard != null) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
                     }
                     takeSlowPlace(job);
                     try {
-                        renderReport(ex, xmlBytes, baseName, format, params, guard, job);
+                        renderReport(ex, xmlBytes, baseName, format, params, body.get("connection"), guard, job);
                     } finally {
                         SLOW_WORK.release();
                     }
@@ -811,6 +812,12 @@ public final class BirtDaemon {
      * A render runs every query of the report: those that may change the database need the agreement of the user, as in
      * the data preview. `accepted` is the mark of the report as it was shown: after any change it asks again.
      */
+    private static void requireNothingWrites() {
+        List<Map<String, Object>> queries = DataService.writingQueries(currentDesign);
+        if (!queries.isEmpty()) throw new References.Question("READ_ONLY_CONNECTION", "Not rendered: this report has SQL that may change the database ("
+            + String.join(", ", queries.stream().map(q -> String.valueOf(q.get("name"))).toList()) + "), and the chosen connection only reads.", Map.of("queries", queries));
+    }
+
     private static void requireNoWriting(byte[] xml, Object accepted) throws Exception {
         List<Map<String, Object>> queries = DataService.writingQueries(currentDesign);
         if (queries.isEmpty()) return;
@@ -2731,7 +2738,7 @@ public final class BirtDaemon {
         task.setParameterValue("__locale", locale);
     }
 
-    private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params, ReportTrust.Guard guard, RenderJob job) throws Exception {
+    private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> asked, Object connection, ReportTrust.Guard guard, RenderJob job) throws Exception {
         long t0 = System.currentTimeMillis();
         FontService.waitFor(xmlBytes);
         job.working();
@@ -2745,6 +2752,8 @@ public final class BirtDaemon {
         }
         List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
         try {
+            Map<String, Object> params = new HashMap<>(asked);
+            if (runnable.getDesignHandle() instanceof ReportDesignHandle copy) params.putAll(DataService.useConnection(copy, connection));
             if (!params.isEmpty()) {
                 for (Map.Entry<String, Object> e : params.entrySet()) {
                     if (e.getValue() != null && !String.valueOf(e.getValue()).isEmpty()) {
