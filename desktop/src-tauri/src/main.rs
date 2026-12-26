@@ -110,9 +110,35 @@ fn free_name(folder: &Path, name: &Path) -> PathBuf {
     (2..).map(|i| folder.join(format!("{stem} ({i}){end}"))).find(|p| !p.exists()).unwrap()
 }
 
+/// Tauri gives Windows one large picture and lets it shrink. The title bar and the taskbar
+/// get the picture drawn for their size instead, from the icon inside the program.
+#[cfg(windows)]
+fn sharp_icons(window: &WebviewWindow) {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON, SM_CXSMICON, WM_SETICON,
+    };
+    // The number tauri-build gives to the icon
+    const APP_ICON: usize = 32512;
+    let Ok(hwnd) = window.hwnd() else { return };
+    unsafe {
+        let Ok(program) = GetModuleHandleW(None) else { return };
+        let dpi = GetDpiForWindow(hwnd);
+        for (kind, width) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+            let size = GetSystemMetricsForDpi(width, dpi);
+            if let Ok(icon) = LoadImageW(Some(program.into()), PCWSTR(APP_ICON as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
+                SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
+            }
+        }
+    }
+}
+
 fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let (links, pages) = (app.clone(), app.clone());
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("BIRT Studio")
         .inner_size(1440.0, 900.0)
         .min_inner_size(900.0, 600.0)
@@ -143,7 +169,10 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             }
             true
         })
-        .build()
+        .build()?;
+    #[cfg(windows)]
+    sharp_icons(&window);
+    Ok(window)
 }
 
 fn main() {

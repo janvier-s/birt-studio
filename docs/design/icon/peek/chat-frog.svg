@@ -1,0 +1,18 @@
+<svg viewBox="0 0 128 110" xmlns="http://www.w3.org/2000/svg" width="128" height="110">
+  <title>Peek in chat</title>
+  <defs>
+    <linearGradient id="face" x1="0" y1="1" x2="0" y2="0">
+      <stop stop-color="#1552d6"/>
+      <stop offset=".52" stop-color="#2667f4"/>
+      <stop offset="1" stop-color="#508fff"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="22" cy="99" rx="18" ry="8" fill="#1342a0"/>
+  <ellipse cx="106" cy="99" rx="18" ry="8" fill="#1342a0"/>
+  <path d="M8 80Q8 58 16 43A27 27 0 1 1 66 27A23 23 0 1 1 110 43Q121 60 120 80Q119 102 94 102H33Q8 102 8 80Z" fill="url(#face)"/>
+  <g id="eyes">
+    <circle cx="40" cy="31" r="18" fill="white"/><circle cx="89" cy="33" r="14" fill="white"/>
+    <g id="pupils" fill="#0f1a3a"><circle cx="45" cy="27" r="9"/><circle cx="93" cy="30" r="7"/></g>
+  </g>
+  <path d="M54 62Q64 71 75 62" fill="none" stroke="#0f1a3a" stroke-width="4" stroke-linecap="round"/>
+</svg>

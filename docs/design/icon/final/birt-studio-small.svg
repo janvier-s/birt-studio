@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16">
+  <title>BIRT Studio</title>
+  <rect x=".5" y=".5" width="15" height="15" rx="3.5" fill="#14254f" />
+  <defs>
+    <linearGradient id="face" x1="0" y1="1" x2="0" y2="0">
+      <stop stop-color="#1552d6" />
+      <stop offset=".52" stop-color="#2667f4" />
+      <stop offset="1" stop-color="#508fff" />
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#102862" />
+      <stop offset=".5" stop-color="#123177" />
+      <stop offset="1" stop-color="#1947b3" />
+    </linearGradient>
+    <clipPath id="small-frame">
+      <rect x=".5" y=".5" width="15" height="15" rx="3.5" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#small-frame)">
+    <path fill="url(#face)" d="M2.5 15.5V11Q2.5 9.8 3 8.8A2.8 2.8 0 1 1 8.25 6.85A2.37 2.37 0 1 1 12.5 8.8Q13.5 10 13.5 11.6V15.5Z" />
+    <path d="M2.5 11Q2.5 13.25 4.75 13.25H11.25Q13.5 13.25 13.5 11V16H2.5Z" fill="url(#shade)" />
+    <circle cx="5.5" cy="7.5" r="1.94" fill="white" />
+    <circle cx="6" cy="7" r="1.08" fill="#0f1a3a" />
+    <circle cx="10.5" cy="7.5" r="1.68" fill="white" />
+    <circle cx="11" cy="7" r="0.94" fill="#0f1a3a" />
+  </g>
+  <rect x=".5" y=".5" width="15" height="15" rx="3.5" fill="none" stroke="#51679e" stroke-width=".5" />
+</svg>

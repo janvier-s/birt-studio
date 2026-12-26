@@ -249,6 +249,19 @@ body,
   background: color-mix(in srgb, var(--primary) 30%, transparent);
 }
 
+/* The frog: its eyelids stay above the eyes, out of sight, until it blinks */
+.mascot {
+  overflow: visible;
+}
+.mascot-lid {
+  transform: translateY(-40px);
+  transition: transform 130ms ease-out;
+}
+.mascot[data-blink] .mascot-lid {
+  transform: none;
+  transition: transform 80ms ease-in;
+}
+
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;

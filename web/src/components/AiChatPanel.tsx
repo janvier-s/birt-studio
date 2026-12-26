@@ -62,6 +62,7 @@ import { forget, HISTORY_CLEARED, loadHistory, remember, saveHistory, togglePin,
 import { closeTab, MAX_TABS, readTabs, saveTabs, seedTab, tabKey, type ChatTab, type ChatTabs, type OtherChat, type TabNews, numbered } from '../lib/chat-tabs';
 import { AgentPicker } from './AgentPicker';
 import { AiSetup } from './AiSetup';
+import { Mascot } from './Mascot';
 import { ChatHistory } from './ChatHistory';
 import { requestToRepeat, type WebAnswer } from '../lib/web-search';
 import { WebGlobe, WebQuestion, WebStatus, WebTrace } from './WebSearch';
@@ -455,8 +456,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
     patchMessage(messageId, (m) => ({ approvals: m.approvals?.filter((a) => a.id !== id) }));
 
   useEffect(() => {
-    // What the AI can do is read from its first line
-    if (!messages.at(-1)?.suggestions) endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // What the AI can do is read from its first line, and the welcome from the frog
+    if (messages.length && !messages.at(-1)?.suggestions) endRef.current?.scrollIntoView({ behavior: 'smooth' });
     sessionStorage.setItem(tabKey('messages', tab.id), keepRefs(messages.slice(-40)));
   }, [messages]);
 
@@ -1023,6 +1024,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           // Centred in the empty conversation, and scrollable when the panel is short
           <div className="flex min-h-full flex-col justify-center gap-3">
             <div className="space-y-1.5 text-center">
+              <Mascot className="mx-auto mb-3 w-[90px] [@media(max-height:700px)]:w-16" />
               <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground">
                 {welcome.start}{' '}
                 <span className="bg-gradient-to-r from-foreground via-link to-link bg-clip-text text-transparent">{welcome.accent}</span>

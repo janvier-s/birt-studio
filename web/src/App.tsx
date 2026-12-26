@@ -8,7 +8,6 @@ import {
   CircleHelp,
   Compass,
   Download,
-  FileChartColumn,
   FilePlus2,
   FolderOpen,
   History,
@@ -1100,7 +1099,7 @@ export default function App() {
       <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pl-4 pr-3 max-[960px]:gap-2 max-[960px]:px-2">
         <div className="flex min-w-0 items-center gap-1">
           <span className="flex shrink-0 items-center gap-2 text-ui font-semibold whitespace-nowrap">
-            <FileChartColumn aria-hidden className="size-[18px] text-primary" />
+            <img src="/favicon.svg" alt="" className="size-5" />
             <span className="max-[1100px]:sr-only">{t.appTitle}</span>
           </span>
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
