@@ -27,7 +27,9 @@ final class FontService {
     private static final List<String> FOLDERS = List.of(
         "/System/Library/Fonts", "/Library/Fonts", HOME + "/Library/Fonts",
         "/usr/share/fonts", "/usr/local/share/fonts", HOME + "/.fonts", HOME + "/.local/share/fonts",
-        "C:/Windows/Fonts", System.getenv().getOrDefault("LOCALAPPDATA", HOME) + "/Microsoft/Windows/Fonts"
+        "C:/Windows/Fonts", System.getenv().getOrDefault("LOCALAPPDATA", HOME) + "/Microsoft/Windows/Fonts",
+        // A copy of the fonts of the server that prints the reports
+        System.getenv().getOrDefault("BIRT_FONTS_DIR", "")
     );
     /** The fonts downloaded in BIRT Studio (server/font-library.mjs) */
     private static final String DOWNLOADS = (System.getenv("BIRT_STUDIO_HOME") == null || System.getenv("BIRT_STUDIO_HOME").isBlank()
@@ -121,6 +123,24 @@ final class FontService {
         if (needed) files.join();
     }
 
+    /** The fonts the report asks for and the PDF does not have. A list of fonts counts as one: BIRT takes the first it finds. */
+    static List<String> missing(byte[] designXml) {
+        if (!files.isDone()) return List.of();
+        FontFactoryImp all = FontFactory.getFontImp();
+        Set<String> out = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (Matcher m = FONT.matcher(new String(designXml, StandardCharsets.UTF_8)); m.find();) {
+            List<String> names = Stream.of(m.group(1).split(",")).map(name -> name.replace("&quot;", "").replaceAll("[\"']", "").trim()).filter(name -> !name.isEmpty()).toList();
+            if (!names.isEmpty() && names.stream().noneMatch(name -> has(all, name))) out.add(names.get(0));
+        }
+        return List.copyOf(out);
+    }
+
+    private static boolean has(FontFactoryImp all, String name) {
+        String key = name.toLowerCase(Locale.ROOT);
+        if (GENERIC.contains(key) || BUILT_IN.contains(key) || key.startsWith("times")) return true;
+        return Stream.of(all, downloads.fonts).anyMatch(fonts -> fonts.isRegistered(key) || fonts.getRegisteredFamilies().contains(key));
+    }
+
     private static List<Path> register() {
         List<Path> found = new ArrayList<>();
         // Filled apart, then put in place at once: a render may be reading the current one
@@ -137,6 +157,7 @@ final class FontService {
     }
 
     private static void register(FontFactoryImp fonts, String folder, List<Path> found) {
+        if (folder.isBlank()) return;
         Path root = Path.of(folder);
         if (!Files.isDirectory(root)) return;
         try (Stream<Path> walk = Files.walk(root, 6)) {

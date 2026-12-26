@@ -250,6 +250,8 @@ export interface ReportSnapshot {
   parameters: ElementNode[];
   styles: ElementNode[];
   cubes: ElementNode[];
+  /** The logins an Axelor report must not contain: their place, never their value */
+  axelorLogins?: { place: string; elementId: number }[];
   xml: string;
 }
 

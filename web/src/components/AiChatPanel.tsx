@@ -94,7 +94,8 @@ interface Props {
   onInserted: () => void;
 }
 
-type Insert = { id: number; refs: ChatRef[] };
+/** `request`: sent at once with its `refs`, without touching what is being written */
+type Insert = { id: number; refs: ChatRef[]; request?: string };
 
 /** What the shell of the tabs gives to each conversation */
 interface ViewProps extends Omit<Props, 'reportXml'> {
@@ -228,9 +229,9 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
     const chats = tabs.filter((x) => modeOf(x) === 'report');
     return (chats.find((x) => !news[x.id]?.messages.length) ?? (full ? chats[0] : undefined))?.id ?? (full ? undefined : add('report'));
   }
-  // Annotations ask for changes: Aide would only talk about them
+  // Annotations and errors ask for changes: Aide would only talk about them. A request also needs a chat that is not busy.
   useEffect(() => {
-    if (!insert?.refs.some((ref) => ref.note) || modeOf(tabs.find((x) => x.id === active)!) === 'report') return;
+    if (!insert || (!insert.request && (!insert.refs.some((ref) => ref.note) || modeOf(tabs.find((x) => x.id === active)!) === 'report'))) return;
     const there = chatTab();
     if (!there) return;
     setTabs((old) => ({ ...old, active: there }));
@@ -533,6 +534,11 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   useEffect(() => {
     if (!insert || insertedRef.current === insert.id) return;
     insertedRef.current = insert.id;
+    if (insert.request) {
+      setRequested(insert);
+      onInserted();
+      return;
+    }
     setRefs((prev) => insert.refs.reduce(addRef, prev));
     setShowHistory(false);
     onInserted();
@@ -542,6 +548,26 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       box?.setSelectionRange(box.value.length, box.value.length);
     });
   }, [insert, onInserted]);
+
+  // The list of agents may still be loading when the panel has just opened
+  const [requested, setRequested] = useState<Insert | null>(null);
+  const ready = canSend && !streaming;
+  useEffect(() => {
+    if (!requested) return;
+    if (ready) {
+      setRequested(null);
+      void send(requested.request, { web: false, with: requested.refs });
+      return;
+    }
+    // Nobody can answer: the request waits in the message box
+    const wait = window.setTimeout(() => {
+      setRequested(null);
+      setInput((old) => old || requested.request!);
+      setRefs((old) => requested.refs.reduce(addRef, old));
+      inputRef.current?.focus();
+    }, 4000);
+    return () => window.clearTimeout(wait);
+  }, [requested, ready]);
 
   function patchMessage(id: string, patch: (m: ChatMessage) => Partial<ChatMessage>) {
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch(m) } : m)));
@@ -715,7 +741,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   }
 
   /** `again`: a request already in the conversation, with the web on, or with the report after a search (`afterWeb`) */
-  async function send(textOverride?: string, { again, web = webOn && canWeb, afterWeb, checked }: { again?: ChatMessage; web?: boolean; afterWeb?: boolean; checked?: boolean } = {}) {
+  async function send(textOverride?: string, { again, web = webOn && canWeb, afterWeb, checked, with: own }: { again?: ChatMessage; web?: boolean; afterWeb?: boolean; checked?: boolean; with?: ChatRef[] } = {}) {
     // Annotations say it all: the message can stay empty
     const prompt = again ? again.content : (textOverride ?? input).trim() || (refs.some((r) => r.note) ? t.notes.request : '');
     const command = again ? null : parseCommand(prompt, mode);
@@ -753,10 +779,10 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       attached.clear(withFiles);
     }
     setWebOn(false);
-    const sentRefs = again ? (sentRef.current?.id === again.id ? sentRef.current.refs : again.refs ?? []) : joining && selection && mode !== 'app' ? addRef(refs, selection) : refs;
+    const sentRefs = again ? (sentRef.current?.id === again.id ? sentRef.current.refs : again.refs ?? []) : own ?? (joining && selection && mode !== 'app' ? addRef(refs, selection) : refs);
     // A ready-made request leaves what is being written alone
     if (textOverride === undefined && !again) setInput('');
-    if (sentRefs.length && !again) setRefs([]);
+    if (sentRefs.length && !again && !own) setRefs([]);
     setShowHistory(false);
     // The agent reads the whole request, the conversation shows what was typed
     const full = again ? again.request ?? again.content : command ? [t.aiRequests[command.id as RequestId], command.rest].filter(Boolean).join('\n') : prompt;

@@ -531,14 +531,21 @@ export const TOOLS = [
   },
   {
     name: 'birt_render_preview',
-    description: 'Render the current in-memory report via the warm BIRT ReportEngine to PDF or HTML, returning timing, byte size, and any engine errors.',
+    description: 'Render the current in-memory report via the warm BIRT ReportEngine to PDF or HTML, returning timing, byte size, and any engine errors. Each problem names its element (elementId, or places when several could be the faulty one), its script and line when known.',
     inputSchema: {
       type: 'object',
       properties: {
         format: { type: 'string', enum: ['PDF', 'HTML'], default: 'PDF' },
-        params: { type: 'object', description: 'Optional report parameter overrides. Several answers are an array' },
+        params: { type: 'object', description: 'Optional report parameter overrides. Several answers are an array. A name that only a script reads can be given too' },
+        locale: { type: 'string', description: 'Language of numbers and dates, such as fr_FR. Default: the computer, or the Locale parameter of an Axelor report' },
+        timeZone: { type: 'string', description: 'Time zone, such as Europe/Paris. Default: the computer, or the Timezone parameter of an Axelor report' },
       },
     },
+  },
+  {
+    name: 'birt_clean_axelor_logins',
+    description: 'Remove the database address, user and password written in an Axelor report (axelorLogins of the report): the build of Axelor refuses them. One step to undo.',
+    inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'birt_undo',
@@ -573,6 +580,7 @@ export async function runTool(name, args = {}) {
         selectedElementId,
         units: report.units,
         canUndo: report.canUndo,
+        ...(report.axelorLogins?.length ? { axelorLogins: report.axelorLogins } : {}),
         canRedo: report.canRedo,
         parameters: report.parameters.map((p) => ({
           id: p.id,
@@ -860,14 +868,16 @@ export async function runTool(name, args = {}) {
         method: 'POST',
         headers: { ...host.headers(), 'Content-Type': 'application/json' },
         // Set by the bridge once the user agreed, never by the agent
-        body: JSON.stringify(await host.withConnection('/api/render', { format, params: args.params || {}, allowDdl: args.allowDdl === true })),
+        body: JSON.stringify(await host.withConnection('/api/render', { format, params: args.params || {}, locale: args.locale, timeZone: args.timeZone, allowDdl: args.allowDdl === true })),
       });
       const buf = Buffer.from(await res.arrayBuffer());
       if (!res.ok) {
         // The answer is the reason, not a document
         let reason = buf.toString('utf8');
         try {
-          reason = JSON.parse(reason).error || reason;
+          const answer = JSON.parse(reason);
+          reason = answer.error || reason;
+          if (answer.detail?.problems?.some((p) => p.elementId || p.places)) reason += `\nProblems: ${JSON.stringify(answer.detail.problems)}`;
         } catch {
           // Not JSON: keep the text
         }
@@ -881,8 +891,15 @@ export async function runTool(name, args = {}) {
         bytes: buf.length,
         renderMs: Number(res.headers.get('x-render-ms') || 0),
         errors: decodeURIComponent(res.headers.get('x-render-errors') || ''),
+        problems: JSON.parse(decodeURIComponent(res.headers.get('x-render-problems') || '[]')),
+        missingFonts: JSON.parse(decodeURIComponent(res.headers.get('x-render-missing-fonts') || '[]')),
         savedTo: outFile,
       };
+    }
+    case 'birt_clean_axelor_logins': {
+      const res = await api(DAEMON, '/api/axelor/clean-logins', { method: 'POST', body: {} });
+      if (res.removed) await notifyUi('axelor-logins');
+      return { ok: true, removed: res.removed };
     }
     case 'birt_undo': {
       await api(DAEMON, '/api/undo', { method: 'POST', body: {} });

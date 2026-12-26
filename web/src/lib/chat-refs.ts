@@ -1,5 +1,7 @@
 // What the user points at in a chat message: a tag in the message box, and its full text for the agent.
 
+import type { RenderProblem } from './render-problems';
+
 export interface ChatRef {
   /** `text`: copied from the preview, so data of the report */
   kind: 'element' | 'code' | 'chat' | 'note' | 'text';
@@ -64,6 +66,19 @@ export function readRefs(saved: string | null): ChatRef[] {
   } catch {
     return [];
   }
+}
+
+/** An error of the preview, as the agent needs it: the words of BIRT, and where it is. `label`: what the user reads. */
+export function errorRef(problem: RenderProblem, label: string, reference: string | null): ChatRef {
+  const place = [
+    problem.script && `Script: ${problem.script}, line ${problem.line}`,
+    problem.places?.length && `The faulty element is not known. It may be one of these ids: ${problem.places.join(', ')}`,
+  ].filter(Boolean);
+  return {
+    kind: 'text',
+    label: label.length > 48 ? `${label.slice(0, 48)}...` : label,
+    text: [`[Error of the last preview of the report]`, problem.message, ...place, reference].filter(Boolean).join('\n'),
+  };
 }
 
 /** Text selected in the rendered report, with a link to the element that printed it. */

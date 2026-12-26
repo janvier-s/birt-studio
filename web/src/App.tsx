@@ -1,4 +1,8 @@
 import { ProblemText } from './components/ProblemText';
+import { AxelorLogins } from './components/AxelorLogins';
+import { isAxelorReport } from './lib/form-text';
+import { undeclaredParameters } from './lib/preview';
+import { renderText } from './lib/render-text';
 import { explainProblem } from './lib/render-problems';
 import { keysText } from './lib/keys';
 import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react';
@@ -321,6 +325,10 @@ export default function App() {
   const [openError, setOpenError] = useState<{ path: string; at: OpenedFrom; text: string; detail: string } | null>(null);
   const [folderError, setFolderError] = useState('');
 
+  const previewParameters = useMemo(
+    () => (!report ? [] : isAxelorReport(report) ? [...report.parameters, ...undeclaredParameters(report.xml, report.parameters, renderText().notDeclared)] : report.parameters),
+    [report],
+  );
   const databases = useMemo(() => (report ? databasesOf(report) : []), [report]);
   const isDirty = Boolean(report?.needsSave || codeDirty || codeDrafts.length > 0);
 
@@ -1057,15 +1065,40 @@ export default function App() {
   }
 
   // Waits here until the chat panel, opened if needed, has put it in its message box
-  const [aiInsert, setAiInsert] = useState<{ id: number; refs: ChatRef[] } | null>(null);
+  const [aiInsert, setAiInsert] = useState<{ id: number; refs: ChatRef[]; request?: string } | null>(null);
 
   const [renameAsked, setRenameAsked] = useState<number | null>(null);
   const [revealAsked, setRevealAsked] = useState(0);
   const [scriptAsked, setScriptAsked] = useState<number | null>(null);
+  const [scriptPlace, setScriptPlace] = useState<{ name: string; line: number } | null>(null);
 
   function askAi(...refs: ChatRef[]) {
     if (!visible.ai) togglePanel('ai');
     setAiInsert({ id: Date.now(), refs });
+  }
+
+  /** One click: the chat opens and the AI starts on the errors of the preview */
+  function askFix(refs: ChatRef[], request: string) {
+    if (!visible.ai) togglePanel('ai');
+    setAiInsert({ id: Date.now(), refs, request });
+  }
+
+  function openScript(id: number, place: { name: string; line: number } | null = null) {
+    handleSelect(id);
+    setScriptPlace(place);
+    setScriptAsked(id);
+    if (!visible.code) togglePanel('code');
+  }
+
+  async function cleanAxelorLogins() {
+    try {
+      const { report: snap } = await api.cleanAxelorLogins();
+      setReport(snap);
+      setRenderVersion((v) => v + 1);
+      await reselect(snap);
+    } catch (e) {
+      setErrorMsg((e as Error).message);
+    }
   }
 
   function elementRefOf(id: number): ChatRef | null {
@@ -1438,6 +1471,8 @@ export default function App() {
         </div>
       )}
 
+      {report && <AxelorLogins key={report.path} report={report} onClean={cleanAxelorLogins} t={t} />}
+
       {report && openError && !pickerOpen && (
         <InlineAlert
           title={openError.text}
@@ -1516,6 +1551,7 @@ export default function App() {
                     selectedId={selectedId}
                     inspector={inspector}
                     scriptAsked={scriptAsked}
+                    scriptPlace={scriptPlace}
                     onScriptShown={() => setScriptAsked(null)}
                     theme={theme}
                     t={t}
@@ -1584,11 +1620,7 @@ export default function App() {
                     onCreateDataSource={handleCreateDataSource}
                     onCreateDataSet={handleCreateDataSet}
                     onDataChanged={handleDataChanged}
-                    onOpenScript={(id) => {
-                      handleSelect(id);
-                      setScriptAsked(id);
-                      if (!visible.code) togglePanel('code');
-                    }}
+                    onOpenScript={(id) => openScript(id)}
                     onBindTableColumn={handleBindTableColumn}
                     onManageTableGroup={handleManageTableGroup}
                   />
@@ -1608,7 +1640,7 @@ export default function App() {
                   renderVersion={renderVersion}
                   reportPath={report?.path}
                   reportName={report?.fileName}
-                  parameters={report?.parameters || []}
+                  parameters={previewParameters}
                   dataSets={report?.dataSets || []}
                   databases={databases}
                   nameOf={(id) => {
@@ -1623,6 +1655,9 @@ export default function App() {
                   revealAsked={revealAsked}
                   referenceOf={(id) => report && elementReference(report, id)}
                   onSendNotes={(refs) => askAi(...refs)}
+                  onFix={askFix}
+                  onOpenScript={openScript}
+                  onFonts={() => openSettings({ page: 'fonts' })}
                   onAskText={(text, id) => askAi(previewRef(text, id === null || !report ? null : elementReference(report, id)))}
                   textOf={(id) => {
                     const node = report && findNodeInReport(report, id);

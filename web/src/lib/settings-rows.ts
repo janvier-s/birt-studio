@@ -1,6 +1,6 @@
 // What the Apparence page shows, in order. The texts are in i18n (`settingRows`), `options` in the order of `values`.
 import { IS_MAC } from './keys.ts';
-import { APP_FONT_SIZE, APP_ZOOMS, type SettingName } from './settings.ts';
+import { APP_FONT_SIZE, APP_ZOOMS, RENDER_LOCALES, RENDER_ZONES, type SettingName } from './settings.ts';
 import { DARK_THEMES, LIGHT_THEMES, TERMINAL_THEMES } from './themes.ts';
 
 export type LookTab = 'app' | 'code' | 'visual' | 'preview' | 'panels' | 'terminal';
@@ -66,6 +66,8 @@ export const SETTING_ROWS = [
   { name: 'startProperties', tab: 'visual', group: 'page', control: { type: 'choice', values: ['last', 'open', 'closed'] } },
   { name: 'previewFormat', tab: 'preview', group: 'render', control: { type: 'choice', values: ['PDF', 'HTML'] } },
   { name: 'autoRender', tab: 'preview', group: 'render', control: { type: 'switch' } },
+  { name: 'renderLocale', tab: 'preview', group: 'render', control: { type: 'choice', values: RENDER_LOCALES } },
+  { name: 'renderTimeZone', tab: 'preview', group: 'render', control: { type: 'choice', values: RENDER_ZONES } },
   { name: 'pdfDark', tab: 'preview', group: 'pdf', control: { type: 'choice', values: ['off', 'on', 'follow'] } },
   { name: 'pdfStartZoom', tab: 'preview', group: 'pdf', control: { type: 'choice', values: ['last', 'fit', 'page', '100'] } },
   { name: 'pdfThumbs', tab: 'preview', group: 'pdf', control: { type: 'switch' } },

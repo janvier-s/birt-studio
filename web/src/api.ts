@@ -372,6 +372,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  cleanAxelorLogins: () => jsonReq<{ removed: number; report: ReportSnapshot }>('/api/axelor/clean-logins', { method: 'POST', body: '{}' }),
   undo: () => jsonReq<ReportSnapshot>('/api/undo', { method: 'POST', body: '{}' }),
   redo: () => jsonReq<ReportSnapshot>('/api/redo', { method: 'POST', body: '{}' }),
   /** Refused when `report`, the path it was typed for, is not the open one */
@@ -484,11 +485,11 @@ export const api = {
   renderStatus: (id: string) => jsonReq<RenderStatus>(`/api/render/status?id=${encodeURIComponent(id)}`),
   stopRender: (id: string) => jsonReq<{ stopped: boolean }>('/api/render/stop', { method: 'POST', body: JSON.stringify({ id }) }),
   /** `acceptWrites`: the mark of the queries the user agreed to run (see WritingQueries) */
-  render: async (format: 'PDF' | 'HTML', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string) => {
+  render: async (format: 'PDF' | 'HTML', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string, place: { locale?: string; timeZone?: string } = {}) => {
     const res = await apiFetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ format, params, acceptWrites, renderId }),
+      body: JSON.stringify({ format, params, acceptWrites, renderId, ...place }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
@@ -497,15 +498,16 @@ export const api = {
     const renderMs = Number(res.headers.get('x-render-ms') || 0);
     const errors = decodeURIComponent(res.headers.get('x-render-errors') || '');
     const problems = parseProblems(res.headers.get('x-render-problems'));
+    const missingFonts: string[] = JSON.parse(decodeURIComponent(res.headers.get('x-render-missing-fonts') || '[]'));
     if (format === 'HTML') {
       const html = await res.text();
-      return { format, html, pdfUrl: null, areas: [] as PdfArea[], renderMs, errors, problems };
+      return { format, html, pdfUrl: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     }
     const blob = await res.blob();
     const pdfUrl = URL.createObjectURL(blob);
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
     const map = key ? await apiFetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-    return { format, html: null, pdfUrl, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems };
+    return { format, html: null, pdfUrl, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
   },
 };

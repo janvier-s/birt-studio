@@ -37,6 +37,8 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   "$ROOT/daemon/src/birtstudio/ComputeRunner.java" \
   "$ROOT/daemon/src/birtstudio/ScriptLimit.java" \
   "$ROOT/daemon/src/birtstudio/RenderProblems.java" \
+  "$ROOT/daemon/src/birtstudio/AxelorRender.java" \
+  "$ROOT/daemon/src/birtstudio/AxelorCredentials.java" \
   "$ROOT/daemon/src/birtstudio/RenderJob.java" \
   "$ROOT/daemon/src/birtstudio/ReportVersion.java" \
   "$ROOT/daemon/src/birtstudio/ReportTrust.java" \

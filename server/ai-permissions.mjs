@@ -28,6 +28,7 @@ export const TOOL_CLASSES = {
   birt_bind_column: 'change',
   birt_manage_table_group: 'change',
   birt_undo: 'change',
+  birt_clean_axelor_logins: 'change',
   birt_create_data_source: 'always',
   birt_delete_element: 'always',
   birt_save: 'always',
@@ -470,6 +471,11 @@ export async function describeAction(name, args, ctx) {
       for (const key of ['homeFolder', 'xmlFile']) check(key, 'uri', args[key]);
       return out;
     }
+
+    case 'birt_clean_axelor_logins':
+      for (const { place } of report.axelorLogins ?? []) change(place, '***', '');
+      out.reasons.push({ kind: 'connection', text: (report.axelorLogins ?? []).map((x) => x.place).join(', '), source: report.fileName ?? '' });
+      return out;
 
     case 'birt_undo':
       change('undo', '', report.undoLabel || '');

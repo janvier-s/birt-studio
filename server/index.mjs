@@ -1475,6 +1475,7 @@ async function handleRequest(req, res) {
       if (upstream.headers.has('x-render-ms')) headers['X-Render-Ms'] = upstream.headers.get('x-render-ms');
       if (upstream.headers.has('x-render-errors')) headers['X-Render-Errors'] = upstream.headers.get('x-render-errors');
       if (upstream.headers.has('x-render-problems')) headers['X-Render-Problems'] = upstream.headers.get('x-render-problems');
+      if (upstream.headers.has('x-render-missing-fonts')) headers['X-Render-Missing-Fonts'] = upstream.headers.get('x-render-missing-fonts');
       if (upstream.headers.has('x-render-phase')) headers['X-Render-Phase'] = upstream.headers.get('x-render-phase');
       if (upstream.headers.has('x-render-map')) headers['X-Render-Map'] = upstream.headers.get('x-render-map');
       res.writeHead(upstream.status, headers);

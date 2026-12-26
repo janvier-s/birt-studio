@@ -104,6 +104,22 @@ Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérif
 
 L'aperçu se met à jour après chaque modification validée, pas à chaque frappe : tout de suite pour une liste, une case ou une couleur, avec `Entrée` ou un clic ailleurs pour un champ texte, avec `Cmd+S` ou **Appliquer** pour le XML et les scripts.
 
+#### Quand l'aperçu signale une erreur
+Chaque erreur est expliquée en une phrase, avec :
+- **Voir ...** : sélectionne l'élément en cause. Si BIRT ne sait pas lequel, jusqu'à trois éléments possibles sont proposés après **Peut-être ici**.
+- **Ouvrir le script ..., ligne ...** : ouvre le bon script à la bonne ligne.
+- **Corriger avec l'IA** : ouvre le chat et envoie aussitôt l'erreur à votre assistant, avec le message de BIRT et l'élément. Ce message peut contenir une valeur de vos données. **Tout corriger avec l'IA** envoie toutes les erreurs affichées.
+
+Quand la génération échoue, les dernières pages réussies restent visibles, en plus clair. Si une police du BIRT manque sur l'ordinateur, l'aperçu PDF la nomme et propose d'ouvrir la page **Polices**.
+
+#### BIRT d'Axelor
+Un BIRT d'Axelor est généré avec les réglages d'Axelor : langue et fuseau horaire de ses paramètres (`Locale`, `Timezone`), et mots trop longs coupés dans leur cellule. Sans langue indiquée, c'est le français.
+- Pour choisir vous-même, pour tous les BIRT : **Réglages > Apparence > Aperçu**, **Langue des nombres et des dates** et **Fuseau horaire**.
+- Les valeurs qu'Axelor donne sans qu'elles soient des paramètres du BIRT apparaissent aussi dans **Paramètres**.
+- Axelor refuse un BIRT qui contient les accès à une base de données. Un bandeau le signale, et **Retirer du BIRT** les enlève en une seule étape, annulable.
+- Les services internes d'Axelor (feuilles de temps, charge de production) n'existent pas ici : l'erreur le dit.
+- Pour utiliser les polices de votre serveur, copiez-les dans un dossier et donnez son chemin dans `BIRT_FONTS_DIR` avant de démarrer BIRT Studio.
+
 #### Générations longues et aperçu automatique
 
 - Il n'y a pas de durée maximale. L'aperçu montre l'étape en cours (ouverture du BIRT, données et pages, fichier) et le temps écoulé, avec un bouton **Arrêter**. Quand des pages sont déjà affichées, ce suivi n'apparaît qu'après 2 secondes. En cas d'erreur, l'étape en échec est marquée en rouge.

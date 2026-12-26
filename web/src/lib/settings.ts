@@ -13,6 +13,9 @@ export const APP_FONT_SIZE = { min: 12, max: 18, step: 0.5, normal: 14 } as cons
 /** In percent. The steps of Oleafly. */
 export const APP_ZOOMS = ['80', '90', '100', '110', '125', '150', '175', '200'] as const;
 
+export const RENDER_LOCALES = ['auto', 'fr_FR', 'en_GB', 'en_US', 'de_DE', 'es_ES', 'it_IT', 'nl_NL'] as const;
+export const RENDER_ZONES = ['auto', 'Europe/Paris', 'Europe/London', 'UTC', 'America/New_York', 'America/Montreal', 'Indian/Reunion', 'Africa/Dakar', 'Africa/Casablanca', 'Africa/Kinshasa'] as const;
+
 export type LangSetting = 'fr' | 'en';
 export type ThemeSetting = 'system' | 'light' | 'dark';
 export type StartupSetting = 'last' | 'dialog' | 'empty';
@@ -158,6 +161,9 @@ export const SETTINGS = {
   startProperties: choice('start-properties', ['last', 'open', 'closed'] as const, () => 'last'),
   previewFormat: choice('preview-format', ['PDF', 'HTML'] as const, () => 'PDF'),
   autoRender: choice('auto-render', ['on', 'off'] as const, () => 'on'),
+  /** Of the preview. `auto`: the computer, or the parameters of an Axelor report */
+  renderLocale: choice('render-locale', RENDER_LOCALES, () => 'auto'),
+  renderTimeZone: choice('render-time-zone', RENDER_ZONES, () => 'auto'),
   pdfDark: choice('pdf-dark', ['off', 'on', 'follow'] as const, () => 'off'),
   pdfStartZoom: choice('pdf-start-zoom', ['last', 'fit', 'page', '100'] as const, () => 'last'),
   pdfThumbs: choice('pdf-thumbs', ['on', 'off'] as const, () => 'off'),

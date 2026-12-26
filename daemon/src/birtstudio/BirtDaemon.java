@@ -712,6 +712,15 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("POST".equals(method) && "/api/axelor/clean-logins".equals(path)) {
+                synchronized (LOCK) {
+                    requireOpen();
+                    requireReport(ex);
+                    int removed = AxelorCredentials.clean(currentDesign, new String(serializeDesignBytes(), StandardCharsets.UTF_8));
+                    sendJson(ex, 200, Map.of("ok", true, "removed", removed, "report", buildReportSnapshot()));
+                }
+                return;
+            }
             if ("POST".equals(method) && "/api/undo".equals(path)) {
                 synchronized (LOCK) {
                     requireOpen();
@@ -854,7 +863,7 @@ public final class BirtDaemon {
                     }
                     takeSlowPlace(job);
                     try {
-                        renderReport(ex, xmlBytes, baseName, format, params, body.get("connection"), guard, job);
+                        renderReport(ex, xmlBytes, baseName, format, params, body, guard, job);
                     } finally {
                         SLOW_WORK.release();
                     }
@@ -875,6 +884,8 @@ public final class BirtDaemon {
             sendJson(ex, 409, Map.of("error", e.getMessage(), "code", e.code, "detail", e.detail));
         } catch (ReportVersion.Choice e) {
             sendJson(ex, 409, Map.of("error", e.getMessage(), "code", "VERSION", "detail", e.detail));
+        } catch (RenderProblems.Failed e) {
+            sendJson(ex, 400, Map.of("ok", false, "error", messageOf(e), "detail", Map.of("problems", e.problems)));
         } catch (Throwable e) {
             // Errors too, such as a stack overflow: the client would wait forever for an answer
             sendError(ex, 400, messageOf(e));
@@ -1105,7 +1116,7 @@ public final class BirtDaemon {
         try {
             return xml == null ? session.openDesign(path) : session.openDesign(path, new ByteArrayInputStream(xml));
         } catch (DesignFileException e) {
-            throw RenderProblems.explained(e, List.of());
+            throw RenderProblems.explained(e, List.of(), xml == null ? new byte[0] : xml);
         }
     }
 
@@ -1240,7 +1251,9 @@ public final class BirtDaemon {
         out.put("cubes", serializeSlot(currentDesign.getCubes()));
         out.put("parameters", serializeParameters(currentDesign.getParameters()));
         out.put("styles", serializeSlot(currentDesign.getStyles()));
-        out.put("xml", new String(xml, StandardCharsets.UTF_8));
+        String text = new String(xml, StandardCharsets.UTF_8);
+        out.put("axelorLogins", AxelorCredentials.find(currentDesign, text));
+        out.put("xml", text);
         return out;
     }
 
@@ -2875,17 +2888,8 @@ public final class BirtDaemon {
         return out;
     }
 
-    /** Axelor gives each report the language of its user under this name, without a parameter in the report */
-    private static void giveAxelorLocale(IRunAndRenderTask task, byte[] xmlBytes, Map<String, Object> params) {
-        String xml = new String(xmlBytes, StandardCharsets.UTF_8);
-        if (!xml.contains("__locale") || xml.contains("<scalar-parameter name=\"__locale\"")) return;
-        Object chosen = params.get("__locale") != null ? params.get("__locale") : params.get("Locale");
-        // The scripts read its first two letters
-        String locale = chosen == null || String.valueOf(chosen).length() < 2 ? "fr" : String.valueOf(chosen);
-        task.setParameterValue("__locale", locale);
-    }
 
-    private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> asked, Object connection, ReportTrust.Guard guard, RenderJob job) throws Exception {
+    private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> asked, Map<?, ?> body, ReportTrust.Guard guard, RenderJob job) throws Exception {
         long t0 = System.currentTimeMillis();
         FontService.waitFor(xmlBytes);
         job.working();
@@ -2895,12 +2899,12 @@ public final class BirtDaemon {
             runnable = reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes));
             task = reportEngine.createRunAndRenderTask(runnable);
         } catch (EngineException e) {
-            throw RenderProblems.explained(e, List.of());
+            throw RenderProblems.explained(e, List.of(), xmlBytes);
         }
         List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
         try {
             Map<String, Object> params = new HashMap<>(asked);
-            if (runnable.getDesignHandle() instanceof ReportDesignHandle copy) params.putAll(DataService.useConnection(copy, connection));
+            if (runnable.getDesignHandle() instanceof ReportDesignHandle copy) params.putAll(DataService.useConnection(copy, body.get("connection")));
             if (!params.isEmpty()) {
                 for (Map.Entry<String, Object> e : params.entrySet()) {
                     if (!ParameterList.given(e.getValue())) continue;
@@ -2909,7 +2913,6 @@ public final class BirtDaemon {
                     else task.setParameterValue(e.getKey(), value);
                 }
             }
-            giveAxelorLocale(task, xmlBytes, params);
             ByteArrayOutputStream out = new ByteArrayOutputStream(65536);
             List<long[]> areas = new ArrayList<>();
             if ("HTML".equals(format)) {
@@ -2937,6 +2940,7 @@ public final class BirtDaemon {
                 task.setRenderOption(opt);
             }
 
+            AxelorRender.prepare(task, task.getRenderOption(), xmlBytes, params, body.get("locale"), body.get("timeZone"));
             job.follow(task);
             try {
                 ScriptLimit.run(guard, job::stopped, () -> {
@@ -2944,7 +2948,7 @@ public final class BirtDaemon {
                     return null;
                 });
             } catch (EngineException e) {
-                throw RenderProblems.explained(e, task.getErrors());
+                throw RenderProblems.explained(e, task.getErrors(), xmlBytes);
             } finally {
                 if (guard != null) ReportTrust.require(List.of(), guard, xmlBytes);
             }
@@ -2963,7 +2967,7 @@ public final class BirtDaemon {
             }
 
             List<Map<String, Object>> problems = new ArrayList<>(withoutAddress);
-            if (errors != null) problems.addAll(RenderProblems.of(errors));
+            if (errors != null) problems.addAll(RenderProblems.of(errors, xmlBytes));
             if (errSummary.isEmpty() && !problems.isEmpty()) errSummary = String.valueOf(problems.get(0).get("message"));
 
             job.done();
@@ -2975,6 +2979,11 @@ public final class BirtDaemon {
             if (!errSummary.isEmpty()) {
                 ex.getResponseHeaders().set("X-Render-Problems",
                     URLEncoder.encode(Json.stringify(problems), StandardCharsets.UTF_8).replace("+", "%20"));
+            }
+            List<String> fonts = "HTML".equals(format) ? List.of() : FontService.missing(xmlBytes);
+            if (!fonts.isEmpty()) {
+                ex.getResponseHeaders().set("X-Render-Missing-Fonts",
+                    URLEncoder.encode(Json.stringify(fonts), StandardCharsets.UTF_8).replace("+", "%20"));
             }
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
             if (!"HTML".equals(format)) ex.getResponseHeaders().set("X-Render-Source", rememberSource(baseName, xmlBytes));

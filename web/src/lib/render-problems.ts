@@ -4,14 +4,28 @@ import type { Messages } from '../i18n';
 export interface RenderProblem {
   message: string;
   elementId?: number;
+  /** Elements that could be the faulty one, when BIRT does not say */
+  places?: number[];
+  /** The script of the element, and the line in it */
+  script?: string;
+  line?: number;
   count: number;
+}
+
+const isProblem = (p: any): p is RenderProblem => Boolean(p) && typeof p.message === 'string';
+
+/** The problems of a render that gave no pages. At least one: the message itself. */
+export function problemsOf(error: { message: string; detail?: unknown }): RenderProblem[] {
+  const list = (error.detail as { problems?: unknown } | undefined)?.problems;
+  const known = Array.isArray(list) ? list.filter(isProblem) : [];
+  return known.length ? known : [{ message: error.message, count: 1 }];
 }
 
 export function parseProblems(header: string | null): RenderProblem[] {
   if (!header) return [];
   try {
     const list = JSON.parse(decodeURIComponent(header));
-    return Array.isArray(list) ? list.filter((p) => p && typeof p.message === 'string') : [];
+    return Array.isArray(list) ? list.filter(isProblem) : [];
   } catch {
     return [];
   }
@@ -20,6 +34,14 @@ export function parseProblems(header: string | null): RenderProblem[] {
 type Causes = Messages['renderCauses'];
 
 const RULES: [RegExp, keyof Causes][] = [
+  [/com\.axelor\.apps[\s\S]*ReferenceError: "(\w+)" (?:is not defined|n'est pas défini)/, 'axelorService'],
+  [/Report parameter "(.+?)" does not exist/, 'undeclaredParameter'],
+  // The scripts speak the language of the render: English or French
+  [/(?:Cannot (?:call method|read property)|Impossible (?:d'appeler la méthode|de lire la propriété)) "(\w+)" (?:of|from|de) (?:null|undefined)/, 'emptyValue'],
+  [/ReferenceError: "(\w+)" (?:is not defined|n'est pas défini)/, 'unknownName'],
+  [/(?:Can't find method|Cannot find function|La méthode) ['"]?([\w.$]+?)['"]?(?:\(| in | est introuvable|\.?(?:\s|$))/, 'unknownMethod'],
+  [/Can ?not convert the value of ([\s\S]+?) to (\w+) type/, 'valueType'],
+  [/Unknown time zone: (.+)/, 'badZone'],
   [/Group on column: (.+?) is not a supported operation/, 'groupColumn'],
   [/Column binding "(.+?)" has referred to a data set column "(.+?)" which does not exist/, 'bindingColumn'],
   [/Invalid bound column name: (.+?)\.?(?:\n|$)/, 'unboundColumn'],
@@ -35,10 +57,32 @@ const RULES: [RegExp, keyof Causes][] = [
   [/((?:Type|Reference|Syntax|Range)Error: [^\n(]+)/, 'badExpression'],
 ];
 
+/** What the database says, in the language of the interface. PostgreSQL only: the database of Axelor. */
+const SQL_RULES: [RegExp, keyof Causes][] = [
+  [/relation "(.+?)" does not exist/, 'sqlTable'],
+  [/column "?(.+?)"? does not exist/, 'sqlColumn'],
+  [/function (.+?)\(.*\) does not exist/, 'sqlFunction'],
+  [/syntax error at or near "(.+?)"/, 'sqlSyntax'],
+  [/password authentication failed for user "(.+?)"/, 'sqlLogin'],
+  [/permission denied for \w+ (\S+)/, 'sqlDenied'],
+  [/cannot execute (\w+(?: \w+)?) in a read-only transaction/, 'sqlReadOnly'],
+];
+
+function sqlReason(text: string, causes: Causes): string {
+  for (const [pattern, key] of SQL_RULES) {
+    const found = text.match(pattern);
+    if (found) return causes[key].replace('{1}', found[1]);
+  }
+  return text;
+}
+
 const knownProblem = (message: string, causes: Causes) => {
   for (const [pattern, key] of RULES) {
     const found = message.match(pattern);
-    if (found) return causes[key].replace(/\{(\d)\}/g, (_, n) => (found[Number(n)] ?? '').trim());
+    if (found) return causes[key].replace(/\{(\d)\}/g, (_, n) => {
+      const part = (found[Number(n)] ?? '').trim();
+      return key === 'badQuery' && n === '2' || key === 'badSql' ? sqlReason(part, causes) : part;
+    });
   }
   return null;
 };

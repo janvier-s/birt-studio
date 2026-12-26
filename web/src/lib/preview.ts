@@ -1,5 +1,5 @@
 // Pure helpers for the preview panel.
-import type { ParamValue } from '../types';
+import type { ElementNode, ParamValue } from '../types';
 
 type Param = { name?: string | null; defaultValue?: string | null; defaultValues?: string[]; multiple?: boolean; after?: string; group?: { id: number }; concealed?: boolean };
 type Values = Record<string, ParamValue>;
@@ -68,6 +68,14 @@ export function startingParams(params: Param[], typed: Values, sameReport: boole
     if (p.name && defaultOf(p)) defaults[p.name] = defaultOf(p);
   }
   return sameReport ? { ...defaults, ...typed } : defaults;
+}
+
+/** The names a script reads without being parameters of the report: Axelor gives them itself, so the preview has to ask */
+export function undeclaredParameters(xml: string, declared: Param[], note: string): ElementNode[] {
+  const names = new Set([...xml.matchAll(/\bparams\[(?:"|&quot;|')([^"'&\]]+)(?:"|&quot;|')\]/g)].map((m) => m[1]));
+  names.delete('__locale');
+  for (const p of declared) names.delete(p.name || '');
+  return [...names].map((name, i) => ({ id: -1 - i, type: 'ScalarParameter', name, dataType: 'string', promptText: note }) as ElementNode);
 }
 
 /** Name of the required parameter BIRT is waiting for, if that is why the render failed. */

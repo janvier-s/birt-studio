@@ -64,6 +64,8 @@ interface Props {
   onSelect?: (id: number) => void;
   /** The element whose script the user asked to open, until it is on screen */
   scriptAsked: number | null;
+  /** The script to show, and its line. Without it, the first one */
+  scriptPlace?: { name: string; line: number } | null;
   onScriptShown: () => void;
   onSettings: () => void;
   /** Points the AI chat at the selected text */
@@ -101,7 +103,7 @@ const TextSizeIcon = ({ sign }: { sign: string }) => (
 );
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, onScriptShown, onSettings, onAskAi, element, nameOf },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, onSettings, onAskAi, element, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -110,6 +112,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeScript, setActiveScript] = useState<string>('');
+  // Reached once the editor shows the script
+  const [lineAsked, setLineAsked] = useState<number | null>(null);
   const [scriptListOpen, setScriptListOpen] = useState(true);
   const editorRef = useRef<any>(null);
   // The editor on screen, for the find bar
@@ -342,10 +346,18 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     if (inspector?.id !== scriptAsked) return;
     if (scripts.length > 0) {
       setTab('script');
-      setActiveScript(scripts[0].name);
+      const wanted = scripts.find((s) => s.name === scriptPlace?.name);
+      setActiveScript((wanted ?? scripts[0]).name);
+      if (wanted) setLineAsked(scriptPlace!.line);
     }
     onScriptShown();
   }, [scriptAsked, selectedId, inspector]);
+  useEffect(() => {
+    // The editor of the script before may still be there
+    if (lineAsked === null || tab !== 'script' || editor?.getModel()?.getValue() !== (codeDraft?.text ?? savedCode)) return;
+    setLineAsked(null);
+    showPlace({ line: lineAsked, column: 1 });
+  }, [lineAsked, tab, editor, codeKey]);
 
   function handleApplyXml(auto = false): Promise<boolean> {
     const sent = textRef.current;

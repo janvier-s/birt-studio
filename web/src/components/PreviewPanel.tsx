@@ -20,7 +20,9 @@ import { askTrust } from '../lib/trust';
 import { isOwnAddress } from '../lib/page-key';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { renderProblem } from '../lib/plain-error';
-import { explainProblem, failedDataSet, type RenderProblem } from '../lib/render-problems';
+import { problemsOf, type RenderProblem } from '../lib/render-problems';
+import { renderText } from '../lib/render-text';
+import { RenderProblems } from './RenderProblems';
 import { RenderEnded, RenderProgress } from './RenderProgress';
 import { stageOf, type RenderEnd } from '../lib/render-stages';
 import { api, type ApiError, type ParameterChoices, type WritingQueries } from '../api';
@@ -85,6 +87,10 @@ interface Props {
   revealAsked: number;
   /** Points the AI chat at text selected in the preview */
   onAskText: (text: string, id: number | null) => void;
+  /** Sends errors of the preview to the AI, with what to do */
+  onFix: (refs: ChatRef[], request: string) => void;
+  onOpenScript: (id: number, place: { name: string; line: number }) => void;
+  onFonts: () => void;
   /** The text of an element, when it is written in the report and can be typed over */
   textOf: (id: number) => string | null;
   onEditText: (id: number, text: string) => Promise<void>;
@@ -129,7 +135,7 @@ function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
   );
 }
 
-export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, onSendNotes, revealAsked, onAskText, textOf, onEditText, t }: Props) {
+export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, onSendNotes, revealAsked, onAskText, onFix, onOpenScript, onFonts, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -145,6 +151,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   // The last render failed: the pages on screen are those of the one before
   const [failed, setFailed] = useState(false);
   const [detail, setDetail] = useState(false);
+  const [missingFonts, setMissingFonts] = useState<string[]>([]);
+  // Said once per report and list of fonts
+  const [fontsHidden, setFontsHidden] = useState('');
+  const [renderLocale] = useSetting('renderLocale');
+  const [renderTimeZone] = useSetting('renderTimeZone');
   const [renderedAt, setRenderedAt] = useState<Date | null>(null);
   // The parameters the report was missing. They stay in place while they are typed.
   const [needed, setNeeded] = useState<string[]>([]);
@@ -386,9 +397,12 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     setLoading(true);
     setPaused(null);
     setWrites(null);
-    rendered.current = `${targetFormat} ${renderVersion}`;
+    rendered.current = `${targetFormat} ${renderVersion} ${renderLocale} ${renderTimeZone}`;
     try {
-      const res = await api.render(targetFormat, paramsRef.current, acceptWrites, id);
+      const res = await api.render(targetFormat, paramsRef.current, acceptWrites, id, {
+        ...(renderLocale !== 'auto' && { locale: renderLocale }),
+        ...(renderTimeZone !== 'auto' && { timeZone: renderTimeZone }),
+      });
       // A newer render has started: ignore this late answer
       if (seq !== renderSeq.current) {
         if (res.pdfUrl) URL.revokeObjectURL(res.pdfUrl);
@@ -398,6 +412,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       logEvent(res.errors ? 'warning' : 'info', fill(res.errors ? t.journal.renderedErrors : t.journal.rendered, { format: res.format, ms: String(Math.round(res.renderMs)) }), res.errors || undefined);
       setErrors(res.errors);
       setProblems(res.problems);
+      setMissingFonts(res.missingFonts);
       setFailed(false);
       setDetail(false);
       setRenderedAt(new Date());
@@ -437,7 +452,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       }
       const message = code === 'READ_ONLY_CONNECTION' ? connectionText().readOnly : e.message || 'Render failed';
       setErrors(message);
-      setProblems([]);
+      setProblems(code === 'READ_ONLY_CONNECTION' ? [] : problemsOf(e));
+      setMissingFonts([]);
       setFailed(true);
       setRenderMs(null);
       const missing = missingParameter(message);
@@ -455,7 +471,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   useEffect(() => {
     if (renderVersion === 0) return;
     if (!autoRender) {
-      if (rendered.current && rendered.current !== `${format} ${renderVersion}`) setPaused('pausedOff');
+      if (rendered.current && rendered.current !== `${format} ${renderVersion} ${renderLocale} ${renderTimeZone}`) setPaused('pausedOff');
       return;
     }
     const why = dataSets.some((d) => d.hasDdlStatements) ? 'pausedWrites' : mayConnect(reportPath || '', databases) ? null : 'pausedDatabase';
@@ -463,7 +479,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     if (why) return;
     delayed.current = window.setTimeout(() => runRender(format, undefined, false), 200);
     return () => clearTimeout(delayed.current);
-  }, [renderVersion, format, autoRender]);
+  }, [renderVersion, format, autoRender, renderLocale, renderTimeZone]);
 
   useEffect(() => {
     if (!renderAsked) return;
@@ -890,28 +906,24 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             </>
           }
         >
-          {problems.length > 0 && (
-            <ul className="flex flex-col gap-1">
-              {problems.map((problem, i) => {
-                const dataSet = failedDataSet(problem.message);
-                const id = dataSets.find((d) => d.name === dataSet)?.id ?? problem.elementId;
-                const name = id == null ? null : nameOf(id);
-                return (
-                  <li key={i}>
-                    {explainProblem(problem.message, t.renderCauses)}
-                    {problem.count > 1 && ` (× ${problem.count})`}
-                    {id != null && name && (
-                      <button type="button" onClick={() => onSelect(id)} className={cn('ml-1.5 cursor-pointer rounded text-link underline underline-offset-2', FOCUS_RING)}>
-                        {t.renderShowElement.replace('{name}', name)}
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+          {problems.length > 0 && !missingParam && (
+            <RenderProblems problems={problems} dataSets={dataSets} nameOf={nameOf} referenceOf={referenceOf} onSelect={onSelect} onOpenScript={onOpenScript} onFix={onFix} t={t} />
           )}
           {detail && <p className="whitespace-pre-wrap font-mono text-detail">{errors}</p>}
         </InlineAlert>
+      )}
+      {missingFonts.length > 0 && fontsHidden !== `${reportPath} ${missingFonts}` && (
+        <InlineAlert
+          tone="warning"
+          className="m-2 shrink-0"
+          title={(missingFonts.length === 1 ? renderText().missingFont : renderText().missingFonts).replace('{names}', missingFonts.join(', '))}
+          actions={
+            <>
+              <Button variant="outline" size="sm" onClick={onFonts}>{renderText().fonts}</Button>
+              <Button variant="ghost" size="sm" onClick={() => setFontsHidden(`${reportPath} ${missingFonts}`)}>{renderText().hide}</Button>
+            </>
+          }
+        />
       )}
       {failed && shownOutput && renderedAt && (
         <p className="shrink-0 px-3 pb-1.5 text-detail text-muted-foreground">
