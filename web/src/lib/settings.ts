@@ -116,6 +116,10 @@ export const SETTINGS = {
   codeLineHighlight: choice('code-line-highlight', ['none', 'gutter', 'line', 'all'] as const, () => 'line'),
   codeLineNumbers: choice('code-line-numbers', ['on', 'relative', 'off'] as const, () => 'on'),
   codeGuides: choice('code-guides', ['on', 'rainbow', 'off'] as const, () => 'off'),
+  codeErrorLens: choice('code-error-lens', ['on', 'off'] as const, () => 'on'),
+  codeColors: choice('code-colors', ['on', 'off'] as const, () => 'on'),
+  codeEndLabels: choice('code-end-labels', ['on', 'off'] as const, () => 'on'),
+  codeSpelling: choice('code-spelling', ['fr', 'en', 'both', 'off'] as const, browserLang),
   codeWhitespace: choice('code-whitespace', ['none', 'selection', 'all'] as const, () => 'selection'),
   codeFoldingArrows: choice('code-folding-arrows', ['mouseover', 'always'] as const, () => 'mouseover'),
   codeBracketColors: choice('code-bracket-colors', ['on', 'off'] as const, () => 'on'),
@@ -152,6 +156,9 @@ export const SETTINGS = {
   aiJoinSelection: choice<'on' | 'off'>('ai-join-selection', ['on', 'off'], () => 'off'),
   /** Each open chat sees the latest messages of the others */
   aiShareChats: choice<'on' | 'off'>('ai-share-chats', ['on', 'off'], () => 'on'),
+  /** Dictation. `app`: the language of the app */
+  voiceModel: choice('voice-model', ['base', 'small', 'turbo'] as const, () => 'small'),
+  voiceLanguage: choice('voice-language', ['app', 'fr', 'en', 'auto'] as const, () => 'app'),
   aiModelSort: choice<ModelSort>('ai-model-sort', ['recommended', 'name'], () => 'recommended'),
 };
 

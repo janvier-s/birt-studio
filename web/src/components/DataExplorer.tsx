@@ -146,8 +146,8 @@ export function DataExplorer({
       <Plus aria-hidden />
     </IconButton>
   );
-  const heading = (title: string, action?: React.ReactNode) => (
-    <div className="flex h-7 items-center justify-between pl-3 pr-2">
+  const heading = (title: string, action?: React.ReactNode, tour?: string) => (
+    <div data-tour={tour} className="flex h-7 items-center justify-between pl-3 pr-2">
       <h4 className={cn(SECTION_TITLE_CLASS, 'truncate text-muted-foreground')}>{title}</h4>
       {action}
     </div>
@@ -169,7 +169,7 @@ export function DataExplorer({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        {heading(t.dataSources, addButton(t.newDataSource, () => setCreateSourceOpen(true)))}
+        {heading(t.dataSources, addButton(t.newDataSource, () => setCreateSourceOpen(true)), 'data-sources')}
         {filteredSources.length === 0 ? (
           empty(t.noDataSources)
         ) : (
@@ -190,7 +190,7 @@ export function DataExplorer({
           </div>
         )}
 
-        {heading(t.dataSets, addButton(t.newDataSet, () => setCreateDataSetOpen(true)))}
+        {heading(t.dataSets, addButton(t.newDataSet, () => setCreateDataSetOpen(true)), 'data-sets')}
         {filteredDataSets.length === 0 ? (
           empty(t.noDataSets)
         ) : (
@@ -311,7 +311,7 @@ export function DataExplorer({
           </>
         )}
 
-        {heading(t.parameters)}
+        {heading(t.parameters, undefined, 'data-parameters')}
         {filteredParams.length === 0 ? (
           empty(t.noParameters)
         ) : (

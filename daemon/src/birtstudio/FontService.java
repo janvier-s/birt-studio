@@ -29,6 +29,25 @@ final class FontService {
         "/usr/share/fonts", "/usr/local/share/fonts", HOME + "/.fonts", HOME + "/.local/share/fonts",
         "C:/Windows/Fonts", System.getenv().getOrDefault("LOCALAPPDATA", HOME) + "/Microsoft/Windows/Fonts"
     );
+    /** The fonts downloaded in BIRT Studio (server/font-library.mjs) */
+    private static final String DOWNLOADS = (System.getenv("BIRT_STUDIO_HOME") == null || System.getenv("BIRT_STUDIO_HOME").isBlank()
+        ? HOME + "/.birt-studio" : System.getenv("BIRT_STUDIO_HOME")) + "/fonts";
+
+    private record Downloads(FontFactoryImp fonts, List<Path> files) {}
+
+    private static volatile Downloads downloads = new Downloads(new FontFactoryImp(), List.of());
+
+    /** The fonts of the computer, and the downloaded ones apart: they change while the daemon runs, and reading all the others again takes seconds. */
+    private static final class AllFonts extends FontFactoryImp {
+        @Override
+        public Font getFont(String name, String encoding, boolean embedded, float size, int style, java.awt.Color color, boolean cached) {
+            FontFactoryImp own = downloads.fonts;
+            boolean downloaded = name != null && (own.isRegistered(name) || own.getRegisteredFamilies().contains(name.toLowerCase(Locale.ROOT)));
+            return downloaded ? own.getFont(name, encoding, embedded, size, style, color, cached)
+                : super.getFont(name, encoding, embedded, size, style, color, cached);
+        }
+    }
+
     /** The PDF has these without any file: the ones of the system would take their place, with other encodings. */
     private static final Set<String> BUILT_IN = Set.of("helvetica", "times", "courier", "symbol", "zapfdingbats");
 
@@ -74,7 +93,20 @@ final class FontService {
     }
 
     static void start() {
+        downloads = readDownloads();
         files = CompletableFuture.supplyAsync(FontService::register);
+    }
+
+    /**
+     * Reads the folders again after a font was added or removed, without a new start. BIRT keeps the fonts it found, and
+     * the ones it did not find, in an object it has no method to renew: a render under way keeps the old one.
+     */
+    static synchronized Map<String, Object> refresh() throws ReflectiveOperationException {
+        downloads = readDownloads();
+        var kept = org.eclipse.birt.report.engine.layout.pdf.font.FontMappingManagerFactory.class.getDeclaredField("instance");
+        kept.setAccessible(true);
+        kept.set(null, null);
+        return Map.of("ok", true);
     }
 
     /** To call before a render: BIRT remembers a font it did not find. */
@@ -92,18 +124,26 @@ final class FontService {
     private static List<Path> register() {
         List<Path> found = new ArrayList<>();
         // Filled apart, then put in place at once: a render may be reading the current one
-        FontFactoryImp fonts = new FontFactoryImp();
-        for (String folder : FOLDERS) {
-            Path root = Path.of(folder);
-            if (!Files.isDirectory(root)) continue;
-            try (Stream<Path> walk = Files.walk(root, 6)) {
-                walk.filter(FontService::isUsable).sorted().filter(file -> register(fonts, file)).forEach(found::add);
-            } catch (IOException | RuntimeException e) {
-                System.err.println("[birt-daemon] Fonts not read in " + folder + ": " + e.getMessage());
-            }
-        }
+        FontFactoryImp fonts = new AllFonts();
+        for (String folder : FOLDERS) register(fonts, folder, found);
         FontFactory.setFontImp(fonts);
         return found;
+    }
+
+    private static Downloads readDownloads() {
+        Downloads read = new Downloads(new FontFactoryImp(), new ArrayList<>());
+        register(read.fonts, DOWNLOADS, read.files);
+        return read;
+    }
+
+    private static void register(FontFactoryImp fonts, String folder, List<Path> found) {
+        Path root = Path.of(folder);
+        if (!Files.isDirectory(root)) return;
+        try (Stream<Path> walk = Files.walk(root, 6)) {
+            walk.filter(FontService::isUsable).sorted().filter(file -> register(fonts, file)).forEach(found::add);
+        } catch (IOException | RuntimeException e) {
+            System.err.println("[birt-daemon] Fonts not read in " + folder + ": " + e.getMessage());
+        }
     }
 
     private static boolean isUsable(Path file) {
@@ -124,8 +164,8 @@ final class FontService {
     }
 
     /** The families the PDF can really print: some files refuse to be embedded. */
-    private static List<String> readFamilies(List<Path> files) {
-        Set<String> known = new HashSet<>(FontFactory.getRegisteredFamilies());
+    private static List<String> readFamilies(FontFactoryImp fonts, List<Path> files) {
+        Set<String> known = new HashSet<>(fonts.getRegisteredFamilies());
         Map<String, String> out = new TreeMap<>();
         for (Path file : files) {
             boolean several = file.toString().toLowerCase(Locale.ROOT).endsWith(".ttc");
@@ -136,8 +176,7 @@ final class FontService {
             }
         }
         out.keySet().removeIf(key -> key.isEmpty() || key.startsWith(".") || BUILT_IN.contains(key));
-        out.values().removeIf(name -> !canEmbed(name));
-        List.of("Helvetica", "Times", "Courier").forEach(name -> out.put(name.toLowerCase(Locale.ROOT), name));
+        out.values().removeIf(name -> !canEmbed(fonts, name));
         return List.copyOf(out.values());
     }
 
@@ -153,10 +192,10 @@ final class FontService {
         }
     }
 
-    private static boolean canEmbed(String family) {
+    private static boolean canEmbed(FontFactoryImp fonts, String family) {
         try {
             // Not cached: hundreds of fonts would stay in memory
-            Font font = FontFactory.getFont(family, "Identity-H", true, 12, Font.NORMAL, null, false);
+            Font font = fonts.getFont(family, "Identity-H", true, 12, Font.NORMAL, null, false);
             return font.getBaseFont() != null;
         } catch (RuntimeException e) {
             return false;
@@ -165,8 +204,13 @@ final class FontService {
 
     static Map<String, Object> describe() {
         synchronized (FontService.class) {
-            if (families == null) families = files.thenApply(FontService::readFamilies);
+            if (families == null) families = files.thenApply(found -> readFamilies(FontFactory.getFontImp(), found));
         }
-        return Map.of("families", families.join());
+        Map<String, String> all = new TreeMap<>();
+        for (String name : families.join()) all.put(name.toLowerCase(Locale.ROOT), name);
+        Downloads own = downloads;
+        for (String name : readFamilies(own.fonts, own.files)) all.put(name.toLowerCase(Locale.ROOT), name);
+        List.of("Helvetica", "Times", "Courier").forEach(name -> all.put(name.toLowerCase(Locale.ROOT), name));
+        return Map.of("families", List.copyOf(all.values()));
     }
 }

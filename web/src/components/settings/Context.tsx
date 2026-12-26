@@ -10,7 +10,7 @@ import { SegmentedControl } from '../ui/segmented-control';
 import { Spinner } from '../ui/spinner';
 
 type Mode = 'report' | 'help' | 'app';
-type PartName = keyof Messages['settings']['context']['parts'];
+type PartName = keyof Messages['settings']['context']['parts'] | 'files';
 
 /** What the AI receives with a message, part by part */
 export function Context({ lang, t }: { lang: Lang; t: Messages }) {
@@ -31,7 +31,7 @@ export function Context({ lang, t }: { lang: Lang; t: Messages }) {
   const size = (chars: number) => s.size(Math.round(chars / 4).toLocaleString(lang));
   const text = (id: PartName) => context?.parts.find((part) => part.id === id)?.text ?? '';
   const total = context ? context.parts.reduce((sum, part) => sum + (part.text || '').length, context.toolsSize) : 0;
-  const shown: PartName[] = ['rules', ...(mode === 'help' ? (['guides'] as const) : []), 'wishes', ...(mode === 'app' ? [] : (['report'] as const)), 'others', 'history', 'request', 'tools'];
+  const shown: PartName[] = ['rules', ...(mode === 'help' ? (['guides'] as const) : []), 'wishes', ...(mode === 'app' ? [] : (['report'] as const)), 'others', 'history', ...(mode === 'app' ? [] : (['files'] as const)), 'request', 'tools'];
 
   return (
     <>
@@ -48,8 +48,8 @@ export function Context({ lang, t }: { lang: Lang; t: Messages }) {
       {failed && <p role="alert" className="text-dense text-destructive">{failed}</p>}
       {!context && !failed && <Spinner />}
       {context && shown.map((id) => {
-        const [title, hint] = s.parts[id];
-        const sent = id === 'others' || id === 'history' || id === 'request';
+        const [title, hint] = id === 'files' ? t.files.context : s.parts[id];
+        const sent = id === 'others' || id === 'history' || id === 'files' || id === 'request';
         const chars = id === 'tools' ? context.toolsSize : text(id).length;
         return (
           <details key={id} data-setting={title} className="group rounded-card border border-border bg-background">

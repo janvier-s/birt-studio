@@ -19,6 +19,10 @@ Parts that keep their own licence:
 - Colour themes: GitHub Primer, Dracula, Sonokai, Everforest, Solarized, Nord, Gruvbox, Catppuccin, One, Rosé Pine,
   Tokyo Night and Monokai (MIT)
 - Radix UI primitives (MIT)
+- The check for unknown names in scripts is adapted from BIRT Script Tools, Copyright (c) 2026 Long Phan (MIT, web/src/lib/BIRT-SCRIPT-TOOLS-LICENSE.txt).
+  It reads the scripts with acorn and acorn-walk (MIT)
+- Spelling: hunspell-asm (MIT) with Hunspell (MPL-1.1, GPL-2.0 or LGPL-2.1), French dictionary Dicollecte / Grammalecte (MPL-2.0),
+  English dictionary SCOWL (MIT and BSD)
 - class-variance-authority (Apache-2.0), clsx (MIT), tailwind-merge (MIT)
 
 Documentation that the AI searches (server/docs/), converted to plain Markdown and shortened by scripts/refresh-docs.mjs.
@@ -29,5 +33,7 @@ The first lines of each file give its source, version and licence:
   EPL-2.0 (server/docs/EPL-2.0.txt)
 - Axelor Open Platform documentation, Copyright (c) Axelor (https://github.com/axelor/axelor-open-platform), AGPL-3.0
   (LICENSE)
+- Font samples on the Fonts page are outlines drawn from the fonts listed in server/font-catalog.mjs (OFL-1.1). The fonts themselves are
+  downloaded on request, with their licence. One is kept for the tests: Libre Barcode 39 Text (scripts/tests/fixtures/librebarcode39text/OFL.txt)
 
 The Eclipse BIRT program (EPL-2.0) is not included in this repository. It is installed separately and used by the Java service.

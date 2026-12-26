@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<report xmlns="http://www.eclipse.org/birt/2005/design" version="3.2.23" id="1">
+<property name="createdBy">BIRT Studio</property>
+<text-property name="title">BIRT vide</text-property>
+<text-property name="description">Une page A4 vide.</text-property>
+<property name="units">mm</property>
+<property name="locale">fr_FR</property>
+<property name="layoutPreference">fixed layout</property>
+<property name="bidiLayoutOrientation">ltr</property>
+<data-sources></data-sources>
+<data-sets></data-sets>
+<styles><style name="report" id="2"><property name="fontFamily">&quot;Helvetica&quot;</property><property name="fontSize">9.5pt</property><property name="color">#22272E</property></style><style name="titre" id="3"><property name="fontSize">22pt</property><property name="fontWeight">bold</property><property name="color">#1F3A5F</property></style><style name="sous-titre" id="4"><property name="fontSize">11pt</property><property name="color">#5F6B7A</property></style><style name="fort" id="5"><property name="fontWeight">bold</property></style><style name="discret" id="6"><property name="fontSize">8pt</property><property name="color">#5F6B7A</property></style><style name="entete" id="7"><property name="fontWeight">bold</property><property name="fontSize">8.5pt</property><property name="color">#FFFFFF</property></style></styles>
+<page-setup><simple-master-page name="Page" id="8"><property name="type">a4</property><property name="orientation">portrait</property><property name="topMargin">20mm</property><property name="leftMargin">18mm</property><property name="bottomMargin">18mm</property><property name="rightMargin">18mm</property><property name="headerHeight">0mm</property><property name="footerHeight">0mm</property></simple-master-page></page-setup>
+<body></body>
+</report>

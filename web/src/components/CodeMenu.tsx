@@ -1,10 +1,12 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { KeyCode, KeyMod } from 'monaco-editor';
-import { AlignLeft, ArrowRight, ArrowRightToLine, ClipboardPaste, Copy, CopyPlus, Pencil, Replace, ScanSearch, Scissors, Search, Slash, Sparkles, TextSelect, Trash2, WholeWord } from 'lucide-react';
+import { AlignLeft, BookPlus, SpellCheck, ArrowRight, ArrowRightToLine, ClipboardPaste, Copy, CopyPlus, Pencil, Replace, ScanSearch, Scissors, Search, Slash, Sparkles, TextSelect, Trash2, WholeWord } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { PortalContext } from './ui/portal';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
+import { useSpellingMenu } from './CodeHints';
+import { fill } from '../lib/code-hint-text';
 
 interface Props {
   editor: any;
@@ -62,6 +64,7 @@ export function CodeMenu({ editor, t, canAsk, onFind, report }: Props) {
     return () => actions.forEach((a) => a.dispose());
   }, [editor, inReport]);
 
+  const spelling = useSpellingMenu(editor, at !== null);
   if (!at) return null;
 
   const run = (action: string) => () => {
@@ -97,7 +100,14 @@ export function CodeMenu({ editor, t, canAsk, onFind, report }: Props) {
   const none = editor.getSelection()?.isEmpty() ?? true;
   const target = report?.target() ?? null;
   const items: ContextMenuItem[] = [
-    ...(canAsk ? [{ label: t.sendToAi, icon: <Sparkles aria-hidden />, shortcut: 'Cmd+L', onClick: run('birt.ask-ai') }] : []),
+    ...(spelling
+      ? [
+          ...(spelling.suggestions ?? []).map((word) => ({ label: word, icon: <SpellCheck aria-hidden />, onClick: () => spelling.replace(word) })),
+          ...(spelling.suggestions?.length === 0 && !spelling.own ? [{ label: fill(t.codeHints.noSuggestion, { word: spelling.word }), icon: <SpellCheck aria-hidden />, disabled: true, onClick: () => {} }] : []),
+          { label: fill(spelling.own ? t.codeHints.removeWord : t.codeHints.addWord, { word: spelling.word }), icon: <BookPlus aria-hidden />, onClick: spelling.toggle },
+        ]
+      : []),
+    ...(canAsk ? [{ label: t.sendToAi, icon: <Sparkles aria-hidden />, shortcut: 'Cmd+L', dividerBefore: !!spelling, onClick: run('birt.ask-ai') }] : []),
     { label: t.cut, icon: <Scissors aria-hidden />, shortcut: 'Cmd+X', disabled: none, dividerBefore: canAsk, onClick: () => void copy(true) },
     { label: t.copy, icon: <Copy aria-hidden />, shortcut: 'Cmd+C', disabled: none, onClick: () => void copy(false) },
     { label: blocked ? t.pasteBlocked : t.paste, icon: <ClipboardPaste aria-hidden />, shortcut: 'Cmd+V', disabled: blocked, onClick: () => void paste() },

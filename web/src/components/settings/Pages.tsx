@@ -100,7 +100,7 @@ export function Journal({ lang, t }: { lang: Lang; t: Messages }) {
   );
 }
 
-type Kept = { folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web'; bytes: number; count: number }[] };
+type Kept = { folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web' | 'attachments' | 'voice' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] };
 
 export function Storage({ lang, t }: { lang: Lang; t: Messages }) {
   const own = t.storage;
@@ -111,6 +111,7 @@ export function Storage({ lang, t }: { lang: Lang; t: Messages }) {
     const [value, unit] = bytes < 1e6 ? [bytes / 1e3, 'kilobyte'] : [bytes / 1e6, 'megabyte'];
     return new Intl.NumberFormat(lang, { style: 'unit', unit, maximumFractionDigits: 1 }).format(value);
   };
+  const more: Record<string, [string, string]> = { attachments: t.files.storage, voice: t.voice.storage };
   const browser = Object.keys(localStorage).filter((key) => key.startsWith('birt-studio-')).reduce((sum, key) => sum + 2 * (key.length + (localStorage.getItem(key)?.length ?? 0)), 0);
   const value = (bytes: number) => <span className="font-mono text-dense text-muted-foreground">{size(bytes)}</span>;
   return (
@@ -119,7 +120,7 @@ export function Storage({ lang, t }: { lang: Lang; t: Messages }) {
       <SettingRow title={own.browser} hint={own.browserHint} control={value(browser)} />
       {failed && <p role="alert" className="text-dense text-destructive">{failed}</p>}
       {kept?.items.map((item) => (
-        <SettingRow key={item.name} title={own.items[item.name][0]} hint={own.items[item.name][1]} control={value(item.bytes)} />
+        <SettingRow key={item.name} title={(own.items[item.name] ?? more[item.name] ?? [item.name, ''])[0]} hint={(own.items[item.name] ?? more[item.name] ?? [item.name, ''])[1]} control={value(item.bytes)} />
       ))}
       {kept && <p className="select-text text-detail text-muted-foreground">{fill(own.folder, { folder: kept.folder })}</p>}
     </>

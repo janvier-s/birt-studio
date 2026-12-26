@@ -1050,7 +1050,7 @@ export function VisualBuilder({
   };
 
   const sidebar = showOutline ? (
-        <div ref={sidebarBoxRef} className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
+        <div ref={sidebarBoxRef} data-tour="sidebar" className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
           <div ref={sidebarRef} style={{ width: outlineWidth }} className="flex min-h-0 max-w-[60vw] shrink-0 flex-col">
             <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-hidden border-b border-border px-2">
               {/* As wide as the other side: the choices stay in the middle */}

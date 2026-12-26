@@ -25,6 +25,7 @@ export function codeOptions() {
     // By the tags, as the folding
     stickyScroll: { enabled: on('codeStickyScroll'), defaultModel: 'foldingProviderModel' as const },
     minimap: { enabled: on('codeMinimap') },
+    colorDecorators: on('codeColors'),
     guides: { indentation: getSetting('codeGuides') !== 'off' },
     renderWhitespace: getSetting('codeWhitespace'),
     showFoldingControls: getSetting('codeFoldingArrows'),

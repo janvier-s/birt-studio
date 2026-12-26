@@ -5,9 +5,15 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  CircleHelp,
+  Compass,
   Download,
   FileChartColumn,
+  FilePlus2,
   FolderOpen,
+  History,
+  Info,
+  Keyboard,
   LayoutGrid,
   LayoutPanelLeft,
   ListTree,
@@ -75,6 +81,10 @@ import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from './lib/report-p
 import { Spinner } from './components/ui/spinner';
 import { TrustDialog } from './components/TrustDialog';
 import { SettingsDialog, type SettingsPlace } from './components/settings/SettingsDialog';
+import { NewBirtDialog } from './components/Templates';
+import { TourGuide, TourOffer } from './components/TourGuide';
+import { TOUR_IDS, type TourId } from './lib/tours';
+import { problemText, VERSIONS_CHANGED } from './lib/versions';
 import { getSetting, reportFolders, resolveTheme, useSetting } from './lib/settings';
 
 
@@ -152,6 +162,7 @@ function watchDark(changed: () => void) {
 }
 
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'));
+const VersionsDialog = lazy(() => import('./components/VersionsDialog'));
 
 export default function App() {
   const [lang, setLang] = useSetting('lang');
@@ -239,6 +250,10 @@ export default function App() {
   const [panelWeights, setPanelWeights] = useState<Record<PanelKey, number>>(getInitialWeights);
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [tour, setTour] = useState<TourId | null>(null);
+  /** The window that makes a new BIRT, with the template to start on */
+  const [newBirt, setNewBirt] = useState<{ template?: string } | null>(null);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [saveAsName, setSaveAsName] = useState('');
   const [saveAsFolder, setSaveAsFolder] = useState('');
@@ -502,13 +517,21 @@ export default function App() {
       refreshFromDaemon();
     });
     es.addEventListener('report-opened', () => void checkOpen());
+    es.addEventListener('versions', (e) => {
+      const { report: about, problem } = JSON.parse(e.data);
+      dispatchEvent(new Event(VERSIONS_CHANGED));
+      if (!problem || about !== pathRef.current) return;
+      const text = fill(t.versions.autoFailed, { reason: problemText(t, problem) });
+      logEvent('warning', text);
+      setStatusMsg(text);
+    });
     // Questions about an agent outside the chat panel
     es.addEventListener('approval', (e) => setOutsideAsks((all) => [...all, JSON.parse(e.data)]));
     es.addEventListener('approval-done', (e) => setOutsideAsks((all) => all.filter((a) => a.id !== JSON.parse(e.data).id)));
     // The bridge restarted: its questions are gone
     es.addEventListener('error', () => setOutsideAsks([]));
     return () => es.close();
-  }, [refreshFromDaemon]);
+  }, [refreshFromDaemon, t]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -830,6 +853,22 @@ export default function App() {
     await reselect(snap);
   }
 
+  /** Before a version is saved or restored: what is typed belongs to the BIRT of now */
+  async function applyTyped(): Promise<boolean> {
+    if (codePanelRef.current && !(await codePanelRef.current.flushPending())) {
+      if (!visible.code) togglePanel('code');
+      return false;
+    }
+    return (await applyDrafts()).length === 0;
+  }
+
+  async function restoreVersion(xml: string) {
+    await handleApplyXml(xml);
+    void api.tellRestored().catch(() => {});
+    setStatusMsg(t.versions.restored);
+    logEvent('info', t.versions.restored);
+  }
+
   async function handleUndo() {
     if (!report?.canUndo) return;
     const snap = await api.undo();
@@ -991,8 +1030,11 @@ export default function App() {
   ];
   // The icons that a narrow window moves into a menu
   const narrowEntries: MenuEntry[] = [
+    { id: 'newBirt', label: t.templates.newBirt, icon: <FilePlus2 aria-hidden />, onSelect: () => setNewBirt({}) },
     { id: 'saveAs', label: t.saveAs, icon: <SaveAll aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
+    { id: 'versions', label: t.versions.open, icon: <History aria-hidden />, disabled: !report, onSelect: () => setVersionsOpen(true) },
     { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
+    { id: 'tours', label: t.tour.tours, icon: <Compass aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'tours' }) },
   ];
   // One icon of the panel switcher: an open panel has a short underline on the pill's edge
   const trackItem = (on: boolean) =>
@@ -1069,9 +1111,12 @@ export default function App() {
             </button>
           </Tooltip>
           <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:mx-0" />
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div data-tour="open" className="flex shrink-0 items-center gap-0.5">
             <IconButton label={t.modalOpenTitle} side="bottom" onClick={openPicker}>
               <FolderOpen aria-hidden />
+            </IconButton>
+            <IconButton label={t.templates.newBirtTip} side="bottom" className="max-[960px]:hidden" onClick={() => setNewBirt({})}>
+              <FilePlus2 aria-hidden />
             </IconButton>
             <IconButton
               label={saving ? t.saving : isDirty ? `${t.save} (${keysText('Cmd+S')}) · ${t.unsavedChanges}` : `${t.save} (${keysText('Cmd+S')})`}
@@ -1087,6 +1132,9 @@ export default function App() {
               </IconButton>
               <IconButton label={downloadLabel} side="bottom" disabled={!preview?.download} onClick={() => preview?.download?.()}>
                 <Download aria-hidden />
+              </IconButton>
+              <IconButton label={t.versions.open} side="bottom" disabled={!report} onClick={() => setVersionsOpen(true)}>
+                <History aria-hidden />
               </IconButton>
             </div>
             <div className="min-[961px]:hidden">
@@ -1136,7 +1184,7 @@ export default function App() {
         </nav>
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
-          <div className="flex shrink-0">
+          <div data-tour="render" className="flex shrink-0">
             <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (${keysText('Cmd+Enter')})`} aria-busy={preview?.busy} disabled={!report || preview?.busy} onClick={askRender}>
               {preview?.busy ? <Spinner /> : <RefreshCw aria-hidden />}
               <span className="max-[1100px]:hidden">{t.render}</span>
@@ -1173,6 +1221,18 @@ export default function App() {
           <IconButton label={theme === 'dark' ? t.lightMode : t.darkMode} side="bottom" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}
           </IconButton>
+          <Menu
+            entries={[
+              ...TOUR_IDS.map((id, i) => ({ id, group: i === 0 ? t.tour.tours : undefined, label: t.tour.list[id].title, icon: <Compass aria-hidden />, onSelect: () => setTour(id) })),
+              { id: 'shortcuts', label: t.tour.shortcuts, icon: <Keyboard aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'shortcuts' }) },
+              { id: 'about', label: t.tour.about, icon: <Info aria-hidden />, onSelect: () => openSettings({ page: 'about' }) },
+            ]}
+            trigger={
+              <IconButton label={t.tour.help} side="bottom" data-tour="help" className="max-[820px]:hidden">
+                <CircleHelp aria-hidden />
+              </IconButton>
+            }
+          />
           <IconButton label={t.settings.title} side="bottom" onClick={() => setSettingsOpen(true)}>
             <Settings aria-hidden />
           </IconButton>
@@ -1231,6 +1291,10 @@ export default function App() {
                 <Button variant="primary" onClick={openPicker}>
                   <FolderOpen aria-hidden />
                   {t.openAReport}
+                </Button>
+                <Button variant="outline" onClick={() => setNewBirt({})}>
+                  <FilePlus2 aria-hidden />
+                  {t.templates.newBirt}
                 </Button>
               </EmptyState>
             )}
@@ -1407,15 +1471,71 @@ export default function App() {
         />
       )}
 
+      {versionsOpen && report && (
+        <Suspense fallback={null}>
+          <VersionsDialog
+            key={report.path}
+            report={report}
+            lang={lang}
+            t={t}
+            onReady={applyTyped}
+            onRestore={restoreVersion}
+            onSettings={() => {
+              setVersionsOpen(false);
+              openSettings({ page: 'versions' });
+            }}
+            onClose={() => setVersionsOpen(false)}
+          />
+        </Suspense>
+      )}
       {settingsOpen && (
-        <SettingsDialog place={settingsPlace} onPlace={setSettingsPlace} onClose={() => setSettingsOpen(false)} defaultDir={defaultWorkspaceDir} birtVersion={birtVersion} t={t} />
+        <SettingsDialog
+          place={settingsPlace}
+          onPlace={setSettingsPlace}
+          onClose={() => setSettingsOpen(false)}
+          defaultDir={defaultWorkspaceDir}
+          birtVersion={birtVersion}
+          reportName={report?.fileName}
+          onNewBirt={(template) => {
+            setSettingsOpen(false);
+            setNewBirt({ template });
+          }}
+          onTour={(id) => {
+            setSettingsOpen(false);
+            setTour(id);
+          }}
+          t={t}
+        />
       )}
 
       <TrustDialog t={t} />
 
+      {tour ? (
+        <TourGuide key={tour} tour={tour} hasReport={report !== null} onClose={() => setTour(null)} t={t} />
+      ) : (
+        (report || start !== 'loading') && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={() => setTour('start')} t={t} />
+      )}
+
+      {newBirt && (
+        <NewBirtDialog
+          template={newBirt.template}
+          folders={[...new Set([...reportFolders(savedFolders, defaultWorkspaceDir), ...recentFiles.map(folderOf)])]}
+          onClose={() => setNewBirt(null)}
+          onCreated={(path) => {
+            setNewBirt(null);
+            void requestOpen(path);
+          }}
+          t={t}
+        />
+      )}
+
       {pickerOpen && (
         <Dialog title={t.modalOpenTitle} closeLabel={t.closeDialog} onClose={() => setPickerOpen(false)} className="max-w-xl">
           <div className="flex flex-col gap-4">
+            <Button variant="outline" size="sm" className="self-start" onClick={() => { setPickerOpen(false); setNewBirt({}); }}>
+              <FilePlus2 aria-hidden />
+              {t.templates.newBirtTip}
+            </Button>
             {shownRecent.length > 0 && (
               <section className="flex flex-col gap-1.5">
                 <h3 className={cn(SECTION_TITLE_CLASS, 'text-muted-foreground')}>{t.recentFiles}</h3>

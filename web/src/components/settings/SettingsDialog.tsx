@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, Copy, ExternalLink, HardDrive, Info, Keyboard, Palette, Plus, ScrollText, Settings, Sparkles, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ArrowUp, Check, Compass, Copy, ExternalLink, HardDrive, History, Info, Keyboard, LayoutTemplate, Palette, Plus, ScrollText, Settings, Sparkles, Type, X } from 'lucide-react';
 import { api } from '../../api';
 import { getMessages, type Lang, type Messages } from '../../i18n';
 import { aboutText, APP_VERSION, commitLabel, LICENSE_ID, LICENSE_TEXT, NOTICE_TEXT, sourceUrl } from '../../lib/about';
@@ -18,11 +18,19 @@ import { AiSection, type AiTab } from './AiSection';
 import { LookSection } from './LookSection';
 import { Journal, Shortcuts, Storage } from './Pages';
 import { SettingRow, Switch } from './SettingRow';
+import { TemplatesPage } from '../Templates';
+import { ToursPage } from '../TourGuide';
+import { TOUR_IDS, type TourId } from '../../lib/tours';
+import { Versions } from './Versions';
+import { LoadingState } from '../ui/empty';
 
-export type SettingsPage = 'general' | 'look' | 'ai' | 'shortcuts' | 'storage' | 'journal' | 'about';
+// Loaded when they are opened: they hold drawings
+const FontsPage = lazy(() => import('./FontsPage'));
+
+export type SettingsPage = 'general' | 'look' | 'ai' | 'templates' | 'fonts' | 'tours' | 'shortcuts' | 'versions' | 'storage' | 'journal' | 'about';
 /** Where the window opens. `find`: the title of the setting to show. */
 export type SettingsPlace = { page: SettingsPage; tab?: LookTab | AiTab; find?: string };
-const PAGES = [['general', Settings], ['look', Palette], ['ai', Sparkles], ['shortcuts', Keyboard], ['storage', HardDrive], ['journal', ScrollText], ['about', Info]] as const;
+const PAGES = [['general', Settings], ['look', Palette], ['ai', Sparkles], ['templates', LayoutTemplate], ['fonts', Type], ['tours', Compass], ['shortcuts', Keyboard], ['versions', History], ['storage', HardDrive], ['journal', ScrollText], ['about', Info]] as const;
 
 interface Props {
   place: SettingsPlace;
@@ -30,6 +38,10 @@ interface Props {
   onClose: () => void;
   defaultDir: string;
   birtVersion?: string;
+  /** The open report */
+  reportName?: string;
+  onNewBirt: (template: string) => void;
+  onTour: (tour: TourId) => void;
   t: Messages;
 }
 
@@ -47,15 +59,20 @@ function settingIndex(t: Messages): { title: string; hint: string; place: Settin
     ...at({ page: 'ai', tab: 'agents' }, [s.aiTabs.agents, s.favorites]),
     ...at({ page: 'ai', tab: 'tools' }, [s.outside, s.outsideHint], [t.aiExternal, s.externalHint]),
     ...at({ page: 'ai', tab: 'context' }, [s.aiTabs.context, s.context.intro], ...Object.values(s.context.parts).map(([title, hint]) => [title, hint] as [string, string])),
+    ...at({ page: 'ai', tab: 'voice' }, [t.voice.settings.engine, t.voice.settings.intro], [t.voice.settings.model, t.voice.settings.modelHint], [t.voice.settings.language, t.voice.settings.languageHint]),
     ...at({ page: 'ai', tab: 'usage' }, [s.quota, s.quotaNote], [s.aiTabs.usage, s.usageNote]),
+    ...at({ page: 'templates' }, [s.templates, `${t.templates.intro} ${t.templates.saveOpen} ${Object.values(t.templates.ours).map((one) => one.name).join(' ')}`]),
+    ...at({ page: 'fonts' }, [s.fonts, `${t.fontsPage.intro} ${t.fontsPage.toDownload} ${t.fontsPage.server}`]),
+    ...at({ page: 'tours' }, ...TOUR_IDS.map((id): [string, string] => [t.tour.list[id].title, `${s.tours} ${t.tour.list[id].about}`])),
     ...at({ page: 'shortcuts' }, [s.shortcuts, ''], ...shortcutList(t).map((r): [string, string] => [r.label, keysText(r.keys)])),
+    ...at({ page: 'versions' }, ...(['auto', 'days', 'content', 'space', 'all'] as const).map((row): [string, string] => [t.versions.page[row], t.versions.page[`${row}Hint`]])),
     ...at({ page: 'storage' }, [t.storage.browser, t.storage.browserHint], ...Object.values(t.storage.items)),
     ...at({ page: 'journal' }, [s.journal, t.journal.intro]),
     ...at({ page: 'about' }, [s.source, s.sourceHint], [s.licence, LICENSE_ID], [s.credits, '']),
   ];
 }
 
-export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersion, t }: Props) {
+export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersion, reportName, onNewBirt, onTour, t }: Props) {
   const s = t.settings;
   const { page } = place;
   const [lang] = useSetting('lang');
@@ -116,7 +133,13 @@ export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersio
             {page === 'general' && <General lang={lang} defaultDir={defaultDir} t={t} />}
             {page === 'look' && <LookSection tab={(place.tab as LookTab) ?? 'app'} onTab={(tab) => onPlace({ page, tab })} t={t} />}
             {page === 'ai' && <AiSection tab={(place.tab as AiTab) ?? 'assistant'} onTab={(tab) => onPlace({ page, tab })} lang={lang} t={t} />}
+            <Suspense fallback={<LoadingState label={s[page]} />}>
+              {page === 'templates' && <TemplatesPage reportName={reportName} onNewBirt={onNewBirt} t={t} />}
+              {page === 'fonts' && <FontsPage lang={lang} t={t} />}
+            </Suspense>
+            {page === 'tours' && <ToursPage onStart={onTour} t={t} />}
             {page === 'shortcuts' && <Shortcuts t={t} />}
+            {page === 'versions' && <Versions lang={lang} t={t} />}
             {page === 'storage' && <Storage lang={lang} t={t} />}
             {page === 'journal' && <Journal lang={lang} t={t} />}
             {page === 'about' && <About birtVersion={birtVersion} t={t} />}

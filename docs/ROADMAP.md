@@ -84,7 +84,7 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
   - Known gap: about 8 sort and filter expressions on crosstab levels have no `fx` button (BIRT gives these elements no ID).
   - 2 new MCP tools: `birt_get_expression_context` and `birt_check_expression`.
   - Script and SQL text typed but not applied is kept when another script or element is selected.
-- **Visibility Rules**
+- **Visibility Rules** *(built, awaiting the user's test: guide step 4.68)*
   - A simple "hide this element when..." form using the same editor (932 uses in the Axelor reports).
 - **Styles & Inheritance Inspector**
   - Rename a style, data set or column binding everywhere it is used, with the number of changes shown first *(Oleafly, F2)*.
@@ -140,12 +140,12 @@ Gap list: [FEATURE_AUDIT.md](specs/FEATURE_AUDIT.md).
 
 - **Terminal:** a shell inside the app. Spec: [TERMINAL.md](specs/TERMINAL.md), waiting for approval.
 - **AI permissions:** choose what the agent may do (read only, confirm changes) and answer its questions in the panel.
-- **Versioning:** checkpoints after each good render, with restore (Phase 3).
+- **Versioning:** checkpoints after each good render, with restore *(built, awaiting the user's test)*.
 - **Chat history:** find and reopen past conversations.
 - **Floating assistant:** the chat in a window that floats over the panels.
 - **Usage report:** tokens and cost per conversation and report.
 - **Settings:** pages for the assistant, MCP and agents.
-- **Voice** *(optional, later)*: dictation.
+- **Voice**: dictation on the computer itself *(built, awaiting the user's test)*.
 
 ---
 

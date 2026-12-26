@@ -1,4 +1,5 @@
 import type { ChatRef } from './lib/chat-refs';
+import type { ChatFile } from './lib/chat-files';
 
 export interface DataSetColumn {
   name: string;
@@ -345,6 +346,8 @@ export interface ChatModelOption {
   group?: string;
   efforts?: string[];
   free?: boolean;
+  /** false: this model does not read pictures */
+  pictures?: boolean;
   source?: ChatSource;
 }
 
@@ -365,7 +368,7 @@ export interface ChatProvider {
   terminalOnly?: boolean;
   /** Why it cannot be chosen: not proven to stay away from the files and the terminal */
   hidden?: { fr: string; en: string };
-  /** Takes pictures with a message */
+  /** Takes pictures with a message. A model can still say no */
   pictures?: boolean;
   /** Can search the web for a message (globe) */
   web?: boolean;
@@ -460,6 +463,8 @@ export interface ChatMessage {
   request?: string;
   /** What the user pointed at with this message */
   refs?: ChatRef[];
+  /** The files joined to it, kept by the server */
+  files?: ChatFile[];
   status?: string;
   error?: string;
   turnId?: string;

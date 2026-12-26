@@ -1,0 +1,133 @@
+// Guided tours: what each step points at. The texts are in tour-text.ts.
+import type { Messages } from '../i18n';
+
+export const TOUR_IDS = ['start', 'data', 'properties', 'ai', 'pdf'] as const;
+export type TourId = (typeof TOUR_IDS)[number];
+
+export interface TourStep {
+  id: string;
+  /** CSS selectors: the first one on screen is the target. None: the step is skipped. */
+  target: (t: Messages) => string[];
+  /** Buttons that show the target. Pressed only when they say that it is hidden. */
+  show?: (t: Messages) => string[];
+}
+
+const named = (label: string) => `[aria-label="${label.replace(/["\\]/g, '\\$&')}"]`;
+const inBar = (label: (t: Messages) => string) => (t: Messages) => `nav${named(t.panelsBar)} button${named(label(t))}`;
+/** Its button opens and closes the sidebar */
+export const sidebar = inBar((t) => t.sidebarOutline);
+const visual = inBar((t) => t.panelVisual);
+const preview = inBar((t) => t.panelPreview);
+const assistant = inBar((t) => t.panelAi);
+
+const VISUAL = '[data-panel="visual"]';
+const PREVIEW = '[data-panel="preview"]';
+const AI = '[data-panel="ai"]';
+const PROPERTIES = '[data-tour="properties"]';
+const propertiesOpen = (t: Messages) => [visual(t), `${PROPERTIES} button${named(t.romProperties)}`];
+const dataOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${named(t.sidebarData)}`];
+
+export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourStep[] }> = {
+  start: {
+    needsReport: false,
+    steps: [
+      { id: 'open', target: () => ['[data-tour="open"]'] },
+      { id: 'structure', target: () => ['[data-tour="sidebar"]'], show: (t) => [sidebar(t)] },
+      { id: 'visual', target: () => [`${VISUAL} [data-testid="visual-canvas"]`], show: (t) => [visual(t)] },
+      { id: 'properties', target: () => [PROPERTIES], show: (t) => [visual(t)] },
+      { id: 'preview', target: () => [PREVIEW], show: (t) => [preview(t)] },
+      { id: 'render', target: () => ['[data-tour="render"]'] },
+      { id: 'panels', target: (t) => [`nav${named(t.panelsBar)}`] },
+      { id: 'help', target: () => ['[data-tour="help"]'] },
+    ],
+  },
+  data: {
+    needsReport: true,
+    steps: [
+      { id: 'section', target: () => ['[data-section="data"]'], show: dataOpen },
+      { id: 'sources', target: () => ['[data-tour="data-sources"]'], show: dataOpen },
+      { id: 'sets', target: () => ['[data-tour="data-sets"]'], show: dataOpen },
+      { id: 'page', target: () => [`${VISUAL} [data-testid="visual-canvas"]`], show: (t) => [visual(t)] },
+      { id: 'parameters', target: () => ['[data-tour="data-parameters"]'], show: dataOpen },
+    ],
+  },
+  properties: {
+    needsReport: true,
+    steps: [
+      { id: 'panel', target: () => [PROPERTIES], show: propertiesOpen },
+      { id: 'groups', target: (t) => [`${PROPERTIES} ${named(t.romGroups)}`], show: propertiesOpen },
+      { id: 'search', target: () => [`${PROPERTIES} [data-tour="properties-search"]`], show: propertiesOpen },
+      { id: 'modified', target: (t) => [`${PROPERTIES} button${named(t.modifiedOnly)}`], show: propertiesOpen },
+      { id: 'formula', target: (t) => [`${PROPERTIES} button[aria-label^="${t.exprOpen}"]`], show: propertiesOpen },
+    ],
+  },
+  ai: {
+    needsReport: true,
+    steps: [
+      { id: 'panel', target: () => [AI], show: (t) => [assistant(t)] },
+      { id: 'mode', target: (t) => [`${AI} ${named(t.aiMode)}`], show: (t) => [assistant(t)] },
+      { id: 'agent', target: (t) => [`${AI} button[title^="${t.aiAgent} : "]`], show: (t) => [assistant(t)] },
+      { id: 'level', target: (t) => [`${AI} button[title^="${t.aiLevel} : "]`], show: (t) => [assistant(t)] },
+      { id: 'write', target: () => [`${AI} textarea`], show: (t) => [assistant(t)] },
+    ],
+  },
+  pdf: {
+    needsReport: true,
+    steps: [
+      { id: 'panel', target: () => [PREVIEW], show: (t) => [preview(t)] },
+      { id: 'format', target: (t) => [`${PREVIEW} ${named(t.previewFormat)}`], show: (t) => [preview(t)] },
+      { id: 'pages', target: () => [`${PREVIEW} [data-testid="pdf-page-count"]`] },
+      { id: 'search', target: (t) => [`${PREVIEW} button${named(t.pdfSearch)}`] },
+      { id: 'notes', target: (t) => [`${PREVIEW} button${named(t.notes.region)}`] },
+      { id: 'print', target: (t) => [`${PREVIEW} button[aria-label^="${t.pdfPrint}"]`, `${PREVIEW} button${named(t.moreActions)}`] },
+    ],
+  },
+};
+
+/** The step to try after this one, in one direction. Null past either end. */
+export function stepAfter(index: number, way: 1 | -1, count: number, missing: ReadonlySet<number>): number | null {
+  for (let i = index + way; i >= 0 && i < count; i += way) if (!missing.has(i)) return i;
+  return null;
+}
+
+type Box = { left: number; top: number; width: number; height: number };
+const GAP = 14;
+const EDGE = 12;
+
+/** Where the card goes: beside the target where there is room, else over it. */
+export function cardPlace(target: Box, card: { width: number; height: number }, view: { width: number; height: number }): { left: number; top: number } {
+  const within = (value: number, size: number, room: number) => Math.max(EDGE, Math.min(value, room - size - EDGE));
+  const right = target.left + target.width;
+  const bottom = target.top + target.height;
+  const middleX = within(target.left + target.width / 2 - card.width / 2, card.width, view.width);
+  const startY = within(target.top + Math.min(target.height / 2 - card.height / 2, 80), card.height, view.height);
+  if (bottom + GAP + card.height + EDGE <= view.height) return { left: middleX, top: bottom + GAP };
+  if (right + GAP + card.width + EDGE <= view.width) return { left: right + GAP, top: startY };
+  if (target.left - GAP - card.width >= EDGE) return { left: target.left - GAP - card.width, top: startY };
+  if (target.top - GAP - card.height >= EDGE) return { left: middleX, top: target.top - GAP - card.height };
+  return { left: middleX, top: within(bottom - card.height - 24, card.height, view.height) };
+}
+
+const KEY = 'birt-studio-tours';
+type Seen = { offered: boolean; done: TourId[] };
+
+export function toursSeen(): Seen {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return { offered: saved?.offered === true, done: TOUR_IDS.filter((id) => Array.isArray(saved?.done) && saved.done.includes(id)) };
+  } catch {
+    return { offered: false, done: [] };
+  }
+}
+
+/** The tour is offered once. `done`: a tour followed to its end */
+export function rememberTour(done?: TourId): Seen {
+  const before = toursSeen();
+  const seen = { offered: true, done: done ? [...new Set([...before.done, done])] : before.done };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(seen));
+  } catch {
+    // Blocked storage: it will be offered again
+  }
+  return seen;
+}

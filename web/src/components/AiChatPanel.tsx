@@ -64,9 +64,13 @@ import { AgentPicker } from './AgentPicker';
 import { ChatHistory } from './ChatHistory';
 import { requestToRepeat, type WebAnswer } from '../lib/web-search';
 import { WebGlobe, WebQuestion, WebStatus, WebTrace } from './WebSearch';
+import { browserId, pastedFiles, type ChatFile } from '../lib/chat-files';
+import { insertText } from '../lib/voice';
+import { useVoice, VoiceBar, VoiceButton, VoiceNotice } from './Voice';
+import { AttachButton, DropHere, FileChips, FileNotes, fileProblem, useFileDrop, useMessageFiles } from './ChatFiles';
 
 interface Props {
-  onSettings: (tab?: 'assistant' | 'usage') => void;
+  onSettings: (tab?: 'assistant' | 'usage' | 'voice') => void;
   /** Name of the open report, kept with each conversation */
   reportName: string;
   /** The selected element: its name, and the text that points the agent at it */
@@ -168,6 +172,12 @@ export function AiChatPanel({ insert, onInserted, ...props }: Props) {
   const [news, setNews] = useState<Record<string, TabNews>>({});
   const [passed, setPassed] = useState<(Insert & { tab: string }) | null>(null);
   useEffect(() => saveTabs({ tabs, active }), [tabs, active]);
+  const keepHistory = useSetting('aiKeepHistory')[0] === 'on';
+  // The files of conversations that are gone, once per page
+  useEffect(() => {
+    const open = tabs.map((x) => sessionStorage.getItem(tabKey('conversation', x.id)) ?? '');
+    api.sweepChatFiles({ browser: browserId(), keep: [...loadHistory().map((c) => c.id), ...open] }).catch(() => {});
+  }, []);
 
   const modeOf = (tab: ChatTab): ChatMode => (tab.mode === 'app' && !settings.appMode ? 'report' : tab.mode);
   const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
@@ -181,6 +191,9 @@ export function AiChatPanel({ insert, onInserted, ...props }: Props) {
     return tab.id;
   }
   function close(id: string) {
+    const chat = news[id]?.chatId;
+    // Kept nowhere else: its files go with it
+    if (chat && !keepHistory && !loadHistory().some((c) => c.id === chat)) api.removeChatFiles(chat).catch(() => {});
     setTabs((old) => closeTab(old, id));
     setNews(({ [id]: _, ...rest }) => rest);
   }
@@ -317,6 +330,35 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   const sentRef = useRef<{ id: string; refs: ChatRef[] } | null>(null);
   /** The search is done and the AI needs the report: the same request goes on by itself */
   const goesOnRef = useRef<ChatMessage | null>(null);
+  const attached = useMessageFiles(t, lang);
+  const savingFiles = useRef(false);
+  const addFiles = (files: File[]) => {
+    setShowHistory(false);
+    if (mode === 'app') return files.length > 0 && attached.setProblems([t.files.app]);
+    void attached.add(files);
+    inputRef.current?.focus();
+  };
+  const drop = useFileDrop(addFiles);
+  /** In the box, where the caret was. Never sent by itself */
+  const voice = useVoice({
+    lang,
+    active,
+    onText: (text) => {
+      const box = inputRef.current!;
+      const { value, caret } = insertText(box.value, box.selectionStart, box.selectionEnd, text);
+      setInput(value);
+      requestAnimationFrame(() => {
+        box.focus();
+        box.setSelectionRange(caret, caret);
+      });
+    },
+  });
+  const wasTalking = useRef(false);
+  useEffect(() => {
+    // The bar had the focus: after "Cancel", the box takes it back
+    if (wasTalking.current && voice.phase === 'idle' && !voice.problem) inputRef.current?.focus();
+    wasTalking.current = voice.phase !== 'idle';
+  }, [voice.phase]);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ChatTestResult | null>(null);
 
@@ -658,6 +700,26 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
         return setWebAsk({ then: 'send' });
       }
     }
+    let files: ChatFile[] = again?.files ?? [];
+    // A ready-made request leaves the files where they are, as the text being written
+    const withFiles = !again && textOverride === undefined && mode !== 'app' ? attached.files : [];
+    if (!again && textOverride === undefined && (attached.reading.length || savingFiles.current)) return;
+    if (withFiles.length) {
+      // Kept before the message leaves its box: after a refusal, nothing is lost
+      savingFiles.current = true;
+      let name = '';
+      try {
+        for (const file of withFiles) {
+          name = file.name;
+          files = [...files, await api.addChatFile(chatId, file)];
+        }
+      } catch (e) {
+        return attached.setProblems([fileProblem(t, lang, name, e)]);
+      } finally {
+        savingFiles.current = false;
+      }
+      attached.clear(withFiles);
+    }
     setWebOn(false);
     const sentRefs = again ? (sentRef.current?.id === again.id ? sentRef.current.refs : again.refs ?? []) : joining && selection && mode !== 'app' ? addRef(refs, selection) : refs;
     // A ready-made request leaves what is being written alone
@@ -667,7 +729,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
     // The agent reads the whole request, the conversation shows what was typed
     const full = again ? again.request ?? again.content : command ? [t.aiRequests[command.id as RequestId], command.rest].filter(Boolean).join('\n') : prompt;
 
-    const userMsg: ChatMessage = again ?? { id: crypto.randomUUID(), role: 'user', content: prompt, ...(command && { request: full }), ...(sentRefs.length && { refs: sentRefs.map(({ picture: _, ...ref }) => ref) }) };
+    const userMsg: ChatMessage = again ?? { id: crypto.randomUUID(), role: 'user', content: prompt, ...(command && { request: full }), ...(sentRefs.length && { refs: sentRefs.map(({ picture: _, ...ref }) => ref) }), ...(files.length && { files }) };
     sentRef.current = { id: userMsg.id, refs: sentRefs };
     const assistantId = crypto.randomUUID();
     const author = answerAuthor(activeProvider, provider, model.trim());
@@ -705,15 +767,16 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           ...(web ? { web: true, message: full, refs: sentRefs.map((r) => ({ kind: r.kind, text: r.text })) } : { message: withRefs(full, sentRefs) }),
           ...(afterWeb && { afterWeb: true }),
           pictures: sentRefs.flatMap((r) => (r.picture && r.note ? [{ label: `Annotation ${r.note.n}`, data: r.picture }] : [])),
+          files: files.map((f) => f.id),
           others,
-          history: messages.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs), ...(m.web && { web: true }) })),
+          history: messages.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs), ...(m.web && { web: true }), ...(m.files && { files: m.files.map((f) => f.id) }) })),
         }),
       });
       if (!res.ok) {
         const refusal = await res.json().catch(() => null);
         // The globe lights up: a click asks the question, then sends this again
         if (refusal?.webQuestion) patchMessage(assistantId, () => ({ web: undefined, webMark: 'wanted' }));
-        throw new Error(refusal?.error || `HTTP ${res.status}`);
+        throw new Error(refusal?.code === 'gone' ? t.files.problems.gone : refusal?.error || `HTTP ${res.status}`);
       }
       if (!res.body) throw new Error('No response stream');
       markSent(sentRefs);
@@ -797,6 +860,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
     setWebAnswer(null);
     if (streaming) keep();
     stopStreaming();
+    // Not in the history: nothing will show its files again
+    if (messages.some((m) => m.files) && !loadHistory().some((c) => c.id === chatId)) api.removeChatFiles(chatId).catch(() => {});
     clearStatus();
     setShowHistory(false);
   }
@@ -866,7 +931,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   }, [picked]);
 
   return (
-    <div className="@container flex h-full min-w-0 flex-col bg-background">
+    <div className="@container relative flex h-full min-w-0 flex-col bg-background" {...drop.handlers}>
+      {drop.over && <DropHere t={t} />}
       {/* The conversations, then what this one is for */}
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
         {bar}
@@ -927,6 +993,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
             onPin={(id) => changeHistory((list) => togglePin(list, id))}
             onDelete={(id) => {
               changeHistory((list) => forget(list, id));
+              api.removeChatFiles(id).catch(() => {});
               if (id !== chatId) return;
               stopStreaming();
               setChatId(crypto.randomUUID());
@@ -1007,6 +1074,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           m.role === 'user' ? (
             <div key={m.id} aria-label={t.you} role="group" className="ml-12 space-y-1.5">
               {m.refs && <RefTags refs={m.refs} t={t} />}
+              {m.files && <FileChips files={m.files} lang={lang} t={t} />}
               <div className="whitespace-pre-wrap break-words rounded-[14px] rounded-br-[4px] bg-primary px-3 py-2 text-primary-foreground">
                 {m.content}
               </div>
@@ -1168,10 +1236,31 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
             {refs.some((r) => r.picture) && activeProvider && !activeProvider.pictures && <p className="pt-1 text-detail text-muted-foreground">{t.notes.noPicture(activeProvider.label)}</p>}
           </div>
         )}
+        {(attached.files.length > 0 || attached.reading.length > 0) && (
+          <div className="max-h-32 overflow-y-auto px-1 pb-1 pt-0.5">
+            <FileChips files={attached.files} reading={attached.reading} lang={lang} t={t} onRemove={(file) => { attached.remove(file); inputRef.current?.focus(); }} />
+          </div>
+        )}
+        <FileNotes
+          files={attached.files}
+          problems={attached.problems}
+          agent={(activeModelObj?.pictures === false && activeModelObj.label) || activeProvider?.label || t.aiAssistant}
+          seesPictures={!activeProvider || (Boolean(activeProvider.pictures) && activeModelObj?.pictures !== false)}
+          web={webOn}
+          app={mode === 'app'}
+          lang={lang}
+          t={t}
+        />
         <textarea
           ref={inputRef}
           rows={2}
           value={input}
+          onPaste={(e) => {
+            const files = pastedFiles(e.clipboardData);
+            if (!files.length) return;
+            e.preventDefault();
+            addFiles(files);
+          }}
           onChange={(e) => {
             setInput(e.target.value);
             setPicked(0);
@@ -1206,7 +1295,9 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           className="block max-h-40 min-h-12 w-full resize-none bg-transparent px-1.5 py-1 text-ui text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
         />
 
-        <div className="flex items-end gap-1">
+        <VoiceNotice voice={voice} onSettings={() => onSettings('voice')} t={t} />
+        {voice.phase !== 'idle' && <VoiceBar voice={voice} t={t} />}
+        <div hidden={voice.phase !== 'idle'} className={cn('flex items-end gap-1', voice.phase !== 'idle' && 'hidden')}>
           <div className="flex min-w-0 flex-1 items-center">
             <AgentPicker
               open={picking}
@@ -1225,13 +1316,15 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
               lang={lang}
               t={t}
             />
+            {mode !== 'app' && <AttachButton onFiles={addFiles} t={t} />}
             {canWeb && <WebGlobe on={webOn} wanted={Boolean(toRepeat)} disabled={!canSend} onClick={() => void clickGlobe()} t={t} />}
             {/* Always in sight, whatever the width */}
             {mode === 'report' && (
-              <PickMenu className="shrink-0" icon={<LevelIcon aria-hidden className={cn(level === 'apply' && 'text-warning')} />} label={t.aiLevel} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />
+              <PickMenu className="shrink-0 @max-[22rem]:[&>span]:hidden" icon={<LevelIcon aria-hidden className={cn(level === 'apply' && 'text-warning')} />} label={t.aiLevel} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />
             )}
           </div>
 
+          <VoiceButton voice={voice} t={t} />
           {streaming ? (
             <Button variant="destructive" size="icon" className="size-8 rounded-full" onClick={stopStreaming} aria-label={t.aiStop} title={t.aiStop}>
               <Square aria-hidden />
@@ -1242,7 +1335,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
               size="icon"
               className="size-8 rounded-full"
               onClick={() => send()}
-              disabled={(!input.trim() && !refs.some((r) => r.note)) || (!canSend && !matchesChatCommand)}
+              disabled={(!input.trim() && !refs.some((r) => r.note)) || attached.reading.length > 0 || (!canSend && !matchesChatCommand)}
               aria-label={t.aiSend}
               title={t.aiSend}
             >

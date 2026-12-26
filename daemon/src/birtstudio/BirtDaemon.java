@@ -190,6 +190,10 @@ public final class BirtDaemon {
                 sendJson(ex, 200, FontService.describe());
                 return;
             }
+            if ("POST".equals(method) && "/api/fonts/refresh".equals(path)) {
+                sendJson(ex, 200, FontService.refresh());
+                return;
+            }
             if ("GET".equals(method) && "/api/data/drivers".equals(path)) {
                 sendJson(ex, 200, DataService.describeDriver(parseQuery(ex.getRequestURI().getRawQuery()).getOrDefault("class", "")));
                 return;
@@ -711,6 +715,10 @@ public final class BirtDaemon {
             }
             if ("GET".equals(method) && path.startsWith("/api/render-map/")) {
                 sendJson(ex, 200, describeAreas(path.substring("/api/render-map/".length())));
+                return;
+            }
+            if ("GET".equals(method) && path.startsWith("/api/render-source/")) {
+                sendRenderSource(ex, path.substring("/api/render-source/".length()));
                 return;
             }
             if ("POST".equals(method) && "/api/trust".equals(path)) {
@@ -2621,6 +2629,36 @@ public final class BirtDaemon {
         }
     });
 
+    /** The report exactly as the last PDFs show it, for its saved versions: it may have changed since. Given once. */
+    private record RenderSource(String path, byte[] xml) {}
+
+    private static final Map<String, RenderSource> RENDER_SOURCES = Collections.synchronizedMap(new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, RenderSource> eldest) {
+            return size() > 3;
+        }
+    });
+
+    private static String rememberSource(String path, byte[] xml) {
+        String key = UUID.randomUUID().toString();
+        RENDER_SOURCES.put(key, new RenderSource(path, xml));
+        return key;
+    }
+
+    private static void sendRenderSource(HttpExchange ex, String key) throws IOException {
+        RenderSource source = RENDER_SOURCES.remove(key);
+        if (source == null) {
+            sendError(ex, 404, "Unknown render: " + key);
+            return;
+        }
+        ex.getResponseHeaders().set("Content-Type", "application/xml; charset=utf-8");
+        ex.getResponseHeaders().set("X-Report-Path", URLEncoder.encode(source.path(), StandardCharsets.UTF_8).replace("+", "%20"));
+        ex.sendResponseHeaders(200, source.xml().length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(source.xml());
+        }
+    }
+
     private static String rememberAreas(List<long[]> areas) {
         String key = UUID.randomUUID().toString();
         RENDER_MAPS.put(key, areas);
@@ -2751,6 +2789,7 @@ public final class BirtDaemon {
                     URLEncoder.encode(Json.stringify(problems), StandardCharsets.UTF_8).replace("+", "%20"));
             }
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
+            if (!"HTML".equals(format)) ex.getResponseHeaders().set("X-Render-Source", rememberSource(baseName, xmlBytes));
             ex.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = ex.getResponseBody()) {
                 os.write(bytes);

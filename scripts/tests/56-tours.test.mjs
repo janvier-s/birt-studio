@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { beforeEach, describe, test } from 'node:test';
+import { ROOT_DIR } from './_harness.mjs';
+import { TOUR_TEXT } from '../../web/src/lib/tour-text.ts';
+import { cardPlace, rememberTour, stepAfter, TOUR_IDS, TOURS, toursSeen } from '../../web/src/lib/tours.ts';
+
+test('each step has its words in both languages, and nothing more', () => {
+  for (const lang of ['fr', 'en']) {
+    assert.deepEqual(Object.keys(TOUR_TEXT[lang].list), [...TOUR_IDS]);
+    for (const id of TOUR_IDS) {
+      const { title, about, steps } = TOUR_TEXT[lang].list[id];
+      assert.ok(title && about);
+      assert.deepEqual(Object.keys(steps), TOURS[id].steps.map((s) => s.id), `${id} in ${lang}`);
+      for (const [head, text] of Object.values(steps)) assert.ok(head && text.length < 190, text);
+    }
+  }
+});
+
+test('a tour only knows the page: no request, no report, no AI', () => {
+  for (const file of ['lib/tours.ts', 'components/TourGuide.tsx']) {
+    const source = readFileSync(path.join(ROOT_DIR, 'web/src', file), 'utf8');
+    assert.doesNotMatch(source, /from '[^']*\/api'|fetch\(|onSetProperty|\bsend\(/, file);
+  }
+});
+
+test('missing steps are jumped over, in both directions', () => {
+  const missing = new Set([1, 2, 5]);
+  assert.equal(stepAfter(0, 1, 6, missing), 3);
+  assert.equal(stepAfter(3, -1, 6, missing), 0);
+  assert.equal(stepAfter(4, 1, 6, missing), null);
+  assert.equal(stepAfter(0, -1, 6, missing), null);
+});
+
+test('the card stays in the window, and beside its target when there is room', () => {
+  const card = { width: 368, height: 170 };
+  const view = { width: 1400, height: 900 };
+  const boxes = { button: { left: 1300, top: 8, width: 60, height: 30 }, sidebar: { left: 0, top: 48, width: 270, height: 850 }, panel: { left: 1000, top: 48, width: 400, height: 850 }, bottom: { left: 300, top: 630, width: 700, height: 260 }, all: { left: 0, top: 0, width: 1400, height: 900 } };
+  for (const [name, box] of Object.entries(boxes)) {
+    for (const window of [view, { width: 420, height: 600 }]) {
+      // As the page gives it: the part of the target inside the window
+      const x = Math.min(box.left, window.width - 40);
+      const y = Math.min(box.top, window.height - 40);
+      const { left, top } = cardPlace({ left: x, top: y, width: Math.min(box.width, window.width - x), height: Math.min(box.height, window.height - y) }, card, window);
+      assert.ok(left >= 12 && left + card.width <= window.width, `${name}: ${left}`);
+      assert.ok(top >= 12 && top + card.height <= window.height, `${name}: ${top}`);
+    }
+    if (name === 'all') continue;
+    const { left, top } = cardPlace(box, card, view);
+    const apart = left >= box.left + box.width || left + card.width <= box.left || top >= box.top + box.height || top + card.height <= box.top;
+    assert.ok(apart, `${name} is not covered`);
+  }
+});
+
+describe('What was seen', () => {
+  beforeEach(() => {
+    const kept = new Map();
+    globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  });
+  test('the tour is offered once, and a finished one is remembered', () => {
+    assert.deepEqual(toursSeen(), { offered: false, done: [] });
+    rememberTour();
+    assert.deepEqual(toursSeen(), { offered: true, done: [] });
+    rememberTour('pdf');
+    rememberTour('pdf');
+    assert.deepEqual(toursSeen(), { offered: true, done: ['pdf'] });
+  });
+  test('damaged or blocked storage does not matter', () => {
+    localStorage.setItem('birt-studio-tours', '{"done":["other",3]');
+    assert.deepEqual(toursSeen(), { offered: false, done: [] });
+    localStorage.setItem('birt-studio-tours', '{"done":["other","ai"]}');
+    assert.deepEqual(toursSeen(), { offered: false, done: ['ai'] });
+    globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    assert.equal(rememberTour('ai').offered, true);
+  });
+});

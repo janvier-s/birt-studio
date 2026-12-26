@@ -157,6 +157,10 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
 - **Noms des panneaux** : clic droit sur les icônes des panneaux, en haut, puis **Afficher les noms**.
 - Le menu **...** du code, du visuel et de l'aperçu ouvre directement les réglages de ce panneau. La barre latérale a son engrenage.
 
+#### Fichiers et dictée
+
+Le trombone ajoute des images, des PDF et des fichiers de texte à votre question. Vous pouvez aussi les coller ou les glisser. Les mots de passe reconnus dans les textes sont masqués, mais pas ceux d'une image ou d'une page de PDF. Le microphone écrit ce que vous dites : le son est traité sur votre ordinateur et rien n'est envoyé sans vous. Il faut whisper.cpp et un modèle, à télécharger dans **Réglages > IA > Voix**.
+
 ### 10. Piloter BIRT Studio depuis un autre outil IA via MCP
 Vous pouvez aussi connecter un client MCP externe (Claude Code, Codex, Cursor, Orca) directement à votre session BIRT Studio ouverte via `server/mcp-stdio.mjs` (voir [README.md](../README.md#external-mcp-usage)). Toutes les actions apparaissent en direct dans l'interface grâce à la synchronisation SSE. Ces agents sont en **Lecture seule** au départ : changez-le dans **Réglages**, **IA**, **Outils (MCP)**, sous **Agents hors de ce panneau (MCP)**. Leurs questions s'affichent en bas à droite de BIRT Studio.
 
@@ -218,6 +222,22 @@ Chaque champ qui contient une expression BIRT a un bouton **`fx`** : dans l'insp
 - **Rapport modifié entre-temps :** si le texte d'origine a changé pendant que l'éditeur était ouvert, **Appliquer** refuse et votre texte reste affiché. Copiez-le, puis rouvrez `fx`.
 
 ---
+
+### Masquer un élément selon les données
+
+Dans **Propriétés > Visibilité > Ajouter**, choisissez **Quand…**, une colonne ou un paramètre, un test et une valeur. La règle s'affiche en toutes lettres, par exemple « Masqué partout quand Prix est vide ». **Selon un script** garde la main sur les cas particuliers.
+
+### Versions d'un BIRT
+
+BIRT Studio enregistre une version de votre BIRT après chaque PDF, si le BIRT a changé. L'icône en forme d'horloge, **Versions de ce BIRT**, montre la liste. Vous pouvez comparer une version avec l'état actuel et y revenir : l'état actuel est d'abord gardé, et votre fichier ne change que lorsque vous enregistrez. Une version contient le fichier entier, y compris les mots de passe des bases de données. Git doit être installé sur l'ordinateur.
+
+### Modèles et polices
+
+**Nouveau BIRT** propose des modèles qui fonctionnent sans base de données : facture, commande, bon de livraison, liste, lettre, étiquettes. Vous pouvez aussi enregistrer vos propres BIRT comme modèles. **Réglages > Polices** télécharge des polices libres pour le PDF. Le serveur qui produit le BIRT final doit avoir les mêmes polices.
+
+### Notes de l'éditeur de code
+
+L'éditeur explique une erreur au bout de sa ligne, signale les noms inconnus dans les scripts, souligne les fautes d'orthographe des textes, montre les couleurs et écrit le nom de l'élément après sa balise fermante. Chaque aide se règle dans **Réglages > Apparence > Éditeur de code**.
 
 ## 4. Organisation de l'espace de travail
 

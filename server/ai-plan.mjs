@@ -127,7 +127,7 @@ const DOCS = 'For how BIRT or Axelor works (functions, properties, script events
 const FORMAT = 'The panel shows Markdown: short paragraphs, lists, **bold**, `code`, and fenced blocks with their language (```xml, ```sql, ```javascript, ```bash). No tables and no HTML.';
 
 /** What the AI receives, part by part and in order: { id, text }. The settings show the same parts. */
-export function promptParts({ mode, lang, message, history = [], context = '', root, wishes = '', terminal = false, others = [], web = null, globe = false, careful = false, afterWeb = false }) {
+export function promptParts({ mode, lang, message, history = [], context = '', root, wishes = '', terminal = false, others = [], web = null, globe = false, careful = false, afterWeb = false, files = '' }) {
   const langHint = lang === 'fr' ? 'Reply in French. Call a report "un BIRT", as the users and the labels of the app do.' : 'Reply in English.';
   let instructions;
   let guides = [];
@@ -203,6 +203,7 @@ export function promptParts({ mode, lang, message, history = [], context = '', r
     { id: 'report', text: context },
     { id: 'others', text: othersText && `Other open tabs, for information:\n${othersText}` },
     { id: 'history', text: historyText && `Recent conversation:\n${historyText}\n` },
+    { id: 'files', text: files },
     { id: 'request', text: `User request: ${message}` },
   ];
 }
@@ -218,8 +219,11 @@ const TOOL_TIMEOUT_S = 600;
 
 // The only agents that may change BIRT Studio itself
 export const APP_AGENTS = ['claude', 'codex'];
-// They take pictures with a message: here, the places annotated on the PDF
-export const PICTURE_AGENTS = ['claude', 'codex', 'opencode'];
+// They take pictures with a message, as their own help says: the places annotated on the PDF, and the files of the user.
+// Mistral Vibe and Antigravity have no option for it
+export const PICTURE_AGENTS = ['claude', 'codex', 'opencode', 'copilot', 'kilocode'];
+// A long text of a file does not fit on every command line: these read the request from their standard input
+const LONG_PROMPT = 60000;
 
 const CODEX_OFF = [
   'shell_tool', 'unified_exec', 'code_mode_host', 'shell_snapshot', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access',
@@ -244,7 +248,8 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
 
   switch (prov.id) {
     case 'claude': {
-      const args = pictures.length ? ['-p', '--input-format', 'stream-json'] : ['-p', prompt];
+      const piped = pictures.length > 0 || prompt.length > LONG_PROMPT;
+      const args = piped ? ['-p', '--input-format', 'stream-json'] : ['-p', prompt];
       if (app) {
         args.push(
           '--permission-mode',
@@ -273,7 +278,7 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
       args.push('--output-format', ...(live ? ['stream-json', '--include-partial-messages', '--verbose'] : ['text']));
       if (model) args.push('--model', model);
       if (effort) args.push('--effort', effort);
-      if (!pictures.length) return { args };
+      if (!piped) return { args };
       const content = [...pictures.map((p) => ({ type: 'image', source: { type: 'base64', media_type: p.type, data: p.data } })), { type: 'text', text: prompt }];
       return { args, stdin: JSON.stringify({ type: 'user', message: { role: 'user', content } }) };
     }
@@ -297,6 +302,7 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
       }
       if (model) args.push('--model', model);
       if (effort) args.push('--effort', effort);
+      if (prompt.length > LONG_PROMPT) return { args: [...args, '-'], stdin: prompt };
       args.push(prompt);
       return { args };
     }
@@ -348,7 +354,7 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
     }
 
     case 'copilot': {
-      const args = ['-p', prompt];
+      const args = ['-p', prompt, ...pictures.flatMap((p) => ['--attachment', p.path])];
       if (read) args.push(...names.map((n) => `--allow-tool=birt-studio(${n})`));
       else args.push('--allow-tool=birt-studio');
       for (const kind of ['shell', 'write', 'read', 'url', 'memory']) args.push(`--deny-tool=${kind}`);
@@ -398,7 +404,8 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
       const args = ['run', '--pure', '--agent', 'birt-report'];
       if (model) args.push('--model', model);
       if (effort) args.push('--variant', effort);
-      args.push(prompt);
+      // After the request: the option takes every word that follows
+      args.push(prompt, ...pictures.flatMap((p) => ['--file', p.path]));
       const allowed = read ? names.map((n) => `birt-studio_${n}`) : ['birt-studio_*'];
       return {
         args,

@@ -5,6 +5,7 @@ import type { Lang, Messages } from '../../i18n';
 import type { AiLevel, AiSettings, ChatProvider, UsageRow } from '../../types';
 import { filterModels, favoriteKey, installedFirst, setAgentShown, toggleFavorite } from '../../lib/ai-models';
 import { saveAiSettings, useAiSettings } from '../../lib/ai-settings';
+import { browserId } from '../../lib/chat-files';
 import { clearHistory } from '../../lib/chat-history';
 import { cn, FOCUS_RING } from '../../lib/cn';
 import { useSetting } from '../../lib/settings';
@@ -17,8 +18,9 @@ import { AgentLogo } from '../AgentLogo';
 import { Context } from './Context';
 import { QuotaList } from './Quota';
 import { SettingRow, Switch } from './SettingRow';
+import { VoiceTab } from './VoiceTab';
 
-export type AiTab = 'assistant' | 'agents' | 'tools' | 'context' | 'usage';
+export type AiTab = 'assistant' | 'agents' | 'tools' | 'context' | 'voice' | 'usage';
 const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
 
 export function AiSection({ tab, onTab, lang, t }: { tab: AiTab; onTab: (tab: AiTab) => void; lang: Lang; t: Messages }) {
@@ -35,7 +37,7 @@ export function AiSection({ tab, onTab, lang, t }: { tab: AiTab; onTab: (tab: Ai
         value={tab}
         onValueChange={onTab}
         className="h-9 shrink-0 border-b border-border"
-        tabs={(['assistant', 'agents', 'tools', 'context', 'usage'] as const).map((value) => ({ value, label: s.aiTabs[value] }))}
+        tabs={(['assistant', 'agents', 'tools', 'context', 'voice', 'usage'] as const).map((value) => ({ value, label: s.aiTabs[value] }))}
       />
       {error && <p role="alert" className="text-detail text-destructive">{error}</p>}
       <div role="tabpanel" id={`settings-ai-panel-${tab}`} className="flex flex-col gap-2">
@@ -43,6 +45,7 @@ export function AiSection({ tab, onTab, lang, t }: { tab: AiTab; onTab: (tab: Ai
         {tab === 'agents' && <Agents lang={lang} t={t} />}
         {tab === 'tools' && <Tools t={t} save={save} />}
         {tab === 'context' && <Context lang={lang} t={t} />}
+        {tab === 'voice' && <VoiceTab lang={lang} t={t} />}
         {tab === 'usage' && <Usage lang={lang} t={t} />}
       </div>
     </>
@@ -98,7 +101,10 @@ function Assistant({ t, save }: { t: Messages; save: Save }) {
             disabled={clearing === 'done'}
             onBlur={() => clearing === 'ask' && setClearing('no')}
             onClick={() => {
-              if (clearing === 'ask') clearHistory();
+              if (clearing === 'ask') {
+                clearHistory();
+                api.sweepChatFiles({ browser: browserId(), all: true }).catch(() => {});
+              }
               setClearing(clearing === 'ask' ? 'done' : 'ask');
             }}
           >

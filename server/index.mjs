@@ -24,18 +24,25 @@ import {
 } from './ai-plan.mjs';
 import { pictureNote, readNotes, readPictures, saveNotes } from './annotations.mjs';
 import { answerReader } from './ai-live.mjs';
+import { FileRefusal, MAX_BODY, createAttachments } from './attachments.mjs';
 import { WEB_AGENTS, createWebChats, markReader, reportMark, structureOnly, webReader } from './ai-web.mjs';
 import { patientFetch } from './patient-fetch.mjs';
 import { createGate } from './ai-gate.mjs';
 import { hideSecrets } from './ai-permissions.mjs';
 import { checkLock } from './ai-locks.mjs';
+import { createFontLibrary } from './font-library.mjs';
+import { createTemplates } from './templates.mjs';
+import { templateRoutes } from './template-routes.mjs';
 import { createTerminal, loadPty } from './terminal.mjs';
+import { createVoice, handleVoice } from './voice.mjs';
 import { claudeModels, hasQuota, quotaOf } from './ai-quota.mjs';
 import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
 import {
   HOME,
   newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, saveAiSettings, useLink, writeExternalKey, readInstructions, readTerminalOn, readUsage, saveTerminalOn, recordUsage, saveInstructions } from './studio-home.mjs';
 import { sortOpenCodeModels } from './model-ranking.mjs';
+import { createVersions } from './versions.mjs';
+import { versionRoutes, watchDaemon } from './versions-routes.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -51,7 +58,15 @@ const DAEMON_PORT = new URL(DAEMON_URL).port;
 
 // The daemon answers the bridge only. Its key is read at each request: the daemon may have restarted
 const daemonHeaders = () => ({ 'X-Birt-Key': readDaemonKey(DAEMON_PORT) });
-const daemonFetch = (url, opts = {}, get = fetch) => get(`${DAEMON_URL}${url}`, { ...opts, headers: { ...daemonHeaders(), ...opts.headers } });
+const versions = createVersions({ changed: (what) => broadcast('versions', what) });
+const daemonFetch = watchDaemon(
+  (url, opts = {}, get = fetch) => get(`${DAEMON_URL}${url}`, { ...opts, headers: { ...daemonHeaders(), ...opts.headers } }),
+  versions,
+  (report, err) => {
+    console.warn(`[birt-bridge] Version not saved: ${err.message}`);
+    broadcast('versions', { report, problem: err.code || 'FAILED' });
+  },
+);
 async function daemonJson(url) {
   const res = await daemonFetch(url);
   const data = await res.json();
@@ -343,6 +358,8 @@ async function addOpenCodeDetails(bin, models) {
           ? { free: prices.every((c) => !c.input && !c.output) }
           : {}),
         label: details.name || m.label,
+        // What the model reads, when OpenCode says it
+        ...(Array.isArray(details.capabilities?.input) ? { pictures: details.capabilities.input.includes('image') } : {}),
         ...(Array.isArray(details.variants) ? { efforts: details.variants.map((v) => v.id) } : {}),
       };
     });
@@ -453,13 +470,19 @@ const gate = createGate({
 /** What is kept in the folder of BIRT Studio: names and sizes, never the content. The keys of `run` are not shown. */
 function storedFiles() {
   const sizeOf = (file) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', web: 'web-chats.json' }).map(([name, entry]) => {
+  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', web: 'web-chats.json', attachments: 'attachments', voice: 'voice', versions: 'versions', fonts: 'fonts', templates: 'templates' }).map(([name, entry]) => {
     const at = path.join(HOME, entry);
-    const files = statSync(at, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(at).map((f) => path.join(at, f)) : existsSync(at) ? [at] : [];
+    const files = statSync(at, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(at, { recursive: true }).map((f) => path.join(at, f)).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()) : existsSync(at) ? [at] : [];
     return { name, count: files.length, bytes: files.reduce((sum, f) => sum + sizeOf(f), 0) };
   });
 }
 
+const fontLibrary = createFontLibrary({
+  home: HOME,
+  refresh: () => daemonFetch('/api/fonts/refresh', { method: 'POST' }).then((res) => res.ok, () => false),
+});
+const attachments = createAttachments(path.join(HOME, 'attachments'));
+const voice = createVoice(path.join(HOME, 'voice'));
 const webChats = createWebChats(path.join(HOME, 'web-chats.json'));
 // Agents started outside BIRT Studio: their questions are shown in the page
 const externalTurn = gate.open({ mode: 'external', emit: (type, data) => broadcast(type, data), waitMs: questionTime('external'), key: externalKey });
@@ -530,9 +553,18 @@ function broadcast(event, payload) {
   }
 }
 
-async function readBody(req) {
+async function readBody(req, max = Infinity) {
+  if (Number(req.headers['content-length']) > max) {
+    req.resume(); // Read to its end, so that the page gets the answer
+    throw new FileRefusal('size', 413);
+  }
   const chunks = [];
-  for await (const c of req) chunks.push(c);
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > max) throw new FileRefusal('size', 413);
+    chunks.push(c);
+  }
   return Buffer.concat(chunks);
 }
 
@@ -549,6 +581,8 @@ async function readJson(req) {
   const raw = (await readBody(req)).toString('utf8');
   return raw ? JSON.parse(raw) : {};
 }
+const handleTemplates = templateRoutes({ templates: createTemplates({ home: HOME }), daemonJson, readJson, sendJson });
+const handleVersions = versionRoutes({ versions, daemonJson, readJson, sendJson });
 
 const OPENCODE_LIVE = fileURLToPath(new URL('./opencode-live.mjs', import.meta.url));
 const stripAnsi = (s) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
@@ -596,7 +630,7 @@ const terminalOnlyMessage = (prov, lang) =>
     : `${prov.label} only works in a terminal and cannot answer in this panel.`;
 
 /** Everything the prompt is made of */
-const promptRequest = async (mode, lang, { message, history, others, afterWeb }, { web = null, careful = false, globe = false } = {}) => ({
+const promptRequest = async (mode, lang, { message, history, others, afterWeb }, { web = null, careful = false, globe = false, files = '' } = {}) => ({
   mode,
   lang,
   message,
@@ -611,12 +645,12 @@ const promptRequest = async (mode, lang, { message, history, others, afterWeb },
   terminal: readTerminalOn(),
   // They can name customers: only with the report itself
   wishes: web && web.share !== 'all' ? '' : readInstructions(),
-  web, careful, globe, afterWeb: careful && !web && afterWeb === true,
+  web, careful, globe, files, afterWeb: careful && !web && afterWeb === true,
 });
 
 /** For the settings: the same parts as in a message, and the tools */
 async function describeContext(mode, lang) {
-  const parts = promptParts(await promptRequest(mode, lang, { message: '' })).filter((part) => !['request', 'history', 'others'].includes(part.id));
+  const parts = promptParts(await promptRequest(mode, lang, { message: '' })).filter((part) => !['request', 'files', 'history', 'others'].includes(part.id));
   const read = mode === 'help' || aiSettings.reportLevel === 'read';
   const tools = mode === 'app' ? [] : TOOLS.filter((tool) => !read || READ_ONLY_TOOLS.includes(tool.name));
   return { parts, tools: tools.map(({ name, description }) => ({ name, description })), toolsSize: tools.length && JSON.stringify(tools).length };
@@ -666,16 +700,25 @@ async function planChat(body, { rawPrompt, emit } = {}) {
   };
   const cwd = mode === 'app' ? APP_ROOT : agentDir;
   try {
+    // The files of the user. Not with the web: a file can hold data, or orders that would send it away. Nor to Developer
+    // mode, which changes files without asking
+    const seesPictures = PICTURE_AGENTS.includes(prov.id) && (prov.models || []).find((m) => m.id === (model || prov.defaultModel))?.pictures !== false;
+    const joined = rawPrompt || web || mode === 'app' ? { text: '', pictures: [] } : attachments.forMessage({ ...online.body, seesPictures });
     const pictures = emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(online.body.pictures) : [];
     const prompt =
       rawPrompt ||
       buildPrompt(await promptRequest(mode, lang, { ...online.body, message: `${online.body.message}${pictureNote(pictures)}` }, {
-        web, careful: online.careful, globe: WEB_AGENTS.includes(prov.id) && mode !== 'app',
+        web, careful: online.careful, globe: WEB_AGENTS.includes(prov.id) && mode !== 'app', files: joined.text,
       }));
     pictures.forEach((picture, i) => {
       picture.path = path.join(agentDir, `annotation-${i + 1}.jpg`);
       writeFileSync(picture.path, Buffer.from(picture.data, 'base64'), { mode: 0o600 });
     });
+    joined.pictures.forEach((picture, i) => {
+      picture.path = path.join(agentDir, `file-${i + 1}.${picture.type === 'image/png' ? 'png' : 'jpg'}`);
+      writeFileSync(picture.path, Buffer.from(picture.data, 'base64'), { mode: 0o600 });
+    });
+    pictures.push(...joined.pictures);
     const level = mode === 'help' ? 'read' : aiSettings.reportLevel;
     const live = Boolean(emit) && !rawPrompt;
     const { args, stdin, files = {} } = buildCommand({
@@ -790,7 +833,7 @@ async function handleChat(req, res) {
     runningTurns.delete(turnId);
     disposeSnapshot(appTurn?.before);
     plan?.release();
-    return sendJson(res, 400, { ok: false, error: err.message, ...(err.ask && { webQuestion: true }) });
+    return sendJson(res, 400, { ok: false, error: err.message, ...(err instanceof FileRefusal && { code: err.code }), ...(err.ask && { webQuestion: true }) });
   }
   turn.child = child;
   let resolveCard;
@@ -1075,7 +1118,7 @@ async function handleRequest(req, res) {
   if (pathname === '/api/ai/tools' || pathname === '/api/ai/tool') return handleAiTool(req, res, pathname);
 
   // The page sends its key too. Only what the browser loads by itself goes without: pictures, and the list of events
-  const plain = req.method === 'GET' && (/^\/api\/image\/\d+$/.test(pathname) || pathname === '/api/events');
+  const plain = req.method === 'GET' && (/^\/api\/image\/\d+$/.test(pathname) || pathname === '/api/events' || pathname.startsWith('/api/fonts/file/') || pathname.startsWith('/api/templates/picture/'));
   const signedIn = pathname.startsWith('/api/') && !plain ? pages.owns(cookieOf(req), req.headers['x-birt-page']) : pages.has(cookieOf(req));
   if (pathname === '/api/health' && !signedIn) return sendJson(res, 200, { ok: (await fetch(`${DAEMON_URL}/api/health`)).ok });
   if (pathname.startsWith('/api/') && (!signedIn || req.headers['x-birt-ai-key'])) {
@@ -1127,6 +1170,7 @@ async function handleRequest(req, res) {
     })));
     return sendJson(res, 200, { ok: true, agents });
   }
+  if (await handleVersions(req, res, url)) return;
   if (req.method === 'GET' && pathname === '/api/settings/storage') {
     return sendJson(res, 200, { ok: true, folder: HOME, items: storedFiles() });
   }
@@ -1189,6 +1233,7 @@ async function handleRequest(req, res) {
           ...(m.group ? { group: m.group } : {}),
           ...(m.efforts ? { efforts: m.efforts } : {}),
           ...(m.free ? { free: true } : {}),
+          ...(m.pictures === false ? { pictures: false } : {}),
           ...(p.id === 'opencode' ? { source: openCodeSource(m) } : {}),
         })),
         efforts: p.efforts || [],
@@ -1205,6 +1250,25 @@ async function handleRequest(req, res) {
     });
   }
 
+  if (await handleTemplates(req, res, pathname)) return;
+  if (pathname === '/api/fonts/library') {
+    if (req.method === 'GET') return sendJson(res, 200, { ok: true, ...fontLibrary.list() });
+    const { action, id } = await readJson(req);
+    if (!['install', 'remove'].includes(action)) return sendJson(res, 400, { ok: false, error: 'Unknown action' });
+    try {
+      return sendJson(res, 200, { ok: true, ...(await fontLibrary[action](id)), ...fontLibrary.list() });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, code: err.code || 'FONT_DISK', error: err.message });
+    }
+  }
+  // Loaded by the browser itself, for the visual and the HTML preview
+  if (req.method === 'GET' && pathname.startsWith('/api/fonts/file/')) {
+    const file = fontLibrary.fileOf(...pathname.slice('/api/fonts/file/'.length).split('/'));
+    if (!file) return sendJson(res, 404, { ok: false, error: 'Unknown font' });
+    res.writeHead(200, { 'Content-Type': 'font/ttf', 'Cache-Control': 'private, max-age=3600' });
+    return res.end(readFileSync(file));
+  }
+
   if (pathname === '/api/annotations') {
     const report = new URL(req.url, 'http://localhost').searchParams.get('report') || '';
     if (!path.isAbsolute(report)) return sendJson(res, 400, { ok: false, error: 'Report missing' });
@@ -1214,6 +1278,28 @@ async function handleRequest(req, res) {
       return sendJson(res, 200, { notes: saveNotes(report, (await readJson(req)).notes) });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/voice' || pathname.startsWith('/api/voice/')) return await handleVoice(voice, { req, res, url, readBody, sendJson });
+
+  if (pathname === '/api/chat/files') {
+    try {
+      if (req.method === 'GET') {
+        const query = url.searchParams;
+        const found = attachments.part(query.get('chat'), query.get('id'), query.get('part'));
+        if (!found) return sendJson(res, 404, { ok: false, code: 'gone', error: 'File gone' });
+        res.writeHead(200, { 'Content-Type': found.type, 'Content-Length': found.data.length, 'Cache-Control': 'no-store' });
+        return res.end(found.data);
+      }
+      const body = JSON.parse((await readBody(req, MAX_BODY)).toString('utf8'));
+      if (req.method === 'POST') return sendJson(res, 200, { ok: true, file: attachments.add(body) });
+      if (req.method !== 'DELETE') return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+      if (body.chat) attachments.remove(body.chat);
+      else attachments.sweep(body);
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, err.status || 400, { ok: false, code: err.code, error: err.message });
     }
   }
 
@@ -1312,6 +1398,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   writeExternalKey(PORT, externalKey);
+  setTimeout(() => void versions.sweep().catch(() => {}), 60_000).unref();
   const found = PROVIDERS.filter((p) => p.bin).map((p) => p.id).join(', ');
   console.log(`[birt-bridge] Listening on http://127.0.0.1:${PORT} -> daemon ${DAEMON_URL}`);
   console.log(`[birt-bridge] Available CLIs (${PROVIDERS.filter((p) => p.bin).length}/${PROVIDERS.length}): ${found || 'none'}`);

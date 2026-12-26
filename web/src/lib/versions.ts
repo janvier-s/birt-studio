@@ -1,0 +1,116 @@
+import type { Lang, Messages } from '../i18n';
+import { fill } from './data-text.ts';
+import { typeName } from './element-name.ts';
+
+export type VersionPart = { count: number; items: { type: string; extension?: string; name: string; /** Its name or its text before */ was?: string }[] };
+/** What changed, by element, or only the two sizes for a very large BIRT */
+export type VersionSummary = { sizes: [number, number] } | { sizes?: undefined; added: VersionPart; removed: VersionPart; changed: VersionPart; moved: VersionPart };
+export type SavedVersion = {
+  id: string;
+  at: number;
+  kind: 'auto' | 'manual' | 'restore' | 'copy';
+  name: string;
+  /** As Git names its text: two versions with the same one are identical */
+  blob: string;
+  bytes: number;
+  errors: boolean;
+  from: string;
+  summary: VersionSummary | null;
+};
+export type LostVersions = { id: string; name: string; path: string; count: number; latest: number };
+export type VersionList = {
+  git: boolean;
+  auto: boolean;
+  days: number;
+  versions: SavedVersion[];
+  /** Where the file stands in a Git repository of the user, for information */
+  repository: { branch: string; state: 'same' | 'changed' | 'new' } | null;
+  lost: LostVersions[];
+};
+export type VersionSettings = {
+  git: boolean;
+  auto: boolean;
+  days: number;
+  folder: string;
+  reports: { id: string; name: string; path: string; exists: boolean; count: number; named: number; latest: number; bytes: number }[];
+};
+
+/** A window event with { report, problem? }: the versions changed, or one could not be saved */
+export const VERSIONS_CHANGED = 'birt-versions';
+
+export const problemText = (t: Messages, code?: string) => (code && t.versions.problems[code]) || t.versions.problemOther;
+
+/** The name Git gives to a text, to see which version is on screen */
+export async function blobOf(text: string): Promise<string> {
+  const data = new TextEncoder().encode(text);
+  const head = new TextEncoder().encode(`blob ${data.length}\0`);
+  const all = new Uint8Array(head.length + data.length);
+  all.set(head);
+  all.set(data, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1', all))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function sizeText(bytes: number, lang: Lang): string {
+  const [value, unit] = bytes < 1e6 ? [bytes / 1e3, 'kilobyte'] : [bytes / 1e6, 'megabyte'];
+  return new Intl.NumberFormat(lang, { style: 'unit', unit, maximumFractionDigits: 1 }).format(value);
+}
+
+const dayStart = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "Aujourd’hui", "Hier", "Lundi 22 décembre" */
+export function dayText(at: number, now: number, lang: Lang, t: Messages): string {
+  const days = Math.round((dayStart(now) - dayStart(at)) / 86_400_000);
+  if (days <= 0) return t.versions.today;
+  if (days === 1) return t.versions.yesterday;
+  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+  return upper(new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', ...(!sameYear && { year: 'numeric' }) }).format(at));
+}
+
+/** The versions under the day they were saved, in their order */
+export function byDay(versions: SavedVersion[], now: number, lang: Lang, t: Messages): { day: string; versions: SavedVersion[] }[] {
+  const days: { day: string; versions: SavedVersion[] }[] = [];
+  for (const v of versions) {
+    const day = dayText(v.at, now, lang, t);
+    if (days.at(-1)?.day === day) days.at(-1)!.versions.push(v);
+    else days.push({ day, versions: [v] });
+  }
+  return days;
+}
+
+export const clock = (at: number, lang: Lang) => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }).format(at);
+
+/** "il y a 5 minutes", only for the last hour: later the time says more */
+export function agoText(at: number, now: number, lang: Lang, t: Messages): string {
+  const minutes = Math.round((now - at) / 60_000);
+  if (minutes < 1) return t.versions.justNow;
+  return minutes < 60 ? new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-minutes, 'minute') : '';
+}
+
+/** Its name, or the time it was saved */
+export const versionTitle = (v: Pick<SavedVersion, 'name' | 'at'>, lang: Lang, t: Messages) => v.name || fill(t.versions.unnamed, { time: clock(v.at, lang) });
+
+function partText(part: VersionPart, lang: Lang, t: Messages): string {
+  const quoted = (name: string) => (lang === 'fr' ? `«\u00a0${name}\u00a0»` : `“${name}”`);
+  // Two cells without a name are said once: "cellule (2)"
+  const said = new Map<string, number>();
+  for (const item of part.items) {
+    const kind = item.type === 'ReportDesign' ? t.versions.reportItself : typeName(t, item.type, item.extension).toLocaleLowerCase();
+    const words = item.name && item.type !== 'ReportDesign' ? `${kind} ${item.was ? `${quoted(item.was)} → ` : ''}${quoted(item.name)}` : kind;
+    said.set(words, (said.get(words) ?? 0) + 1);
+  }
+  const words = [...said].map(([text, n]) => (n > 1 ? `${text} (${n})` : text)).join(', ');
+  const left = part.count - part.items.length;
+  return left > 0 ? `${words} ${t.versions.andMore(left)}` : words;
+}
+
+/** One line for each kind of change: [what happened, to what]. `would`: about a change that is not made yet. */
+export function summaryLines(summary: VersionSummary, lang: Lang, t: Messages, would = false): [string, string][] {
+  const own = t.versions;
+  if (summary.sizes) return [['', fill(own.sizes, { before: sizeText(summary.sizes[0], lang), after: sizeText(summary.sizes[1], lang) })]];
+  const parts: [string, VersionPart][] = would
+    ? [[own.wouldChange, summary.changed], [own.wouldAdd, summary.added], [own.wouldRemove, summary.removed], [own.wouldMove, summary.moved]]
+    : [[own.changed, summary.changed], [own.added, summary.added], [own.removed, summary.removed], [own.moved, summary.moved]];
+  const lines = parts.filter(([, part]) => part.count > 0).map(([what, part]): [string, string] => [what, partText(part, lang, t)]);
+  return lines.length ? lines : [['', own.codeOnly]];
+}

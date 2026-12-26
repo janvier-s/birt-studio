@@ -12,6 +12,8 @@ import { isValueFormat } from '../lib/value-format';
 import { ExpressionField } from './ExpressionField';
 import { FontWarning } from './FontWarning';
 import { ConnectionTest } from './ConnectionTest';
+import { HideWhen } from './HideWhen';
+import { hideSentence } from '../lib/hide-text';
 import { ImagePicker, notAPicture, readFile } from './ImagePicker';
 import { ValueFormatField } from './ValueFormatField';
 import { Badge } from './ui/badge';
@@ -186,7 +188,7 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
   const title = `${kind}${name ? ` · ${name}` : ''}`;
 
   return (
-    <div className={cn('@container flex h-full flex-col overflow-y-auto bg-background text-foreground', !open && '[&>*:not(:first-child)]:hidden')}>
+    <div data-tour="properties" className={cn('@container flex h-full flex-col overflow-y-auto bg-background text-foreground', !open && '[&>*:not(:first-child)]:hidden')}>
       <div className="flex h-9 shrink-0 items-center gap-x-1.5 border-b border-border px-2">
         <IconButton label={t.romProperties} aria-expanded={open} onClick={onToggle}>
           {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
@@ -214,7 +216,7 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
         >
           <Search aria-hidden />
         </IconButton>
-        <div className={cn('relative w-48 min-w-28 shrink @max-[560px]:order-1 @max-[560px]:w-auto @max-[560px]:flex-1', !searching && !search && '@max-[560px]:hidden')}>
+        <div data-tour="properties-search" className={cn('relative w-48 min-w-28 shrink @max-[560px]:order-1 @max-[560px]:w-auto @max-[560px]:flex-1', !searching && !search && '@max-[560px]:hidden')}>
           <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
@@ -801,13 +803,39 @@ function StructPropertyRow({
     submitLabel: string,
     index: number | null,
   ) {
+    const memberExpression = (m: RomStructMember) => {
+      const field = (
+        <ExpressionField
+          value={values[m.name] || ''}
+          place={{ elementId, property: prop.name, member: m.name, index: index ?? undefined }}
+          label={`${prop.displayName} · ${m.displayName}`}
+          t={t}
+          javascriptOnly={index === null}
+          placeholder={m.name}
+          onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
+          onApply={(edit) => applyExpression(m.name, edit, index)}
+          className={EXPRESSION_CLASS}
+        />
+      );
+      if (prop.structName !== 'HideRule' || m.name !== 'valueExpr') return field;
+      return (
+        <HideWhen
+          value={values[m.name] || ''}
+          place={{ elementId, property: prop.name, member: m.name, index: index ?? undefined }}
+          t={t}
+          onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
+        >
+          {field}
+        </HideWhen>
+      );
+    };
     return (
       <div className="space-y-2 rounded-card border border-border bg-raised p-2">
         <div className="max-h-56 space-y-1.5 overflow-y-auto p-0.5">
           {entryFields(usefulFields(prop.structName, members, values), values).map((m) => ({ ...m, displayName: t.data.fields[m.name] ?? m.displayName })).map((m) => (
-            <div key={m.name} className="grid grid-cols-[min(140px,38%)_minmax(0,1fr)] items-center gap-2">
+            <div key={m.name} className={cn('grid grid-cols-[min(140px,38%)_minmax(0,1fr)] items-center gap-2', prop.structName === 'HideRule' && m.name === 'valueExpr' && 'items-start [&>span]:pt-1.5')}>
               <span className="truncate text-dense text-muted-foreground" title={`${m.displayName} (${m.name})`}>
-                {m.displayName}
+                {prop.structName === 'HideRule' && m.name === 'valueExpr' ? t.hide.when : m.displayName}
               </span>
               {prop.structName === 'EmbeddedImage' && m.name === 'data' ? (
                 <input
@@ -831,7 +859,7 @@ function StructPropertyRow({
                   <option value="">--</option>
                   {m.choices.map((c) => (
                     <option key={c} value={c}>
-                      {t.romChoices[c] ? `${t.romChoices[c]} (${c})` : c}
+                      {prop.structName === 'HideRule' && c === 'all' ? t.hide.anywhere : t.romChoices[c] ? `${t.romChoices[c]} (${c})` : c}
                     </option>
                   ))}
                 </Select>
@@ -846,17 +874,7 @@ function StructPropertyRow({
                   onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
                 />
               ) : m.type === 'expression' ? (
-                <ExpressionField
-                  value={values[m.name] || ''}
-                  place={{ elementId, property: prop.name, member: m.name, index: index ?? undefined }}
-                  label={`${prop.displayName} · ${m.displayName}`}
-                  t={t}
-                  javascriptOnly={index === null}
-                  placeholder={m.name}
-                  onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
-                  onApply={(edit) => applyExpression(m.name, edit, index)}
-                  className={EXPRESSION_CLASS}
-                />
+                memberExpression(m)
               ) : (
                 <Input
                   type="text"
@@ -877,7 +895,7 @@ function StructPropertyRow({
           <Button variant="ghost" size="sm" onClick={onCancel}>
             {t.cancel}
           </Button>
-          <Button variant="primary" size="sm" onClick={onSubmit}>
+          <Button variant="primary" size="sm" disabled={prop.structName === 'HideRule' && !(values.valueExpr ?? '').trim()} onClick={onSubmit}>
             {submitLabel}
           </Button>
         </div>
@@ -916,11 +934,15 @@ function StructPropertyRow({
           {items.map((row, idx) => (
             <div key={idx} className="space-y-1">
               <div className="flex min-h-7 items-center justify-between gap-2 rounded-control border border-border bg-field pl-2 pr-0.5">
-                <div className="truncate font-mono text-detail">
-                  {Object.entries(row)
-                    .map(([k, v]) => `${k}=${v}`)
-                    .join(' · ')}
-                </div>
+                {prop.structName === 'HideRule' ? (
+                  <div className="truncate text-detail" title={row.valueExpr}>{hideSentence(row, t.hide)}</div>
+                ) : (
+                  <div className="truncate font-mono text-detail">
+                    {Object.entries(row)
+                      .map(([k, v]) => `${k}=${v}`)
+                      .join(' · ')}
+                  </div>
+                )}
                 <div className="flex shrink-0 items-center">
                   <IconButton
                     label={t.editEntry}

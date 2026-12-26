@@ -1,14 +1,29 @@
 import { FR_ROM_CHOICES, FR_ROM_LABELS } from './lib/rom-labels';
 import { DATA_TEXT } from './lib/data-text';
+import { HIDE_TEXT } from './lib/hide-text';
+import { FONT_TEXT } from './lib/font-text';
+import { TEMPLATE_TEXT } from './lib/template-text';
+import { TOUR_TEXT } from './lib/tour-text';
+import { FILES_TEXT } from './lib/files-text';
+import { VOICE_TEXT } from './lib/voice-text';
+import { CODE_HINT_TEXT } from './lib/code-hint-text';
 import { themeNames } from './lib/themes';
 import { RICH_TEXT } from './lib/rich-text-labels';
 import { SAFETY_TEXT } from './lib/safety-text';
+import { VERSIONS_TEXT } from './lib/versions-text';
 import { frenchTexts } from './lib/typography';
 export type Lang = 'en' | 'fr';
 
 const DICT = {
   en: {
     data: DATA_TEXT.en,
+    hide: HIDE_TEXT.en,
+    fontsPage: FONT_TEXT.en,
+    templates: TEMPLATE_TEXT.en,
+    tour: TOUR_TEXT.en,
+    files: FILES_TEXT.en,
+    voice: VOICE_TEXT.en,
+    codeHints: CODE_HINT_TEXT.en,
     webSearch: {
       turnOn: 'Search the web for this message', turnOff: 'Turn off the web', again: 'Search the web and ask again',
       on: 'Web on for this message.', change: 'Change',
@@ -71,6 +86,7 @@ const DICT = {
       noPicture: (agent: string) => `${agent} gets the text and the elements, without the pictures.`,
     },
     safety: SAFETY_TEXT.en,
+    versions: VERSIONS_TEXT.en,
     workbenchToggleSort: 'Change the direction',
     romBadSize: '{label}: this size is not understood. Type a number and a unit, for example {examples}.',
     chooseImage: 'Choose an image...',
@@ -236,7 +252,7 @@ const DICT = {
       intro: 'What BIRT Studio keeps on this computer, besides your BIRT files.', browser: 'In the browser', browserHint: 'Settings, conversations, recent files and values of the parameters.', folder: 'Folder: {folder}',
       items: {
         settings: ['AI settings', 'Permissions, instructions and outside agents.'], annotations: ['PDF annotations', 'One file for each annotated BIRT.'], usage: ['AI usage', 'Messages and changes, by day and by agent.'],
-        trusted: ['Trusted BIRT files', 'Those you allowed to run Java.'], web: ['Web searches', 'Your answers about sensitive data.'],
+        trusted: ['Trusted BIRT files', 'Those you allowed to run Java.'], web: ['Web searches', 'Your answers about sensitive data.'], versions: ['Versions', 'The earlier states of your BIRT files. See the Versions page.'], fonts: ['Downloaded fonts', 'See the Fonts page.'], templates: ['Your templates', 'See the Templates page.'],
       } as Record<string, [string, string]>,
     },
     resizeRow: 'Resize the row',
@@ -559,6 +575,10 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       codeGuides: { title: 'Indentation guides', hint: 'Vertical lines under each tag.', options: ['None', 'Grey', 'Rainbow'] },
       codeWhitespace: { title: 'Show spaces', hint: '', options: ['Never', 'Selection', 'Always'] },
       codeFoldingArrows: { title: 'Folding arrows', hint: 'To fold a block from the margin.', options: ['On hover', 'Always'] },
+      codeErrorLens: { title: 'Mistakes in the text', hint: 'A mistake is explained at the end of its line, as are names that exist nowhere in the scripts.' },
+      codeColors: { title: 'Colour samples', hint: 'A small square before each colour code. Click it to pick another colour.' },
+      codeEndLabels: { title: 'Names after closing tags', hint: 'Shows which element a closing tag belongs to.' },
+      codeSpelling: { title: 'Spelling of the texts', hint: 'Unknown words are underlined in the texts of the BIRT. Right-click one to correct it. Nothing leaves your computer.', options: ['French', 'English', 'Both', 'Off'] },
       codeBracketColors: { title: 'Coloured brackets', hint: 'One colour per level, in scripts and SQL.' },
       codeCursorStyle: { title: 'Cursor shape', hint: '', options: ['Bar', 'Block', 'Underline'] },
       codeCursorWidth: { title: 'Cursor width', hint: 'For the Bar shape.' },
@@ -591,7 +611,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       search: 'Search a setting', searchNone: 'No setting found.', resetOne: 'Back to the default', resetPage: 'Reset this page', systemFont: 'System font', accentOwn: 'Blue of the app', accentFree: 'Other colour', sample: 'Example',
       swatches: ['Green', 'Purple', 'Pink', 'Orange', 'Teal'],
       openCode: 'Editor settings...', openVisual: 'Visual settings...', openPreview: 'Preview settings...', showNames: 'Show names', openPanels: 'Panel settings...', openSidebar: 'Sidebar settings',
-      title: 'Settings', general: 'General', look: 'Appearance', ai: 'AI', shortcuts: 'Shortcuts', storage: 'Storage', journal: 'Log', about: 'About',
+      title: 'Settings', fonts: 'Fonts', templates: 'Templates', tours: 'Guided tours', versions: 'Versions', general: 'General', look: 'Appearance', ai: 'AI', shortcuts: 'Shortcuts', storage: 'Storage', journal: 'Log', about: 'About',
       lang: 'Language', langHint: 'Language of the interface. The report does not change.',
       startup: 'At startup', startupHint: 'What opens when no report is open yet.', startupLast: 'Last report', startupDialog: 'Open window',
       folders: 'Report folders', foldersHint: 'Offered in the open window. The first one is shown first.',
@@ -609,7 +629,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
           report: ['Open report', 'Its path, and the selected element with its properties.'], history: ['Conversation', 'The last 6 messages of the open chat.'], request: ['Your message', 'With the elements you attached to it.'], tools: ['Tools', 'What the AI can do in the report. Their descriptions are sent too.'],
         },
       },
-      aiTabs: { assistant: 'Assistant', agents: 'Agents', tools: 'Tools (MCP)', context: 'Context', usage: 'Usage' },
+      aiTabs: { assistant: 'Assistant', agents: 'Agents', tools: 'Tools (MCP)', context: 'Context', voice: VOICE_TEXT.en.tab, usage: 'Usage' },
       openAi: 'AI settings...', save: 'Save',
       instructions: 'Instructions', instructionsHint: 'Added to every request. Do not put a password here.', instructionsExample: 'For example: always use dates as dd/mm/yyyy.',
       levelHint: 'Applies to Chat.',
@@ -906,6 +926,13 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
   },
   fr: {
     data: DATA_TEXT.fr,
+    hide: HIDE_TEXT.fr,
+    fontsPage: FONT_TEXT.fr,
+    templates: TEMPLATE_TEXT.fr,
+    tour: TOUR_TEXT.fr,
+    files: FILES_TEXT.fr,
+    voice: VOICE_TEXT.fr,
+    codeHints: CODE_HINT_TEXT.fr,
     webSearch: {
       turnOn: 'Chercher sur le web pour ce message', turnOff: 'Désactiver le web', again: 'Chercher sur le web et reposer la question',
       on: 'Web activé pour ce message.', change: 'Changer',
@@ -968,6 +995,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       noPicture: (agent: string) => `${agent} reçoit le texte et les éléments, sans les images.`,
     },
     safety: SAFETY_TEXT.fr,
+    versions: VERSIONS_TEXT.fr,
     workbenchToggleSort: 'Changer le sens',
     romBadSize: '{label} : cette taille n’est pas comprise. Tapez un nombre et une unité, par exemple {examples}.',
     chooseImage: 'Choisir une image...',
@@ -1141,7 +1169,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       intro: 'Ce que BIRT Studio garde sur cet ordinateur, en plus de vos fichiers BIRT.', browser: 'Dans le navigateur', browserHint: 'Réglages, conversations, fichiers récents et valeurs des paramètres.', folder: 'Dossier : {folder}',
       items: {
         settings: ['Réglages de l’IA', 'Permissions, instructions et agents extérieurs.'], annotations: ['Annotations du PDF', 'Un fichier par BIRT annoté.'], usage: ['Utilisation de l’IA', 'Messages et changements, par jour et par agent.'],
-        trusted: ['BIRT de confiance', 'Ceux que vous avez autorisés à exécuter du Java.'], web: ['Recherches sur le web', 'Vos réponses sur les données sensibles.'],
+        trusted: ['BIRT de confiance', 'Ceux que vous avez autorisés à exécuter du Java.'], web: ['Recherches sur le web', 'Vos réponses sur les données sensibles.'], versions: ['Versions', 'Les états antérieurs de vos BIRT. Voir la page Versions.'], fonts: ['Polices téléchargées', 'Voir la page Polices.'], templates: ['Vos modèles', 'Voir la page Modèles.'],
       } as Record<string, [string, string]>,
     },
     resizeRow: 'Changer la hauteur de la ligne',
@@ -1464,6 +1492,10 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       codeGuides: { title: 'Guides d’indentation', hint: 'Lignes verticales sous chaque balise.', options: ['Aucun', 'Gris', 'Arc-en-ciel'] },
       codeWhitespace: { title: 'Espaces visibles', hint: '', options: ['Jamais', 'Sélection', 'Toujours'] },
       codeFoldingArrows: { title: 'Flèches de repli', hint: 'Pour replier un bloc dans la marge.', options: ['Au survol', 'Toujours'] },
+      codeErrorLens: { title: 'Erreurs dans le texte', hint: 'L’erreur est expliquée au bout de sa ligne, comme les noms qui n’existent nulle part dans les scripts.' },
+      codeColors: { title: 'Aperçu des couleurs', hint: 'Un petit carré devant chaque code couleur. Cliquez dessus pour choisir une autre couleur.' },
+      codeEndLabels: { title: 'Nom après les balises fermantes', hint: 'Indique à quel élément appartient chaque balise fermante.' },
+      codeSpelling: { title: 'Orthographe des textes', hint: 'Les mots inconnus sont soulignés dans les textes du BIRT. Un clic droit propose des corrections. Rien ne quitte votre ordinateur.', options: ['Français', 'Anglais', 'Les deux', 'Non'] },
       codeBracketColors: { title: 'Parenthèses en couleur', hint: 'Chaque niveau a sa couleur, dans les scripts et le SQL.' },
       codeCursorStyle: { title: 'Forme du curseur', hint: '', options: ['Barre', 'Bloc', 'Souligné'] },
       codeCursorWidth: { title: 'Épaisseur du curseur', hint: 'Pour la forme Barre.' },
@@ -1496,7 +1528,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       search: 'Chercher un réglage', searchNone: 'Aucun réglage trouvé.', resetOne: 'Remettre la valeur de départ', resetPage: 'Rétablir cette page', systemFont: 'Police du système', accentOwn: 'Bleu de l’application', accentFree: 'Autre couleur', sample: 'Exemple',
       swatches: ['Vert', 'Violet', 'Rose', 'Orange', 'Sarcelle'],
       openCode: 'Réglages de l’éditeur...', openVisual: 'Réglages du visuel...', openPreview: 'Réglages de l’aperçu...', showNames: 'Afficher les noms', openPanels: 'Réglages des panneaux...', openSidebar: 'Réglages de la barre latérale',
-      title: 'Réglages', general: 'Général', look: 'Apparence', ai: 'IA', shortcuts: 'Raccourcis', storage: 'Stockage', journal: 'Journal', about: 'À propos',
+      title: 'Réglages', fonts: 'Polices', templates: 'Modèles', tours: 'Visites guidées', versions: 'Versions', general: 'Général', look: 'Apparence', ai: 'IA', shortcuts: 'Raccourcis', storage: 'Stockage', journal: 'Journal', about: 'À propos',
       lang: 'Langue', langHint: 'Langue de l’interface. Le BIRT ne change pas.',
       startup: 'Au démarrage', startupHint: 'Ce qui s’ouvre quand aucun BIRT n’est déjà ouvert.', startupLast: 'Dernier BIRT', startupDialog: 'Fenêtre d’ouverture',
       folders: 'Dossiers de BIRT', foldersHint: 'Proposés dans la fenêtre d’ouverture. Le premier est affiché d’abord.',
@@ -1514,7 +1546,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
           report: ['BIRT ouvert', 'Son emplacement, et l’élément sélectionné avec ses propriétés.'], history: ['Conversation', 'Les 6 derniers messages de la conversation ouverte.'], request: ['Votre message', 'Avec les éléments que vous y joignez.'], tools: ['Outils', 'Ce que l’IA peut faire dans le BIRT. Leurs descriptions sont envoyées aussi.'],
         },
       },
-      aiTabs: { assistant: 'Assistant', agents: 'Agents', tools: 'Outils (MCP)', context: 'Contexte', usage: 'Utilisation' },
+      aiTabs: { assistant: 'Assistant', agents: 'Agents', tools: 'Outils (MCP)', context: 'Contexte', voice: VOICE_TEXT.fr.tab, usage: 'Utilisation' },
       openAi: 'Réglages de l’IA...', save: 'Enregistrer',
       instructions: 'Instructions', instructionsHint: 'Ajoutées à chaque demande. N’y mettez pas de mot de passe.', instructionsExample: 'Par exemple : utilise toujours des dates au format jj/mm/aaaa.',
       levelHint: 'S’applique à Chat.',

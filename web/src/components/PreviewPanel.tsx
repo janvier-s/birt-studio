@@ -38,6 +38,7 @@ import { NoteComposer, NotesPanel, useNotes } from './PdfNotes';
 import { byGroup, isSecret, keepParams, keptParams, missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode } from '../types';
 import type { Messages } from '../i18n';
+import { addDownloadedFonts } from '../lib/font-library';
 
 
 export type OutputFormat = 'PDF' | 'HTML';
@@ -440,6 +441,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   function watchHtml(frame: HTMLIFrameElement) {
     const doc = frame.contentDocument;
     if (!doc) return;
+    addDownloadedFonts(doc);
     markHtml();
     const idOf = (el: Element | null | undefined) => {
       let hit = el?.closest('[iid]') || null;

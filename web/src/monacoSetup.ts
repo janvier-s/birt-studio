@@ -4,6 +4,7 @@ import { loader } from '@monaco-editor/react';
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import scriptWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
 import { codeColors, THEMES, type Mode } from './lib/themes';
+import { colorsIn } from './lib/code-hints';
 import { reportXml } from './lib/xml-language';
 
 // Bundle Monaco locally so XML/JS/SQL loads 100% offline with zero CDN dependency
@@ -15,6 +16,19 @@ import { reportXml } from './lib/xml-language';
 };
 
 monaco.languages.setMonarchTokensProvider('xml', reportXml);
+
+// A sample before each colour code; a click on it opens the colour picker of the editor
+monaco.languages.registerColorProvider(['xml', 'javascript'], {
+  provideDocumentColors: (model) =>
+    colorsIn(model.getValue()).map(({ start, end, rgb: [red, green, blue] }) => ({
+      range: monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
+      color: { red: red / 255, green: green / 255, blue: blue / 255, alpha: 1 },
+    })),
+  // BIRT has no transparency in its colours
+  provideColorPresentations: (_, { color }) => [
+    { label: `#${[color.red, color.green, color.blue].map((n) => Math.round(n * 255).toString(16).padStart(2, '0')).join('').toUpperCase()}` },
+  ],
+});
 
 const { typescript } = monaco.languages;
 // Reports run in BIRT, not in a browser: do not offer window or document

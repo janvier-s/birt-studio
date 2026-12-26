@@ -17,6 +17,10 @@ const OpenBuilder = createContext<(request: ExpressionRequest) => void>(() => {}
 
 export const useExpressionBuilder = () => useContext(OpenBuilder);
 
+const OpenReport = createContext('');
+/** The report on screen, for a field that asks what an expression can use */
+export const useOpenReport = () => useContext(OpenReport);
+
 /** Holds the dialog above the panels: a field may disappear while its expression is being typed. */
 export function ExpressionBuilder({ report, t, children }: { report: string; t: Messages; children: ReactNode }) {
   const [request, setRequest] = useState<(ExpressionRequest & { report: string }) | null>(null);
@@ -26,7 +30,7 @@ export function ExpressionBuilder({ report, t, children }: { report: string; t: 
 
   return (
     <OpenBuilder.Provider value={open}>
-      {children}
+      <OpenReport.Provider value={report}>{children}</OpenReport.Provider>
       {request && <ExpressionDialog {...request} t={t} onClose={() => setRequest(null)} />}
     </OpenBuilder.Provider>
   );

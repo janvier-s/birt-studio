@@ -6,6 +6,9 @@ import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdat
 import type { ElementInspector } from '../types';
 import type { Messages } from '../i18n';
 import { checkXml } from '../lib/xml-problem';
+import { xmlMistake } from '../lib/code-hints';
+import { scriptMistakeText, xmlMistakeText } from '../lib/code-hint-text';
+import { CodeHints } from './CodeHints';
 import { CodeDiff } from './CodeDiff';
 import { CodeFind } from './CodeFind';
 import { AskAi } from './AskAi';
@@ -120,7 +123,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const codeDraft = findDraft(drafts, place);
   const outdated = codeDraft !== undefined && isOutdated(codeDraft, place.type, savedCode);
   // The first mistake the editor sees in the script on screen, and whether applying it waits for an answer
-  const [mistake, setMistake] = useState<{ key: string; line: number; column: number; message: string } | null>(null);
+  const [mistake, setMistake] = useState<{ key: string; line: number; column: number; message: string; code: string } | null>(null);
   const [warned, setWarned] = useState(false);
   const scriptProblem = tab === 'script' && !outdated && mistake?.key === codeKey ? mistake : null;
   useEffect(() => setWarned(false), [codeKey, codeDraft?.text]);
@@ -139,7 +142,14 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     // The inner boxes of a crosstab have no name in the app: only what they hold is shown
     return steps.filter((step) => step.id === selectedId || !step.extension || t.canvasTypes[step.extension]);
   }, [xml, selectedId, t]);
-  const xmlProblem = useMemo(() => checkXml(draftXml), [draftXml]);
+  const xmlProblem = useMemo(() => {
+    const seen = checkXml(draftXml);
+    if (!seen) return null;
+    const found = xmlMistake(draftXml);
+    if (!found) return { ...seen, message: t.codeHints.other };
+    const before = draftXml.slice(0, found.offset);
+    return { line: before.split('\n').length, column: found.offset - before.lastIndexOf('\n'), message: xmlMistakeText(found, t.codeHints) };
+  }, [draftXml, t]);
   const wellFormed = xmlProblem === null;
   // Typed XML that a change made elsewhere has replaced, until the user takes it back or drops it
   const [replaced, setReplaced] = useState<string | null>(null);
@@ -644,6 +654,14 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             t={t}
           />
         )}
+        {editor && hasEditor && (
+          <CodeHints
+            editor={editor}
+            problem={tab === 'xml' ? xmlProblem : scriptProblem && { line: scriptProblem.line, message: scriptMistakeText(scriptProblem.code, scriptProblem.message, t.codeHints) }}
+            xml={xml}
+            t={t.codeHints}
+          />
+        )}
         {editor && hasEditor && <CodeMenu editor={editor} t={t} canAsk onFind={(replacing) => setFinding(replacing ? 'replace' : 'find')} report={tab === 'xml' ? reportActions : undefined} />}
         {editor && hasEditor && (
           <AskAi
@@ -703,7 +721,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             onValidate={(markers) => {
               // 8: an error, not a hint
               const first = markers.filter((m) => m.severity === 8).sort((a, b) => a.startLineNumber - b.startLineNumber)[0];
-              setMistake(first ? { key: codeKey, line: first.startLineNumber, column: first.startColumn, message: first.message } : null);
+              setMistake(first ? { key: codeKey, line: first.startLineNumber, column: first.startColumn, message: first.message, code: String(typeof first.code === 'object' ? first.code.value : first.code ?? '') } : null);
             }}
             options={{ ...EDITOR_OPTIONS, ...codeOptions, ...layout }}
           />

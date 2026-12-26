@@ -1,8 +1,13 @@
 import { apiFetch } from './lib/page-key';
+import { browserId, FILE_LIMITS, FileError, type ChatFile, type ReadyFile } from './lib/chat-files';
+import { VoiceProblem, type VoiceModelId, type VoiceState } from './lib/voice';
 import { logEvent } from './lib/log';
 import { parseProblems } from './lib/render-problems';
 import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
+import type { VersionList, VersionSettings, VersionSummary } from './lib/versions';
+import type { FontLibrary } from './lib/font-library';
+import type { TemplateCheck, TemplateList } from './lib/templates';
 import type { WebAnswer } from './lib/web-search';
 import type { PdfArea } from './lib/pdf-areas';
 import type {
@@ -81,9 +86,22 @@ export const api = {
     jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null; defaultDir?: string }>('/api/health'),
   /** The fonts the PDF can print. The first answer takes some seconds. */
   fonts: () => jsonReq<{ families: string[] }>('/api/fonts'),
+  /** The short list of fonts to download */
+  fontLibrary: () => jsonReq<FontLibrary>('/api/fonts/library'),
+  /** `ready`: false when the daemon only sees the change at its next start */
+  changeFont: (action: 'install' | 'remove', id: string) =>
+    jsonReq<FontLibrary & { ready: boolean }>('/api/fonts/library', { method: 'POST', body: JSON.stringify({ action, id }) }),
+  templates: () => jsonReq<TemplateList>('/api/templates'),
+  /** Writes a new file, never over another one */
+  createFromTemplate: (id: string, file: string) => jsonReq<{ path: string }>('/api/templates/create', { method: 'POST', body: JSON.stringify({ id, file }) }),
+  checkTemplate: () => jsonReq<TemplateCheck>('/api/templates/check'),
+  /** Makes one from the open report. `removed`: where a password was */
+  saveTemplate: (template: { name: string; description: string; picture: string | null }) =>
+    jsonReq<TemplateList & { removed: string[] }>('/api/templates/save', { method: 'POST', body: JSON.stringify(template) }),
+  removeTemplate: (id: string) => jsonReq<TemplateList>('/api/templates/remove', { method: 'POST', body: JSON.stringify({ id }) }),
   dataDriver: (className: string) =>
     jsonReq<{ installed: boolean; folder: string }>(`/api/data/drivers?class=${encodeURIComponent(className)}`),
-  storage: () => jsonReq<{ folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web'; bytes: number; count: number }[] }>('/api/settings/storage'),
+  storage: () => jsonReq<{ folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web' | 'attachments' | 'voice' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] }>('/api/settings/storage'),
   testConnection: (source: { id: number } | ConnectionLogin) =>
     jsonReq<ConnectionAnswer>('/api/data/connection-test', { method: 'POST', body: JSON.stringify(source) }),
   /** Writes the columns of a preview in the report. The notice makes the window read the report again. */
@@ -291,6 +309,21 @@ export const api = {
   notes: (report: string) => jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`),
   saveNotes: (report: string, notes: Note[]) =>
     jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) }),
+  versions: (report: string) => jsonReq<VersionList>(`/api/versions?${new URLSearchParams({ report })}`),
+  compareVersion: (report: string, id: string) =>
+    jsonReq<{ xml: string; current: string; summary: VersionSummary }>(`/api/versions/${id}?${new URLSearchParams({ report })}`),
+  saveVersion: (name: string) => jsonReq<{ id: string; isNew: boolean }>('/api/versions', { method: 'POST', body: JSON.stringify({ name }) }),
+  nameVersion: (id: string, name: string) => jsonReq<{ ok: boolean }>(`/api/versions/${id}/name`, { method: 'POST', body: JSON.stringify({ name }) }),
+  /** Saves the state of now as a version, and gives the text of the earlier one. The page then applies it. */
+  restoreVersion: (id: string) => jsonReq<{ xml: string }>(`/api/versions/${id}/restore`, { method: 'POST', body: '{}' }),
+  /** The other tabs show the restored BIRT too */
+  tellRestored: () => jsonReq<{ ok: boolean }>('/api/notify', { method: 'POST', body: JSON.stringify({ reason: 'version' }) }),
+  deleteVersion: (report: string, id: string) => jsonReq<{ ok: boolean }>(`/api/versions/${id}?${new URLSearchParams({ report })}`, { method: 'DELETE' }),
+  adoptVersions: (from: string) => jsonReq<{ ok: boolean }>('/api/versions/adopt', { method: 'POST', body: JSON.stringify({ from }) }),
+  versionSettings: () => jsonReq<VersionSettings>('/api/settings/versions'),
+  saveVersionSettings: (change: { auto?: boolean; days?: number }) => jsonReq<VersionSettings>('/api/settings/versions', { method: 'POST', body: JSON.stringify(change) }),
+  /** Those of one BIRT, or all of them */
+  deleteVersions: (store?: string) => jsonReq<VersionSettings>(`/api/settings/versions${store ? `?${new URLSearchParams({ store })}` : ''}`, { method: 'DELETE' }),
   trustReport: () => jsonReq<{ ok: boolean }>('/api/trust', { method: 'POST' }),
   terminal: () => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal'),
   saveTerminal: (on: boolean) => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal', { method: 'POST', body: JSON.stringify({ on }) }),
@@ -307,6 +340,32 @@ export const api = {
   /** The question before the web. Without an answer: what this conversation already said about the open report */
   chatWeb: (chat: string, given?: WebAnswer) =>
     jsonReq<{ answer: WebAnswer | null; used: boolean }>('/api/chat/web', { method: 'POST', body: JSON.stringify({ chat, ...given }) }),
+  voice: () => jsonReq<VoiceState>('/api/voice'),
+  voiceModel: (action: 'download' | 'stop' | 'remove', model: VoiceModelId) => jsonReq<VoiceState>(`/api/voice/${action}`, { method: 'POST', body: JSON.stringify({ model }) }),
+  /** Written on this computer. Empty when no word was heard */
+  voiceText: async (sound: Uint8Array<ArrayBuffer>, { model, lang, signal }: { model: string; lang: string; signal: AbortSignal }): Promise<string> => {
+    const res = await apiFetch(`/api/voice/text?${new URLSearchParams({ model, lang })}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: sound, signal });
+    const answer = await res.json().catch(() => null);
+    if (!res.ok) throw new VoiceProblem(['engine', 'model', 'busy'].includes(answer?.code) ? answer.code : 'failed', answer?.error || `HTTP ${res.status}`);
+    return answer.text;
+  },
+  /** Keeps a file of a message in the folder of its conversation */
+  addChatFile: async (chat: string, { key: _, ...file }: ReadyFile): Promise<ChatFile> => {
+    const res = await apiFetch('/api/chat/files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...file, chat, browser: browserId() }) });
+    const answer = await res.json().catch(() => null);
+    if (!res.ok) throw answer?.code ? new FileError(answer.code, FILE_LIMITS.size) : new Error(answer?.error || `HTTP ${res.status}`);
+    return { ...answer.file, chat };
+  },
+  /** `part`: "text", or the number of a picture */
+  chatFilePart: async (chat: string, id: string, part: number | 'text'): Promise<Blob> => {
+    const res = await apiFetch(`/api/chat/files?${new URLSearchParams({ chat, id, part: String(part) })}`);
+    if (!res.ok) throw new FileError('gone');
+    return res.blob();
+  },
+  /** The files of a conversation that is removed */
+  removeChatFiles: (chat: string) => jsonReq<{ ok: boolean }>('/api/chat/files', { method: 'DELETE', body: JSON.stringify({ chat }) }),
+  /** Those of this browser whose conversation is not in `keep` */
+  sweepChatFiles: (which: { browser: string; keep?: string[]; all?: boolean }) => jsonReq<{ ok: boolean }>('/api/chat/files', { method: 'DELETE', body: JSON.stringify(which) }),
   chatStop: (turnId: string) =>
     jsonReq<{ ok: boolean }>('/api/chat/stop', { method: 'POST', body: JSON.stringify({ turnId }) }),
   chatAppChanges: (turnId: string) =>
