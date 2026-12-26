@@ -58,7 +58,7 @@ export function TreeRow({ depth, selected, expanded, onToggle, icon, label, meta
       </span>
       {icon && <span aria-hidden className="shrink-0 [&_svg]:size-4">{icon}</span>}
       <span className="min-w-0 flex-1 truncate overflow-clip">{label}</span>
-      {meta && <span className="shrink-0 font-mono text-detail text-muted-foreground">{meta}</span>}
+      {meta && <span className={cn('shrink-0 font-mono text-detail', selected ? 'text-foreground' : 'text-muted-foreground')}>{meta}</span>}
     </div>
   );
 }
