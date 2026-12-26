@@ -14,8 +14,8 @@ jobs:
     timeout-minutes: 15
     defaults: { run: { shell: pwsh } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: '${{ inputs.artifact }}', path: results, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
       - run: ./desktop/check-install.ps1
   window:
@@ -23,15 +23,15 @@ jobs:
     timeout-minutes: 15
     defaults: { run: { shell: pwsh } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 26 }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: '${{ inputs.artifact }}', path: results, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
       - run: |
           npm install --prefix desktop --no-save --no-audit --no-fund playwright-core@1.58.0
           node desktop/check-window.mjs results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: window, path: "results/*.*\n!results/*-setup.exe", retention-days: 14 }
   speed:
@@ -39,10 +39,10 @@ jobs:
     timeout-minutes: 15
     defaults: { run: { shell: pwsh } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 26 }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: '${{ inputs.artifact }}', path: results, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
       - run: node desktop/measure-start.mjs results
   # The server of this repository in the installed app: a change of the server is tried without a new installer
@@ -51,10 +51,10 @@ jobs:
     timeout-minutes: 10
     defaults: { run: { shell: pwsh } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 26 }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: '${{ inputs.artifact }}', path: results, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
       - run: |
           Start-Process (Get-ChildItem results/*-setup.exe).FullName -ArgumentList '/S' -Wait
