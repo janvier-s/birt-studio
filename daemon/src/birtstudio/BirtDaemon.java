@@ -932,7 +932,7 @@ public final class BirtDaemon {
             throw new ExpressionService.Conflict("LIBRARY", "This is a library, not a report. Open a report that uses it instead: " + p);
         }
         byte[] file = Files.readAllBytes(p);
-        ReportDesignHandle opened = session.openDesign(p.toString());
+        ReportDesignHandle opened = readDesign(p.toString(), null);
         // Writing a report changes the version BIRT gives: read it first
         ReportVersion version = new ReportVersion(opened.getModule().getVersionManager().getVersion(), serialize(opened));
         // Only now: a file that does not open must leave the report on screen as it was
@@ -949,8 +949,17 @@ public final class BirtDaemon {
         savedXml = serializeDesignBytes();
     }
 
+    /** Reads the file, or the given text of it. A mistake in it is told with its element and its line. */
+    private static ReportDesignHandle readDesign(String path, byte[] xml) throws Exception {
+        try {
+            return xml == null ? session.openDesign(path) : session.openDesign(path, new ByteArrayInputStream(xml));
+        } catch (DesignFileException e) {
+            throw RenderProblems.explained(e, List.of());
+        }
+    }
+
     private static void reloadFromXmlBytes(byte[] bytes) throws Exception {
-        ReportDesignHandle reloaded = session.openDesign(currentPath, new ByteArrayInputStream(bytes));
+        ReportDesignHandle reloaded = readDesign(currentPath, bytes);
         reloaded.setFileName(currentPath);
         if (currentDesign != null) currentDesign.close();
         currentDesign = reloaded;
@@ -965,7 +974,7 @@ public final class BirtDaemon {
     private static void applyRawXml(String xml) throws Exception {
         byte[] prev = serializeDesignBytes();
         byte[] next = xml.getBytes(StandardCharsets.UTF_8);
-        ReportDesignHandle reloaded = session.openDesign(currentPath, new ByteArrayInputStream(next));
+        ReportDesignHandle reloaded = readDesign(currentPath, next);
         reloaded.setFileName(currentPath);
         if (currentDesign != null) currentDesign.close();
         currentDesign = reloaded;

@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { startTestStack, walkNodes } from './_harness.mjs';
+import { ROOT_DIR, startTestStack, walkNodes } from './_harness.mjs';
 
 describe('Daemon hand-test fixes', () => {
   let stack;
@@ -29,6 +29,10 @@ describe('Daemon hand-test fixes', () => {
   }
   before(async () => {
     dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'birt-hand-')));
+    // Without the module that reads XML: a BIRT can always ask for one that is not there
+    const drivers = path.join(dir, 'drivers');
+    cpSync(path.join(ROOT_DIR, 'drivers'), drivers, { recursive: true, filter: (f) => !f.includes('oda.xml_') });
+    process.env.BIRT_DRIVERS = drivers;
     stack = await startTestStack({ daemonPort: 4284, bridgePort: 4285 });
   });
   after(async () => {
@@ -189,7 +193,7 @@ describe('Daemon hand-test fixes', () => {
 
   // ---- 19. A failed render names the element and the line -----------------
   // Uses the hand-test's own file: it opens fine, but its library data set uses an ODA XML extension that this
-  // BIRT runtime does not carry, so the engine refuses the whole report. Before the fix the detail was only
+  // stack was started without, so the engine refuses the whole report. Before the fix the detail was only
   // "has error and can not be run"; now it names the element and the line of each problem.
   const SAMPLE = '/Users/Janvier/Work/50-59-tools/54-eclipse/BIRT Sample Reports/Reporting Feature Examples/Libraries';
   test('a render that fails names the element and the line', { skip: !existsSync(SAMPLE) && 'no sample' }, async () => {
@@ -202,6 +206,14 @@ describe('Daemon hand-test fixes', () => {
     assert.match(res.data.error, /\nEclipseHeadlines, line 16: .+/, res.data.error);
     // The data set of the library too has its properties
     assert.equal((await get(`/api/element/${opened.data.dataSets[0].id}`)).status, 200);
+  });
+
+  test('a file with a mistake does not open, and the message names the element and the line', async () => {
+    const bad = path.join(dir, 'bad.rptdesign');
+    writeFileSync(bad, `${head}\n${page}\n<body>\n<label name="Total" id="9">\n<property name="width">abc</property>\n</label></body></report>`);
+    const res = await post('/api/open', { path: bad });
+    assert.equal(res.status, 400);
+    assert.match(res.data.error, /\nTotal, line [56]: .*abc/, res.data.error);
   });
 
   // ---- 4. "Save as" in another folder keeps the library link --------------

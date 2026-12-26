@@ -11,6 +11,7 @@ Oleafly's name, logo and drawings are not used.
 Parts that keep their own licence:
 - DejaVu fonts (fonts/axelor-dejavu/LICENSE)
 - PostgreSQL JDBC driver (drivers/, BSD-2-Clause)
+- XML data source of the Eclipse Data Tools Platform (drivers/org.eclipse.datatools.enablement.oda.xml, EPL-2.0, see server/docs/EPL-2.0.txt)
 - Geist and Geist Mono fonts, Copyright 2024 The Geist Project Authors (web/src/assets/fonts/GEIST-LICENSE.txt,
   SIL Open Font License 1.1)
 - Lucide icons (ISC)

@@ -36,8 +36,8 @@ final class RenderProblems {
         return List.copyOf(out.values());
     }
 
-    /** "has error and can not be run" names nothing: add the element and the line of each error that BIRT found. */
-    static Exception explained(EngineException failure, List<?> errors) {
+    /** "has error and can not be run" or "see error details" names nothing: add the element and the line of each error that BIRT found. */
+    static Exception explained(Exception failure, List<?> errors) {
         Set<String> lines = new LinkedHashSet<>();
         for (Throwable cause = failure; cause != null && lines.isEmpty(); cause = cause.getCause()) {
             if (!(cause instanceof DesignFileException file)) continue;
