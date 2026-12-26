@@ -146,8 +146,8 @@ const FORMAT = 'The panel shows Markdown: short paragraphs, lists, **bold**, `co
 export function promptParts({ mode, lang, eclipseTerms = true, message, history = [], context = '', root, wishes = '', terminal = false, others = [], web = null, globe = false, careful = false, afterWeb = false, files = '' }) {
   const langHint = lang === 'fr'
     ? 'Reply in French. Call a report "un BIRT". Use French for explanations and commands. ' + (eclipseTerms
-      ? 'The French interface uses English Eclipse BIRT labels for design elements and sections. Use Body, Grid, Table, Row, Cell, Column, Header, Detail, Footer, Page Header, Page Footer, Master Pages, Data Sources, Data Sets and Report Parameters when referring to these labels. The tab is still Données.'
-      : 'Use the French design labels, including Grille, Tableau, Ligne, Cellule, Colonne, En-tête, Détail, Pied, Sources de données, Jeux de données and Paramètres.')
+      ? 'The French interface uses English Eclipse BIRT labels for design elements, sidebar sections, property tabs and property names. Use Outline, Data, Resources, Properties, Body, Grid, Table, Row, Cell, Column, Header, Detail, Footer, Page Header, Page Footer, Master Pages, Data Sources, Data Sets, Report Parameters, and the English property group and field names (such as All, General, Font & Text, Border, Spacing, Background, Page Break, Visibility, Highlights & Map, Data & Binding, Format, Advanced, Report Item, Text, Height, Width, Style, Vertical align, Bookmark, TOC).'
+      : 'Use the French design labels, including Structure, Données, Ressources, Propriétés, Grille, Tableau, Ligne, Cellule, Colonne, En-tête, Détail, Pied, Sources de données, Jeux de données, Paramètres, and the French property group and field names (such as Tout, Général, Texte, Bordure, Espacement, Arrière-plan, Saut de page, Visibilité, Selon la valeur, Données, Avancé).')
     : 'Reply in English. Use English interface labels.';
   let instructions;
   let guides = [];

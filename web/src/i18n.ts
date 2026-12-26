@@ -670,7 +670,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       swatches: ['Green', 'Purple', 'Pink', 'Orange', 'Teal'],
       openCode: 'Editor settings...', openVisual: 'Visual settings...', openPreview: 'Preview settings...', showNames: 'Show names', openPanels: 'Panel settings...', openSidebar: 'Sidebar settings',
       title: 'Settings', fonts: 'Fonts', templates: 'Templates', tours: 'Guided tours', versions: 'Versions', general: 'General', look: 'Appearance', ai: 'AI', shortcuts: 'Shortcuts', storage: 'Storage', journal: 'Log', about: 'About',
-      eclipseTerms: 'Eclipse BIRT terms in English', eclipseTermsHint: 'Keep names such as Body, Grid, Detail and Data Set in English in the French interface.',
+      eclipseTerms: 'Eclipse BIRT terms in English', eclipseTermsHint: 'Keep Eclipse BIRT names (Outline, Data, Properties, Body, Grid, Border, Height...) in English in the French interface.',
       lang: 'Language', langHint: 'Language of the interface. The report does not change.',
       startup: 'At startup', startupHint: 'What opens when no report is open yet.', startupLast: 'Last report', startupDialog: 'Open window', startupEmpty: 'No report',
       folders: 'Report folders', foldersHint: 'Offered in the open window. The first one is shown first.',
@@ -1638,7 +1638,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       swatches: ['Vert', 'Violet', 'Rose', 'Orange', 'Sarcelle'],
       openCode: 'Réglages de l’éditeur...', openVisual: 'Réglages du visuel...', openPreview: 'Réglages de l’aperçu...', showNames: 'Afficher les noms', openPanels: 'Réglages des panneaux...', openSidebar: 'Réglages de la barre latérale',
       title: 'Réglages', fonts: 'Polices', templates: 'Modèles', tours: 'Tutos interactifs', versions: 'Versions', general: 'Général', look: 'Apparence', ai: 'IA', shortcuts: 'Raccourcis', storage: 'Stockage', journal: 'Journal', about: 'À propos',
-      eclipseTerms: 'Termes Eclipse BIRT en anglais', eclipseTermsHint: 'Gardez les noms comme Body, Grid, Detail et Data Set en anglais. Les commandes et les explications restent en français.',
+      eclipseTerms: 'Termes Eclipse BIRT en anglais', eclipseTermsHint: 'Gardez les noms Eclipse BIRT (Outline, Data, Properties, Body, Grid, Border, Height...) en anglais. Les commandes et les explications restent en français.',
       lang: 'Langue', langHint: 'Langue de l’interface. Le BIRT ne change pas.',
       startup: 'Au démarrage', startupHint: 'Ce qui s’ouvre quand aucun BIRT n’est déjà ouvert.', startupLast: 'Dernier BIRT', startupDialog: 'Fenêtre d’ouverture', startupEmpty: 'Aucun BIRT',
       folders: 'Dossiers de BIRT', foldersHint: 'Proposés dans la fenêtre d’ouverture. Le premier est affiché d’abord.',
@@ -1957,11 +1957,23 @@ export type Messages = typeof DICT.en;
 
 const FR = frenchTexts(DICT.fr);
 
-// Only design labels change. Text inserted into the report (newHeaderText, etc.)
+// Only Eclipse BIRT design, panel and property labels change. Text inserted into the report (newHeaderText, etc.)
 // and the language used for commands, help, formatting and the assistant stay French.
-const eclipseLabels = { dataSources: 'Data Sources', dataSets: 'Data Sets', parameters: 'Report Parameters' };
+const eclipseLabels = {
+  sidebarOutline: DICT.en.sidebarOutline,
+  sidebarData: DICT.en.sidebarData,
+  romProperties: DICT.en.romProperties,
+  dataSources: 'Data Sources',
+  dataSets: 'Data Sets',
+  parameters: 'Report Parameters',
+};
 const FR_ECLIPSE: Messages = {
   ...FR,
+  outline: DICT.en.outline,
+  bodyOutline: DICT.en.bodyOutline,
+  canvasResources: DICT.en.canvasResources,
+  reportResources: DICT.en.reportResources,
+  dataExplorer: DICT.en.dataExplorer,
   canvasTypes: {
     ...DICT.en.canvasTypes,
     SimpleMasterPage: 'Master Page', GraphicMasterPage: 'Master Page',
@@ -1972,7 +1984,14 @@ const FR_ECLIPSE: Messages = {
   canvasBands: { ...DICT.en.canvasBands, body: 'Body', pageHeader: 'Page Header', pageFooter: 'Page Footer' },
   pageHeader: DICT.en.pageHeader,
   pageFooter: DICT.en.pageFooter,
-  emptyBody: 'La section Body est vide. Utilisez « Insérer » ci-dessus.',
+  emptyBody: 'La section Body est vide. Utilisez «\u00a0Insérer\u00a0» ci-dessus.',
+  selectElementHint: 'Cliquez sur un élément dans Outline ou sur la page pour voir ses propriétés.',
+  canvasKeyGone: 'La clé de ce texte est introuvable. Changez-la dans Properties, sous «\u00a0Parameter bindings\u00a0».',
+  settingRows: {
+    ...FR.settingRows,
+    startProperties: { ...FR.settingRows.startProperties, title: 'Properties à l’ouverture' },
+    startSidebar: { ...FR.settingRows.startSidebar, hint: 'Outline, Data et Resources.' },
+  },
   treeColumns: DICT.en.treeColumns,
   addHeaderRow: DICT.en.addHeaderRow,
   addDetailRow: DICT.en.addDetailRow,
@@ -1980,8 +1999,11 @@ const FR_ECLIPSE: Messages = {
   masterPage: 'Master Page',
   masterPages: 'Master Pages',
   ...eclipseLabels,
-  tour: eclipseTour(FR.tour, eclipseLabels),
-  romLabels: { ...FR.romLabels, dataSet: 'Data Set', dataSetName: 'Data Set', dataSource: 'Data Source' },
+  tour: frenchTexts(eclipseTour(FR.tour, eclipseLabels)),
+  groups: {} as Record<string, string>,
+  romLabels: DICT.en.romLabels,
+  romChoices: DICT.en.romChoices,
+  data: { ...FR.data, fields: {} as Record<string, string> },
 };
 
 export function getMessages(lang: Lang, eclipseTerms = false): Messages {

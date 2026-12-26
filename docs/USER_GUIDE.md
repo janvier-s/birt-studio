@@ -31,7 +31,7 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 
 ### Retrouver les termes d’Eclipse BIRT
 
-Dans **Réglages > Général**, sous **Langue**, choisissez **Français**. L’option **Termes Eclipse BIRT en anglais** est activée par défaut. Vous retrouverez par exemple **Body**, **Grid** et **Data Sets** dans une interface en français. Les tutos et les consignes données à l’IA reprennent les libellés affichés. Les explications restent en français. Désactivez cette option pour afficher les termes en français. Ce choix ne modifie ni les noms ni les textes de votre rapport.
+Dans **Réglages > Général**, sous **Langue**, choisissez **Français**. L’option **Termes Eclipse BIRT en anglais** est activée par défaut. Vous retrouverez par exemple **Outline**, **Data**, **Properties**, **Body**, **Grid**, **Data Sets**, ainsi que les onglets et les noms de propriétés (**General**, **Border**, **Height**, **Width**, **Bookmark**, **TOC**...) en anglais dans une interface en français. Les tutos et les consignes données à l’IA reprennent les libellés affichés. Les explications et les commandes restent en français. Désactivez cette option pour afficher tous les termes en français. Ce choix ne modifie ni les noms ni les textes de votre rapport.
 
 ### S’entraîner sans modifier son rapport
 

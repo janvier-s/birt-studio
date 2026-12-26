@@ -180,9 +180,12 @@ const fr: typeof en = {
 };
 
 // The surrounding explanations stay French. Only the names users look for change.
-export function eclipseTour(tour: typeof fr, labels: { dataSources: string; dataSets: string; parameters: string }): typeof fr {
-  const { start, data } = tour.list;
-  const { dataSources, dataSets, parameters } = labels;
+export function eclipseTour(
+  tour: typeof fr,
+  labels: { sidebarOutline: string; sidebarData: string; romProperties: string; dataSources: string; dataSets: string; parameters: string },
+): typeof fr {
+  const { start, data, properties, pdf } = tour.list;
+  const { sidebarOutline, sidebarData, romProperties, dataSources, dataSets, parameters } = labels;
   return {
     ...tour,
     practice: {
@@ -190,20 +193,35 @@ export function eclipseTour(tour: typeof fr, labels: { dataSources: string; data
       source: 'Dans `' + dataSources + '`, sélectionnez `Exemple`.',
       expand: 'Dans `' + dataSets + '`, dépliez `Lignes` pour voir ses colonnes.',
     },
-    tips: { ...tour.tips, data: 'La ligne `Detail` d’un tableau se répète pour chaque enregistrement.' },
+    tips: {
+      ...tour.tips,
+      data: 'La ligne `Detail` d’un tableau se répète pour chaque enregistrement.',
+      properties: 'La recherche dans `' + romProperties + '` couvre tous les onglets.',
+    },
     list: {
       ...tour.list,
       start: { ...start, steps: {
         ...start.steps,
-        structure: ['Structure', 'La section `Body` contient les éléments de la page. Quand vous en sélectionnez un, il est aussi mis en évidence sur la page.'],
+        structure: [sidebarOutline, 'Le panneau `' + sidebarOutline + '` liste les éléments du BIRT dans la section `Body`. Quand vous en sélectionnez un, il est aussi mis en évidence sur la page.'],
+        properties: [romProperties, start.steps.properties[1]],
       } },
       data: { ...data, steps: {
         ...data.steps,
-        section: ['Données du BIRT', 'L’onglet `Données` regroupe les sources (`' + dataSources + '`), les jeux de données (`' + dataSets + '`) et les paramètres (`' + parameters + '`).'],
+        section: ['Données du BIRT', 'L’onglet `' + sidebarData + '` regroupe les sources (`' + dataSources + '`), les jeux de données (`' + dataSets + '`) et les paramètres (`' + parameters + '`).'],
         sources: ['1. ' + dataSources, data.steps.sources[1]],
         sets: ['2. ' + dataSets, data.steps.sets[1]],
         page: [data.steps.page[0], 'Vous pouvez faire glisser une colonne sur la page. Dans la ligne `Detail` d’un tableau, sa valeur change à chaque enregistrement.'],
         parameters: [parameters, data.steps.parameters[1]],
+      } },
+      properties: { ...properties, steps: {
+        ...properties.steps,
+        panel: [properties.steps.panel[0], 'Ce panneau affiche les réglages de l’élément que vous sélectionnez sur la page ou dans `' + sidebarOutline + '`.'],
+        groups: [properties.steps.groups[0], 'Chaque onglet regroupe des réglages. Par exemple, un clic sur `Border` affiche les options de contour de l’élément.'],
+        search: [properties.steps.search[0], 'Ce champ cherche dans tous les onglets à la fois. Par exemple, le mot `margin` permet de retrouver les réglages de marge.'],
+      } },
+      pdf: { ...pdf, steps: {
+        ...pdf.steps,
+        panel: [pdf.steps.panel[0], 'Un clic sur un élément du `PDF` le sélectionne aussi sur la page et dans `' + sidebarOutline + '`.'],
       } },
     },
   };
