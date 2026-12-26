@@ -762,6 +762,7 @@ final class DataService {
                     .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
                 params = login;
             }
+            if (params != null) ParameterList.answer(tmpDesign, params);
             DataSetHandle dsh = tmpDesign.findDataSet(dataSetName);
             if (dsh == null) {
                 throw new IllegalArgumentException("DataSet not found in design: " + dataSetName);

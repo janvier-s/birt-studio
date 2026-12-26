@@ -13,6 +13,7 @@ import {
   Trash2,
   Calendar,
   Hash,
+  Pencil,
   SlidersHorizontal,
   ToggleLeft,
   Type,
@@ -26,7 +27,7 @@ import type {
   ReportSnapshot,
 } from '../types';
 import { ConnectionTest } from './ConnectionTest';
-import { ConnectQueryButton, NewParameterDialog, QueryInputsDialog } from './Parameters';
+import { ConnectQueryButton, ParameterDialog, QueryInputsDialog } from './Parameters';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { InlineAlert } from './ui/inline-alert';
@@ -113,6 +114,8 @@ export function DataExplorer({
   const [createSourceOpen, setCreateSourceOpen] = useState(false);
   const [createDataSetOpen, setCreateDataSetOpen] = useState(false);
   const [createParameterOpen, setCreateParameterOpen] = useState(false);
+  const [editParameterId, setEditParameterId] = useState<number | null>(null);
+  const editing = report.parameters.find((p) => p.id === editParameterId);
   const [connectId, setConnectId] = useState<number | null>(null);
   const connecting = report.dataSets.find((d) => d.id === connectId);
   /** A new query with "?" asks at once where the values come from */
@@ -263,7 +266,7 @@ export function DataExplorer({
                             <AlertTriangle className="size-3.5" />
                           </span>
                         )}
-                        <ConnectQueryButton dataSet={ds} onClick={() => setConnectId(ds.id)} />
+                        <ConnectQueryButton dataSet={ds} parameters={report.parameters} onClick={() => setConnectId(ds.id)} />
                         {(ds.columns || []).length}
                         <button
                           type="button"
@@ -356,7 +359,7 @@ export function DataExplorer({
             {filteredParams.map((param, i) => (
               <TreeRow
                 key={param.id}
-                depth={0}
+                depth={param.after ? 1 : 0}
                 data-ref-id={param.id}
                     tabIndex={selectedId === param.id || i === 0 ? 0 : -1}
                 selected={selectedId === param.id}
@@ -368,7 +371,26 @@ export function DataExplorer({
                   </>
                 }
                 title={param.defaultValue ? `= ${param.defaultValue}` : undefined}
-                meta={valueTypeName(param.dataType)}
+                meta={
+                  <span className="flex items-center gap-1">
+                    {valueTypeName(param.dataType)}
+                    {param.type === 'ScalarParameter' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditParameterId(param.id);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        title={parameterText().edit}
+                        aria-label={`${parameterText().edit} : ${param.name || param.id}`}
+                        className={cn('cursor-pointer rounded-control p-1 hover:bg-selected hover:text-link', FOCUS_RING)}
+                      >
+                        <Pencil aria-hidden className="size-3.5" />
+                      </button>
+                    )}
+                  </span>
+                }
                 onClick={() => onSelect(param.id)}
               />
             ))}
@@ -377,19 +399,36 @@ export function DataExplorer({
       </div>
 
       {createParameterOpen && (
-        <NewParameterDialog
+        <ParameterDialog
           axelor={isAxelorReport(report)}
+          dataSets={report.dataSets}
+          parameters={report.parameters}
           t={t}
           onClose={() => setCreateParameterOpen(false)}
-          onCreated={(_name, id, next) => {
+          onDone={(_name, id, next) => {
             setCreateParameterOpen(false);
+            onDataChanged({ report: next }, id);
+          }}
+        />
+      )}
+      {editing && (
+        <ParameterDialog
+          key={editing.id}
+          axelor={isAxelorReport(report)}
+          param={editing}
+          dataSets={report.dataSets}
+          parameters={report.parameters}
+          t={t}
+          onClose={() => setEditParameterId(null)}
+          onDone={(_name, id, next) => {
+            setEditParameterId(null);
             onDataChanged({ report: next }, id);
           }}
         />
       )}
       {connecting && (
         <QueryInputsDialog
-          axelor={isAxelorReport(report)} key={connecting.id} dataSet={connecting} parameters={report.parameters} t={t} onClose={() => setConnectId(null)} onChanged={onDataChanged} />
+          axelor={isAxelorReport(report)} key={connecting.id} dataSet={connecting} dataSets={report.dataSets} parameters={report.parameters} t={t} onClose={() => setConnectId(null)} onChanged={onDataChanged} />
       )}
 
       {/* Create Data Source Modal */}

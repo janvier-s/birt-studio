@@ -1,6 +1,8 @@
 package birtstudio;
 
 import org.eclipse.birt.report.model.api.*;
+import org.eclipse.birt.report.model.api.elements.DesignChoiceConstants;
+import org.eclipse.birt.report.model.api.elements.structures.FilterCondition;
 import org.eclipse.birt.report.model.api.elements.structures.OdaDataSetParameter;
 import org.eclipse.birt.report.model.api.elements.structures.ParamBinding;
 
@@ -43,6 +45,9 @@ final class ParameterService {
         }
         if (!TYPES.contains(type)) throw refuse("TYPE_BAD", "Unknown type: " + type + ". Known: " + String.join(", ", new TreeSet<>(TYPES)));
         if (!value.isEmpty()) checkValue(type, value.strip());
+        // Everything but the name and the type can also be changed later
+        Map<String, Object> rest = new HashMap<>(body);
+        rest.putIfAbsent("required", false);
 
         CommandStack cs = design.getCommandStack();
         cs.startTrans("Create Parameter");
@@ -53,11 +58,7 @@ final class ParameterService {
             p.setValueType("static");
             p.setParamType("simple");
             p.setControlType("boolean".equals(type) ? "check-box" : "text-box");
-            p.setIsRequired(Boolean.TRUE.equals(body.get("required")));
-            if (Boolean.TRUE.equals(body.get("hidden"))) p.setHidden(true);
-            String question = text(body, "promptText");
-            if (!question.isEmpty()) p.setPromptText(question);
-            if (!value.isEmpty()) p.setDefaultValue("string".equals(type) ? value : value.strip());
+            write(design, p, rest);
             cs.commit();
             return p.getID();
         } catch (Exception e) {
@@ -66,8 +67,32 @@ final class ParameterService {
         }
     }
 
+    /** Changes what the parameter asks, in one undo step. Its name and its type stay: other parts of the report read them. */
+    static void update(ReportDesignHandle design, DesignElementHandle h, Map<String, Object> body) throws Exception {
+        if (!(h instanceof ScalarParameterHandle p)) throw new IllegalArgumentException("Element #" + (h == null ? "?" : h.getID()) + " is not a parameter.");
+        CommandStack cs = design.getCommandStack();
+        cs.startTrans("Change Parameter");
+        try {
+            write(design, p, body);
+            cs.commit();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    private static void write(ReportDesignHandle design, ScalarParameterHandle p, Map<String, Object> body) throws Exception {
+        if (body.containsKey("required")) p.setIsRequired(Boolean.TRUE.equals(body.get("required")));
+        if (body.containsKey("hidden") && p.isHidden() != Boolean.TRUE.equals(body.get("hidden"))) p.setHidden(Boolean.TRUE.equals(body.get("hidden")));
+        if (body.containsKey("promptText")) {
+            String question = text(body, "promptText");
+            if (!question.equals(p.getPromptText() == null ? "" : p.getPromptText())) p.setPromptText(question.isEmpty() ? null : question);
+        }
+        ParameterList.write(design, p, body);
+    }
+
     /** A default value is written the same way in every language, as BIRT reads it. */
-    private static void checkValue(String type, String value) {
+    static void checkValue(String type, String value) {
         try {
             switch (type) {
                 case "integer" -> new BigInteger(value);
@@ -132,6 +157,13 @@ final class ParameterService {
             Integer place = p.getPosition();
             out.putIfAbsent(place == null || place < 1 ? order : place, p);
         }
+        return out;
+    }
+
+    /** The report parameters that fill a "?" of the query */
+    static Set<String> parametersOf(DataSetHandle h) {
+        Set<String> out = new LinkedHashSet<>();
+        if (h instanceof OdaDataSetHandle ds) for (OdaDataSetParameterHandle p : given(ds)) if (p.getParamName() != null && !p.getParamName().isEmpty()) out.add(p.getParamName());
         return out;
     }
 
@@ -230,11 +262,89 @@ final class ParameterService {
         List<Map<String, Object>> columns = new ArrayList<>();
         rowColumns(inner).forEach((name, type) -> columns.add(Map.of("name", name, "dataType", type)));
         out.put("columns", columns);
+        out.put("among", among(ds));
         return out;
     }
 
+    // ---- Several values -----------------------------------------------------
+
+    private static final Pattern ANSWERS = Pattern.compile("\\s*params\\s*\\[\\s*([\"'])((?:\\\\.|(?!\\1).)*)\\1\\s*\\](?:\\.value)?\\s*");
+
+    /** {column, parameter} of a filter that keeps the rows whose column is one of the answers, or null */
+    private static Map<String, Object> amongOf(FilterConditionHandle f) {
+        if (!DesignChoiceConstants.FILTER_OPERATOR_IN.equals(f.getOperator()) || f.getValue1List() == null || f.getValue1List().size() != 1) return null;
+        Matcher column = AMONG_COLUMN.matcher(f.getExpr() == null ? "" : f.getExpr());
+        Object value = f.getValue1List().get(0);
+        Matcher answers = ANSWERS.matcher(value instanceof Expression e ? String.valueOf(e.getStringExpression()) : String.valueOf(value));
+        if (!column.matches() || !answers.matches()) return null;
+        return Map.of("column", column.group(2).replaceAll("\\\\(.)", "$1"), "parameter", answers.group(2).replaceAll("\\\\(.)", "$1"));
+    }
+
+    private static final Pattern AMONG_COLUMN = Pattern.compile("\\s*(?:row|dataSetRow)\\s*\\[\\s*([\"'])((?:\\\\.|(?!\\1).)*)\\1\\s*\\]\\s*");
+
+    static ExpressionService.Conflict ownList(DataSetHandle ds, String parameter) {
+        return refuse("LIST_ITSELF", "\"" + ds.getName() + "\" gives the list of \"" + parameter + "\": filtered by its answers, the list would lose the others. Use a second data set.");
+    }
+
+    static List<Map<String, Object>> among(DataSetHandle ds) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Iterator<?> it = ds.filtersIterator(); it.hasNext();) {
+            if (it.next() instanceof FilterConditionHandle f && amongOf(f) != null) out.add(amongOf(f));
+        }
+        return out;
+    }
+
+    /**
+     * Keeps only the rows whose column is one of the answers. BIRT refuses to put several values in place of one "?":
+     * this filter of the data set is its own way. `asked` is the whole list; the other filters are not touched.
+     */
+    private static void setAmong(DataSetHandle ds, Object asked) throws Exception {
+        if (!(asked instanceof List<?> entries)) throw new IllegalArgumentException("among: a list of {column, parameter}.");
+        Set<String> columns = new HashSet<>();
+        for (Map<String, Object> c : DataService.extractDataSetColumns(ds)) columns.add(String.valueOf(c.get("name")));
+        Set<Map<String, Object>> wanted = new LinkedHashSet<>();
+        for (Object o : entries) {
+            if (!(o instanceof Map<?, ?> m) || m.get("column") == null || m.get("parameter") == null) throw new IllegalArgumentException("among: a list of {column, parameter}.");
+            wanted.add(Map.of("column", String.valueOf(m.get("column")), "parameter", String.valueOf(m.get("parameter"))));
+        }
+        PropertyHandle filters = ds.getPropertyHandle(DataSetHandle.FILTER_PROP);
+        for (int i = (filters.getListValue() == null ? 0 : filters.getListValue().size()) - 1; i >= 0; i--) {
+            Map<String, Object> known = amongOf((FilterConditionHandle) filters.getAt(i));
+            if (known != null && !wanted.remove(known)) filters.removeItem(i);
+        }
+        for (Map<String, Object> one : wanted) {
+            String column = String.valueOf(one.get("column"));
+            String parameter = String.valueOf(one.get("parameter"));
+            if (!columns.contains(column)) throw refuse("NO_LIST_COLUMN", "The data set \"" + ds.getName() + "\" has no column called \"" + column + "\".");
+            if (!(((ReportDesignHandle) ds.getModuleHandle()).findParameter(parameter) instanceof ScalarParameterHandle asks)) {
+                throw refuse("NO_PARAMETER", "The report has no parameter called \"" + parameter + "\".");
+            }
+            if (ParameterList.fromQuery(asks) && ds.getName().equals(asks.getDataSetName())) throw ownList(ds, parameter);
+            FilterCondition f = StructureFactory.createFilterCond();
+            f.setExpr("row[" + ExpressionService.quoted(column, '"') + "]");
+            f.setOperator(DesignChoiceConstants.FILTER_OPERATOR_IN);
+            f.setValue1(List.of("params[" + ExpressionService.quoted(parameter, '"') + "].value"));
+            filters.addItem(f);
+        }
+    }
+
+    /** `inputs` for the "?" of the query, `among` for the parameters with several answers */
+    static void connect(OdaDataSetHandle ds, Map<String, Object> body) throws Exception {
+        CommandStack cs = ds.getModuleHandle().getCommandStack();
+        cs.startTrans("Connect Query");
+        try {
+            boolean only = body.containsKey("among") && (body.get("inputs") == null || body.get("inputs") instanceof List<?> l && l.isEmpty());
+            if (!only) setInputs(ds, body.get("inputs"));
+            if (body.containsKey("among")) setAmong(ds, body.get("among"));
+            cs.commit();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
     /** Each entry: {position, parameter} or {position, column}. The places that are not named stay as they are. */
-    static void setInputs(OdaDataSetHandle ds, Object asked) throws Exception {
+    private static void setInputs(OdaDataSetHandle ds, Object asked) throws Exception {
         if (!(asked instanceof List<?> entries) || entries.isEmpty()) throw new IllegalArgumentException("inputs: a list of {position, parameter} or {position, column}.");
         ReportDesignHandle design = (ReportDesignHandle) ds.getModuleHandle();
         CommandStack cs = design.getCommandStack();
@@ -260,6 +370,10 @@ final class ParameterService {
         if (parameter != null) {
             if (!(design.findParameter(String.valueOf(parameter)) instanceof ScalarParameterHandle asked)) {
                 throw refuse("NO_PARAMETER", "The report has no parameter called \"" + parameter + "\".");
+            }
+            if (ParameterList.multiple(asked)) {
+                throw refuse("MULTIPLE_MARK", "\"" + parameter + "\" accepts several answers, and a \"?\" takes one value only. Remove this condition from the query, "
+                    + "and use among: [{column, parameter}] to keep the rows whose column is one of the answers.");
             }
             type = asked.getDataType();
         } else {
