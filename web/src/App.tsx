@@ -1324,17 +1324,19 @@ export default function App() {
             <ListTree aria-hidden />
             {trackName(t.sidebarOutline)}
           </IconButton>
+          <span aria-hidden className="mx-0.5 my-1.5 w-px shrink-0 bg-muted-foreground/25" />
           {panelItems.map(({ key, label, icon: Icon }) => (
             <IconButton key={key} label={label} side="bottom" pressed={activePanels.includes(key)} className={trackItem(activePanels.includes(key))} onClick={() => togglePanel(key)}>
               <Icon aria-hidden />
               {trackName(label)}
             </IconButton>
           ))}
+          <span aria-hidden className="mx-0.5 my-1.5 w-px shrink-0 bg-muted-foreground/25" />
           <IconButton label={t.terminal.open} side="bottom" pressed={terminalOpen} className={trackItem(terminalOpen)} onClick={() => void toggleTerminal()}>
             <SquareTerminal aria-hidden />
             {trackName(t.terminal.open)}
           </IconButton>
-          <span aria-hidden className="mx-0.5 my-1.5 w-px shrink-0 bg-border" />
+          <span aria-hidden className="mx-0.5 my-1.5 w-px shrink-0 bg-muted-foreground/25" />
           <Menu
             entries={layoutEntries}
             trigger={

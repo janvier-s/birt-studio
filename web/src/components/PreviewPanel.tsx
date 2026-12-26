@@ -652,7 +652,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     )
   ));
   const openTab = () => window.open(pdfUrl!, '_blank', 'noopener');
-  // A narrow panel moves the icons of the header into the menu
+  // A narrow panel moves the icons of the header into the menu, grouped by scope
   if (parameters.length > 0) {
     entries.push({ id: 'params', label: paramsLabel, icon: <SlidersHorizontal aria-hidden />, checked: showParams, onSelect: () => setShowParams((v) => !v) });
   }
@@ -660,19 +660,27 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     id: 'database', label: connectionText().menu, hint: usedConnection?.name ?? connectionText().own, icon: <Database aria-hidden />,
     onSelect: () => setConnectionsOpen(true),
   });
-  if (format === 'PDF' && output) {
-    entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, onSelect: openTab });
-  }
   if (format === 'PDF' && pdfUrl) {
+    entries.push({ id: 'search', label: t.pdfSearch, icon: <Search aria-hidden />, dividerBefore: true, onSelect: () => setSearching(true) });
     entries.push({ id: 'annotate', label: t.notes.region, icon: <SquareDashedMousePointer aria-hidden />, checked: annotating, onSelect: () => setAnnotating((v) => !v) });
     entries.push({ id: 'notes', label: `${t.notes.title} (${openNotes})`, icon: <MessageSquareText aria-hidden />, checked: listing, onSelect: () => setListing((v) => !v) });
-    entries.push({ id: 'thumbnails', label: t.pdfThumbnails, icon: <PanelLeft aria-hidden />, checked: thumbnails, onSelect: toggleThumbnails });
-    if (output) entries.push({ id: 'print', label: t.pdfPrint, icon: <Printer aria-hidden />, shortcut: 'Cmd+P', onSelect: () => void print() });
-    entries.push({ id: 'search', label: t.pdfSearch, icon: <Search aria-hidden />, onSelect: () => setSearching(true) });
+    entries.push({ id: 'thumbnails', label: t.pdfThumbnails, icon: <PanelLeft aria-hidden />, checked: thumbnails, dividerBefore: true, onSelect: toggleThumbnails });
     entries.push({ id: 'dark', label: t.pdfDark, icon: <Contrast aria-hidden />, checked: dark, onSelect: toggleDark });
   }
   if (output) {
-    entries.push({ id: 'download', label: `${t.download} ${format}`, icon: <Download aria-hidden />, onSelect: handleDownload });
+    let exportFirst = true;
+    const exportDivider = () => {
+      const d = exportFirst;
+      exportFirst = false;
+      return d;
+    };
+    if (format === 'PDF' && pdfUrl) {
+      entries.push({ id: 'print', label: t.pdfPrint, icon: <Printer aria-hidden />, shortcut: 'Cmd+P', dividerBefore: exportDivider(), onSelect: () => void print() });
+    }
+    entries.push({ id: 'download', label: `${t.download} ${format}`, icon: <Download aria-hidden />, dividerBefore: exportDivider(), onSelect: handleDownload });
+    if (format === 'PDF') {
+      entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, dividerBefore: exportDivider(), onSelect: openTab });
+    }
   }
   // Under 340px the arrows leave the bar, under 240px the total too
   if (format === 'PDF' && pdf && pages) {
@@ -696,6 +704,14 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       }}
     >
       <div role="toolbar" aria-label={t.previewBar} className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1 @min-[340px]:gap-1 @min-[340px]:px-2">
+        {format === 'PDF' && pdfUrl && (
+          <>
+            <IconButton label={t.pdfThumbnails} pressed={thumbnails} className="hidden @min-[520px]:inline-flex" onClick={toggleThumbnails}>
+              <PanelLeft aria-hidden />
+            </IconButton>
+            <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[520px]:block" />
+          </>
+        )}
         <SegmentedControl
           label={t.previewFormat}
           value={format}
@@ -710,10 +726,13 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             {(renderMs / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s
           </Badge>
         )}
-        {format === 'PDF' && pdfUrl && (
-          <IconButton label={t.pdfThumbnails} pressed={thumbnails} className="hidden @min-[520px]:inline-flex" onClick={toggleThumbnails}>
-            <PanelLeft aria-hidden />
-          </IconButton>
+        {parameters.length > 0 && (
+          <>
+            <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[560px]:block" />
+            <IconButton label={paramsLabel} pressed={showParams} className="hidden @min-[560px]:inline-flex" onClick={() => setShowParams((v) => !v)}>
+              <SlidersHorizontal aria-hidden />
+            </IconButton>
+          </>
         )}
         <span className="flex-1" />
         {format === 'PDF' && pdf && pages && (
@@ -751,20 +770,27 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           </IconButton>
         )}
         {format === 'PDF' && pdfUrl && (
-          <>
-            <IconButton label={t.notes.region} pressed={annotating} className="hidden @min-[400px]:inline-flex" onClick={() => setAnnotating((v) => !v)}>
+          <div className="hidden shrink-0 items-center gap-0.5 @min-[400px]:flex">
+            <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+            <IconButton label={t.notes.region} pressed={annotating} onClick={() => setAnnotating((v) => !v)}>
               <SquareDashedMousePointer aria-hidden />
             </IconButton>
-            <IconButton label={`${t.notes.title} (${openNotes})`} pressed={listing} className="relative hidden @min-[400px]:inline-flex" onClick={() => setListing((v) => !v)}>
+            <IconButton label={`${t.notes.title} (${openNotes})`} pressed={listing} className="relative" onClick={() => setListing((v) => !v)}>
               <MessageSquareText aria-hidden />
               {openNotes > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-kind-media px-0.5 text-[9px] font-semibold text-background">{openNotes}</span>}
             </IconButton>
-          </>
+          </div>
         )}
         {format === 'PDF' && pdfUrl && (
-          <IconButton label={t.pdfDark} pressed={dark} className="hidden @min-[600px]:inline-flex" onClick={toggleDark}>
-            <Contrast aria-hidden />
-          </IconButton>
+          <div className="hidden shrink-0 items-center gap-0.5 @min-[600px]:flex">
+            <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+            <IconButton label={t.pdfDark} pressed={dark} onClick={toggleDark}>
+              <Contrast aria-hidden />
+            </IconButton>
+          </div>
+        )}
+        {format === 'PDF' && pdfUrl && output && (
+          <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[480px]:block" />
         )}
         {format === 'PDF' && pdfUrl && output && (
           <IconButton label={`${t.pdfPrint} (${keysText('Cmd+P')})`} className="hidden @min-[480px]:inline-flex" onClick={() => void print()}>
@@ -776,19 +802,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             <Download aria-hidden />
           </IconButton>
         )}
-        <div className="hidden shrink-0 items-center gap-0.5 @min-[560px]:flex">
-          {(parameters.length > 0 || pdfUrl) && <span aria-hidden className="mx-1 h-[18px] w-px bg-border" />}
-          {parameters.length > 0 && (
-            <IconButton label={paramsLabel} pressed={showParams} onClick={() => setShowParams((v) => !v)}>
-              <SlidersHorizontal aria-hidden />
-            </IconButton>
-          )}
-          {format === 'PDF' && output && (
-            <IconButton label={t.pdfOpenTab} onClick={openTab}>
-              <ExternalLink aria-hidden />
-            </IconButton>
-          )}
-        </div>
+        {format === 'PDF' && output && (
+          <IconButton label={t.pdfOpenTab} className="hidden @min-[560px]:inline-flex" onClick={openTab}>
+            <ExternalLink aria-hidden />
+          </IconButton>
+        )}
         <Menu
           entries={entries}
           trigger={

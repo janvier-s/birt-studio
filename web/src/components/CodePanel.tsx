@@ -466,11 +466,12 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
       label: t.codeWrap,
       icon: <WrapText aria-hidden />,
       pressed: wrap,
+      dividerBefore: true,
       onSelect: () => setWrap(wrap ? 'off' : 'on'),
     },
     { id: 'fold', label: t.codeFoldAll, icon: <ChevronsDownUp aria-hidden />, disabled: !hasEditor, onSelect: foldOutline },
     { id: 'unfold', label: t.codeUnfoldAll, shortcut: 'Cmd+K Cmd+J', icon: <ChevronsUpDown aria-hidden />, disabled: !hasEditor, onSelect: run('editor.unfoldAll') },
-    { id: 'smaller', label: t.codeSmaller, icon: <TextSizeIcon sign="−" />, disabled: fontSize <= CODE_FONT.min, onSelect: () => resizeText(-1) },
+    { id: 'smaller', label: t.codeSmaller, icon: <TextSizeIcon sign="−" />, disabled: fontSize <= CODE_FONT.min, dividerBefore: true, onSelect: () => resizeText(-1) },
     { id: 'larger', label: t.codeLarger, icon: <TextSizeIcon sign="+" />, disabled: fontSize >= CODE_FONT.max, onSelect: () => resizeText(1) },
   ];
   const written = scripts.filter(hasCode).length;

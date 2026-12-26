@@ -1011,9 +1011,9 @@ export function VisualBuilder({
   // The key deletes neither cells, rows, columns nor the master page
   const deleteKey = canDelete && !!inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type);
   const actions: ToolbarItem[] = [
-    { id: 'dark', label: t.visualDark, icon: <Contrast aria-hidden />, pressed: dark, onSelect: toggleDark },
     { id: 'duplicate', label: t.duplicate, shortcut: 'Cmd+D', icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
     { id: 'delete', label: deleteLabel, shortcut: deleteKey ? 'Delete' : undefined, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
+    { id: 'dark', label: t.visualDark, icon: <Contrast aria-hidden />, pressed: dark, dividerBefore: true, onSelect: toggleDark },
   ];
   const parentCtx = selectedNode ? findParentContext(report, selectedNode.id) : null;
   const movable = !!(parentCtx && canDuplicate && parentCtx.siblingCount > 1);
@@ -1091,6 +1091,7 @@ export function VisualBuilder({
                   <Icon aria-hidden />
                 </IconButton>
               ))}
+              <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
               <IconButton label={t.filterOutline} side="bottom" onClick={focusFilter}>
                 <Search aria-hidden />
               </IconButton>

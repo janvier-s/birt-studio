@@ -1,5 +1,5 @@
 // Adapted from Oleafly (src/components/ui/toolbar-overflow.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { IconButton } from './icon-button';
 import { Menu, withKeys, type MenuEntry } from './menu';
@@ -13,6 +13,8 @@ export type ToolbarItem = Omit<MenuEntry, 'icon'> & {
 
 const BUTTON = 28;
 const GAP = 2;
+/** mx-1 (8px) + w-px (1px) + flex gap (2px) */
+const DIVIDER = 11;
 
 interface Props {
   label: string;
@@ -42,20 +44,39 @@ export function Toolbar({ label, moreLabel, start, items, menu = [], end, classN
     return () => observer.disconnect();
   }, []);
 
-  const slots = Math.floor((width + GAP) / (BUTTON + GAP));
-  const all = menu.length === 0 && items.length <= slots;
-  const shown = all ? items.length : Math.max(0, Math.min(items.length, slots - 1));
-  const hidden: MenuEntry[] = items.slice(shown).map((item) => ({ ...item, checked: item.pressed }));
+  const itemWidth = (i: number) => BUTTON + (i > 0 ? GAP : 0) + (i > 0 && items[i].dividerBefore ? DIVIDER : 0);
+  const totalWidth = items.reduce((sum, _, i) => sum + itemWidth(i), 0);
+  const fitsAll = menu.length === 0 && totalWidth <= width;
+  let shown = items.length;
+  if (!fitsAll) {
+    const budget = width - BUTTON;
+    let used = 0;
+    shown = 0;
+    for (let i = 0; i < items.length; i++) {
+      const next = used + itemWidth(i) + GAP;
+      if (next > budget) break;
+      used += itemWidth(i);
+      shown = i + 1;
+    }
+  }
+  const hidden: MenuEntry[] = items.slice(shown).map((item, i) => ({
+    ...item,
+    checked: item.pressed,
+    dividerBefore: i > 0 && item.dividerBefore,
+  }));
   const entries = [...hidden, ...menu.map((entry, i) => (i === 0 && hidden.length ? { ...entry, dividerBefore: true } : entry))];
 
   return (
     <div role="toolbar" aria-label={label} className={cn('flex h-9 shrink-0 items-center gap-1.5 border-b border-border bg-background px-2', className)}>
       {start}
       <div ref={room} className="flex min-w-7 flex-1 items-center justify-end gap-0.5">
-        {items.slice(0, shown).map((item) => (
-          <IconButton key={item.id} label={withKeys(item)} pressed={item.pressed} disabled={item.disabled} onClick={item.onSelect}>
-            {item.icon}
-          </IconButton>
+        {items.slice(0, shown).map((item, i) => (
+          <Fragment key={item.id}>
+            {i > 0 && item.dividerBefore && <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />}
+            <IconButton label={withKeys(item)} pressed={item.pressed} disabled={item.disabled} onClick={item.onSelect}>
+              {item.icon}
+            </IconButton>
+          </Fragment>
         ))}
         {entries.length > 0 && (
           <Menu entries={entries} trigger={<IconButton label={moreLabel}><MoreHorizontal aria-hidden /></IconButton>} />
