@@ -1,7 +1,7 @@
 // Dictation: the page records the microphone and gives the sound to BIRT Studio on this computer, which writes it down
 // (server/voice.mjs). The speech recognition of the browser is not used: Chrome sends the sound to Google.
 
-export type VoiceModelId = 'base' | 'small' | 'turbo';
+export type VoiceModelId = 'tiny' | 'turbo';
 export interface VoiceModel {
   id: VoiceModelId;
   size: number;
@@ -9,12 +9,16 @@ export interface VoiceModel {
   /** Bytes already here */
   done?: number;
   problem?: string;
+  /** It is read by whisper.cpp, which is not installed */
+  needsWhisper: boolean;
+  /** About its files */
+  page: string;
 }
 export interface VoiceState {
-  engine: boolean;
+  /** whisper.cpp is installed */
+  whisper: boolean;
   /** Where the program can be put when it is not installed */
   engineFolder: string;
-  source: string;
   models: VoiceModel[];
 }
 
@@ -27,9 +31,10 @@ export class VoiceProblem extends Error {
   }
 }
 
-/** The one the user chose, or another that is here */
+export const isUsable = (m: Pick<VoiceModel, 'state' | 'needsWhisper'>) => m.state === 'ready' && !m.needsWhisper;
+/** The one the user chose, or another that can be used */
 export const readyModel = (models: readonly VoiceModel[], chosen: string): VoiceModelId | null =>
-  (models.find((m) => m.id === chosen && m.state === 'ready') ?? models.find((m) => m.state === 'ready'))?.id ?? null;
+  (models.find((m) => m.id === chosen && isUsable(m)) ?? models.find(isUsable))?.id ?? null;
 
 export const spokenLanguage = (setting: 'app' | 'fr' | 'en' | 'auto', app: 'fr' | 'en') => (setting === 'app' ? app : setting);
 
@@ -51,7 +56,7 @@ export function loudness(samples: Float32Array, rate = RATE): number {
   return most;
 }
 
-/** 16 bits, one channel, 16 kHz: what Whisper reads */
+/** 16 bits, one channel, 16 kHz: what the models read */
 export function wavOf(samples: Float32Array): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(44 + samples.length * 2);
   const view = new DataView(bytes.buffer);

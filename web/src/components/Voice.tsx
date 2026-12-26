@@ -39,9 +39,8 @@ export function useVoice({ lang, active, onText }: { lang: Lang; active: boolean
     try {
       const state = await api.voice();
       if (turn.current !== mine) return;
-      if (!state.engine) throw new VoiceProblem('engine');
       const ready = readyModel(state.models, chosen);
-      if (!ready) throw new VoiceProblem('model');
+      if (!ready) throw new VoiceProblem(state.models.some((m) => m.state === 'ready') ? 'engine' : 'model');
       model.current = ready;
       const started = await record(() => void finish());
       // Cancelled while the browser was asking

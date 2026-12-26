@@ -59,7 +59,7 @@ function settingIndex(t: Messages): { title: string; hint: string; place: Settin
     ...at({ page: 'ai', tab: 'agents' }, [s.aiTabs.agents, s.favorites]),
     ...at({ page: 'ai', tab: 'tools' }, [s.outside, s.outsideHint], [t.aiExternal, s.externalHint]),
     ...at({ page: 'ai', tab: 'context' }, [s.aiTabs.context, s.context.intro], ...Object.values(s.context.parts).map(([title, hint]) => [title, hint] as [string, string])),
-    ...at({ page: 'ai', tab: 'voice' }, [t.voice.settings.engine, t.voice.settings.intro], [t.voice.settings.model, t.voice.settings.modelHint], [t.voice.settings.language, t.voice.settings.languageHint]),
+    ...at({ page: 'ai', tab: 'voice' }, [t.voice.settings.model, `${t.voice.settings.intro} ${t.voice.settings.modelHint}`], [t.voice.settings.language, t.voice.settings.languageHint]),
     ...at({ page: 'ai', tab: 'usage' }, [s.quota, s.quotaNote], [s.aiTabs.usage, s.usageNote]),
     ...at({ page: 'templates' }, [s.templates, `${t.templates.intro} ${t.templates.saveOpen} ${Object.values(t.templates.ours).map((one) => one.name).join(' ')}`]),
     ...at({ page: 'fonts' }, [s.fonts, `${t.fontsPage.intro} ${t.fontsPage.toDownload} ${t.fontsPage.server}`]),

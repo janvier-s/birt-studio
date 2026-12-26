@@ -173,7 +173,8 @@ Gap list: [FEATURE_AUDIT.md](specs/FEATURE_AUDIT.md).
 **Goal:** Zero-friction installation, team-ready ergonomics, and a polished user-facing documentation site.
 
 - **Zero-Eclipse Packaging**
-  - Bundle the BIRT 4.26 runtime + minimal JRE (`jlink`) into a self-contained desktop app (Tauri/Electron) or single-command installer, with no Eclipse IDE installation needed.
+  - Bundle the BIRT 4.26 runtime + minimal JRE (`jlink`) into a self-contained desktop app, with no Eclipse IDE installation needed. Decided on 2026-12-26: BIRT Studio becomes a real app, the browser version is the prototype.
+  - Proposed: a Tauri (Rust) window around the same page, with the Node server and the Java service started by the app. An early bare Mac version first, to find display problems in the Safari engine and what still depends on Eclipse; installers, updates, signing, Windows and Linux at the end.
 - **Multi-Tab Workspace**
   - Open multiple `.rptdesign` and `.rptlibrary` files in tabs simultaneously with cross-file jump-to-definition.
 - **Semantic Git Diff for `.rptdesign`**

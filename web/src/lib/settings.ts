@@ -157,7 +157,7 @@ export const SETTINGS = {
   /** Each open chat sees the latest messages of the others */
   aiShareChats: choice<'on' | 'off'>('ai-share-chats', ['on', 'off'], () => 'on'),
   /** Dictation. `app`: the language of the app */
-  voiceModel: choice('voice-model', ['base', 'small', 'turbo'] as const, () => 'small'),
+  voiceModel: choice('voice-model', ['tiny', 'turbo'] as const, () => 'tiny'),
   voiceLanguage: choice('voice-language', ['app', 'fr', 'en', 'auto'] as const, () => 'app'),
   aiModelSort: choice<ModelSort>('ai-model-sort', ['recommended', 'name'], () => 'recommended'),
 };
