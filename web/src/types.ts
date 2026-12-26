@@ -381,7 +381,7 @@ export interface ChatTestResult {
   ms?: number;
   reply?: string;
   error?: string;
-  kind?: 'limit' | 'auth' | 'model' | 'terminal' | 'hidden' | 'other';
+  kind?: 'free-limit' | 'limit' | 'auth' | 'model' | 'terminal' | 'hidden' | 'other';
   setupHint?: { fr: string; en: string };
 }
 
@@ -469,6 +469,7 @@ export interface ChatMessage {
   files?: ChatFile[];
   status?: string;
   error?: string;
+  errorKind?: ChatTestResult['kind'];
   turnId?: string;
   /** The user stopped this answer */
   stopped?: boolean;

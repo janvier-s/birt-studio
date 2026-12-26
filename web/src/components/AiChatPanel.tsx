@@ -807,7 +807,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           patchMessage(assistantId, (m) => {
             if (evType === 'status') return { status: payload.text };
             if (evType === 'chunk') return { status: undefined, content: m.content + payload.text };
-            if (evType === 'error') return { status: undefined, error: payload.message };
+            if (evType === 'error') return { status: undefined, error: payload.message, errorKind: payload.kind };
             if (evType === 'web') return { web: payload };
             if (evType === 'web-mark') return { webMark: payload.mark };
             if (evType === 'app-changes') return { changes: payload, awaitingChanges: false };
@@ -1107,7 +1107,16 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
               )}
               {m.webMark === 'next' && <p className="text-detail text-muted-foreground">{t.webSearch.goesOn}</p>}
               {m.stopped && !m.error && <div className="text-dense text-muted-foreground">{t.aiStopped}</div>}
-              {m.error && (
+              {m.error && m.errorKind === 'free-limit' && (
+                // Nothing is broken: the free use is over for today
+                <div role="alert" className="space-y-2 rounded-card border border-border bg-muted px-3 py-2 text-dense text-foreground">
+                  <p>{m.error}</p>
+                  {provider === 'opencode' && messages.at(-1) === m && (
+                    <Button variant="outline" size="sm" onClick={() => void openTerminal()}><Terminal aria-hidden />{t.aiConnectOpenCode}</Button>
+                  )}
+                </div>
+              )}
+              {m.error && m.errorKind !== 'free-limit' && (
                 <div role="alert" className="rounded-card border border-border bg-destructive/10 px-3 py-2 text-dense text-destructive">
                   {m.error}
                 </div>

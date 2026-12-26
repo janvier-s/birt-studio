@@ -925,7 +925,7 @@ async function handleChat(req, res) {
       emit('permissions', { applied: plan.permits.applied, refused: plan.permits.refused });
     }
     if (code !== 0 && !signal && !turn.stopped) {
-      emit('error', { message: explainCliError(stderrBuf, code, plan.lang) });
+      emit('error', { message: explainCliError(stderrBuf, code, plan.lang), kind: classifyCliError(stderrBuf) });
     } else if (code === 0 && !answered && !appTurn && !turn.stopped) {
       // Antigravity leaves like this after a refused tool, and advises on stderr to lift its limits: not shown
       emit('error', { message: plan.lang === 'fr'

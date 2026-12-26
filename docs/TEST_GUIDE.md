@@ -263,6 +263,25 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 
 ---
 
+## Partie 5 : Essai sur un PC Windows
+
+À faire une fois devant le PC (environ 15 minutes).
+
+**Avant de commencer** : demandez à l'agent un installateur récent (celui du 26 décembre 2026 n'est plus téléchargeable après le 9 janvier 2027). Si possible, reliez le PC au partage de connexion du téléphone, pour l'essai 5.6.
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **5.1** | **Installer** | Connectez-vous à GitHub, téléchargez l'installateur, ouvrez le fichier zip puis lancez **BIRT Studio_..._x64-setup.exe**. Si un avertissement bleu s'affiche : **Informations complémentaires**, puis **Exécuter quand même**. | Aucun mot de passe d'administrateur n'est demandé. |
+| [ ] | **5.2** | **Ouvrir** | Ouvrez BIRT Studio et regardez combien de temps il met. | La grenouille bleue est dans la barre des tâches et dans la fenêtre. |
+| [ ] | **5.3** | **Générer un PDF** | **Nouveau BIRT** : choisissez « Facture », puis **Créer et ouvrir**, puis **Générer**. | Le PDF s'affiche. |
+| [ ] | **5.4** | **Enregistrer** | Changez un texte, enregistrez, fermez l'application, puis rouvrez-la. | Votre changement est toujours là. |
+| [ ] | **5.5** | **IA gratuite** | Ouvrez le Chat, puis **Commencer gratuitement** et **Installer**. Si le PC a déjà un agent (Claude, Codex...), le Chat s'ouvre directement. | L'installation se termine sans compte ni mot de passe. |
+| [ ] | **5.6** | **Première réponse** | Envoyez « Bonjour » avec OpenCode, sans compte. | Une vraie réponse arrive. Si le Chat dit que les messages gratuits sont épuisés, notez-le : il faudra proposer un compte dès le départ. |
+
+Notez aussi tout ce qui vous paraît étrange, avec une capture d'écran.
+
+---
+
 ## Références associées
 
 - **Guide utilisateur complet (FR) :** [USER_GUIDE.md](USER_GUIDE.md)

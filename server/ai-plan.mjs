@@ -63,6 +63,8 @@ export function describeOpenCodeSources(models) {
 }
 
 const ERROR_KINDS = [
+  // The free models of OpenCode, used without an account: a number of messages a day
+  ['free-limit', /free usage limit reached/i],
   ['limit', /usage limit|rate limit|quota|too many requests|\b429\b|insufficient (credit|balance|fund)|credit balance/i],
   ['auth', /not (logged|signed) in|unauthori[sz]ed|\b401\b|invalid api key|authentication (failed|required|error)|(run|please) .*\blogin\b|no credentials/i],
   ['model', /model (unavailable|not found)|unknown model/i],
@@ -82,6 +84,11 @@ export function explainCliError(stderr, code, lang) {
   }
   const kind = classifyCliError(text);
   if (kind === 'other') return text.slice(-900);
+  if (kind === 'free-limit') {
+    return fr
+      ? 'Les messages gratuits d\'OpenCode sont épuisés pour aujourd\'hui. Réessayez demain, choisissez un autre agent, ou connectez un compte OpenCode avec des crédits ou un abonnement.'
+      : 'The free OpenCode messages are used up for today. Try again tomorrow, pick another agent, or connect an OpenCode account with credits or a subscription.';
+  }
   // The useful line is often repeated and buried in log output
   const pattern = ERROR_KINDS.find(([k]) => k === kind)[1];
   const lines = [...new Set(text.split('\n').map((l) => l.trim()).filter((l) => pattern.test(l)))];

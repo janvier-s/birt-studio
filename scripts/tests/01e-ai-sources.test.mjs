@@ -70,6 +70,13 @@ describe('CLI errors', () => {
     assert.match(text, /autre agent/);
     assert.equal(classifyCliError(line), 'limit');
   });
+  test('the free limit of OpenCode says what to do, without its English line', () => {
+    const line = 'Error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.';
+    assert.equal(classifyCliError(line), 'free-limit');
+    const text = explainCliError(line, 1, 'fr');
+    assert.match(text, /Réessayez demain/);
+    assert.doesNotMatch(text, /Free usage|switch models/);
+  });
   test('sign-in problems are recognised', () => {
     assert.equal(classifyCliError('Error: Not logged in. Please run login'), 'auth');
     assert.equal(classifyCliError('401 Unauthorized'), 'auth');
