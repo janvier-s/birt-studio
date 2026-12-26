@@ -6,7 +6,7 @@ import { beforeEach, describe, test } from 'node:test';
 import { ROOT_DIR } from './_harness.mjs';
 import { createTemplates } from '../../server/templates.mjs';
 import { TOUR_TEXT } from '../../web/src/lib/tour-text.ts';
-import { cardPlace, finishTour, rememberTour, stepAfter, TOUR_IDS, TOURS, toursSeen } from '../../web/src/lib/tours.ts';
+import { cardPlace, finishTour, rememberTour, levelProgress, PRACTICE_IDS, stepAfter, TOUR_IDS, TOUR_LEVELS, TOURS, toursSeen } from '../../web/src/lib/tours.ts';
 
 test('each step has its words in both languages, and nothing more', () => {
   for (const lang of ['fr', 'en']) {
@@ -18,6 +18,26 @@ test('each step has its words in both languages, and nothing more', () => {
       for (const [head, text] of Object.values(steps)) assert.ok(head && text.length < 190, text);
     }
   }
+});
+
+test('three levels of four tours, in the order they are offered', () => {
+  assert.deepEqual(TOUR_LEVELS.map((level) => [level.id, [...level.tours]]), [
+    ['essentials', ['start', 'layout', 'data', 'pdf']],
+    ['further', ['properties', 'tables', 'rules', 'ai']],
+    ['mastery', ['scripts', 'axelor', 'code', 'versions']],
+  ]);
+  assert.deepEqual(TOUR_LEVELS.flatMap((level) => [...level.tours]), [...TOUR_IDS]);
+  assert.deepEqual(levelProgress(['pdf', 'start', 'ai']), { essentials: 2, further: 1, mastery: 0 });
+  assert.deepEqual(Object.values(TOUR_TEXT.fr.levels), ['Essentiels', 'Aller plus loin', 'Maîtrise']);
+  assert.deepEqual(Object.values(TOUR_TEXT.en.levels), ['Essentials', 'Going further', 'Mastery']);
+  for (const lang of ['fr', 'en']) assert.deepEqual(Object.keys(TOUR_TEXT[lang].levels), TOUR_LEVELS.map((level) => level.id));
+});
+
+test('the badge is on each tour with an exercise, and only there', () => {
+  const guide = readFileSync(path.join(ROOT_DIR, 'web/src/components/TourGuide.tsx'), 'utf8');
+  const exercises = [...guide.matchAll(/^  (\w+): \{ Practice: /gm)].map((m) => m[1]);
+  assert.deepEqual(exercises.sort(), [...PRACTICE_IDS].sort());
+  assert.deepEqual([TOUR_TEXT.fr.exercise, TOUR_TEXT.en.exercise], ['Exercice', 'Practice']);
 });
 
 test('a tour only knows the page: no request, no report, no AI', () => {
@@ -85,8 +105,14 @@ describe('What was seen', () => {
     assert.deepEqual(finishTour('data').done, ['data']);
     assert.equal(finishTour('start').next, 'layout');
     for (const id of TOUR_IDS) finishTour(id);
-    assert.deepEqual(finishTour('ai'), { id: 'ai', done: TOUR_IDS, next: undefined });
+    assert.deepEqual(finishTour('ai'), { id: 'ai', done: TOUR_IDS, next: undefined, level: undefined });
     assert.deepEqual(toursSeen().done, TOUR_IDS);
+  });
+  test('a level is celebrated once, by the tour that completes it', () => {
+    for (const id of ['start', 'layout', 'data', 'properties']) assert.equal(finishTour(id).level, undefined, id);
+    assert.equal(finishTour('pdf').level, 'essentials');
+    assert.equal(finishTour('pdf').level, undefined);
+    assert.equal(finishTour('tables').next, 'rules');
   });
   test('damaged or blocked storage does not matter', () => {
     localStorage.setItem('birt-studio-tours', '{"done":["other",3]');

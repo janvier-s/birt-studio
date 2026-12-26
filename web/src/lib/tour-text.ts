@@ -140,7 +140,54 @@ const en = {
     waiting: 'The answer will appear here. Nothing is sent to the AI.', madeUp: 'Example of an answer. Nothing was sent to the AI.',
     findings: ['Data source: linked to `DBName`, `UserName`, `Password`, and `DefaultDriver`.', 'Translations: the title uses a key.', 'Fonts: Liberation Sans is on the server.'],
   },
+  codePractice: {
+    intro: 'Try a hands-on exercise on the XML code without opening a file, or follow the tour on our demo report or one of your own.',
+    start: 'Practice on the code of an invoice',
+    title: 'Learning BIRT · XML code',
+    sync: 'On the page, click the title `Facture`. Its lines light up in the code.',
+    syncDone: 'The page and the code follow each other. In the app, a click in the code also selects the element on the page.',
+    definition: 'This title uses the `titre` style. Choose the action that leads to where the style is written: `Go to definition`.',
+    definitionDone: 'You are on the `titre` style. A change made here applies to every element that uses it.',
+    color: 'Click the small square before the color code, then choose green.',
+    colorDone: 'The color code has changed. The page keeps its old color until the code is applied.',
+    error: 'The customer is now called “Durand & Fils”, and the code reports a mistake. Choose the right way to write it.',
+    errorDone: 'The XML is correct again. While it had a mistake, it could not be applied, so the page was safe.',
+    apply: 'The page still shows the old name and color. Turn on `Apply automatically` so that it follows the code by itself.',
+    applyDone: 'The page now follows the code after a short pause in typing. In the app, this option is on by default.',
+    hints: {
+      client: 'These are the lines of the customer name. Click the title `Facture`.',
+      uses: '`Find uses` lights every place where the name is written. To reach the style itself, choose the other action.',
+      red: 'The square works, but this exercise asks for green.',
+      quotes: 'Quotes change nothing: the “&” is still alone. In XML, it is written `&amp;`.',
+      once: 'The page is up to date, but only this once. Turn on the automatic button to stop thinking about it.',
+    } as Record<string, string>,
+    page: 'Page', swatch: 'Change the color {color}', colors: { blue: 'Blue', green: 'Green', red: 'Red' },
+  },
+  versionsPractice: {
+    intro: 'Try a hands-on exercise on versions and templates without opening a file, or follow the tour on our demo report or one of your own.',
+    start: 'Practice going back to a version',
+    title: 'Learning BIRT · Versions and templates',
+    save: 'This invoice is ready for the client. Click `Save a version` to keep it as it is.',
+    saveDone: 'The version has a name, so it is easy to find later. The report has not changed.',
+    compare: 'Later, the `Total` row was deleted by mistake. Click `Compare` beside the version that still has it.',
+    compareDone: 'Green would come back, red would go. To compare changes nothing in your report.',
+    restore: 'Click `Restore` beside the version to go back to.',
+    restoreDone: 'The total is back. The state you left was kept as a version too, so nothing is lost.',
+    template: 'You will make this invoice again for other clients. Choose how to reuse its layout.',
+    templateDone: 'Your template now appears in `New BIRT`. Each new report starts from it, and the template never changes.',
+    export: 'The accounting team wants to add up the amounts in a spreadsheet. Choose the format to download.',
+    exportDone: 'The amounts are in cells. In Word and Excel, the layout can differ from the PDF.',
+    hints: {
+      same: 'This version was kept after the mistake: it is the same as your report. Try the older one.',
+      late: 'The total was already gone in this version. Choose the one sent to the client.',
+      copy: '`Save As...` makes one more file, to find and clean each time. A template stays ready for all your new reports.',
+      pdf: 'A PDF looks the same everywhere, but its amounts cannot be added up in a spreadsheet.',
+      word: 'Word is made for text. To compute with the amounts, choose a spreadsheet.',
+    } as Record<string, string>,
+    versions: { sent: 'Sent to client', preview: 'PDF preview', before: 'Saved before going back' }, invoice: 'Invoice', page: 'Your report', none: 'No version yet',
+  },
   completed: '{n}/{total} completed', congratulations: 'Well done!', graduated: 'All tours complete!', upNext: 'Next tour: {name}',
+  levels: { essentials: 'Essentials', further: 'Going further', mastery: 'Mastery' }, levelDone: '“{name}” level complete!', levelCount: '{n} of {total} tours completed', exercise: 'Practice',
   takeaway: 'Key takeaway',
   tips: {
     start: 'The `{keys}` shortcut saves your report.',
@@ -153,6 +200,8 @@ const en = {
     ai: 'In `Help` mode, the AI answers questions without editing your report.',
     pdf: 'The `{keys}` shortcut refreshes the preview.',
     axelor: 'Before you send a report to Axelor, type `/axelor` in the chat to check it.',
+    code: 'While the XML has a mistake, it is not applied: your report stays as it was.',
+    versions: 'Name a version before a big change. You will find it at a glance, and `Restore` brings it back.',
   },
   help: 'Help', tours: 'Guided tours', shortcuts: 'Keyboard shortcuts', about: 'About BIRT Studio',
   intro: 'Short tours to learn the app step by step. They won’t change your report. Press Esc at any time to exit.',
@@ -198,15 +247,14 @@ const en = {
         parameters: ['Parameters', 'A parameter lets you supply a value before rendering the report. For example, a query can use the invoice number you enter.'],
       },
     },
-    tables: {
-      title: 'Tables and totals', about: 'Group, sort, and filter the rows of a table, and add totals.',
+    pdf: {
+      title: 'PDF', about: 'Browse, search, annotate, and print the rendered report.',
       steps: {
-        rows: ['Three kinds of rows', 'The `Header` row opens the table, the `Detail` row repeats for each record, and the `Footer` row closes the table, often with a total.'],
-        workbench: ['Columns, totals and groups', 'The `Columns, totals and groups` button sits above each table. It opens a window with four tabs: `Columns & totals`, `Groups`, `Sorting`, and `Filtering`.'],
-        totals: ['Add a total', 'In `Columns & totals`, a `Total` can be a `Sum`, a `Number of rows`, or an `Average`, at the end of the table or of each group.'],
-        groups: ['Group the rows', 'The `Groups` tab gathers rows that share a value, such as all the orders of a customer. Each group can have a title row and a total row.'],
-        sorting: ['Sort and filter', '`Sorting` sets the order of the rows. `Filtering` chooses which rows to keep. With a lot of data, filter in the query instead: it is faster.'],
-        repeat: ['Repeat the header', 'When a table continues on the next page, `Repeat header` in the `Page Break` tab prints its column titles again.'],
+        panel: ['Click to select', 'Clicking an element in the `PDF` selects it on the canvas and in the `Outline`.'],
+        pages: ['Switch pages', 'The arrows move between pages. You can also enter a page number to jump directly to it.'],
+        search: ['Search the PDF', 'The search finds a word or phrase across all pages of the `PDF`.'],
+        notes: ['Annotate', 'This tool lets you draw a box around part of a page and leave a note. You can then include your notes in a request to the AI.'],
+        print: ['Print', 'The `Print` button prints the `PDF`. In a narrow panel, it moves to the `…` menu.'],
       },
     },
     properties: {
@@ -217,6 +265,17 @@ const en = {
         search: ['Search settings', 'This field searches all tabs at once. For example, searching for `margin` finds the margin settings.'],
         modified: ['Modified only', 'This option shows only settings whose values differ from their defaults.'],
         formula: ['Expressions', 'The `fx` button opens the expression builder, where you can combine columns, parameters, and functions.'],
+      },
+    },
+    tables: {
+      title: 'Tables and totals', about: 'Group, sort, and filter the rows of a table, and add totals.',
+      steps: {
+        rows: ['Three kinds of rows', 'The `Header` row opens the table, the `Detail` row repeats for each record, and the `Footer` row closes the table, often with a total.'],
+        workbench: ['Columns, totals and groups', 'The `Columns, totals and groups` button sits above each table. It opens a window with four tabs: `Columns & totals`, `Groups`, `Sorting`, and `Filtering`.'],
+        totals: ['Add a total', 'In `Columns & totals`, a `Total` can be a `Sum`, a `Number of rows`, or an `Average`, at the end of the table or of each group.'],
+        groups: ['Group the rows', 'The `Groups` tab gathers rows that share a value, such as all the orders of a customer. Each group can have a title row and a total row.'],
+        sorting: ['Sort and filter', '`Sorting` sets the order of the rows. `Filtering` chooses which rows to keep. With a lot of data, filter in the query instead: it is faster.'],
+        repeat: ['Repeat the header', 'When a table continues on the next page, `Repeat header` in the `Page Break` tab prints its column titles again.'],
       },
     },
     rules: {
@@ -230,17 +289,6 @@ const en = {
         map: ['Text by value', 'The same tab can replace a code with a word. For example, the data contains `P` and the report prints “Paid”.'],
       },
     },
-    scripts: {
-      title: 'Expressions and scripts', about: 'Compute values with formulas, and run code at the right moment.',
-      steps: {
-        formula: ['Formula editor', 'The `fx` button opens the `Formula editor`. It lists the columns, the parameters, and the functions you can insert.'],
-        rows: ['Read a row', '`row["price"]` reads a column of the current row. A formula can combine several: `row["quantity"] * row["price"]`.'],
-        functions: ['Dates and text', '`BirtDateTime.addDay(row["date"], 30)` adds 30 days to a date. `BirtStr.toUpper(row["name"])` writes a name in capitals.'],
-        code: ['Scripts tab', 'In the `Code` panel, the `Scripts` tab shows the events of the selected element: the report, a data set, a table, a row...'],
-        events: ['The right moment', '`beforeOpen` runs before the data is read and `onFetch` for each row. Then `onCreate` creates an element and `onRender` writes it.'],
-        check: ['Check a script', 'If a line has a mistake, the `Code` panel gives its number and does not apply the script. Render the report to see the result.'],
-      },
-    },
     ai: {
       title: 'AI', about: 'Ask for edits or explanations, and control what the AI can change.',
       steps: {
@@ -251,14 +299,15 @@ const en = {
         write: ['Write a prompt', 'This field is for requests such as “Make the total bold.” Clicking `Send` or pressing `Enter` sends the message.'],
       },
     },
-    pdf: {
-      title: 'PDF', about: 'Browse, search, annotate, and print the rendered report.',
+    scripts: {
+      title: 'Expressions and scripts', about: 'Compute values with formulas, and run code at the right moment.',
       steps: {
-        panel: ['Click to select', 'Clicking an element in the `PDF` selects it on the canvas and in the `Outline`.'],
-        pages: ['Switch pages', 'The arrows move between pages. You can also enter a page number to jump directly to it.'],
-        search: ['Search the PDF', 'The search finds a word or phrase across all pages of the `PDF`.'],
-        notes: ['Annotate', 'This tool lets you draw a box around part of a page and leave a note. You can then include your notes in a request to the AI.'],
-        print: ['Print', 'The `Print` button prints the `PDF`. In a narrow panel, it moves to the `…` menu.'],
+        formula: ['Formula editor', 'The `fx` button opens the `Formula editor`. It lists the columns, the parameters, and the functions you can insert.'],
+        rows: ['Read a row', '`row["price"]` reads a column of the current row. A formula can combine several: `row["quantity"] * row["price"]`.'],
+        functions: ['Dates and text', '`BirtDateTime.addDay(row["date"], 30)` adds 30 days to a date. `BirtStr.toUpper(row["name"])` writes a name in capitals.'],
+        code: ['Scripts tab', 'In the `Code` panel, the `Scripts` tab shows the events of the selected element: the report, a data set, a table, a row...'],
+        events: ['The right moment', '`beforeOpen` runs before the data is read and `onFetch` for each row. Then `onCreate` creates an element and `onRender` writes it.'],
+        check: ['Check a script', 'If a line has a mistake, the `Code` panel gives its number and does not apply the script. Render the report to see the result.'],
       },
     },
     axelor: {
@@ -271,6 +320,28 @@ const en = {
         translations: ['Translated texts', 'A label can contain a translation key instead of a fixed text. Axelor then prints it in the language of the document.'],
         fonts: ['Fonts for the PDF', 'The Axelor server needs the fonts of the report, or the PDF uses Times. The `Fonts` page of the settings explains how to install them.'],
         check: ['Check with the AI', 'Type `/axelor` in the chat. The AI checks the data source, translations, images, fonts, and scripts. It does not change the report.'],
+      },
+    },
+    code: {
+      title: 'XML code', about: 'Read and edit the XML of a report, find your way in it, and apply your changes safely.',
+      steps: {
+        xml: ['The code of the report', 'A report is an XML file. The `XML` tab of the `Code` panel shows it in full, and you can edit it there.'],
+        sync: ['Page and code together', 'An element selected on the page or in the `Outline` lights up in the code. A click in the code selects its element.'],
+        definition: ['Follow a name', 'Right-click the name of a style or a data set: `Go to definition` leads to where it is written, `Find uses` to where it is used.'],
+        colors: ['Colors', 'A small square comes before each color code, such as `#1F4E79`. Click it to choose another color.'],
+        errors: ['Mistakes', 'A tag left open or a lone `&` is underlined, with an explanation. XML with a mistake is not applied.'],
+        apply: ['Apply', 'With the lightning button, correct XML is applied after a short pause in typing. Without it, click `Apply`.'],
+      },
+    },
+    versions: {
+      title: 'Versions and templates', about: 'Keep versions, compare them, go back, reuse a layout, and download the result.',
+      steps: {
+        saved: ['Saved versions', 'A version is kept when you save or render a PDF, if the report has changed. `Save a version` keeps one with a name.'],
+        compare: ['Compare', '`Compare` lists the elements that differ (table, label...), then the XML: red would go, green would come back.'],
+        restore: ['Go back', '`Restore` goes back to a version. The current state is kept first, and `Undo` also brings it back.'],
+        newBirt: ['Start from a template', '`New BIRT` offers ready-made documents (invoice, purchase order, letter...) and your own templates.'],
+        templates: ['Create a template', 'In the settings, the `Templates` page has the button `Save the open BIRT as a template`. The open report does not change.'],
+        export: ['Download', 'This menu downloads the PDF, or a Word or Excel file. In Word and Excel, the layout can differ from the PDF.'],
       },
     },
   } as Record<string, TourText>,
@@ -415,7 +486,54 @@ const fr: typeof en = {
     waiting: 'La réponse s’affichera ici. Rien n’est envoyé à l’IA.', madeUp: 'Exemple de réponse. Rien n’a été envoyé à l’IA.',
     findings: ['Source de données : reliée à `DBName`, `UserName`, `Password` et `DefaultDriver`.', 'Traductions : le titre utilise une clé.', 'Polices : Liberation Sans est sur le serveur.'],
   },
+  codePractice: {
+    intro: 'Faites un exercice sur le code XML sans ouvrir de fichier, ou suivez le tuto avec le BIRT de démo ou votre propre BIRT.',
+    start: 'S’entraîner sur le code d’une facture',
+    title: 'BIRT d’entraînement · Code XML',
+    sync: 'Sur la page, cliquez sur le titre `Facture`. Ses lignes s’allument dans le code.',
+    syncDone: 'La page et le code se suivent. Dans l’application, cliquer dans le code sélectionne aussi l’élément sur la page.',
+    definition: 'Ce titre utilise le style `titre`. Choisissez l’action qui mène à l’endroit où ce style est écrit : `Aller à la définition`.',
+    definitionDone: 'Vous voici sur le style `titre`. Un changement fait ici s’applique à tous les éléments qui l’utilisent.',
+    color: 'Cliquez sur le petit carré devant le code couleur, puis choisissez le vert.',
+    colorDone: 'Le code couleur a changé. La page garde son ancienne couleur tant que le code n’est pas appliqué.',
+    error: 'Le client s’appelle maintenant « Durand & Fils » et le code signale une erreur. Choisissez la bonne écriture.',
+    errorDone: 'Le XML est de nouveau correct. Tant qu’il avait une erreur, il ne pouvait pas être appliqué : la page ne risquait rien.',
+    apply: 'La page montre encore l’ancien nom et l’ancienne couleur. Activez `Appliquer automatiquement` pour qu’elle suive le code toute seule.',
+    applyDone: 'La page suit maintenant le code après une courte pause de saisie. Dans l’application, cette option est activée par défaut.',
+    hints: {
+      client: 'Ce sont les lignes du nom du client. Cliquez sur le titre `Facture`.',
+      uses: '`Chercher les utilisations` allume chaque endroit où le nom est écrit. Pour arriver au style lui-même, choisissez l’autre action.',
+      red: 'Le carré fonctionne, mais cet exercice demande le vert.',
+      quotes: 'Les guillemets ne changent rien : le « & » est toujours seul. En XML, il s’écrit `&amp;`.',
+      once: 'La page est à jour, mais pour cette fois seulement. Activez le bouton automatique pour ne plus y penser.',
+    } as Record<string, string>,
+    page: 'Page', swatch: 'Changer la couleur {color}', colors: { blue: 'Bleu', green: 'Vert', red: 'Rouge' },
+  },
+  versionsPractice: {
+    intro: 'Faites un exercice sur les versions et les modèles sans ouvrir de fichier, ou suivez le tuto avec le BIRT de démo ou votre propre BIRT.',
+    start: 'S’entraîner à revenir en arrière',
+    title: 'BIRT d’entraînement · Versions et modèles',
+    save: 'Cette facture est prête pour le client. Cliquez sur `Enregistrer une version` pour la garder telle quelle.',
+    saveDone: 'La version porte un nom : elle sera facile à retrouver. Le BIRT, lui, n’a pas changé.',
+    compare: 'Plus tard, la ligne `Total` a été supprimée par erreur dans le pied du tableau. Cliquez sur `Comparer` à côté de la version qui l’a encore.',
+    compareDone: 'Le vert reviendrait, le rouge disparaîtrait. Comparer ne change rien dans votre BIRT.',
+    restore: 'Cliquez sur `Restaurer` à côté de la version à retrouver.',
+    restoreDone: 'Le total est revenu. L’état que vous avez quitté est aussi gardé comme version : rien n’est perdu.',
+    template: 'Vous referez cette facture pour d’autres clients. Choisissez comment réutiliser sa mise en page.',
+    templateDone: 'Votre modèle apparaît maintenant dans `Nouveau BIRT`. Chaque nouveau BIRT part de lui et le modèle ne change jamais.',
+    export: 'Le service comptable veut additionner les montants dans un tableur. Choisissez le format à télécharger.',
+    exportDone: 'Les montants sont dans des cellules. Dans Word et Excel, la mise en page peut différer du PDF.',
+    hints: {
+      same: 'Cette version a été gardée après l’erreur : elle est identique à votre BIRT. Essayez la plus ancienne.',
+      late: 'Le total avait déjà disparu dans cette version. Choisissez celle envoyée au client.',
+      copy: '`Enregistrer sous...` crée un fichier de plus, à retrouver et à nettoyer chaque fois. Un modèle reste prêt pour tous vos nouveaux BIRT.',
+      pdf: 'Un PDF a le même aspect partout, mais on ne peut pas additionner ses montants dans un tableur.',
+      word: 'Word est fait pour le texte. Pour calculer avec les montants, choisissez un tableur.',
+    } as Record<string, string>,
+    versions: { sent: 'Envoyée au client', preview: 'Aperçu PDF', before: 'Enregistrée avant un retour en arrière' }, invoice: 'Facture', page: 'Votre BIRT', none: 'Aucune version pour l’instant',
+  },
   completed: '{n}/{total} terminés', congratulations: 'Bravo !', graduated: 'Tous les tutos terminés !', upNext: 'Continuer avec « {name} »',
+  levels: { essentials: 'Essentiels', further: 'Aller plus loin', mastery: 'Maîtrise' }, levelDone: 'Niveau « {name} » terminé !', levelCount: '{n} tutos terminés sur {total}', exercise: 'Exercice',
   takeaway: 'À retenir',
   tips: {
     start: 'Le raccourci `{keys}` enregistre votre BIRT.',
@@ -428,6 +546,8 @@ const fr: typeof en = {
     ai: 'En mode `Aide`, l’IA répond à vos questions sans modifier votre BIRT.',
     pdf: 'Le raccourci `{keys}` actualise l’aperçu.',
     axelor: 'Avant d’envoyer un BIRT dans Axelor, tapez `/axelor` dans le chat pour le vérifier.',
+    code: 'Tant que le XML contient une erreur, il n’est pas appliqué : votre BIRT reste tel qu’il était.',
+    versions: 'Nommez une version avant un grand changement. Vous la retrouverez d’un coup d’œil et `Restaurer` y revient.',
   },
   help: 'Aide', tours: 'Tutos interactifs', shortcuts: 'Raccourcis clavier', about: 'À propos de BIRT Studio',
   intro: 'De courts tutos interactifs pour découvrir l’application pas à pas. Ils ne modifieront pas votre BIRT. Appuyez sur Échap à tout moment pour quitter.',
@@ -473,15 +593,14 @@ const fr: typeof en = {
         parameters: ['Paramètres', 'Un paramètre permet de choisir une valeur avant la génération du BIRT. Par exemple, une requête peut utiliser le numéro de facture saisi.'],
       },
     },
-    tables: {
-      title: 'Tuto Tableaux et totaux', about: 'Grouper, trier et filtrer les lignes d’un tableau, et ajouter des totaux.',
+    pdf: {
+      title: 'Tuto PDF', about: 'Parcourir, rechercher, annoter et imprimer le rendu.',
       steps: {
-        rows: ['Trois sortes de lignes', 'La ligne `En-tête` ouvre le tableau, la ligne `Détail` se répète à chaque enregistrement et la ligne `Pied` termine le tableau, souvent avec un total.'],
-        workbench: ['Colonnes, totaux et groupes', 'Le bouton `Colonnes, totaux et groupes` se trouve au-dessus de chaque tableau. Il ouvre une fenêtre à quatre onglets : `Colonnes & totaux`, `Groupes`, `Tri` et `Filtres`.'],
-        totals: ['Ajouter un total', 'Dans `Colonnes & totaux`, un `Total` peut être une `Somme`, un `Nombre de lignes` ou une `Moyenne`, à la fin du tableau ou de chaque groupe.'],
-        groups: ['Grouper les lignes', 'L’onglet `Groupes` rassemble les lignes de même valeur, comme les commandes d’un client. Un groupe peut avoir une ligne de titre et une ligne de total.'],
-        sorting: ['Trier et filtrer', '`Tri` règle l’ordre des lignes et `Filtres` choisit celles à garder. Si les données sont nombreuses, filtrez plutôt dans la requête : c’est plus rapide.'],
-        repeat: ['Répéter l’en-tête', 'Quand un tableau continue sur la page suivante, `Répéter l’en-tête` dans l’onglet `Saut de page` y affiche de nouveau les titres des colonnes.'],
+        panel: ['Cliquer pour sélectionner', 'Cliquer sur un élément du `PDF` le sélectionne aussi sur la page et dans `Structure`.'],
+        pages: ['Changer de page', 'Les flèches permettent de passer d’une page à l’autre. Vous pouvez aussi saisir un numéro de page pour y accéder directement.'],
+        search: ['Rechercher dans le PDF', 'La recherche retrouve un mot ou une expression dans toutes les pages du `PDF`.'],
+        notes: ['Annoter', 'Cet outil permet d’encadrer une zone de la page pour y laisser une note. Vous pouvez ensuite joindre vos notes à une demande à l’IA.'],
+        print: ['Imprimer', 'Le bouton `Imprimer` lance l’impression du `PDF`. Quand le panneau est étroit, ce bouton se trouve dans le menu `…`.'],
       },
     },
     properties: {
@@ -492,6 +611,17 @@ const fr: typeof en = {
         search: ['Rechercher un réglage', 'Ce champ cherche dans tous les onglets à la fois. Par exemple, le mot `marge` permet de retrouver les réglages de marge.'],
         modified: ['Modifiés seulement', 'Cette option n’affiche que les réglages dont la valeur diffère de celle par défaut.'],
         formula: ['Expressions', 'Le bouton `fx` ouvre l’éditeur d’expressions. Vous pouvez y combiner des colonnes, des paramètres et des fonctions.'],
+      },
+    },
+    tables: {
+      title: 'Tuto Tableaux et totaux', about: 'Grouper, trier et filtrer les lignes d’un tableau, et ajouter des totaux.',
+      steps: {
+        rows: ['Trois sortes de lignes', 'La ligne `En-tête` ouvre le tableau, la ligne `Détail` se répète à chaque enregistrement et la ligne `Pied` termine le tableau, souvent avec un total.'],
+        workbench: ['Colonnes, totaux et groupes', 'Le bouton `Colonnes, totaux et groupes` se trouve au-dessus de chaque tableau. Il ouvre une fenêtre à quatre onglets : `Colonnes & totaux`, `Groupes`, `Tri` et `Filtres`.'],
+        totals: ['Ajouter un total', 'Dans `Colonnes & totaux`, un `Total` peut être une `Somme`, un `Nombre de lignes` ou une `Moyenne`, à la fin du tableau ou de chaque groupe.'],
+        groups: ['Grouper les lignes', 'L’onglet `Groupes` rassemble les lignes de même valeur, comme les commandes d’un client. Un groupe peut avoir une ligne de titre et une ligne de total.'],
+        sorting: ['Trier et filtrer', '`Tri` règle l’ordre des lignes et `Filtres` choisit celles à garder. Si les données sont nombreuses, filtrez plutôt dans la requête : c’est plus rapide.'],
+        repeat: ['Répéter l’en-tête', 'Quand un tableau continue sur la page suivante, `Répéter l’en-tête` dans l’onglet `Saut de page` y affiche de nouveau les titres des colonnes.'],
       },
     },
     rules: {
@@ -505,17 +635,6 @@ const fr: typeof en = {
         map: ['Un texte selon la valeur', 'Le même onglet peut remplacer un code par un mot. Par exemple, les données contiennent `P` et le BIRT affiche « Payée ».'],
       },
     },
-    scripts: {
-      title: 'Tuto Expressions et scripts', about: 'Calculer des valeurs avec des formules et exécuter du code au bon moment.',
-      steps: {
-        formula: ['Éditeur de formule', 'Le bouton `fx` ouvre l’`Éditeur de formule`. Il liste les colonnes, les paramètres et les fonctions à insérer.'],
-        rows: ['Lire une ligne', '`row["prix"]` lit une colonne de la ligne en cours. Une formule peut en combiner plusieurs : `row["quantite"] * row["prix"]`.'],
-        functions: ['Dates et textes', '`BirtDateTime.addDay(row["date"], 30)` ajoute 30 jours à une date. `BirtStr.toUpper(row["nom"])` écrit un nom en majuscules.'],
-        code: ['Onglet Scripts', 'Dans le panneau `Code`, l’onglet `Scripts` montre les événements de l’élément sélectionné : le BIRT, un jeu de données, un tableau, une ligne...'],
-        events: ['Le bon moment', '`beforeOpen` s’exécute avant la lecture des données, `onFetch` à chaque ligne lue. Ensuite, `onCreate` crée un élément et `onRender` l’écrit.'],
-        check: ['Vérifier un script', 'Si une ligne contient une erreur, le panneau `Code` donne son numéro et n’applique pas le script. Générez le BIRT pour voir le résultat.'],
-      },
-    },
     ai: {
       title: 'Tuto IA', about: 'Demander des modifications ou des explications, et contrôler ce que l’IA peut faire.',
       steps: {
@@ -526,14 +645,15 @@ const fr: typeof en = {
         write: ['Écrire un message', 'Écrivez ici ce que vous voulez faire, par exemple « Mets le total en gras », puis cliquez sur `Envoyer` ou appuyez sur `Entrée`.'],
       },
     },
-    pdf: {
-      title: 'Tuto PDF', about: 'Parcourir, rechercher, annoter et imprimer le rendu.',
+    scripts: {
+      title: 'Tuto Expressions et scripts', about: 'Calculer des valeurs avec des formules et exécuter du code au bon moment.',
       steps: {
-        panel: ['Cliquer pour sélectionner', 'Cliquer sur un élément du `PDF` le sélectionne aussi sur la page et dans `Structure`.'],
-        pages: ['Changer de page', 'Les flèches permettent de passer d’une page à l’autre. Vous pouvez aussi saisir un numéro de page pour y accéder directement.'],
-        search: ['Rechercher dans le PDF', 'La recherche retrouve un mot ou une expression dans toutes les pages du `PDF`.'],
-        notes: ['Annoter', 'Cet outil permet d’encadrer une zone de la page pour y laisser une note. Vous pouvez ensuite joindre vos notes à une demande à l’IA.'],
-        print: ['Imprimer', 'Le bouton `Imprimer` lance l’impression du `PDF`. Quand le panneau est étroit, ce bouton se trouve dans le menu `…`.'],
+        formula: ['Éditeur de formule', 'Le bouton `fx` ouvre l’`Éditeur de formule`. Il liste les colonnes, les paramètres et les fonctions à insérer.'],
+        rows: ['Lire une ligne', '`row["prix"]` lit une colonne de la ligne en cours. Une formule peut en combiner plusieurs : `row["quantite"] * row["prix"]`.'],
+        functions: ['Dates et textes', '`BirtDateTime.addDay(row["date"], 30)` ajoute 30 jours à une date. `BirtStr.toUpper(row["nom"])` écrit un nom en majuscules.'],
+        code: ['Onglet Scripts', 'Dans le panneau `Code`, l’onglet `Scripts` montre les événements de l’élément sélectionné : le BIRT, un jeu de données, un tableau, une ligne...'],
+        events: ['Le bon moment', '`beforeOpen` s’exécute avant la lecture des données, `onFetch` à chaque ligne lue. Ensuite, `onCreate` crée un élément et `onRender` l’écrit.'],
+        check: ['Vérifier un script', 'Si une ligne contient une erreur, le panneau `Code` donne son numéro et n’applique pas le script. Générez le BIRT pour voir le résultat.'],
       },
     },
     axelor: {
@@ -548,6 +668,28 @@ const fr: typeof en = {
         check: ['Vérifier avec l’IA', 'Tapez `/axelor` dans le chat. L’IA vérifie la source de données, les traductions, les images, les polices et les scripts, sans modifier le BIRT.'],
       },
     },
+    code: {
+      title: 'Tuto Code XML', about: 'Lire et modifier le XML d’un BIRT, s’y repérer et appliquer ses changements sans risque.',
+      steps: {
+        xml: ['Le code du BIRT', 'Un BIRT est un fichier XML. L’onglet `XML` du panneau `Code` le montre en entier et permet de le modifier.'],
+        sync: ['La page et le code ensemble', 'Un élément sélectionné sur la page ou dans `Structure` s’allume dans le code. Cliquer dans le code sélectionne son élément.'],
+        definition: ['Suivre un nom', 'Clic droit sur le nom d’un style ou d’un jeu de données : `Aller à la définition` mène où il est écrit, `Chercher les utilisations` où il sert.'],
+        colors: ['Les couleurs', 'Un petit carré précède chaque code couleur, comme `#1F4E79`. Cliquez dessus pour choisir une autre couleur.'],
+        errors: ['Les erreurs', 'Une balise non fermée ou un `&` seul est souligné, avec une explication. Un XML qui contient une erreur n’est pas appliqué.'],
+        apply: ['Appliquer', 'Avec le bouton éclair, un XML correct est appliqué après une courte pause de saisie. Sans lui, cliquez sur `Appliquer`.'],
+      },
+    },
+    versions: {
+      title: 'Tuto Versions et modèles', about: 'Garder des versions, les comparer, revenir en arrière, réutiliser une mise en page et télécharger le résultat.',
+      steps: {
+        saved: ['Versions enregistrées', 'Une version est gardée quand vous enregistrez ou générez un PDF, si le BIRT a changé. `Enregistrer une version` en garde une avec un nom.'],
+        compare: ['Comparer', '`Comparer` liste les éléments qui diffèrent (tableau, label...), puis le XML : le rouge disparaîtrait, le vert reviendrait.'],
+        restore: ['Revenir en arrière', '`Restaurer` revient à une version. L’état actuel est d’abord gardé, et `Annuler` permet aussi de le retrouver.'],
+        newBirt: ['Partir d’un modèle', '`Nouveau BIRT` propose des documents prêts à l’emploi (facture, bon de commande, lettre...) et vos propres modèles.'],
+        templates: ['Créer un modèle', 'Dans les réglages, la page `Modèles` a un bouton `Enregistrer le BIRT ouvert comme modèle`. Le BIRT ouvert ne change pas.'],
+        export: ['Télécharger', 'Ce menu télécharge le PDF, ou un fichier Word ou Excel. Dans Word et Excel, la mise en page peut différer du PDF.'],
+      },
+    },
   },
 };
 
@@ -556,7 +698,7 @@ export function eclipseTour(
   tour: typeof fr,
   labels: { sidebarOutline: string; sidebarData: string; romProperties: string; dataSources: string; dataSets: string; parameters: string },
 ): typeof fr {
-  const { start, layout, data, properties, pdf, tables, rules, scripts, axelor } = tour.list;
+  const { start, layout, data, properties, pdf, tables, rules, scripts, axelor, code, versions } = tour.list;
   const { sidebarOutline, sidebarData, romProperties, dataSources, dataSets, parameters } = labels;
   return {
     ...tour,
@@ -598,6 +740,15 @@ export function eclipseTour(
       findings: ['Data Source : relié à `DBName`, `UserName`, `Password` et `DefaultDriver`.', ...tour.axelorPractice.findings.slice(1)],
       labels: { ...tour.axelorPractice.labels, connect: 'Report Parameters envoyés par Axelor', key: 'Contenu du Label' },
     },
+    codePractice: {
+      ...tour.codePractice,
+      definition: 'Ce titre utilise le `Style` nommé `titre`. Choisissez l’action qui mène à l’endroit où il est écrit : `Aller à la définition`.',
+      definitionDone: 'Vous voici sur le `Style` nommé `titre`. Un changement fait ici s’applique à tous les éléments qui l’utilisent.',
+    },
+    versionsPractice: {
+      ...tour.versionsPractice,
+      compare: 'Plus tard, la ligne `Total` a été supprimée par erreur dans le `Footer` de la `Table`. Cliquez sur `Comparer` à côté de la version qui l’a encore.',
+    },
     tips: {
       ...tour.tips,
       rules: 'Un `?` dans une requête doit être relié à un `Report Parameter`. Sans ce lien, la réponse ne filtre rien.',
@@ -608,6 +759,15 @@ export function eclipseTour(
     },
     list: {
       ...tour.list,
+      code: { ...code, steps: {
+        ...code.steps,
+        sync: [code.steps.sync[0], 'Un élément sélectionné sur la page ou dans `' + sidebarOutline + '` s’allume dans le code. Cliquer dans le code sélectionne son élément.'],
+        definition: [code.steps.definition[0], 'Clic droit sur le nom d’un `Style` ou d’un `Data Set` : `Aller à la définition` mène où il est écrit, `Chercher les utilisations` où il sert.'],
+      } },
+      versions: { ...versions, steps: {
+        ...versions.steps,
+        compare: [versions.steps.compare[0], '`Comparer` liste les éléments qui diffèrent (`Table`, `Label`...), puis le XML : le rouge disparaîtrait, le vert reviendrait.'],
+      } },
       axelor: { ...axelor, steps: {
         ...axelor.steps,
         parameters: [axelor.steps.parameters[0], 'Axelor envoie la connexion à sa base dans quatre `' + parameters + '` : `DBName`, `UserName`, `Password` et `DefaultDriver`.'],

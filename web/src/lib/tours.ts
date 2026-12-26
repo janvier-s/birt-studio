@@ -1,8 +1,20 @@
 // Guided tours: what each step points at. The texts are in tour-text.ts.
 import type { Messages } from '../i18n';
 
-export const TOUR_IDS = ['start', 'layout', 'data', 'tables', 'properties', 'rules', 'scripts', 'ai', 'pdf', 'axelor'] as const;
+/** From the first steps to the finer tools. The tours are offered in this order. */
+export const TOUR_LEVELS = [
+  { id: 'essentials', tours: ['start', 'layout', 'data', 'pdf'] },
+  { id: 'further', tours: ['properties', 'tables', 'rules', 'ai'] },
+  { id: 'mastery', tours: ['scripts', 'axelor', 'code', 'versions'] },
+] as const;
+export type TourLevel = (typeof TOUR_LEVELS)[number]['id'];
+export const TOUR_IDS = TOUR_LEVELS.flatMap((level): readonly (typeof TOUR_LEVELS)[number]['tours'][number][] => level.tours);
 export type TourId = (typeof TOUR_IDS)[number];
+
+/** The tours that also have an exercise, done on an example kept in memory */
+export const PRACTICE_IDS = ['layout', 'data', 'tables', 'rules', 'scripts', 'axelor', 'code', 'versions'] as const satisfies readonly TourId[];
+export type PracticeId = (typeof PRACTICE_IDS)[number];
+export const hasPractice = (id: TourId): id is PracticeId => (PRACTICE_IDS as readonly TourId[]).includes(id);
 
 export interface TourStep {
   id: string;
@@ -35,6 +47,9 @@ const propertyTabs = (t: Messages) => [`${PROPERTIES} ${named(t.romGroups)}`, PR
 const formula = (t: Messages) => [`${PROPERTIES} button[aria-label^="${t.exprOpen}"]`, PROPERTIES];
 const codeTabs = (t: Messages) => [`${CODE} [role="radiogroup"]${named(t.codeToolbar)}`, CODE];
 const dataOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${named(t.sidebarData)}`];
+/** In a narrow window, these buttons are in the menu of the bar */
+const inTopBar = (label: (t: Messages) => string) => (t: Messages) => [`[data-tour="open"] button${named(label(t))}`, `[data-tour="open"] button${named(t.moreActions)}`];
+const versions = inTopBar((t) => t.versions.open);
 const resourcesOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${named(t.reportResources)}`];
 
 export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourStep[] }> = {
@@ -147,6 +162,28 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'check', target: () => [`${AI} textarea`], show: (t) => [assistant(t)] },
     ],
   },
+  code: {
+    needsReport: true,
+    steps: [
+      { id: 'xml', target: codeTabs, show: (t) => [code(t)] },
+      { id: 'sync', target: () => [CODE], show: (t) => [code(t)] },
+      { id: 'definition', target: () => [CODE], show: (t) => [code(t)] },
+      { id: 'colors', target: () => [CODE], show: (t) => [code(t)] },
+      { id: 'errors', target: () => [CODE], show: (t) => [code(t)] },
+      { id: 'apply', target: (t) => [`${CODE} button${named(t.codeAutoHint)}`, `${CODE} button[aria-label^="${t.codeApply}"]`, CODE], show: (t) => [code(t)] },
+    ],
+  },
+  versions: {
+    needsReport: true,
+    steps: [
+      { id: 'saved', target: versions },
+      { id: 'compare', target: versions },
+      { id: 'restore', target: versions },
+      { id: 'newBirt', target: inTopBar((t) => t.templates.newBirtTip) },
+      { id: 'templates', target: (t) => [`button${named(t.settings.title)}`] },
+      { id: 'export', target: (t) => ['[data-tour="export"]', `[data-tour="open"] button${named(t.moreActions)}`] },
+    ],
+  },
 };
 
 /** The step to try after this one, in one direction. Null past either end. */
@@ -197,10 +234,17 @@ export function rememberTour(done?: TourId): Seen {
   return seen;
 }
 
-/** Suggest the first remaining tour, including when tours are taken out of order. */
+/** How many tours are done in each level */
+export const levelProgress = (done: readonly TourId[]) =>
+  Object.fromEntries(TOUR_LEVELS.map((level) => [level.id, level.tours.filter((id) => done.includes(id)).length])) as Record<TourLevel, number>;
+
+/** Suggest the first remaining tour, including when tours are taken out of order. `level`: the one this tour has just completed. */
 export function finishTour(id: TourId) {
+  const before = toursSeen().done;
   const { done } = rememberTour(id);
-  return { id, done, next: TOUR_IDS.find((other) => !done.includes(other)) };
+  const complete = (tours: readonly TourId[], among: readonly TourId[]) => tours.every((other) => among.includes(other));
+  const level = TOUR_LEVELS.find(({ tours }) => complete(tours, done) && !complete(tours, before))?.id;
+  return { id, done, next: TOUR_IDS.find((other) => !done.includes(other)), level };
 }
 
 const PAUSED_KEY = 'birt-studio-tour-paused';

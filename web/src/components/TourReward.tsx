@@ -1,13 +1,15 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { ArrowRight, GraduationCap, X } from 'lucide-react';
+import { ArrowRight, Award, GraduationCap, X } from 'lucide-react';
 import { TourText } from './TourText';
 import type { Messages } from '../i18n';
+import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
 import { keysText } from '../lib/keys';
-import { TOUR_IDS, type finishTour, type TourId } from '../lib/tours';
+import { levelProgress, TOUR_IDS, type finishTour, type TOUR_LEVELS, type TourId } from '../lib/tours';
 import { Mascot } from './Mascot';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
+import { SECTION_TITLE_CLASS } from './ui/section-title';
 import './TourReward.css';
 
 export function TourProgress({ count, t }: { count: number; t: Messages }) {
@@ -23,6 +25,22 @@ export function TourProgress({ count, t }: { count: number; t: Messages }) {
       </span>
       <span aria-hidden className="mt-1.5 flex h-1 gap-1">
         {TOUR_IDS.map((id, i) => <span key={id} className={i < count ? 'flex-1 rounded-full bg-success' : 'flex-1 rounded-full bg-muted-foreground/25'} />)}
+      </span>
+    </span>
+  );
+}
+
+/** The name of a level, and how many of its tours are done */
+export function LevelHeading({ level, done, t }: { level: (typeof TOUR_LEVELS)[number]; done: readonly TourId[]; t: Messages }) {
+  const n = levelProgress(done)[level.id];
+  const total = level.tours.length;
+  return (
+    <span className={cn(SECTION_TITLE_CLASS, 'flex items-center justify-between gap-3 text-muted-foreground')}>
+      {t.tour.levels[level.id]}
+      <span className={cn('flex items-center gap-1 tabular-nums', n === total && 'text-success')}>
+        {n === total && <Award aria-hidden className="size-4" />}
+        <span aria-hidden>{n}/{total}</span>
+        <span className="sr-only">{fill(t.tour.levelCount, { n: String(n), total: String(total) })}</span>
       </span>
     </span>
   );
@@ -49,7 +67,7 @@ export function TourReward({ result, t, onDismiss, onStart }: {
   onDismiss: () => void;
   onStart: (tour: TourId) => void;
 }) {
-  const { id, next, done } = result;
+  const { id, next, done, level } = result;
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   useEffect(() => {
@@ -67,14 +85,15 @@ export function TourReward({ result, t, onDismiss, onStart }: {
       <div role="status">
         <div className="flex items-center gap-3 pr-7">
           <div className="relative shrink-0" aria-hidden>
-            <Confetti pieces={next ? 14 : 28} />
+            <Confetti pieces={!next ? 28 : level ? 20 : 14} />
             <div className="tour-hop">
               <Mascot still className={next ? 'w-12' : 'w-16'} />
               {!next && <GraduationCap className="absolute -top-5 right-0 size-9 rotate-12 fill-raised text-foreground" />}
+              {next && level && <Award className="absolute -top-5 -right-3 size-6 rotate-12 fill-raised text-success" />}
             </div>
           </div>
           <div>
-            <p className="text-ui font-semibold">{next ? t.tour.congratulations : t.tour.graduated}</p>
+            <p className="text-ui font-semibold">{!next ? t.tour.graduated : level ? fill(t.tour.levelDone, { name: t.tour.levels[level] }) : t.tour.congratulations}</p>
             <p className="text-dense text-muted-foreground"><strong className="block text-foreground">{t.tour.takeaway}</strong><TourText>{fill(t.tour.tips[id], { keys: keysText(id === 'start' ? 'Cmd+S' : 'Cmd+Enter') })}</TourText></p>
           </div>
         </div>

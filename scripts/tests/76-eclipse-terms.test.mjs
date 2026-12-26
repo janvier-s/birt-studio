@@ -100,6 +100,18 @@ test('the tours use the panel, section and property labels shown in the editor',
     assert.equal(t.tour.list.axelor.steps.source[1].includes('`Data Source`'), enabled);
     assert.equal(t.tour.list.axelor.steps.parameters[1].includes('`Report Parameters`'), enabled);
     assert.equal(t.tour.list.axelor.steps.fonts[1].includes('`' + t.settings.fonts + '`'), true);
+    const { code, versions } = t.tour.list;
+    assert.equal(code.steps.sync[1].includes('`' + t.sidebarOutline + '`'), true);
+    assert.equal(code.steps.definition[1].includes('`' + t.codeDefinition + '`') && code.steps.definition[1].includes('`' + t.codeUses + '`'), true);
+    assert.equal(code.steps.definition[1].includes('`Data Set`'), enabled);
+    assert.equal(code.steps.apply[1].includes('`' + t.codeApply + '`'), true);
+    assert.equal(t.tour.codePractice.definition.includes('`Style`'), enabled);
+    assert.equal(versions.steps.saved[1].includes('`' + t.versions.save + '`'), true);
+    assert.equal(versions.steps.compare[1].includes('`' + t.versions.compare + '`'), true);
+    assert.equal(versions.steps.compare[1].includes('`Table`'), enabled);
+    assert.equal(versions.steps.restore[1].includes('`' + t.versions.restore + '`') && versions.steps.restore[1].includes('`' + t.undo + '`'), true);
+    assert.equal(versions.steps.templates[1].includes('`' + t.templates.saveOpen + '`') && versions.steps.templates[1].includes('`' + t.settings.templates + '`'), true);
+    assert.equal(t.tour.versionsPractice.compare.includes('`Footer`'), enabled);
     assert.equal(t.tour.tips.layout.includes(enabled ? '`Grid`' : '`Grille`'), true);
     assert.equal(t.tour.tips.data.includes('Detail'), enabled);
     assert.equal(t.tour.tips.properties.includes('`' + t.romProperties + '`'), true);

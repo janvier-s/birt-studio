@@ -90,13 +90,13 @@ import { Spinner } from './components/ui/spinner';
 import { TrustDialog } from './components/TrustDialog';
 import { SettingsDialog, type SettingsPlace } from './components/settings/SettingsDialog';
 import { NewBirtDialog } from './components/Templates';
-import { Spotlight, TOUR_ICONS, TourGuide, TourOffer } from './components/TourGuide';
+import { PracticeBadge, Spotlight, TOUR_ICONS, TourGuide, TourOffer } from './components/TourGuide';
 import { UiActions } from './components/UiChip';
 import { elementRef, UI_REFS, type UiRef } from './lib/ui-refs';
 import { RUN_EVENT } from './lib/run-in-terminal';
 import { BirtieIcon } from './components/BirtieIcon';
-import { TourProgress, TourReward } from './components/TourReward';
-import { finishTour, toursSeen, TOUR_IDS, type TourId } from './lib/tours';
+import { LevelHeading, TourProgress, TourReward } from './components/TourReward';
+import { finishTour, hasPractice, toursSeen, TOUR_LEVELS, type TourId } from './lib/tours';
 import { problemText, VERSIONS_CHANGED } from './lib/versions';
 import { getSetting, reportFolders, resolveTheme, useSetting } from './lib/settings';
 
@@ -1438,14 +1438,25 @@ export default function App() {
           </IconButton>
           <Menu
             entries={[
-              ...TOUR_IDS.map((id, i) => ({
+              ...TOUR_LEVELS.flatMap((level, l) => level.tours.map((id, i) => ({
                 id,
-                group: i === 0 ? <TourProgress count={completedTours.length} t={t} /> : undefined,
+                dividerBefore: l > 0 && i === 0,
+                group: i === 0 ? (
+                  <>
+                    {l === 0 && <div className="mb-1 border-b border-border pb-1"><TourProgress count={completedTours.length} t={t} /></div>}
+                    <LevelHeading level={level} done={completedTours} t={t} />
+                  </>
+                ) : undefined,
                 label: t.tour.list[id].title,
                 icon: createElement(TOUR_ICONS[id], { 'aria-hidden': true }),
-                status: completedTours.includes(id) && <CircleCheck aria-label={t.tour.done} className="text-success" />,
+                status: (
+                  <>
+                    {hasPractice(id) && <PracticeBadge t={t} />}
+                    {completedTours.includes(id) && <CircleCheck aria-label={t.tour.done} className="text-success" />}
+                  </>
+                ),
                 onSelect: () => setTour(id),
-              })),
+              }))),
               { id: 'shortcuts', label: t.tour.shortcuts, icon: <Keyboard aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'shortcuts' }) },
               { id: 'about', label: t.tour.about, icon: <Info aria-hidden />, onSelect: () => openSettings({ page: 'about' }) },
             ]}
