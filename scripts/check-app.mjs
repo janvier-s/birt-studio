@@ -1,4 +1,4 @@
-// Checks a folder made by package-runtime.mjs, on the system it is for: node scripts/check-app.mjs <folder> [--keep <folder for the PDF files>]
+// Checks a folder made by package-runtime.mjs, on the system it is for: node scripts/check-app.mjs <folder> [--keep <folder for the PDF files>] [--setup: also downloads the free AI]
 // It starts it as the window will, makes PDF files, saves, uses the terminal, then checks that nothing is left running.
 // BIRT_CHECK_UNDER: a command to put before, such as "sandbox-exec -f <rules>". BIRT_CHECK_REPORTS: a folder of more reports.
 import assert from 'node:assert/strict';
@@ -7,8 +7,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 
-const [folder, , keep] = process.argv.slice(2);
+const { values: { keep, setup: withSetup }, positionals: [folder] } = parseArgs({ allowPositionals: true, options: { keep: { type: 'string' }, setup: { type: 'boolean' } } });
 const app = path.resolve(folder);
 const WINDOWS = process.platform === 'win32';
 // Spaces and accents: the folders of real people have some
@@ -18,8 +20,23 @@ const under = (process.env.BIRT_CHECK_UNDER ?? '').split(' ').filter(Boolean);
 const nodeBin = path.join(app, 'runtime', WINDOWS ? 'node.exe' : 'node');
 // Nothing of this computer: no PATH to a Java or a Node
 const env = { BIRT_STUDIO_HOME: home, BIRT_WORKSPACE_DIR: work, ...(process.env.BIRT_RUNTIME && { BIRT_RUNTIME: process.env.BIRT_RUNTIME }) };
-for (const name of WINDOWS ? ['SystemRoot', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ComSpec', 'PATHEXT', 'NUMBER_OF_PROCESSORS'] : ['HOME', 'TMPDIR', 'USER', 'LANG']) if (process.env[name]) env[name] = process.env[name];
+for (const name of WINDOWS ? ['SystemRoot', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ComSpec', 'PATHEXT', 'NUMBER_OF_PROCESSORS', // PowerShell takes 20 s to answer without these
+  'windir', 'ProgramData', 'ALLUSERSPROFILE', 'ProgramFiles', 'ProgramFiles(x86)', 'CommonProgramFiles', 'PSModulePath', 'PUBLIC', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME', 'HOMEDRIVE', 'HOMEPATH', 'PROCESSOR_ARCHITECTURE'] : ['HOME', 'TMPDIR', 'USER', 'LANG']) if (process.env[name]) env[name] = process.env[name];
 env.PATH = WINDOWS ? `${process.env.SystemRoot}\\System32;${process.env.SystemRoot}` : '/usr/bin:/bin';
+
+// An AI agent as npm installs it: a script and what it starts
+const { LOCKS } = await import(pathToFileURL(path.join(app, 'server', 'ai-locks.mjs')));
+const npm = path.join(home, 'npm é');
+const agent = path.join(npm, 'node_modules', 'agent', 'cli.mjs');
+mkdirSync(path.dirname(agent), { recursive: true });
+writeFileSync(agent, readFileSync(new URL('./fake-agent.mjs', import.meta.url), 'utf8').replace('TESTED', LOCKS.claude.tested).replace('FLAGS', LOCKS.claude.flags.join(' ')));
+if (WINDOWS) {
+  writeFileSync(path.join(npm, 'claude.cmd'), '@ECHO off\r\nSETLOCAL\r\nCALL :find_dp0\r\nIF EXIST "%dp0%\\node.exe" (SET "_prog=%dp0%\\node.exe") ELSE (SET "_prog=node")\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\agent\\cli.mjs" %*\r\n');
+  env.PATH += `;${npm}`;
+} else {
+  env.BIRT_CLI_CLAUDE = path.join(npm, 'claude');
+  writeFileSync(env.BIRT_CLI_CLAUDE, `#!/bin/sh\nexec "${nodeBin}" "${agent}" "$@"\n`, { mode: 0o755 });
+}
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const until = async (test, ms) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await test()) return true; return false; };
@@ -92,6 +109,61 @@ try {
   assert.ok(readFileSync(file, 'utf8').length > xml.length / 2);
   assert.deepEqual(readdirSync(work).filter((f) => f.endsWith('.tmp')), []);
   done('saved');
+
+  const { providers } = await (await ask('/api/chat/providers')).json();
+  const claude = providers.find((p) => p.id === 'claude');
+  assert.ok(claude.available && !claude.hidden, `the agent is found: ${JSON.stringify(claude).slice(0, 300)}`);
+  const question = 'Un été à 100 % "fini" & <vide> | %PATH% ^ \\';
+  const chat = async (message, turnId) => (await ask('/api/chat', { message, turnId, provider: 'claude', mode: 'help', lang: 'fr' })).text();
+  const answer = await chat(question, 'one');
+  assert.ok(answer.includes(JSON.stringify(question).slice(1, -1)) || answer.includes(JSON.stringify(JSON.stringify(question).slice(1, -1)).slice(1, -1)), `the question arrives whole: ${answer.slice(0, 600)}`);
+  const long = await chat(`${'<cell name="a"/>\n'.repeat(4000)}\n${question}`, 'long');
+  assert.ok(long.includes('fini'), `a long question arrives: ${long.slice(0, 600)}`);
+  done('the AI chat finds an agent and gets its answer, also to a long question');
+  const endless = chat('attends', 'two').catch(() => {});
+  const pids = path.join(path.dirname(agent), 'pids.json');
+  assert.ok(await until(() => existsSync(pids), 15000), 'the agent starts');
+  await new Promise((r) => setTimeout(r, 500));
+  const [first, other] = JSON.parse(readFileSync(pids, 'utf8'));
+  running.push(first, other);
+  await ask('/api/chat/stop', { turnId: 'two' });
+  assert.ok(await until(() => !alive(first) && (!WINDOWS || !alive(other)), 8000), 'the agent goes on after Stop');
+  await endless;
+  done('"Stop" ends the agent');
+
+  if (withSetup) {
+    await ask('/api/ai-setup', { action: 'install' });
+    let setup;
+    assert.ok(await until(async () => !(setup = await (await ask('/api/ai-setup')).json()).step, 240_000), JSON.stringify(setup));
+    assert.ok(setup.installed && setup.model?.private, JSON.stringify(setup));
+    const found = (await (await ask('/api/chat/providers')).json()).providers.find((p) => p.id === 'opencode');
+    assert.ok(found.available && !found.hidden, JSON.stringify(found).slice(0, 300));
+    done(`the free AI is installed: ${setup.model.id}, ${found.models.length} models`);
+  }
+
+  await ask('/api/settings/terminal', { on: true });
+  const typed = WINDOWS ? 'echo ("a" + 41 + "b")\r' : 'echo a$((40+1))b\r';
+  const waits = [];
+  for (const id of ['one', 'two', 'three']) {
+    const { key } = await (await ask('/api/terminal/open', { id, cols: 80, rows: 24 })).json();
+    const stream = await ask('/api/terminal/stream', { key });
+    let seen = '';
+    const reading = (async () => { for await (const part of stream.body.pipeThrough(new TextDecoderStream())) seen += part; })().catch(() => {});
+    await until(() => seen.length > 20, 20000);
+    const began = Date.now();
+    await ask('/api/terminal/input', { key, data: typed });
+    assert.ok(await until(() => seen.includes('a41b'), 60000), `terminal ${id} answers (${waits}): ${JSON.stringify(seen.slice(-500))}`);
+    waits.push(`${((Date.now() - began) / 1000).toFixed(1)} s`);
+    await ask('/api/terminal/close', { key });
+    await reading;
+  }
+  done(`the terminal answers after ${waits.join(', ')}`);
+
+  const login = await (await ask('/api/chat/open-terminal', { provider: 'claude', action: 'login', dryRun: true })).json();
+  assert.ok(existsSync(login.script));
+  done(`sign-in: ${login.command}`);
+  assert.equal((await (await ask('/api/settings/ai', { appMode: true })).json()).appMode, false);
+  done('no developer mode');
 
   process.kill(one.java, 'SIGKILL');
   assert.ok(await until(() => !alive(one.java), 8000));

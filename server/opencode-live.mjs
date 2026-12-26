@@ -3,8 +3,8 @@
 // password of its own, `run` as its client, and the events of the server for the words. If the server does not start,
 // `run` works alone as before.
 // Usage: node opencode-live.mjs <opencode> run --standalone ...
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { startProgram } from './programs.mjs';
 
 const [bin, ...runArgs] = process.argv.slice(2);
 const START_MS = 10000;
@@ -13,7 +13,7 @@ const env = { ...process.env, OPENCODE_PASSWORD: password };
 const children = [];
 
 function start(args, options) {
-  const child = spawn(bin, args, options);
+  const child = startProgram(bin, args, options);
   children.push(child);
   child.on('error', () => {});
   return child;
@@ -95,6 +95,15 @@ const exitOf = (child) => new Promise((resolve) => {
   child.on('close', (code) => resolve(code ?? 1));
 });
 
+// A long question comes this way: a command has a maximum length
+let question = '';
+for await (const chunk of process.stdin.setEncoding('utf8')) question += chunk;
+const ask = (args, options, output) => {
+  const child = start(args, { ...options, stdio: [question ? 'pipe' : 'ignore', ...output] });
+  child.stdin?.on('error', () => {}).end(question);
+  return child;
+};
+
 const server = await serve();
 const headers = { Authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}` };
 const events = server.url && (await fetch(`${server.url}/api/event`, { headers }).catch(() => null));
@@ -103,7 +112,7 @@ if (stopping) {
   code = 143;
 } else if (events?.ok) {
   const reading = follow(events).catch(() => {});
-  const run = start(['run', '--server', server.url, ...runArgs.slice(1).filter((arg) => arg !== '--standalone')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const run = ask(['run', '--server', server.url, ...runArgs.slice(1).filter((arg) => arg !== '--standalone')], { env }, ['pipe', 'inherit']);
   let whole = '';
   run.stdout.setEncoding('utf8').on('data', (text) => { whole += text; });
   code = await exitOf(run);
@@ -112,7 +121,7 @@ if (stopping) {
   if (!spoken.trim()) say(whole);
 } else {
   server.child.kill('SIGTERM');
-  code = await exitOf(start(runArgs, { env: process.env, stdio: ['ignore', 'inherit', 'inherit'] }));
+  code = await exitOf(ask(runArgs, { env: process.env }, ['inherit', 'inherit']));
 }
 if (!stopping) {
   server.child.kill('SIGTERM');

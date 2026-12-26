@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CLONE="$1"
-SEND=(LICENSE NOTICE .gitignore .github daemon desktop drivers fonts server web scripts/package-runtime.mjs scripts/check-app.mjs)
+SEND=(LICENSE NOTICE .gitignore .github daemon desktop drivers fonts server web scripts/package-runtime.mjs scripts/check-app.mjs scripts/fake-agent.mjs)
 [[ -d "$CLONE/.git" ]] || { echo "$CLONE is not a clone" >&2; exit 1; }
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 (cd "$ROOT" && git ls-files -z -co --exclude-standard -- "${SEND[@]}" ':!web/tsconfig.tsbuildinfo' | COPYFILE_DISABLE=1 tar --null -T - -cf - ) | tar -xf - -C "$STAGE"

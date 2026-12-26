@@ -416,6 +416,8 @@ export interface AiSettings {
   reportLevel: AiLevel;
   externalLevel: AiLevel;
   appMode: boolean;
+  /** Opened as an app, not from its source: there is no developer mode */
+  packaged?: boolean;
   /** Added to every request */
   instructions: string;
   /** The settings file is damaged: read only until a level is chosen again */

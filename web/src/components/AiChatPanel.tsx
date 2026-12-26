@@ -61,6 +61,7 @@ import { useSetting } from '../lib/settings';
 import { forget, HISTORY_CLEARED, loadHistory, remember, saveHistory, togglePin, type Conversation } from '../lib/chat-history';
 import { closeTab, MAX_TABS, readTabs, saveTabs, seedTab, tabKey, type ChatTab, type ChatTabs, type OtherChat, type TabNews, numbered } from '../lib/chat-tabs';
 import { AgentPicker } from './AgentPicker';
+import { AiSetup } from './AiSetup';
 import { ChatHistory } from './ChatHistory';
 import { requestToRepeat, type WebAnswer } from '../lib/web-search';
 import { WebGlobe, WebQuestion, WebStatus, WebTrace } from './WebSearch';
@@ -162,6 +163,8 @@ const MODE_LOOKS = {
   help: { icon: <CircleHelp aria-hidden />, chosenClass: 'bg-kind-text/15 text-kind-text', text: 'text-kind-text' },
   app: { icon: <Code aria-hidden />, chosenClass: 'bg-warning/15 text-warning', text: 'text-warning' },
 };
+
+const canAnswer = (p: ChatProvider) => p.available && !p.hidden && !p.terminalOnly;
 
 /** The conversations of the AI, one per tab. Each goes on by itself while another is on screen. */
 export function AiChatPanel({ insert, onInserted, ...props }: Props) {
@@ -379,6 +382,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
   const setupHint = activeProvider?.sources ? sourceInfo?.hint : activeProvider?.setupHint;
   // Never let OpenCode choose by itself: it could pick a billed model
   const wrongAgent = mode === 'app' && activeProvider != null && !activeProvider.appMode;
+  // Nobody can answer yet: the chat helps to install someone
+  const needsSetup = providers.length > 0 && !providers.some(canAnswer);
   const hiddenReason = activeProvider?.available ? activeProvider.hidden?.[lang] : undefined;
   const canSend = Boolean(
     activeProvider?.available && !hiddenReason && !wrongAgent && !activeProvider.terminalOnly && (!activeProvider.sources || model.trim()),
@@ -413,16 +418,17 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
       setProviders(res.providers);
       if (!refresh) {
         const saved = localStorage.getItem('birt-studio-ai-provider');
-        const match = res.providers.find((p) => p.id === saved && p.available && !p.hidden);
-        const avail = match || res.providers.find((p) => p.available && !p.hidden);
+        const match = res.providers.find((p) => p.id === saved && canAnswer(p));
+        const avail = match || res.providers.find(canAnswer);
         const chosen = avail?.id || 'claude';
         setProvider(chosen);
         loadProviderPrefs(chosen, res.providers);
       } else {
         loadProviderPrefs(provider, res.providers);
       }
+      return res.providers.some(canAnswer);
     } catch {
-      // ignore
+      return false;
     } finally {
       if (refresh) setRefreshingModels(false);
     }
@@ -1007,7 +1013,13 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
 
       {/* Messages */}
       <div hidden={showHistory} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[13.5px] leading-relaxed">
-        {messages.length === 0 && (
+        {needsSetup && (
+          <AiSetup
+            lang={lang}
+            onReady={async (search) => (!search || (await fetchProviders(true))) && fetchProviders()}
+          />
+        )}
+        {!needsSetup && messages.length === 0 && (
           // Centred in the empty conversation, and scrollable when the panel is short
           <div className="flex min-h-full flex-col justify-center gap-3">
             <div className="space-y-1.5 text-center">
@@ -1126,7 +1138,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
         <div ref={endRef} />
       </div>
 
-      <div className="max-h-[60%] shrink-0 overflow-y-auto">
+      <div hidden={needsSetup} className="max-h-[60%] shrink-0 overflow-y-auto">
         {/* App Self-Edit Mode Warning */}
         {mode === 'app' && (
           <div className="mx-3 mb-2 flex items-start gap-2 rounded-card bg-warning/10 px-3 py-2 text-detail leading-snug text-warning">
@@ -1194,7 +1206,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
       )}
 
       {/* Message box */}
-      <div className="relative mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
+      <div hidden={needsSetup} className="relative mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
         {commands.length > 0 && (
           <div
             ref={listRef}
@@ -1346,7 +1358,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
       </div>
 
       {/* What the message is about: the whole report, and what the user adds */}
-      <div className="mx-[22px] mb-3 flex h-9 shrink-0 items-center gap-1.5 rounded-b-[14px] border border-t-0 border-border pl-3 pr-1.5 text-[12.5px] text-muted-foreground">
+      <div hidden={needsSetup} className="mx-[22px] mb-3 flex h-9 shrink-0 items-center gap-1.5 rounded-b-[14px] border border-t-0 border-border pl-3 pr-1.5 text-[12.5px] text-muted-foreground">
         <span className="flex shrink-0 items-center gap-1.5" title={t.aiSeesReport}>
           <FileText aria-hidden className="size-3.5" />
           {t.aiWholeReport}

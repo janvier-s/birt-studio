@@ -1,3 +1,4 @@
+import { aiSetupText } from '../../lib/ai-setup-text';
 import { useEffect, useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { api } from '../../api';
@@ -100,7 +101,7 @@ export function Journal({ lang, t }: { lang: Lang; t: Messages }) {
   );
 }
 
-type Kept = { folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web' | 'attachments' | 'voice' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] };
+type Kept = { folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web' | 'attachments' | 'voice' | 'tools' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] };
 
 export function Storage({ lang, t }: { lang: Lang; t: Messages }) {
   const own = t.storage;
@@ -111,7 +112,7 @@ export function Storage({ lang, t }: { lang: Lang; t: Messages }) {
     const [value, unit] = bytes < 1e6 ? [bytes / 1e3, 'kilobyte'] : [bytes / 1e6, 'megabyte'];
     return new Intl.NumberFormat(lang, { style: 'unit', unit, maximumFractionDigits: 1 }).format(value);
   };
-  const more: Record<string, [string, string]> = { attachments: t.files.storage, voice: t.voice.storage };
+  const more: Record<string, [string, string]> = { attachments: t.files.storage, voice: t.voice.storage, tools: aiSetupText(lang).storage };
   const browser = Object.keys(localStorage).filter((key) => key.startsWith('birt-studio-')).reduce((sum, key) => sum + 2 * (key.length + (localStorage.getItem(key)?.length ?? 0)), 0);
   const value = (bytes: number) => <span className="font-mono text-dense text-muted-foreground">{size(bytes)}</span>;
   return (

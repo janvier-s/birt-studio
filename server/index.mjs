@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import http from 'node:http';
-import { spawn, execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {
   APP_AGENTS,
+  LONG_PROMPT,
   OPENCODE_SETUP_HINT,
   agentEnvironment,
   buildCommand,
@@ -30,6 +30,7 @@ import { patientFetch } from './patient-fetch.mjs';
 import { createGate } from './ai-gate.mjs';
 import { hideSecrets } from './ai-permissions.mjs';
 import { checkLock } from './ai-locks.mjs';
+import { PRIVATE_FREE, createSetup } from './ai-setup.mjs';
 import { createFontLibrary } from './font-library.mjs';
 import { createTemplates } from './templates.mjs';
 import { templateRoutes } from './template-routes.mjs';
@@ -44,6 +45,7 @@ import { sortOpenCodeModels } from './model-ranking.mjs';
 import { createVersions } from './versions.mjs';
 import { versionRoutes, watchDaemon } from './versions-routes.mjs';
 import { daemonReady } from './daemon-ready.mjs';
+import { findProgram, openFile, runProgram, startProgram, stopProgram } from './programs.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -87,34 +89,15 @@ async function daemonJson(url) {
 let selectedElementId = null;
 const sseClients = new Set();
 
-function findBin(...names) {
-  for (const name of names) {
-    const candidates = [
-      path.join(os.homedir(), '.local', 'bin', name),
-      `/opt/homebrew/bin/${name}`,
-      `/usr/local/bin/${name}`,
-      path.join(os.homedir(), '.bun', 'bin', name),
-    ];
-    for (const c of candidates) {
-      if (existsSync(c)) return c;
-    }
-    try {
-      const found = execFileSync('which', [name], { encoding: 'utf8' }).trim();
-      if (found) return found;
-    } catch {
-      // continue
-    }
-  }
-  return null;
-}
-
+const WINDOWS = process.platform === 'win32';
 const EFFORT_ORDER = ['none', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 const PROVIDERS = [
   {
     id: 'claude',
     label: 'Claude Code',
-    bin: process.env.BIRT_CLI_CLAUDE || findBin('claude'),
+    own: process.env.BIRT_CLI_CLAUDE,
+    names: ['claude'],
     models: [
       { id: 'sonnet', label: 'Claude Sonnet' },
       { id: 'opus', label: 'Claude Opus' },
@@ -125,7 +108,8 @@ const PROVIDERS = [
   {
     id: 'codex',
     label: 'OpenAI Codex',
-    bin: process.env.BIRT_CLI_CODEX || findBin('codex'),
+    own: process.env.BIRT_CLI_CODEX,
+    names: ['codex'],
     models: [
       { id: 'gpt-5.4', label: 'GPT-5.4' },
       { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
@@ -138,7 +122,8 @@ const PROVIDERS = [
   {
     id: 'antigravity',
     label: 'Antigravity',
-    bin: process.env.BIRT_CLI_ANTIGRAVITY || findBin('agy', 'antigravity'),
+    own: process.env.BIRT_CLI_ANTIGRAVITY,
+    names: ['agy', 'antigravity'],
     models: [
       {
         id: 'gemini-4-neon',
@@ -178,7 +163,8 @@ const PROVIDERS = [
   {
     id: 'mistral',
     label: 'Mistral Vibe',
-    bin: process.env.BIRT_CLI_MISTRAL || findBin('vibe', 'mistral'),
+    own: process.env.BIRT_CLI_MISTRAL,
+    names: ['vibe', 'mistral'],
     models: [
       { id: 'devstral-2', label: 'Devstral 2' },
       { id: 'devstral-small', label: 'Devstral Small' },
@@ -189,7 +175,8 @@ const PROVIDERS = [
   {
     id: 'copilot',
     label: 'GitHub Copilot',
-    bin: process.env.BIRT_CLI_COPILOT || findBin('copilot'),
+    own: process.env.BIRT_CLI_COPILOT,
+    names: ['copilot'],
     models: [
       { id: 'auto', label: 'Auto' },
       { id: 'claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
@@ -202,7 +189,8 @@ const PROVIDERS = [
   {
     id: 'opencode',
     label: 'OpenCode',
-    bin: process.env.BIRT_CLI_OPENCODE || findBin('opencode'),
+    own: process.env.BIRT_CLI_OPENCODE,
+    names: ['opencode'],
     // Filled only from `opencode models`: never list a model the CLI does not serve
     models: [],
     efforts: ['low', 'medium', 'high', 'max'],
@@ -210,20 +198,35 @@ const PROVIDERS = [
   {
     id: 'kilocode',
     label: 'Kilo Code',
-    bin: process.env.BIRT_CLI_KILOCODE || findBin('kilocode', 'kilo'),
+    own: process.env.BIRT_CLI_KILOCODE,
+    names: ['kilocode', 'kilo'],
     models: [],
     efforts: ['minimal', 'low', 'medium', 'high', 'max'],
   },
   {
     id: 'freebuff',
     label: 'Freebuff',
-    bin: process.env.BIRT_CLI_FREEBUFF || findBin('freebuff'),
+    own: process.env.BIRT_CLI_FREEBUFF,
+    names: ['freebuff'],
     // Freebuff only has a full-screen terminal UI: it cannot answer a piped prompt
     terminalOnly: true,
     models: [],
     efforts: [],
   },
 ];
+
+/** Again after an installation: the ones of the user first, then the OpenCode that BIRT Studio installed */
+function lookForAgents() {
+  for (const p of PROVIDERS) p.bin = p.own || findProgram(p.names) || (p.id === 'opencode' ? setup.program() : null);
+}
+const setup = createSetup({ folder: path.join(HOME, 'tools'), ready: () => discoverCliModels(true) });
+lookForAgents();
+
+// The official command of each agent, for someone who has its subscription. None asks for administrator rights
+const INSTALL = {
+  claude: WINDOWS ? 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex; & $HOME\\.local\\bin\\claude.exe auth login"' : 'curl -fsSL https://claude.ai/install.sh | bash && "$HOME/.local/bin/claude" auth login',
+  copilot: WINDOWS ? 'winget install GitHub.Copilot' : undefined,
+};
 
 // The only sign-in commands /api/chat/open-terminal may launch
 const LOGIN_ARGS = {
@@ -243,7 +246,7 @@ function stripAnsiCodes(s) {
 
 function execModelsAsync(bin, args, timeout = 8000) {
   return new Promise((resolve) => {
-    execFile(bin, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+    runProgram(bin, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
       if (err || !stdout) return resolve('');
       resolve(stripAnsiCodes(stdout));
     });
@@ -380,6 +383,7 @@ async function addOpenCodeDetails(bin, models) {
 let discoveryPromise = null;
 function discoverCliModels(force = false) {
   if (discoveryPromise && !force) return discoveryPromise;
+  if (force) lookForAgents();
   const tasks = [];
 
   const claude = PROVIDERS.find((p) => p.id === 'claude');
@@ -404,14 +408,15 @@ function discoverCliModels(force = false) {
   const oc = PROVIDERS.find((p) => p.id === 'opencode');
   if (oc?.bin) {
     tasks.push(
-      execModelsAsync(oc.bin, ['models']).then(async (serviceOut) => {
+      // The one that BIRT Studio installed starts no background service: it would go on running after the app
+      execModelsAsync(oc.bin, oc.bin === setup.program() ? ['models', '--standalone'] : ['models']).then(async (serviceOut) => {
         // Fall back to a private server when OpenCode's background service does not answer
         const out = serviceOut || (await execModelsAsync(oc.bin, ['models', '--standalone']));
         const listed = parseSlashModels(out, false).map((m) =>
           // Good enough when the price catalog is unavailable
           m.group === 'opencode' && /-free$|\/big-pickle$/.test(m.id) ? { ...m, free: true } : m,
         );
-        oc.models = sortOpenCodeModels(listed.length > 0 ? await addOpenCodeDetails(oc.bin, listed) : listed);
+        oc.models = sortOpenCodeModels(listed.length > 0 && oc.bin !== setup.program() ? await addOpenCodeDetails(oc.bin, listed) : listed);
         oc.defaultModel = pickOpenCodeDefaultModel(oc.models);
         oc.sources = describeOpenCodeSources(oc.models);
         oc.setupHint = oc.models.length === 0 ? OPENCODE_SETUP_HINT : undefined;
@@ -456,11 +461,15 @@ function prepareAgentWorkspace(key) {
   return { agentDir, mcpJsonPath, mcpEntry, write };
 }
 
-const removeWorkspace = (dir) => dir && rmSync(dir, { recursive: true, force: true });
+// Windows keeps a folder for an instant after the program that used it has ended
+const removeWorkspace = (dir) => dir && rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 
 // ---- AI permissions ----
 
-let aiSettings = readAiSettings();
+// The app has no source of its own to change: no developer mode in it
+const IN_APP = process.env.BIRT_STUDIO_APP === '1';
+const ownSettings = (settings) => (IN_APP ? { ...settings, appMode: false, packaged: true } : settings);
+let aiSettings = ownSettings(readAiSettings());
 const externalKey = newSecret();
 
 connectTools({
@@ -480,7 +489,7 @@ const gate = createGate({
 /** What is kept in the folder of BIRT Studio: names and sizes, never the content. The keys of `run` are not shown. */
 function storedFiles() {
   const sizeOf = (file) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', web: 'web-chats.json', attachments: 'attachments', voice: 'voice', versions: 'versions', fonts: 'fonts', templates: 'templates' }).map(([name, entry]) => {
+  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', web: 'web-chats.json', attachments: 'attachments', tools: 'tools', voice: 'voice', versions: 'versions', fonts: 'fonts', templates: 'templates' }).map(([name, entry]) => {
     const at = path.join(HOME, entry);
     const files = statSync(at, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(at, { recursive: true }).map((f) => path.join(at, f)).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()) : existsSync(at) ? [at] : [];
     return { name, count: files.length, bytes: files.reduce((sum, f) => sum + sizeOf(f), 0) };
@@ -506,25 +515,32 @@ const lockText = async (prov, lang) => {
   return problem && `${prov.label} : ${problem[lang]}`;
 };
 
-const shellQuote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
+const shellQuote = (s) => {
+  if (WINDOWS) return /^[\w@+=:,.\\/-]+$/.test(s) ? s : `"${s}"`;
+  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`;
+};
 
-// Opens a terminal on a fixed command: the sign-in of an agent
+// Opens a terminal on a fixed command: the sign-in of an agent, or its installation
 async function handleOpenTerminal(req, res) {
   const { provider, action, dryRun } = await readJson(req);
   const prov = getProvider(provider);
   // Only the sign-in: in a terminal of its own, an agent would be out of BIRT Studio's control
   const args = action === 'login' ? LOGIN_ARGS[prov?.id] : undefined;
-  if (!prov?.bin || !args) return sendJson(res, 400, { ok: false, error: 'Unknown agent or action' });
+  const install = action === 'install' && INSTALL[prov?.id];
+  if (!install && (!prov?.bin || !args)) return sendJson(res, 400, { ok: false, error: 'Unknown agent or action' });
 
   const { agentDir } = prepareAgentWorkspace();
-  const command = [prov.bin, ...args].map(shellQuote).join(' ');
-  const script = path.join(agentDir, `${prov.id}-${action}.command`);
-  writeFileSync(script, `#!/bin/sh\ncd ${shellQuote(agentDir)}\n${command}\n`);
-  chmodSync(script, 0o755);
-  const opened =
-    !dryRun &&
-    process.platform === 'darwin' &&
-    (await new Promise((resolve) => execFile('open', [script], (err) => resolve(!err))));
+  const script = path.join(agentDir, `${prov.id}-${action}.${WINDOWS ? 'cmd' : 'command'}`);
+  const command = install || [prov.bin, ...args].map(shellQuote).join(' ');
+  if (WINDOWS) {
+    // In a script, a % is written twice
+    const line = (text) => text.replaceAll('%', '%%');
+    writeFileSync(script, ['@echo off', 'chcp 65001 >nul', `cd /d ${line(shellQuote(agentDir))}`, `call ${line(command)}`, 'pause', ''].join('\r\n'));
+  } else {
+    writeFileSync(script, `#!/bin/sh\ncd ${shellQuote(agentDir)}\n${command}\n`);
+    chmodSync(script, 0o755);
+  }
+  const opened = !dryRun && (WINDOWS || process.platform === 'darwin') && (await openFile(script, null));
   return sendJson(res, 200, { ok: true, opened, command, script, cwd: agentDir });
 }
 
@@ -731,6 +747,10 @@ async function planChat(body, { rawPrompt, emit } = {}) {
     pictures.push(...joined.pictures);
     const level = mode === 'help' ? 'read' : aiSettings.reportLevel;
     const live = Boolean(emit) && !rawPrompt;
+    // These two read a question on their command only, and Windows has a limit there
+    if (WINDOWS && ['antigravity', 'mistral'].includes(prov.id) && prompt.length > LONG_PROMPT) {
+      throw new Error(lang === 'fr' ? `Cette question est trop longue pour ${prov.label} sous Windows. Choisissez un autre assistant.` : `This question is too long for ${prov.label} on Windows. Choose another agent.`);
+    }
     const { args, stdin, files = {} } = buildCommand({
       live, prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, pictures, cwd, mcpEntry, mcpJsonPath, web,
     });
@@ -745,7 +765,7 @@ async function planChat(body, { rawPrompt, emit } = {}) {
 function spawnPlan(plan) {
   // OpenCode only prints finished texts: a helper asks its server for the words as they come
   const helped = plan.live && plan.prov.id === 'opencode';
-  const child = spawn(helped ? process.execPath : plan.prov.bin, helped ? [OPENCODE_LIVE, plan.prov.bin, ...plan.args] : plan.args, {
+  const child = startProgram(helped ? process.execPath : plan.prov.bin, helped ? [OPENCODE_LIVE, plan.prov.bin, ...plan.args] : plan.args, {
     cwd: plan.cwd,
     env: agentEnvironment(plan.prov.id, process.env),
     stdio: [plan.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
@@ -763,9 +783,9 @@ function stopTurn(turn) {
   // At once: its key is dead and its question is refused, even if the agent takes time to leave
   gate.end(turn.permits);
   if (!turn.child) return;
-  turn.child.kill('SIGTERM');
+  stopProgram(turn.child);
   setTimeout(() => {
-    if (turn.child.exitCode === null && turn.child.signalCode === null) turn.child.kill('SIGKILL');
+    if (turn.child.exitCode === null && turn.child.signalCode === null) stopProgram(turn.child, 'SIGKILL');
   }, KILL_AFTER_MS).unref();
 }
 
@@ -985,7 +1005,7 @@ async function handleChatTest(req, res) {
   child.stderr.setEncoding('utf8');
   child.stdout.on('data', (c) => { out += c; });
   child.stderr.on('data', (c) => { errOut += c; });
-  const timer = setTimeout(() => child.kill('SIGTERM'), 60000);
+  const timer = setTimeout(() => stopProgram(child), 60000);
   child.on('error', (err) => { errOut += err.message; });
   child.on('close', (code, signal) => {
     clearTimeout(timer);
@@ -1002,7 +1022,6 @@ async function handleChatTest(req, res) {
 
 // Where the browser cannot print, the PDF opens in the program of the system, which can
 const PDF_DIR = path.join(os.tmpdir(), `birt-studio-print-${PORT}`);
-const OPEN_COMMAND = process.env.BIRT_OPEN_COMMAND || { darwin: 'open', linux: 'xdg-open' }[process.platform];
 
 async function handleOpenPdf(req, res, url) {
   const pdf = await readBody(req);
@@ -1011,7 +1030,7 @@ async function handleOpenPdf(req, res, url) {
   mkdirSync(PDF_DIR, { recursive: true, mode: 0o700 });
   const file = path.join(PDF_DIR, `${name}.pdf`);
   writeFileSync(file, pdf, { mode: 0o600 });
-  const opened = Boolean(OPEN_COMMAND) && (await new Promise((resolve) => execFile(OPEN_COMMAND, [file], { timeout: 10000 }, (err) => resolve(!err))));
+  const opened = await openFile(file);
   return sendJson(res, 200, { ok: true, opened });
 }
 
@@ -1169,7 +1188,7 @@ async function handleRequest(req, res) {
       const change = await readJson(req);
       const allowed = ['reportLevel', 'externalLevel', 'appMode'];
       if ('instructions' in change) saveInstructions(change.instructions);
-      aiSettings = saveAiSettings(Object.fromEntries(Object.entries(change).filter(([k]) => allowed.includes(k))));
+      aiSettings = ownSettings(saveAiSettings(Object.fromEntries(Object.entries(change).filter(([k]) => allowed.includes(k)))));
       gate.levelChanged();
     }
     return sendJson(res, 200, { ok: true, ...aiSettings, instructions: readInstructions() });
@@ -1229,6 +1248,19 @@ async function handleRequest(req, res) {
     }
   }
 
+  if (pathname === '/api/ai-setup') {
+    if (req.method === 'POST') {
+      const { action } = await readJson(req);
+      if (action === 'install') void setup.install();
+      if (action === 'stop') setup.stop();
+    }
+    const free = getProvider('opencode').defaultModel || undefined;
+    return sendJson(res, 200, {
+      ok: true, ...setup.state(),
+      model: free && { id: free, label: getProvider('opencode').models.find((m) => m.id === free)?.label ?? free, private: PRIVATE_FREE.includes(free) },
+      agents: ['claude', 'copilot'].map((id) => ({ id, label: getProvider(id).label, installed: Boolean(getProvider(id).bin), canInstall: Boolean(INSTALL[id]) })),
+    });
+  }
   if (req.method === 'GET' && pathname === '/api/chat/providers') {
     const refresh = url.searchParams.get('refresh') === '1';
     // Each CLI lookup has its own 8 s timeout

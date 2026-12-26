@@ -223,7 +223,8 @@ export const APP_AGENTS = ['claude', 'codex'];
 // Mistral Vibe and Antigravity have no option for it
 export const PICTURE_AGENTS = ['claude', 'codex', 'opencode', 'copilot', 'kilocode'];
 // A long text of a file does not fit on every command line: these read the request from their standard input
-const LONG_PROMPT = 60000;
+// Windows refuses a command of more than 32,767 characters, and each quote of the question counts twice
+export const LONG_PROMPT = process.platform === 'win32' ? 12000 : 60000;
 
 const CODEX_OFF = [
   'shell_tool', 'unified_exec', 'code_mode_host', 'shell_snapshot', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access',
@@ -354,7 +355,8 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
     }
 
     case 'copilot': {
-      const args = ['-p', prompt, ...pictures.flatMap((p) => ['--attachment', p.path])];
+      const long = prompt.length > LONG_PROMPT;
+      const args = [...(long ? [] : ['-p', prompt]), ...pictures.flatMap((p) => ['--attachment', p.path])];
       if (read) args.push(...names.map((n) => `--allow-tool=birt-studio(${n})`));
       else args.push('--allow-tool=birt-studio');
       for (const kind of ['shell', 'write', 'read', 'url', 'memory']) args.push(`--deny-tool=${kind}`);
@@ -363,7 +365,7 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
       args.push('--additional-mcp-config', `@${mcpJsonPath}`);
       if (model) args.push('--model', model);
       if (effort) args.push('--reasoning-effort', effort);
-      return { args };
+      return { args, ...(long && { stdin: prompt }) };
     }
 
     case 'opencode': {
@@ -375,8 +377,10 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
         args.push('--model', variant || (effort && !chosen.includes('#') ? `${chosen}#${effort}` : chosen));
       }
       for (const p of pictures) args.push('--file', p.path);
-      args.push(prompt);
+      const long = prompt.length > LONG_PROMPT;
+      if (!long) args.push(prompt);
       return {
+        ...(long && { stdin: prompt }),
         args,
         files: {
           'opencode.json': json({
@@ -434,8 +438,10 @@ export function buildCommand({ live = false, prov, model, effort, mode, level = 
 // What an agent needs to run and to sign in. The rest of the environment, with the settings of BIRT Studio and any
 // "allow everything" switch, stays out.
 const COMMON_ENV = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TERM|TZ|XDG_\w+_HOME|SSL_CERT_\w+|NODE_EXTRA_CA_CERTS|(HTTPS?|NO|ALL)_PROXY)$/i;
+// Without these, programs of Windows do not start, or do not find the sign-in of the user
+const WINDOWS_ENV = /^(SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|PATHEXT|TEMP|TMP|USERPROFILE|USERNAME|USERDOMAIN|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|PSMODULEPATH|PROGRAMFILES(\(X86\))?|PROGRAMW6432|COMMONPROGRAMFILES(\(X86\))?|OS|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS)$/i;
 const OWN_ENV = {
-  claude: /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CONFIG_DIR)$/,
+  claude: /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CONFIG_DIR|CLAUDE_CODE_GIT_BASH_PATH)$/,
   codex: /^(OPENAI_API_KEY|CODEX_API_KEY|CODEX_HOME)$/,
   antigravity: /^(GEMINI_API_KEY|GOOGLE_API_KEY)$/,
   mistral: /^(MISTRAL_API_KEY|VIBE_HOME)$/,
@@ -447,7 +453,7 @@ const OWN_ENV = {
 export function agentEnvironment(id, env) {
   const own = OWN_ENV[id];
   return {
-    ...Object.fromEntries(Object.entries(env).filter(([k]) => COMMON_ENV.test(k) || own?.test(k))),
+    ...Object.fromEntries(Object.entries(env).filter(([k]) => COMMON_ENV.test(k) || WINDOWS_ENV.test(k) || own?.test(k))),
     NO_COLOR: '1',
   };
 }

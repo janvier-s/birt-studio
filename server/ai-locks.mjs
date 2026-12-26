@@ -1,7 +1,7 @@
 // Which agents may be shown. An agent is locked when, by test, it could not use a terminal, its own file tools or the
 // web, and could use the tools of BIRT Studio. See docs/specs/PERMISSIONS.md, test 8, before changing a line here.
-import { execFile } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
+import { runProgram } from './programs.mjs';
 
 /** `tested`: version that passed. `help` + `flags`: options that must still exist. `reason`: why it is hidden. */
 export const LOCKS = {
@@ -46,7 +46,7 @@ export function lockProblem(id, version, help) {
 
 const read = (bin, args) =>
   new Promise((resolve) => {
-    execFile(bin, args, { timeout: 15000, maxBuffer: 4 * 1024 * 1024 }, (_err, stdout, stderr) => resolve(`${stdout}\n${stderr}`));
+    runProgram(bin, args, { timeout: 15000, maxBuffer: 4 * 1024 * 1024 }, (_err, stdout, stderr) => resolve(`${stdout}\n${stderr}`));
   });
 
 const known = new Map(); // bin -> { mark, problem }

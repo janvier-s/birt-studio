@@ -81,7 +81,7 @@ function ModelRow({ model, engineFolder, used, onUse, show, lang, t }: { model: 
       </label>
       {model.state === 'loading' && (
         <span className="flex items-center gap-2">
-          <progress aria-label={fill(s.downloadOf, { name, size })} value={done} max={1} className="h-1.5 w-24 accent-primary" />
+          <progress aria-label={fill(s.downloadOf, { name, size })} value={done} max={1} className="h-1.5 w-24 appearance-none overflow-hidden rounded-full bg-fill [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-fill [&::-webkit-progress-value]:bg-primary" />
           <span className="w-9 text-right text-detail tabular-nums text-muted-foreground">{new Intl.NumberFormat(lang, { style: 'percent' }).format(done)}</span>
           <IconButton label={s.stop} onClick={() => void show(api.voiceModel('stop', model.id))}><X aria-hidden /></IconButton>
         </span>

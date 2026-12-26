@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { waitForDaemon } from './daemon-ready.mjs';
+import { usualFolders } from './programs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNTIME = process.env.BIRT_RUNTIME || path.join(ROOT, 'runtime');
@@ -38,19 +39,29 @@ let ending = false;
 function end(code) {
   if (ending) return;
   ending = true;
+  const running = java?.pid && java.exitCode === null && java.signalCode === null;
+  const gone = running && new Promise((resolve) => java.once('exit', resolve));
   java?.kill();
-  // The server cleans up on this signal
-  if (process.listenerCount('SIGTERM')) process.emit('SIGTERM');
-  setTimeout(() => process.exit(code), 500);
+  // Java writes in the temporary folder until its last moment
+  Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 1500))]).then(() => {
+    if (running) java.kill('SIGKILL');
+    clean();
+    // The server cleans up on this signal, then stops this program
+    if (process.listenerCount('SIGTERM')) process.emit('SIGTERM');
+    setTimeout(() => process.exit(code), 500);
+  });
 }
 process.on('exit', () => {
-  java?.kill();
+  java?.kill('SIGKILL');
+  clean();
+});
+function clean() {
   try {
     rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
   } catch {
     // Windows keeps a file that Java has not let go of yet: its own cleaning takes it
   }
-});
+}
 function fail(error) {
   say({ error });
   end(1);
@@ -109,6 +120,9 @@ try {
   const [port, javaPort] = await choosePorts();
   // The messages of the server go to the journal of the window, not among the lines it reads
   console.log = console.info = console.error;
+  // An app opened with a double-click is not told where the programs of the user are: some agents look for theirs there
+  const known = (process.env.PATH ?? '').split(path.delimiter);
+  process.env.PATH = [...known, ...usualFolders().filter((folder) => !known.includes(folder) && existsSync(folder))].filter(Boolean).join(path.delimiter);
   Object.assign(process.env, { BIRT_BRIDGE_PORT: String(port), BIRT_DAEMON_PORT: String(javaPort), BIRT_DAEMON_URL: `http://127.0.0.1:${javaPort}`, BIRT_STUDIO_APP: '1' });
   birt = startJava(javaPort);
   waitForDaemon((retry) => {

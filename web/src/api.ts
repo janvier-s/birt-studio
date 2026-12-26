@@ -81,6 +81,20 @@ async function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T>
   return data as T;
 }
 
+export interface AiSetupState {
+  /** The free installation exists for this computer */
+  possible: boolean;
+  size?: number;
+  installed: boolean;
+  /** Set while it works */
+  step?: 'download' | 'unpack' | 'models';
+  done?: number;
+  problem?: string;
+  /** The free model that would answer. `private`: its provider keeps nothing */
+  model?: { id: string; label: string; private: boolean };
+  agents: { id: string; label: string; installed: boolean; canInstall: boolean }[];
+}
+
 export const api = {
   health: () =>
     jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null; defaultDir?: string }>('/api/health'),
@@ -332,10 +346,13 @@ export const api = {
     jsonReq<AiSettings>('/api/settings/ai', { method: 'POST', body: JSON.stringify(change) }),
   chatApprove: (id: string, decision: ApprovalDecision) =>
     jsonReq<{ ok: boolean }>('/api/chat/approve', { method: 'POST', body: JSON.stringify({ id, decision }) }),
-  chatOpenTerminal: (provider: string) =>
+  /** What a first use of the AI needs. `install` starts it: ask again without anything to follow it */
+  aiSetup: (action?: 'install' | 'stop') =>
+    jsonReq<AiSetupState>('/api/ai-setup', action && { method: 'POST', body: JSON.stringify({ action }) }),
+  chatOpenTerminal: (provider: string, action: 'login' | 'install' = 'login') =>
     jsonReq<{ opened: boolean; command: string }>('/api/chat/open-terminal', {
       method: 'POST',
-      body: JSON.stringify({ provider, action: 'login' }),
+      body: JSON.stringify({ provider, action }),
     }),
   /** The question before the web. Without an answer: what this conversation already said about the open report */
   chatWeb: (chat: string, given?: WebAnswer) =>

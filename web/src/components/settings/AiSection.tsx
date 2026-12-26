@@ -112,7 +112,7 @@ function Assistant({ t, save }: { t: Messages; save: Save }) {
           </Button>
         }
       />
-      <SettingRow title={t.aiModeAppBadge} hint={t.aiModeAppDesc} control={<Switch label={t.aiModeAppBadge} checked={settings.appMode} onChange={(appMode) => void save({ appMode })} />} />
+      {!settings.packaged && <SettingRow title={t.aiModeAppBadge} hint={t.aiModeAppDesc} control={<Switch label={t.aiModeAppBadge} checked={settings.appMode} onChange={(appMode) => void save({ appMode })} />} />}
     </>
   );
 }

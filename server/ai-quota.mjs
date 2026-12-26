@@ -1,9 +1,9 @@
 // What is left of the subscription of each agent. Each program is asked with its own sign-in and its own command:
 // no message is sent to an AI, no password or key is read here, and nothing is written to disk.
-import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { runProgram, startProgram, stopProgram } from './programs.mjs';
 
 const FIVE_HOURS = 300;
 const WEEK = 10_080;
@@ -63,7 +63,7 @@ const TIMEOUT = 25_000;
 
 function runJson(bin, args, env) {
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { env, cwd: os.tmpdir(), timeout: TIMEOUT, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+    runProgram(bin, args, { env, cwd: os.tmpdir(), timeout: TIMEOUT, maxBuffer: 1024 * 1024 }, (err, stdout) => {
       try {
         resolve(JSON.parse(stdout));
       } catch {
@@ -76,11 +76,11 @@ function runJson(bin, args, env) {
 /** Talks to a program that answers with one JSON object per line, until `onLine` gives a result. */
 function converse(bin, args, env, first, onLine) {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = startProgram(bin, args, { env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'ignore'] });
     const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
     const end = (settle, value) => {
       clearTimeout(timer);
-      child.kill();
+      stopProgram(child);
       settle(value);
     };
     const timer = setTimeout(() => end(reject, new Error('No answer in time')), TIMEOUT);

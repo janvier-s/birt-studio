@@ -2,11 +2,11 @@
 // (https://github.com/ggml-org/whisper.cpp, MIT) is for those who installed it and want the larger model.
 // The only thing that uses the network is the download of a model, when the user clicks.
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { closeSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { downloadFile } from './download.mjs';
 
 /** Fixed versions of the files: what is downloaded is always what was checked */
 const TINY = 'https://raw.githubusercontent.com/dkaraush/tinyasr/39021c5372df3d311c9968583c60331e03ab097b/models';
@@ -38,7 +38,6 @@ const RATE = 16000;
 /** The page stops by itself a little before */
 export const MAX_SECONDS = 310;
 export const MAX_SOUND = 44 + MAX_SECONDS * RATE * 2;
-const STALLED_MS = 60000;
 const WRITING_MS = 180000;
 
 /** `code` is shown by the page in the language of the user */
@@ -133,50 +132,8 @@ export function createVoice(folder, { source = process.env.BIRT_VOICE_SOURCE, mo
       .finally(() => loading.delete(id));
   }
 
-  async function fetchFile(wanted, job, abort) {
-    const file = pathOf(wanted);
-    let got = 0;
-    const part = `${file}.${process.pid}.part`;
-    let out;
-    let timer;
-    const alive = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => abort.abort(new VoiceError('stalled')), STALLED_MS);
-    };
-    try {
-      alive();
-      // Nothing about the user or the app goes with this request
-      const res = await fetch(`${source ?? wanted.from}/${wanted.file}`, { signal: abort.signal });
-      if (!res.ok || !res.body) throw new VoiceError('network');
-      const hash = createHash('sha256');
-      const disk = (work) => {
-        try {
-          return work();
-        } catch (err) {
-          throw new VoiceError('disk', 500, err.message);
-        }
-      };
-      disk(() => mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }));
-      out = disk(() => openSync(part, 'w', 0o600));
-      for await (const chunk of res.body) {
-        alive();
-        got += chunk.length;
-        job.done += chunk.length;
-        if (got > wanted.size) throw new VoiceError('checksum');
-        hash.update(chunk);
-        disk(() => { for (let at = 0; at < chunk.length;) at += writeSync(out, chunk, at); });
-      }
-      if (got !== wanted.size || hash.digest('hex') !== wanted.sha256) throw new VoiceError('checksum');
-      abort.signal.throwIfAborted();
-      closeSync(out);
-      out = undefined;
-      disk(() => renameSync(part, file));
-    } finally {
-      clearTimeout(timer);
-      if (out !== undefined) closeSync(out);
-      rmSync(part, { force: true });
-    }
-  }
+  const fetchFile = (wanted, job, abort) =>
+    downloadFile({ url: `${source ?? wanted.from}/${wanted.file}`, to: pathOf(wanted), size: wanted.size, sha256: wanted.sha256, abort, onBytes: (n) => { job.done += n; } });
 
   const stop = (id) => {
     modelOf(id);

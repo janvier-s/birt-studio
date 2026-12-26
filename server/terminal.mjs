@@ -7,6 +7,7 @@ import { chmodSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { stopTree } from './programs.mjs';
 
 const KEPT = 200_000;
 const MAX_SHELLS = 8;
@@ -41,6 +42,13 @@ export function shellEnvironment(env) {
   return { ...Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('BIRT_'))), TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'BIRT-Studio' };
 }
 
+const WINDOWS = process.platform === 'win32';
+/** The one of the user. On Windows, PowerShell: it is always there */
+export function shellOf(env, windows = WINDOWS) {
+  if (!windows) return [env.SHELL || '/bin/zsh', ['-l']];
+  return [path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo']];
+}
+
 export function createTerminal({ isOn, folder, load = loadPty, env = process.env }) {
   const shells = new Map(); // id -> shell
   const starting = new Map(); // id -> promise: two requests at once must not start two shells
@@ -52,6 +60,7 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
     own.pty.kill();
     const force = () => {
       if (own.ended) return;
+      if (WINDOWS) return stopTree(own.pty.pid);
       try {
         // The whole group of the shell
         process.kill(-own.pty.pid, 'SIGKILL');
@@ -71,8 +80,8 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
     const cwd = await folder();
     // It can be turned off while the folder is looked for
     if (!isOn()) throw new TerminalError(404, 'Not found');
-    const program = env.SHELL || '/bin/zsh';
-    const pty = lib.spawn(program, ['-l'], { name: 'xterm-256color', cols: size(cols, 80, 500), rows: size(rows, 24, 300), cwd: cwd && existsSync(cwd) ? cwd : os.homedir(), env: shellEnvironment(env) });
+    const [program, args] = shellOf(env);
+    const pty = lib.spawn(program, args, { name: 'xterm-256color', cols: size(cols, 80, 500), rows: size(rows, 24, 300), cwd: cwd && existsSync(cwd) ? cwd : os.homedir(), env: shellEnvironment(env) });
     const own = { id, pty, key: randomBytes(32).toString('hex'), kept: '', ended: false, page: null, send: null, end: null };
     own.send = (message) => {
       if (own.page && !own.page.write(`${JSON.stringify(message)}\n`)) {

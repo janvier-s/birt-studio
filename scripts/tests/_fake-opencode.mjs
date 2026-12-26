@@ -33,7 +33,10 @@ if (args[0] === '--version') {
 } else if (args[0] === 'run' && args.includes('--server')) {
   setTimeout(() => console.log('Un été\n\nFin'), 1100);
 } else if (args[0] === 'run' || args.includes('-p')) {
-  const prompt = args[0] === 'run' ? args[args.length - 1] : args[args.indexOf('-p') + 1];
+  // A long question comes by the standard input
+  let typed = '';
+  for await (const chunk of process.stdin) typed += chunk;
+  const prompt = typed || (args[0] === 'run' ? args[args.length - 1] : args[args.indexOf('-p') + 1]);
   const request = prompt.split('User request:').pop();
   if (request.includes('CASE_UNAVAILABLE')) {
     console.error('Error: Model unavailable: opencode-go/ghost');

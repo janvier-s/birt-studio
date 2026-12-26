@@ -45,3 +45,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: '${{ inputs.artifact }}', path: results, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
       - run: node desktop/measure-start.mjs results
+  # The server of this repository in the installed app: a change of the server is tried without a new installer
+  agents:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - uses: actions/download-artifact@v4
+        with: { name: '${{ inputs.artifact }}', path: results, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
+      - run: |
+          Start-Process (Get-ChildItem results/*-setup.exe).FullName -ArgumentList '/S' -Wait
+          Copy-Item server/*.mjs "$env:LOCALAPPDATA/BIRT Studio/app/server/" -Force
+          node scripts/check-app.mjs "$env:LOCALAPPDATA/BIRT Studio/app" --setup
