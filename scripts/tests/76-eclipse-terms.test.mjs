@@ -83,6 +83,10 @@ test('the tours use the panel, section and property labels shown in the editor',
     assert.equal(t.tour.list.properties.steps.groups[1].includes(enabled ? '`Border`' : '`Bordure`'), true);
     assert.equal(t.tour.list.properties.steps.search[1].includes(enabled ? '`margin`' : '`marge`'), true);
     assert.equal(t.tour.list.pdf.steps.panel[1].includes('`' + t.sidebarOutline + '`'), true);
+    assert.equal(t.tour.list.layout.steps.insert[0], enabled ? 'Grid ou Table' : 'Grille ou Tableau');
+    assert.equal(t.tour.list.layout.steps.breaks[1].includes(enabled ? '`Page Break`' : '`Saut de page`'), true);
+    assert.equal(t.tour.layoutPractice.pageNum.includes(enabled ? '`Page Footer`' : '`Pied de page`'), true);
+    assert.equal(t.tour.tips.layout.includes(enabled ? '`Grid`' : '`Grille`'), true);
     assert.equal(t.tour.tips.data.includes('Detail'), enabled);
     assert.equal(t.tour.tips.properties.includes('`' + t.romProperties + '`'), true);
     for (const tour of Object.values(t.tour.list)) {

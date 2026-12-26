@@ -1209,7 +1209,9 @@ export function VisualBuilder({
                 <ResourceSubGroup {...resourceRows} title={t.dataSets} icon={<Database className="text-kind-data" />} nodes={report.dataSets} />
                 {report.cubes.length > 0 && <ResourceSubGroup {...resourceRows} title={t.safety.cubes} icon={<Box className="text-kind-data" />} nodes={report.cubes} />}
                 <ResourceSubGroup {...resourceRows} title={t.parameters} icon={<SlidersHorizontal className="text-link" />} nodes={report.parameters} />
-                <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} />
+                <div data-tour="resources-styles">
+                  <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} />
+                </div>
                 <ResourceSubGroup {...resourceRows} title={t.masterPages} icon={<FileText className="text-muted-foreground" />} nodes={report.masterPages} />
               </div>
                   ),
@@ -1243,6 +1245,7 @@ export function VisualBuilder({
           moreLabel={t.canvasMore}
           start={
             <div className="flex shrink-0 items-center gap-0.5">
+              <div data-tour="visual-insert" className="flex shrink-0 items-center gap-0.5">
               {folded(FOLD_INSERT) ? (
                 <Menu
                   align="start"
@@ -1267,9 +1270,11 @@ export function VisualBuilder({
                   </IconButton>
                 ))
               )}
+              </div>
               {format.available && (
                 <>
                   <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+                  <div data-tour="visual-format" className="flex shrink-0 items-center gap-0.5">
                   {folded(FOLD_FORMAT) ? (
                     <Popover label={t.fmt.group} icon={<Baseline aria-hidden />} text={tinyCanvas ? undefined : t.fmt.group}>
                       {() => <div className="flex flex-wrap items-center gap-1">{format.controls()}</div>}
@@ -1277,11 +1282,13 @@ export function VisualBuilder({
                   ) : (
                     format.controls()
                   )}
+                  </div>
                 </>
               )}
               {hasTableGroup && (
                 <>
                   <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+                  <div data-tour="visual-table" className="flex shrink-0 items-center gap-0.5">
                   {folded(FOLD_TABLE) ? (
                     <Popover label={t.fmt.table} icon={<Table aria-hidden />} text={tinyCanvas ? undefined : t.fmt.table}>
                       {(close) => (
@@ -1301,6 +1308,7 @@ export function VisualBuilder({
                   ) : (
                     tableButtons
                   )}
+                  </div>
                 </>
               )}
             </div>
@@ -1385,6 +1393,7 @@ export function VisualBuilder({
             {/* Master Page Header Region */}
             {masterPage && (
               <div
+                data-tour="master-header"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelect(masterPage.id);
@@ -1548,6 +1557,7 @@ export function VisualBuilder({
             {/* Master Page Footer Region */}
             {masterPage && (
               <div
+                data-tour="master-footer"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelect(masterPage.id);

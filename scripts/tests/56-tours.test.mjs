@@ -71,7 +71,7 @@ describe('What was seen', () => {
   test('progress counts each tour once and suggests only unfinished tours', () => {
     assert.equal(finishTour('data').next, 'start');
     assert.deepEqual(finishTour('data').done, ['data']);
-    assert.equal(finishTour('start').next, 'properties');
+    assert.equal(finishTour('start').next, 'layout');
     for (const id of TOUR_IDS) finishTour(id);
     assert.deepEqual(finishTour('ai'), { id: 'ai', done: TOUR_IDS, next: undefined });
     assert.deepEqual(toursSeen().done, TOUR_IDS);

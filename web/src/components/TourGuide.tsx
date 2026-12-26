@@ -1,12 +1,13 @@
 // Adapted from Oleafly (src/components/tour/TourGuide.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Database, FileDown, Footprints, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, Database, FileDown, Footprints, LayoutTemplate, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { TourText } from './TourText';
 import type { Messages } from '../i18n';
 import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
 import { cardPlace, pauseTour, pausedTour, rememberTour, sidebar, stepAfter, TOUR_IDS, TOURS, toursSeen, type TourId } from '../lib/tours';
 import { DataPractice } from './DataPractice';
+import { LayoutPractice } from './LayoutPractice';
 import { Modal } from './Modal';
 import { SettingRow } from './settings/SettingRow';
 import { Badge } from './ui/badge';
@@ -245,12 +246,19 @@ export function TourGuide({
     onClose();
   }
 
-  if (practicing) return <DataPractice t={t} onClose={leave} onFinish={finish} />;
-  const practice = tour === 'data' && (
+  if (practicing) {
+    return tour === 'layout'
+      ? <LayoutPractice t={t} onClose={leave} onFinish={finish} />
+      : <DataPractice t={t} onClose={leave} onFinish={finish} />;
+  }
+  const hasPractice = tour === 'data' || tour === 'layout';
+  const practiceIntro = tour === 'layout' ? t.tour.layoutPractice.intro : t.tour.practice.intro;
+  const practiceStart = tour === 'layout' ? t.tour.layoutPractice.start : t.tour.practice.start;
+  const practice = hasPractice && (
     <Button className="mt-3" size="sm" variant="outline" onClick={() => {
       pauseTour(null);
       setPracticing(true);
-    }}>{t.tour.practice.start}</Button>
+    }}>{practiceStart}</Button>
   );
   if (closed) {
     const canAct = Boolean(onOpenDemo || onOpenReport);
@@ -272,7 +280,7 @@ export function TourGuide({
           )
         }
       >
-        <p>{practice ? t.tour.practice.intro : t.tour.needsBirtText}</p>
+        <p>{practice ? practiceIntro : t.tour.needsBirtText}</p>
         {practice}
       </Dialog>
     );
@@ -419,7 +427,7 @@ export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from:
   );
 }
 
-export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, data: Database, properties: SlidersHorizontal, ai: Sparkles, pdf: FileDown };
+export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, layout: LayoutTemplate, data: Database, properties: SlidersHorizontal, ai: Sparkles, pdf: FileDown };
 
 /** The page of the settings */
 export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: Messages }) {

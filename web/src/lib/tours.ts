@@ -1,7 +1,7 @@
 // Guided tours: what each step points at. The texts are in tour-text.ts.
 import type { Messages } from '../i18n';
 
-export const TOUR_IDS = ['start', 'data', 'properties', 'ai', 'pdf'] as const;
+export const TOUR_IDS = ['start', 'layout', 'data', 'properties', 'ai', 'pdf'] as const;
 export type TourId = (typeof TOUR_IDS)[number];
 
 export interface TourStep {
@@ -26,6 +26,7 @@ const AI = '[data-panel="ai"]';
 const PROPERTIES = '[data-tour="properties"]';
 const propertiesOpen = (t: Messages) => [visual(t), `${PROPERTIES} button${named(t.romProperties)}`];
 const dataOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${named(t.sidebarData)}`];
+const resourcesOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${named(t.reportResources)}`];
 
 export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourStep[] }> = {
   start: {
@@ -39,6 +40,17 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'render', target: () => ['[data-tour="render"]'] },
       { id: 'panels', target: (t) => [`nav${named(t.panelsBar)}`] },
       { id: 'help', target: () => ['[data-tour="help"]'] },
+    ],
+  },
+  layout: {
+    needsReport: true,
+    steps: [
+      { id: 'insert', target: () => ['[data-tour="visual-insert"]', `${VISUAL} [role="toolbar"]`], show: (t) => [visual(t)] },
+      { id: 'master', target: () => ['[data-tour="master-header"]', '[data-tour="master-footer"]', `${VISUAL} [data-testid="visual-canvas"]`], show: (t) => [visual(t)] },
+      { id: 'format', target: () => ['[data-tour="visual-format"]', `${VISUAL} [role="toolbar"]`], show: (t) => [visual(t)] },
+      { id: 'columns', target: () => ['[data-tour="visual-table"]', `${VISUAL} [data-testid="visual-canvas"] table`, `${VISUAL} [data-testid="visual-canvas"]`], show: (t) => [visual(t)] },
+      { id: 'styles', target: () => ['[data-tour="resources-styles"]', '[data-section="resources"]'], show: resourcesOpen },
+      { id: 'breaks', target: (t) => [`${PROPERTIES} ${named(t.romGroups)}`, PROPERTIES], show: propertiesOpen },
     ],
   },
   data: {
