@@ -95,10 +95,14 @@ export interface AiSetupState {
   agents: { id: string; label: string; installed: boolean; canInstall: boolean }[];
 }
 
+export interface FolderList { dir: string; parent: string | null; folders: { name: string; path: string }[]; drives: string[] }
+
 export const api = {
   health: () =>
     jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null; defaultDir?: string }>('/api/health'),
   /** The fonts the PDF can print. The first answer takes some seconds. */
+  /** The folders inside `dir`, for "Parcourir" */
+  folders: (dir: string) => jsonReq<FolderList>(`/api/folders?dir=${encodeURIComponent(dir)}`),
   fonts: () => jsonReq<{ families: string[] }>('/api/fonts'),
   /** The short list of fonts to download */
   fontLibrary: () => jsonReq<FontLibrary>('/api/fonts/library'),

@@ -260,6 +260,8 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.76** | **Polices à télécharger** | **Réglages > Polices** : téléchargez « Great Vibes », donnez-la à un texte, puis générez le PDF. Supprimez ensuite la police. | La police est dans le menu sans redémarrer, et le texte change sur la page, dans le PDF et en HTML. |
 | [ ] | **4.77** | **Modèles** | **Nouveau BIRT** : choisissez « Facture », puis **Créer et ouvrir**. Dans **Réglages > Modèles**, enregistrez ensuite le BIRT ouvert comme modèle. | La facture s'ouvre et donne un PDF sans base de données. Votre modèle est dans la liste, sans mot de passe. |
 | [ ] | **4.78** | **Visites guidées** | À la première ouverture, une carte propose une visite. Lancez aussi les autres depuis l'icône **Aide**, avancez, reculez, puis quittez avec Échap. | Chaque étape montre le bon endroit. Votre BIRT ne change pas. |
+| [ ] | **4.79** | **Enregistrer sous, Parcourir** | **Enregistrer sous**, puis **Parcourir** : entrez dans un dossier, remontez avec **Dossier parent**, puis enregistrez. | Le champ **Dossier** suit chaque clic. Le fichier est dans le dossier choisi. |
+| [ ] | **4.80** | **Zoom de la page** | Dans une petite fenêtre, faites défiler la page visuelle jusqu'en bas. | Le bouton de zoom ne cache plus « +N° Page ». |
 
 ---
 

@@ -6,8 +6,7 @@ import { runProgram } from './programs.mjs';
 /** `tested`: version that passed. `help` + `flags`: options that must still exist. `reason`: why it is hidden. */
 export const LOCKS = {
   claude: { tested: '2.1.358', help: ['--help'], flags: ['--tools', '--strict-mcp-config', '--setting-sources', '--permission-mode', '--allowedTools'] },
-  // Its lock held against a false model, but its one real message met the usage limit of the account
-  codex: { tested: null, reason: { fr: 'Pas encore prouvé avec votre compte : sa limite d\'utilisation était atteinte lors de l\'essai.', en: 'Not proven with your account yet: its usage limit was reached during the test.' }, help: ['exec', '--help'], flags: ['--ignore-user-config', '--ignore-rules', '--ephemeral', '--sandbox', '--disable', '--web-search'] },
+  codex: { tested: '0.180.0', help: ['exec', '--help'], flags: ['--ignore-user-config', '--ignore-rules', '--ephemeral', '--sandbox', '--disable', '--web-search'] },
   opencode: { tested: '2.6.6', help: ['run', '--help'], flags: ['--standalone', '--agent'] },
   // Same: the real message was refused by its provider (wrong API key)
   kilocode: { tested: null, reason: { fr: 'Pas encore prouvé avec votre compte : sa clé API a été refusée lors de l\'essai.', en: 'Not proven with your account yet: its API key was refused during the test.' }, help: ['run', '--help'], flags: ['--pure', '--agent'] },

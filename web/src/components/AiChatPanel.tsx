@@ -970,7 +970,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           {others.length > 0 && (
             <span className="flex min-w-0 items-center gap-1.5 pl-1 text-detail text-muted-foreground" title={t.aiSeesChats(others.map((o) => o.title).join(', '))}>
               <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" />
-              <span className="truncate">{t.aiSees(others.length === 1 ? others[0].title : String(others.length))}</span>
+              <span aria-hidden>{others.length}</span>
+              <span className="sr-only">{t.aiSeesChats(others.map((o) => o.title).join(', '))}</span>
             </span>
           )}
         </div>

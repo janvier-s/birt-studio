@@ -33,6 +33,7 @@ import { checkLock } from './ai-locks.mjs';
 import { PRIVATE_FREE, createSetup } from './ai-setup.mjs';
 import { createFontLibrary } from './font-library.mjs';
 import { createTemplates } from './templates.mjs';
+import { folderRoutes } from './folders.mjs';
 import { templateRoutes } from './template-routes.mjs';
 import { createTerminal, loadPty } from './terminal.mjs';
 import { createVoice, handleVoice } from './voice.mjs';
@@ -608,6 +609,7 @@ async function readJson(req) {
   return raw ? JSON.parse(raw) : {};
 }
 const handleTemplates = templateRoutes({ templates: createTemplates({ home: HOME }), daemonJson, readJson, sendJson });
+const handleFolders = folderRoutes({ sendJson });
 const handleVersions = versionRoutes({ versions, daemonJson, readJson, sendJson });
 
 const OPENCODE_LIVE = fileURLToPath(new URL('./opencode-live.mjs', import.meta.url));
@@ -1296,6 +1298,7 @@ async function handleRequest(req, res) {
     });
   }
 
+  if (await handleFolders(req, res, url)) return;
   if (await handleTemplates(req, res, pathname)) return;
   if (pathname === '/api/fonts/library') {
     if (req.method === 'GET') return sendJson(res, 200, { ok: true, ...fontLibrary.list() });

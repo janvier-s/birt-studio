@@ -1329,7 +1329,7 @@ export function VisualBuilder({
           <div
             ref={canvasRef}
             data-testid="visual-canvas"
-            className="absolute inset-0 overflow-auto bg-desk p-4 [scrollbar-gutter:stable]"
+            className="absolute inset-0 overflow-auto bg-desk p-4 pb-16 [scrollbar-gutter:stable]"
             onClick={() => onSelect(report.id)}
           >
           {selectionTag && selectedNode && (
@@ -2782,7 +2782,7 @@ function CanvasNode({
       >
         <PieChart className="size-4" />
         <span>{node.displayLabel || kindOf(t, node)}</span>
-        <span className="font-mono text-[10px]">#{node.id}</span>
+        <span className="font-mono">#{node.id}</span>
       </div>
     );
   }

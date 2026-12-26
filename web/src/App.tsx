@@ -76,6 +76,7 @@ import { EmptyState, LoadingState } from './components/ui/empty';
 import { InlineAlert } from './components/ui/inline-alert';
 import { undoName } from './lib/undo-name';
 import { logEvent } from './lib/log';
+import { FolderPicker, folderText } from './components/FolderPicker';
 import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from './lib/report-path';
 import { Spinner } from './components/ui/spinner';
 import { TrustDialog } from './components/TrustDialog';
@@ -256,6 +257,7 @@ export default function App() {
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [saveAsName, setSaveAsName] = useState('');
   const [saveAsFolder, setSaveAsFolder] = useState('');
+  const [saveAsBrowse, setSaveAsBrowse] = useState(false);
   const saveAsPath = saveAsPathOf(saveAsFolder, saveAsName);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
@@ -1907,12 +1909,19 @@ export default function App() {
             <Field label={t.saveAsFolder}>
               {(id) => (
                 <>
-                  <Input id={id} list="save-folders" value={saveAsFolder} onChange={(e) => setSaveAsFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />
+                  <div className="flex gap-2">
+                    <Input id={id} className="flex-1" list="save-folders" value={saveAsFolder} onChange={(e) => setSaveAsFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />
+                    <Button variant="outline" size="sm" aria-expanded={saveAsBrowse} onClick={() => setSaveAsBrowse(!saveAsBrowse)}>
+                      <FolderOpen aria-hidden />
+                      {folderText(lang).browse}
+                    </Button>
+                  </div>
                   <datalist id="save-folders">
                     {[...new Set([...reportFolders(savedFolders, defaultWorkspaceDir), ...recentFiles.map(folderOf)])].map((dir) => (
                       <option key={dir} value={dir} />
                     ))}
                   </datalist>
+                  {saveAsBrowse && <FolderPicker dir={saveAsFolder} onPick={setSaveAsFolder} lang={lang} />}
                 </>
               )}
             </Field>

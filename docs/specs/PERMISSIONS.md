@@ -15,11 +15,11 @@ Two proofs: a **false model** on this computer that orders the real CLI to use a
 | Mistral Vibe 3.2.7 | held: its own tools are visible to the model, every call is denied | held, BIRT tools worked | yes |
 | Antigravity 1.6.4 | not possible | held: terminal, file reading and writing, and another MCP server each denied; reading the report worked, a change was not tried | yes |
 | OpenCode 2.6.6 | held | nothing forbidden happened, but the model wrote its calls as text and used no tool | yes |
-| Codex 0.180.0 | held | did not run: usage limit until 2026-12-27 | no |
+| Codex 0.180.0 | held, also with `code_mode_host` on, which its models need to reach the BIRT tools | held (2026-12-26), reading the report worked, a change was not tried | yes |
 | Kilo Code 7.11.3 | held | did not run: its provider refused the API key | no |
 | Freebuff | no known lock | not sent | no |
 
-To show Codex or Kilo Code: send the test message again, then set `tested` in `server/ai-locks.mjs`.
+To show Kilo Code: send the test message again, then set `tested` in `server/ai-locks.mjs`.
 
 ## What remains possible
 

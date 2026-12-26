@@ -233,8 +233,10 @@ export const PICTURE_AGENTS = ['claude', 'codex', 'opencode', 'copilot', 'kiloco
 // Windows refuses a command of more than 32,767 characters, and each quote of the question counts twice
 export const LONG_PROMPT = process.platform === 'win32' ? 12000 : 60000;
 
+// Not `code_mode_host`: the models since GPT-5.6 reach every tool through it, those of BIRT Studio too. With the others off,
+// a false model could not write, run a command, use the network or read a file through it (Codex 0.180.0, 2026-12-26)
 const CODEX_OFF = [
-  'shell_tool', 'unified_exec', 'code_mode_host', 'shell_snapshot', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access',
+  'shell_tool', 'unified_exec', 'shell_snapshot', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access',
   'in_app_browser', 'in_app_local_automation', 'computer_use', 'apps', 'plugins', 'remote_plugin', 'hooks', 'multi_agent', 'goals',
   'image_generation', 'view_image', 'worktrees', 'workspace_dependencies', 'skill_mcp_dependency_install', 'tool_suggest',
 ];

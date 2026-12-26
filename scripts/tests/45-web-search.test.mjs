@@ -22,7 +22,7 @@ const command = (id, more = {}) => buildCommand({
 describe('Without the globe', () => {
   // Read from the code before the globe existed. A wanted change of a command: run this and take the new value
   const BEFORE = {
-    claude: '7301fa6ced27e5be62c75013', codex: 'cf7fb7f76b97a57ddecc8243', antigravity: '4e589cf20d3f56382cc4c0d1', mistral: '6e1703351dbe216d002e7ace',
+    claude: '7301fa6ced27e5be62c75013', codex: '1b97e148a956aceafb65a698', antigravity: '4e589cf20d3f56382cc4c0d1', mistral: '6e1703351dbe216d002e7ace',
     copilot: 'd0cedc22660c38b869443e23', opencode: '5ed8bc106fcf31ef09b0a84d', kilocode: 'f2eb8a934f87167f35ebac8e',
   };
   for (const [id, expected] of Object.entries(BEFORE)) {
