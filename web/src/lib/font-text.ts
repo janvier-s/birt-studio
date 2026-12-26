@@ -70,7 +70,7 @@ const fr: typeof en = {
     FONT_CHANGED: 'Le fichier reçu n’est pas celui qui était attendu. Il n’a pas été gardé.',
     FONT_DISK: 'La police n’a pas pu être enregistrée sur cet ordinateur : {reason}',
   },
-  kinds: { sans: 'Sans empattement', serif: 'Avec empattements', mono: 'Largeur fixe', script: 'Manuscrite', barcode: 'Code-barres' },
+  kinds: { sans: 'Sans-serif', serif: 'Serif', mono: 'Monospace', script: 'Manuscrite', barcode: 'Code-barres' },
   about: {
     carlito: 'Mêmes largeurs que Calibri : la remplace sans décaler les lignes.',
     firasans: 'Très lisible en petite taille, idéale pour les tableaux denses.',

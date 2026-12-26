@@ -207,11 +207,29 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
               </>
             )}
           </Popover>
-          {([['color', t.fmt.color, Palette], ['backgroundColor', t.fmt.background, PaintBucket]] as const).map(([name, label, Icon]) => (
-            <Popover key={name} label={label} icon={<Icon aria-hidden style={{ borderBottom: `3px solid ${value(name) || 'transparent'}` }} />}>
-              {(close) => <ColorList value={prop(name)?.isLocal ? value(name) : ''} used={colors} t={t} onPick={(v) => { set(name, v); close(); }} />}
-            </Popover>
-          ))}
+          {([['color', t.fmt.color, Palette], ['backgroundColor', t.fmt.background, PaintBucket]] as const).map(([name, label, Icon]) => {
+            const currentColor = value(name);
+            return (
+              <Popover
+                key={name}
+                label={label}
+                icon={
+                  <span className="relative inline-flex size-4 items-center justify-center">
+                    <Icon aria-hidden />
+                    {currentColor && (
+                      <span
+                        aria-hidden
+                        style={{ backgroundColor: currentColor }}
+                        className="pointer-events-none absolute -bottom-[3.5px] left-0 right-0 h-[2.5px] rounded-full ring-1 ring-border/70"
+                      />
+                    )}
+                  </span>
+                }
+              >
+                {(close) => <ColorList value={prop(name)?.isLocal ? value(name) : ''} used={colors} t={t} onPick={(v) => { set(name, v); close(); }} />}
+              </Popover>
+            );
+          })}
           <Popover label={t.fmt.borders} icon={<Grid2x2Plus aria-hidden />}>
             {(close) => (
               <>

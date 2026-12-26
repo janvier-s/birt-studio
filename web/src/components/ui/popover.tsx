@@ -46,7 +46,7 @@ export function Popover({ label, icon, text, button, disabled, children }: { lab
 
   const toggle = () => setOpen((v) => !v);
   return (
-    <div ref={host} className="shrink-0">
+    <div ref={host} className="inline-flex shrink-0">
       {button ? (
         button({ 'aria-expanded': open, onClick: toggle })
       ) : text ? (

@@ -1533,6 +1533,7 @@ export default function App() {
               {key === 'visual' &&
                 (report ? (
                   <VisualBuilder
+                    appDark={theme === 'dark'}
                     onSettings={(tab) => openSettings({ page: 'look', tab })}
                     shown={shown}
                     focusProperties={focusProperties}

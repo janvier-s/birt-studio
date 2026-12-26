@@ -154,6 +154,7 @@ export const SETTINGS = {
   autoApply: choice('auto-apply', ['on', 'off'] as const, () => 'on'),
   autoApplyDelay: choice('auto-apply-delay', ['500', '1000', '2000', '5000'] as const, () => '1000'),
   deskPattern: choice('desk-pattern', ['plain', 'dots', 'grid'] as const, () => 'plain'),
+  visualDark: choice('visual-dark', ['off', 'on', 'follow'] as const, () => 'off'),
   startProperties: choice('start-properties', ['last', 'open', 'closed'] as const, () => 'last'),
   previewFormat: choice('preview-format', ['PDF', 'HTML'] as const, () => 'PDF'),
   autoRender: choice('auto-render', ['on', 'off'] as const, () => 'on'),

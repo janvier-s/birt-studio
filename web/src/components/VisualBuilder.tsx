@@ -14,6 +14,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Columns3,
+  Contrast,
   Copy,
   Box,
   Database,
@@ -137,6 +138,8 @@ const SIDEBAR_WIDTH_KEY = 'birt-studio-sidebar-width';
 const PROPERTIES_HEIGHT_KEY = 'birt-studio-properties-height';
 
 interface Props {
+  /** The app is dark: the canvas page can follow */
+  appDark: boolean;
   onSettings: (tab: 'visual' | 'panels') => void;
   report: ReportSnapshot;
   selectedId: number | null;
@@ -313,6 +316,7 @@ function onTreeArrows(e: React.KeyboardEvent<HTMLElement>) {
 }
 
 export function VisualBuilder({
+  appDark,
   onSettings,
   report,
   selectedId,
@@ -348,6 +352,9 @@ export function VisualBuilder({
   sidebarSlot,
 }: Props) {
   const [accent] = useSetting('accent');
+  const [darkSetting, setDark] = useSetting('visualDark');
+  const dark = darkSetting === 'on' || (darkSetting === 'follow' && appDark);
+  const toggleDark = () => setDark(dark ? 'off' : 'on');
   const [openSections, setOpenSections] = useState<SidebarSection[]>(getInitialSections);
   useEffect(() => localStorage.setItem(SECTIONS_KEY, JSON.stringify(openSections)), [openSections]);
   const [outlineWidth, setOutlineWidth] = useState(() => Number(localStorage.getItem(SIDEBAR_WIDTH_KEY)) || 270);
@@ -1004,6 +1011,7 @@ export function VisualBuilder({
   // The key deletes neither cells, rows, columns nor the master page
   const deleteKey = canDelete && !!inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type);
   const actions: ToolbarItem[] = [
+    { id: 'dark', label: t.visualDark, icon: <Contrast aria-hidden />, pressed: dark, onSelect: toggleDark },
     { id: 'duplicate', label: t.duplicate, shortcut: 'Cmd+D', icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
     { id: 'delete', label: deleteLabel, shortcut: deleteKey ? 'Delete' : undefined, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
   ];
@@ -1305,22 +1313,28 @@ export function VisualBuilder({
             const last = i === path.length;
             // The report itself is named only when nothing under it is selected
             if (!node && path.length) return null;
+            const targetId = node ? node.id : report.id;
+            const label = !node ? t.reportRoot : elementName(t, node);
+            const current = last && selectedId === targetId;
             return (
               <Fragment key={node?.id ?? 'report'}>
                 {i > 1 && <span aria-hidden>›</span>}
-                <button
-                  type="button"
-                  aria-current={last ? 'location' : undefined}
-                  onClick={() => onSelect(node ? node.id : report.id)}
-                  className={cn(
-                    'min-w-0 cursor-pointer truncate rounded-control px-1 hover:bg-fill hover:text-foreground',
-                    last && 'shrink-0 font-medium text-foreground',
-                  )}
-                >
-                  {!node
-                    ? t.reportRoot
-                    : elementName(t, node)}
-                </button>
+                {current ? (
+                  <span aria-current="location" className="min-w-0 shrink-0 truncate px-1 font-medium text-foreground">
+                    {label}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSelect(targetId)}
+                    className={cn(
+                      'min-w-0 cursor-pointer truncate rounded-control px-1 hover:bg-fill hover:text-foreground',
+                      last && 'shrink-0 font-medium text-foreground',
+                    )}
+                  >
+                    {label}
+                  </button>
+                )}
               </Fragment>
             );
           })}
@@ -1362,7 +1376,10 @@ export function VisualBuilder({
               paddingLeft: pageMargin(masterPage?.leftMargin),
               paddingRight: pageMargin(masterPage?.rightMargin),
             }}
-            className="mx-auto flex flex-col rounded-sm border border-border-soft bg-paper py-6 shadow-md"
+            className={cn(
+              'mx-auto flex flex-col rounded-sm border border-border-soft bg-paper py-6 shadow-md',
+              dark && '[filter:invert(0.92)_hue-rotate(180deg)]',
+            )}
           >
             {/* Master Page Header Region */}
             {masterPage && (

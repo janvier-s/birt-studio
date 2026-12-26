@@ -62,6 +62,7 @@ export const SETTING_ROWS = [
   { name: 'autoApply', tab: 'code', group: 'typing', control: { type: 'switch' } },
   { name: 'autoApplyDelay', tab: 'code', group: 'typing', control: { type: 'choice', values: ['500', '1000', '2000', '5000'] } },
   { name: 'deskPattern', tab: 'visual', group: 'page', control: { type: 'choice', values: ['plain', 'dots', 'grid'] } },
+  { name: 'visualDark', tab: 'visual', group: 'page', control: { type: 'choice', values: ['off', 'on', 'follow'] } },
   { name: 'startProperties', tab: 'visual', group: 'page', control: { type: 'choice', values: ['last', 'open', 'closed'] } },
   { name: 'previewFormat', tab: 'preview', group: 'render', control: { type: 'choice', values: ['PDF', 'HTML'] } },
   { name: 'autoRender', tab: 'preview', group: 'render', control: { type: 'switch' } },

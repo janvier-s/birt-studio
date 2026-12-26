@@ -95,8 +95,18 @@ test('Chat and Help describe the current French interface to the agent', async (
   const { promptParts } = await import('../../server/ai-plan.mjs');
   for (const mode of ['report', 'help']) {
     const rules = (lang, eclipseTerms) => promptParts({ mode, lang, eclipseTerms, root: process.cwd(), message: '' })[0].text;
-    assert.match(rules('fr', true), /Reply in French.*Outline, Data, Resources, Properties.*Data Sets, Report Parameters.*Highlights & Map.*Vertical align, Bookmark, TOC/);
-    assert.match(rules('fr', false), /Structure, Données, Ressources, Propriétés.*Jeux de données, Paramètres/);
+    assert.match(rules('fr', true), /Reply in French.*Outline, Data, Resources, Properties.*Data Sets, Report Parameters.*Highlights & Map.*Vertical align, Bookmark, TOC.*sans-serif, serif, monospace/);
+    assert.match(rules('fr', false), /Structure, Données, Ressources, Propriétés.*Jeux de données, Paramètres.*sans-serif, serif and monospace/);
     assert.equal(rules('en', true), rules('en', false));
+  }
+});
+
+test('French font categories and ROM choices keep standard CSS font family names', () => {
+  const fr = getMessages('fr');
+  assert.equal(fr.fontsPage.kinds.sans, 'Sans-serif');
+  assert.equal(fr.fontsPage.kinds.serif, 'Serif');
+  assert.equal(fr.fontsPage.kinds.mono, 'Monospace');
+  for (const font of ['serif', 'sans-serif', 'monospace']) {
+    assert.equal(fr.romChoices[font], undefined, font);
   }
 });
