@@ -14,7 +14,7 @@ const { createLink, readDaemonKey } = await import('../../server/studio-home.mjs
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
-const CLASSIC_MODELS_SAMPLE =
+const CLASSIC_MODELS_SAMPLE = process.env.BIRT_TEST_SAMPLE ||
   '/Users/Janvier/Work/50-59-tools/54-eclipse/BIRT Sample Reports/Website Templates/ClassicModelsTopSellingProducts.rptdesign';
 
 /** A copy of the sample with its first titles: the sample itself is there to be edited by hand. */
