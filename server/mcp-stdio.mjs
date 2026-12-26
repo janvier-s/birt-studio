@@ -68,6 +68,37 @@ function summarizeTree(nodes, depth = 0) {
   });
 }
 
+/** What a parameter asks, apart from its name and its type: said when it is made, or changed later */
+const PARAMETER_ANSWERS = ['promptText', 'defaultValue', 'defaultValues', 'required', 'hidden', 'multiple', 'choices', 'list'];
+const PARAMETER_LIST = {
+  choices: {
+    type: 'array',
+    description: 'A fixed list, in the order shown',
+    items: {
+      type: 'object',
+      properties: { value: { type: 'string', description: 'Given to the query' }, label: { type: 'string', description: 'Shown to the person. Left out, the value is shown' } },
+      required: ['value'],
+    },
+  },
+  list: {
+    type: 'object',
+    description: 'A list read by a data set, each value once',
+    properties: {
+      dataSet: { type: 'string', description: 'Name of the data set. It must already have its columns' },
+      valueColumn: { type: 'string', description: 'Column given to the query' },
+      labelColumn: { type: 'string', description: 'Column shown to the person. Left out, the value is shown' },
+      after: {
+        type: 'string',
+        description:
+          'Linked lists: name of the parameter answered just before, whose list also comes from a data set. Either both lists use the same data set, which gives the columns of both and has no "?", or this data set has a "?" already connected to that parameter.',
+      },
+    },
+    required: ['dataSet', 'valueColumn'],
+  },
+  multiple: { type: 'boolean', description: 'Several answers at once. Needs choices or list. Such a parameter cannot fill a "?": see among in birt_connect_query' },
+  defaultValues: { type: 'array', items: { type: 'string' }, description: 'The default answers when multiple is true' },
+};
+
 export const TOOLS = [
   {
     name: 'birt_search_docs',
@@ -332,7 +363,8 @@ export const TOOLS = [
   },
   {
     name: 'birt_create_parameter',
-    description: 'Create a report parameter: a value the report asks for, such as a customer or a period (undoable).',
+    description:
+      'Create a report parameter: a value the report asks for, such as a customer or a period (undoable). It can offer a list: fixed values (choices), or values read by a data set (list). For linked lists such as a country then its cities, create them in order and give list.after.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -342,14 +374,33 @@ export const TOOLS = [
         defaultValue: { type: 'string', description: 'Used when no value is given. Dates: 2026-12-31, date and time: 2026-12-31 23:59:59, decimals: 12.5' },
         required: { type: 'boolean' },
         hidden: { type: 'boolean', description: 'The question is not asked: the program that runs the report gives the value' },
+        ...PARAMETER_LIST,
       },
       required: ['name', 'dataType'],
     },
   },
   {
+    name: 'birt_change_parameter',
+    description:
+      'Change what a report parameter asks: its question, its default value or its list (undoable). Only what is given changes. Its name and its type stay.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Id of the parameter' },
+        promptText: { type: 'string', description: 'The question shown to the person' },
+        defaultValue: { type: 'string', description: 'Written as in birt_create_parameter. Empty for none' },
+        required: { type: 'boolean' },
+        hidden: { type: 'boolean' },
+        removeList: { type: 'boolean', description: 'True to have the person type the answer, without a list' },
+        ...PARAMETER_LIST,
+      },
+      required: ['id'],
+    },
+  },
+  {
     name: 'birt_connect_query',
     description:
-      'Say where each "?" of a data set query takes its value (undoable). Give a report parameter, or a column of the surrounding row when a table inside a table shows this data set. Call it without inputs to read the "?" and the columns that can be used.',
+      'Say where each "?" of a data set query takes its value (undoable). Give a report parameter, or a column of the surrounding row when a table inside a table shows this data set. Call it without inputs and without among to read what is connected and the columns that can be used. A parameter with several answers cannot fill a "?": leave this condition out of the query and use among.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -364,6 +415,18 @@ export const TOOLS = [
               column: { type: 'string', description: 'Name of a column of the surrounding table' },
             },
             required: ['position'],
+          },
+        },
+        among: {
+          type: 'array',
+          description: 'Keeps only the rows whose column is one of the answers to a parameter with several answers. It is the whole list: an entry left out is removed.',
+          items: {
+            type: 'object',
+            properties: {
+              column: { type: 'string', description: 'Name of a column of this data set' },
+              parameter: { type: 'string', description: 'Name of a report parameter' },
+            },
+            required: ['column', 'parameter'],
           },
         },
       },
@@ -473,7 +536,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         format: { type: 'string', enum: ['PDF', 'HTML'], default: 'PDF' },
-        params: { type: 'object', description: 'Optional report parameter overrides' },
+        params: { type: 'object', description: 'Optional report parameter overrides. Several answers are an array' },
       },
     },
   },
@@ -516,6 +579,9 @@ export async function runTool(name, args = {}) {
           name: p.name,
           dataType: p.dataType,
           defaultValue: p.defaultValue,
+          ...(p.multiple ? { multiple: true, defaultValues: p.defaultValues } : {}),
+          ...(p.choices?.length ? { choices: p.choices } : {}),
+          ...(p.list ? { list: { ...p.list, ...(p.after ? { after: p.after } : {}) } } : {}),
         })),
         dataSources: (report.dataSources || []).map((ds) => ({
           id: ds.id,
@@ -682,15 +748,23 @@ export async function runTool(name, args = {}) {
     }
     case 'birt_create_parameter': {
       const body = {};
-      for (const key of ['name', 'dataType', 'promptText', 'defaultValue', 'required', 'hidden']) if (args[key] !== undefined) body[key] = args[key];
+      for (const key of ['name', 'dataType', ...PARAMETER_ANSWERS]) if (args[key] !== undefined) body[key] = args[key];
       const res = await api(DAEMON, '/api/data/parameter', { method: 'POST', body });
       await notifyUi(`parameter:${args.name}`);
       return { ok: true, id: res.id, name: args.name };
     }
+    case 'birt_change_parameter': {
+      const body = {};
+      for (const key of PARAMETER_ANSWERS) if (args[key] !== undefined) body[key] = args[key];
+      if (args.removeList === true) body.list = null;
+      await api(DAEMON, `/api/data/parameter/${Number(args.id)}`, { method: 'POST', body });
+      await notifyUi(`parameter:${args.id}`);
+      return { ok: true, id: args.id };
+    }
     case 'birt_connect_query': {
       const url = `/api/data/dataset/${args.id}/inputs`;
-      if (!args.inputs?.length) return await api(DAEMON, url);
-      const res = await api(DAEMON, url, { method: 'POST', body: { inputs: args.inputs } });
+      if (!args.inputs?.length && !Array.isArray(args.among)) return await api(DAEMON, url);
+      const res = await api(DAEMON, url, { method: 'POST', body: { ...(args.inputs?.length ? { inputs: args.inputs } : {}), ...(Array.isArray(args.among) ? { among: args.among } : {}) } });
       await notifyUi(`connect-query:${args.id}`);
       return { ok: true, ...(res.columnsError ? { columnsError: res.columnsError } : {}), ...(await api(DAEMON, url)) };
     }

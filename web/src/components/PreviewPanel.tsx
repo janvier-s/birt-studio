@@ -9,7 +9,6 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
-import { Select } from './ui/select';
 import { SegmentedControl } from './ui/segmented-control';
 import { Menu, type MenuEntry } from './ui/menu';
 import { EmptyState } from './ui/empty';
@@ -25,7 +24,7 @@ import { renderProblem } from '../lib/plain-error';
 import { explainProblem, failedDataSet, type RenderProblem } from '../lib/render-problems';
 import { RenderEnded, RenderProgress } from './RenderProgress';
 import { stageOf, type RenderEnd } from '../lib/render-stages';
-import { api, type ApiError, type WritingQueries } from '../api';
+import { api, type ApiError, type ParameterChoices, type WritingQueries } from '../api';
 import { agreeToConnect, mayConnect } from '../lib/database';
 import { fill } from '../lib/data-text';
 import { ContextMenu } from './ContextMenu';
@@ -37,8 +36,10 @@ import { changeNotes } from '../lib/notes-store';
 import { nextNumber, noteRef, placeOf, spotOf, type Note, type Rect, type Spot } from '../lib/annotations';
 import type { ChatRef } from '../lib/chat-refs';
 import { NoteComposer, NotesPanel, useNotes } from './PdfNotes';
-import { byGroup, isSecret, keepParams, keptParams, missingParameter, startingParams } from '../lib/preview';
-import type { ElementNode } from '../types';
+import { allAnswers, answered, byGroup, isSecret, keepParams, keptParams, missingParameter, oneAnswer, startingParams } from '../lib/preview';
+import { parameterText } from '../lib/parameter-text';
+import { ListAnswer } from './ParameterAnswer';
+import type { ElementNode, ParamValue } from '../types';
 import type { Messages } from '../i18n';
 import { addDownloadedFonts } from '../lib/font-library';
 
@@ -90,6 +91,12 @@ interface Props {
   t: Messages;
 }
 
+/** Why a list could not be read: its value can still be written */
+function listProblem(list: ParameterChoices | undefined): string | undefined {
+  if (!list?.error) return undefined;
+  return list.code === 'DDL_BLOCKED' ? parameterText().listWrites : fill(parameterText().listFailed, { reason: list.error });
+}
+
 /** The field of a parameter. A password is hidden until asked for. */
 function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
   id: string;
@@ -123,7 +130,7 @@ function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
 }
 
 export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, onSendNotes, revealAsked, onAskText, textOf, onEditText, t }: Props) {
-  const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState<{ id: string; since: number; format: string } | null>(null);
@@ -253,16 +260,16 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   // Read by the delayed render, which must not use the values of the previous report
   const [saved, setSaved] = useConnections(reportPath);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const paramsRef = useRef<Record<string, string>>({});
+  const paramsRef = useRef<Record<string, ParamValue>>({});
   const missingParam = missingParameter(errors);
 
-  function updateParams(next: Record<string, string>) {
+  function updateParams(next: Record<string, ParamValue>) {
     paramsRef.current = next;
     setParamValues(next);
   }
 
-  function typeParam(name: string, value: string) {
-    updateParams({ ...paramsRef.current, [name]: value });
+  function typeParam(name: string, value: ParamValue) {
+    updateParams(answered(parameters, paramsRef.current, name, value));
     if (reportPath) keepParams(reportPath, parameters, paramsRef.current);
   }
 
@@ -304,9 +311,58 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     setLoading(false);
   }, [parameters, reportPath]);
 
+  // ---- The lists that a query gives ----
+
+  const queryLists = parameters.filter((p) => p.list);
+  const [lists, setLists] = useState<Record<string, ParameterChoices>>({});
+  const [readingLists, setReadingLists] = useState(false);
+  /** The database or the report must first be agreed to */
+  const [listsWait, setListsWait] = useState(false);
+  const listSeq = useRef(0);
+  // The answers that a list can depend on: the others do not read the lists again
+  const drivers = parameters.filter((p) => parameters.some((q) => q.after === p.name) || dataSets.some((d) => d.inputParameters?.includes(p.name || '') && queryLists.some((q) => q.list!.dataSet === d.name)));
+  const listsKey = JSON.stringify([reportPath, saved.chosen, renderVersion, queryLists.map((p) => [p.name, p.list, p.after]), drivers.map((p) => [p.name, paramValues[p.name || '']])]);
+
+  async function readLists(askedByUser: boolean) {
+    const seq = ++listSeq.current;
+    if (askedByUser && reportPath) agreeToConnect(reportPath, databases);
+    if (!mayConnect(reportPath || '', databases)) {
+      setListsWait(true);
+      return;
+    }
+    setListsWait(false);
+    setReadingLists(true);
+    try {
+      const res = await api.parameterChoices(paramsRef.current);
+      if (seq === listSeq.current) setLists(res.lists);
+    } catch (e: any) {
+      if (seq !== listSeq.current) return;
+      const trust = (e as ApiError).code === 'REPORT_TRUST';
+      if (trust && askedByUser) askTrust(e, () => void readLists(true));
+      if (trust) setListsWait(true);
+      else setLists(Object.fromEntries(queryLists.map((p) => [p.name, { choices: [], error: e.message }])));
+    } finally {
+      if (seq === listSeq.current) setReadingLists(false);
+    }
+  }
+
+  useEffect(() => {
+    listSeq.current++;
+    if (!showParams || !queryLists.length) {
+      setReadingLists(false);
+      return;
+    }
+    const wait = window.setTimeout(() => void readLists(false), 250);
+    return () => clearTimeout(wait);
+  }, [showParams, listsKey]);
+
+  useEffect(() => setLists({}), [reportPath]);
+
   /** Asked by the user, unlike the renders that follow a change */
   function renderNow() {
     if (reportPath) agreeToConnect(reportPath, databases);
+    // The same agreement lets the lists be read
+    if (showParams && listsWait) void readLists(false);
     void runRender(format);
   }
 
@@ -553,32 +609,32 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const toggleThumbnails = () => setThumbnails(thumbnails ? 'off' : 'on');
   const paramsLabel = `${t.params} (${parameters.length})`;
   const others = parameters.filter((p) => !needed.includes(p.name || ''));
+  /** No list to show: it was not agreed to, or its query fails. The value is then written, except several of them, which stay to be unticked. */
+  const withoutList = (p: ElementNode) => !!p.list && (!!lists[p.name || '']?.error || (listsWait && !lists[p.name || '']));
   const paramField = (p: ElementNode) => (
     <Field
       key={p.id}
       inline
       label={<span title={p.promptText || p.name || ''}>{p.name}{p.isRequired ? ' *' : ''}</span>}
+      hint={p.list ? listProblem(lists[p.name || '']) : undefined}
     >
-      {(id) => p.choices?.length ? (
-        <Select
+      {(id) => p.choices?.length || (p.list && !withoutList(p)) || (p.multiple && allAnswers(paramValues[p.name || '']).length > 1) ? (
+        <ListAnswer
           id={id}
-          aria-invalid={(needed.includes(p.name || '') && !paramValues[p.name || '']) || undefined}
-          value={paramValues[p.name || ''] || ''}
-          onChange={(e) => typeParam(p.name || '', e.target.value)}
-        >
-          <option value="">--</option>
-          {paramValues[p.name || ''] && !p.choices.some((c) => c.value === paramValues[p.name || '']) && (
-            <option value={paramValues[p.name || '']}>{paramValues[p.name || '']}</option>
-          )}
-          {p.choices.map((c) => (
-            <option key={c.value} value={c.value}>{c.label}</option>
-          ))}
-        </Select>
+          name={p.promptText || p.name || ''}
+          multiple={!!p.multiple}
+          choices={p.choices ?? []}
+          read={p.list && !withoutList(p) ? lists[p.name || ''] : undefined}
+          reading={!!p.list && !withoutList(p) && (readingLists || !lists[p.name || ''])}
+          value={paramValues[p.name || '']}
+          missing={needed.includes(p.name || '') && !paramValues[p.name || '']}
+          onChange={(value) => typeParam(p.name || '', value)}
+        />
       ) : (
         <ParamInput
           id={id}
           secret={isSecret(p)}
-          value={paramValues[p.name || ''] || ''}
+          value={oneAnswer(paramValues[p.name || ''])}
           onChange={(text) => typeParam(p.name || '', text)}
           placeholder={p.dataType || 'value'}
           missing={needed.includes(p.name || '') && !paramValues[p.name || '']}
@@ -752,6 +808,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           }}
         >
           <div className="flex min-h-0 flex-col gap-2 overflow-auto p-3 pb-2">
+            {listsWait && queryLists.length > 0 && (
+              <InlineAlert tone="warning" title={parameterText().listsWait} actions={<Button variant="outline" size="sm" onClick={() => void readLists(true)}>{parameterText().readLists}</Button>} />
+            )}
             {needed.length > 0 && (
               <>
                 <InlineAlert tone="warning" title={needed.length === 1 ? t.paramsToFillOne : t.paramsToFill.replace('{n}', String(needed.length))}>

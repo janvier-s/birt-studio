@@ -31,6 +31,8 @@ import type {
   ExpressionContext,
   ExpressionPlace,
   ManageTableGroupPayload,
+  ParameterChoice,
+  ParamValue,
   PreviewDataSetPayload,
   ReportSnapshot,
 } from './types';
@@ -89,6 +91,24 @@ export interface NewParameter {
   defaultValue?: string;
   required?: boolean;
   hidden?: boolean;
+  /** Several answers at once: needs a list */
+  multiple?: boolean;
+  defaultValues?: string[];
+  /** A fixed list. Null for none */
+  choices?: { value: string; label?: string }[] | null;
+  /** A list read by a data set, that may depend on the parameter `after` */
+  list?: { dataSet: string; valueColumn: string; labelColumn?: string; after?: string } | null;
+}
+
+/** What a list read by a query offers now */
+export interface ParameterChoices {
+  choices: ParameterChoice[];
+  /** The parameter to answer first */
+  waitsFor?: string;
+  error?: string;
+  code?: string;
+  /** The list is longer */
+  more?: boolean;
 }
 
 /** One "?" of a query, and where its value comes from */
@@ -103,6 +123,13 @@ export interface QueryInputs {
   inputs: QueryInput[];
   /** The columns of the row around, when a table inside a table shows the query */
   columns: { name: string; dataType: string }[];
+  /** The rows kept: those whose column is one of the answers */
+  among: QueryAmong[];
+}
+
+export interface QueryAmong {
+  column: string;
+  parameter: string;
 }
 
 export interface AiSetupState {
@@ -284,9 +311,14 @@ export const api = {
     }),
   createParameter: (payload: NewParameter) =>
     jsonReq<{ ok: boolean; id: number; report: ReportSnapshot }>('/api/data/parameter', { method: 'POST', body: JSON.stringify(payload) }),
+  changeParameter: (id: number, payload: Omit<NewParameter, 'name' | 'dataType'>) =>
+    jsonReq<{ ok: boolean; id: number; report: ReportSnapshot }>(`/api/data/parameter/${id}`, { method: 'POST', body: JSON.stringify(payload) }),
+  parameterChoices: (params: Record<string, ParamValue>) =>
+    jsonReq<{ lists: Record<string, ParameterChoices> }>('/api/data/parameter-choices', { method: 'POST', body: JSON.stringify({ params }) }),
   queryInputs: (id: number) => jsonReq<QueryInputs>(`/api/data/dataset/${id}/inputs`),
-  connectQuery: (id: number, inputs: { position: number; parameter?: string; column?: string }[]) =>
-    jsonReq<{ ok: boolean; report: ReportSnapshot; columnsError?: string }>(`/api/data/dataset/${id}/inputs`, { method: 'POST', body: JSON.stringify({ inputs }) }),
+  /** `among`: the whole list of kept answers, or nothing to leave it as it is */
+  connectQuery: (id: number, inputs: { position: number; parameter?: string; column?: string }[], among?: QueryAmong[]) =>
+    jsonReq<{ ok: boolean; report: ReportSnapshot; columnsError?: string }>(`/api/data/dataset/${id}/inputs`, { method: 'POST', body: JSON.stringify({ inputs, among }) }),
   previewDataSet: async (id: number, payload: PreviewDataSetPayload = {}): Promise<DataPreviewResult> => {
     const res = await apiFetch(`/api/data/dataset/${id}/preview`, {
       method: 'POST',
@@ -452,7 +484,7 @@ export const api = {
   renderStatus: (id: string) => jsonReq<RenderStatus>(`/api/render/status?id=${encodeURIComponent(id)}`),
   stopRender: (id: string) => jsonReq<{ stopped: boolean }>('/api/render/stop', { method: 'POST', body: JSON.stringify({ id }) }),
   /** `acceptWrites`: the mark of the queries the user agreed to run (see WritingQueries) */
-  render: async (format: 'PDF' | 'HTML', params: Record<string, string>, acceptWrites?: string, renderId?: string) => {
+  render: async (format: 'PDF' | 'HTML', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string) => {
     const res = await apiFetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

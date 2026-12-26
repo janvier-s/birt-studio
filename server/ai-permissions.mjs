@@ -23,6 +23,7 @@ export const TOOL_CLASSES = {
   birt_table_op: 'change',
   birt_create_data_set: 'change',
   birt_create_parameter: 'change',
+  birt_change_parameter: 'change',
   birt_connect_query: 'change',
   birt_bind_column: 'change',
   birt_manage_table_group: 'change',
@@ -274,6 +275,16 @@ function propertyOf(el, name) {
 
 const show = (field, value) => (SECRET_FIELD.test(field) ? '***' : maskSecrets(typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value)));
 
+/** A list of choices as a person reads it */
+function listText(value) {
+  if (Array.isArray(value)) return value.map((v) => (v && typeof v === 'object' ? (v.label && v.label !== v.value ? `${v.label} (${v.value})` : v.value) : v)).join(', ');
+  if (value && typeof value === 'object') return [value.dataSet, [value.valueColumn, value.labelColumn].filter(Boolean).join(' / '), value.after && `> ${value.after}`].filter(Boolean).join(' · ');
+  return value;
+}
+
+/** The names of BIRT for what the tools call otherwise */
+const PARAMETER_PROPERTY = { required: 'isRequired', multiple: 'paramType', defaultValues: 'defaultValue' };
+
 /**
  * What the action would do: { target, changes: [{ field, before, after }], reasons }. `reasons` is what always needs an
  * agreement. `ctx`: { report, element(id), workspace }.
@@ -420,13 +431,32 @@ export async function describeAction(name, args, ctx) {
     }
 
     case 'birt_create_parameter': {
-      for (const [key, value] of Object.entries(args)) change(key === 'name' ? 'Parameter' : key, '', value);
+      for (const [key, value] of Object.entries(args)) change(key === 'name' ? 'Parameter' : key, '', listText(value));
+      return out;
+    }
+
+    case 'birt_change_parameter': {
+      const el = await target(args.id);
+      for (const [key, value] of Object.entries(args)) if (key !== 'id') change(key, key === 'list' || key === 'choices' ? '' : propertyOf(el, PARAMETER_PROPERTY[key] ?? key)?.value ?? '', listText(value));
+      if (args.removeList === true) out.reasons.push({ kind: 'delete', text: `list · ${el.type} #${el.id}` });
       return out;
     }
 
     case 'birt_connect_query': {
-      await target(args.id);
+      const el = await target(args.id);
       for (const one of Array.isArray(args.inputs) ? args.inputs : []) change(`? ${one?.position}`, '', one?.parameter ?? one?.column);
+      for (const one of Array.isArray(args.among) ? args.among : []) change(String(one?.column), '', one?.parameter);
+      if (Array.isArray(args.among)) {
+        // An entry left out is removed
+        const kept = args.among.map((one) => JSON.stringify([one?.column, one?.parameter]));
+        for (const f of propertyOf(el, 'filter')?.value || []) {
+          const column = /^\s*(?:row|dataSetRow)\[\s*(["'])(.*)\1\s*\]\s*$/.exec(f?.expr ?? '')?.[2];
+          const parameter = /^\s*params\[\s*(["'])(.*)\1\s*\](?:\.value)?\s*$/.exec(String(f?.value1 ?? ''))?.[2];
+          if (f?.operator === 'in' && column && parameter && !kept.includes(JSON.stringify([column, parameter]))) {
+            out.reasons.push({ kind: 'delete', text: `filter ${column} : ${parameter} · ${el.type} #${el.id}` });
+          }
+        }
+      }
       return out;
     }
 

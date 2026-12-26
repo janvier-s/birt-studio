@@ -554,6 +554,21 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("POST".equals(method) && path.startsWith("/api/data/parameter/")) {
+                long id = parseId(path.substring("/api/data/parameter/".length()));
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    requireReport(ex);
+                    ParameterService.update(currentDesign, findElement(id), body);
+                    sendJson(ex, 200, Map.of("ok", true, "id", id, "report", buildReportSnapshot()));
+                }
+                return;
+            }
+            if ("POST".equals(method) && "/api/data/parameter-choices".equals(path)) {
+                sendParameterChoices(ex, readJsonBody(ex));
+                return;
+            }
             if (path.startsWith("/api/data/dataset/") && path.endsWith("/inputs") && ("GET".equals(method) || "POST".equals(method))) {
                 long id = parseId(path.substring("/api/data/dataset/".length(), path.length() - "/inputs".length()));
                 if ("GET".equals(method)) {
@@ -981,10 +996,32 @@ public final class BirtDaemon {
         }
     }
 
+    /** What the lists read by a query offer, for the answers given so far. The report is not changed. */
+    private static void sendParameterChoices(HttpExchange ex, Map<String, Object> body) throws Exception {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> params = body.get("params") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+        byte[] xmlBytes;
+        String baseName;
+        ReportTrust.Guard guard;
+        synchronized (LOCK) {
+            requireOpen();
+            xmlBytes = serializeDesignBytes();
+            baseName = currentPath;
+            guard = trusted ? null : new ReportTrust.Guard();
+            if (guard != null) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
+        }
+        takeSlowPlace(null);
+        try {
+            sendJson(ex, 200, Map.of("ok", true, "lists", ParameterList.choices(reportEngine, xmlBytes, baseName, params, body.get("connection"), guard)));
+        } finally {
+            SLOW_WORK.release();
+        }
+    }
+
     /** Gives values to the "?" of a query. A query that could not run before may now tell its columns: one undo step for both. */
     private static void connectQuery(HttpExchange ex, long id, Map<String, Object> body) throws Exception {
         // An empty change list retries column discovery without rewriting existing bindings.
-        boolean retry = body.get("inputs") instanceof List<?> inputs && inputs.isEmpty();
+        boolean retry = body.get("inputs") instanceof List<?> inputs && inputs.isEmpty() && !body.containsKey("among");
         byte[] xmlBytes = null;
         String baseName;
         boolean trustedNow;
@@ -1003,7 +1040,7 @@ public final class BirtDaemon {
             ReportDesignHandle copy = designEngine.newSessionHandle(ULocale.ENGLISH).openDesign(baseName, new ByteArrayInputStream(xmlBytes));
             try {
                 OdaDataSetHandle ds = ParameterService.queryOf(copy.getElementByID(id), id);
-                if (!retry) ParameterService.setInputs(ds, body.get("inputs"));
+                if (!retry) ParameterService.connect(ds, body);
                 if (ParameterService.missing(ds) == 0) {
                     columns = DataService.columnsOf(designEngine, copy, ds.getName(), baseName, trustedNow, body.get("connection"));
                 }
@@ -1021,7 +1058,7 @@ public final class BirtDaemon {
             CommandStack cs = currentDesign.getCommandStack();
             cs.startTrans("Connect Query");
             try {
-                if (!retry) ParameterService.setInputs(ds, body.get("inputs"));
+                if (!retry) ParameterService.connect(ds, body);
                 if (!columns.isEmpty()) DataService.keepColumns(currentDesign, ds, columns);
                 cs.commit();
             } catch (Exception e) {
@@ -1295,6 +1332,7 @@ public final class BirtDaemon {
             node.put("defaultValue", sph.getDefaultValue());
             node.put("isRequired", sph.isRequired());
             node.put("choices", DataService.choicesOf(sph));
+            node.putAll(ParameterList.describe(sph));
             if (sph.isConcealValue()) node.put("concealed", true);
         } else if (h instanceof OdaDataSourceHandle odsrc) {
             String extId = odsrc.getExtensionID();
@@ -1318,6 +1356,7 @@ public final class BirtDaemon {
             node.put("columns", DataService.extractDataSetColumns(dsh));
             node.put("inputCount", ParameterService.count(dsh));
             node.put("missingInputs", ParameterService.missing(dsh));
+            node.put("inputParameters", ParameterService.parametersOf(dsh));
             String beforeOpen = dsh.getBeforeOpen();
             node.put("hasBeforeOpenScript", beforeOpen != null && !beforeOpen.isBlank());
             boolean hasScript = false;
@@ -2836,29 +2875,6 @@ public final class BirtDaemon {
         return out;
     }
 
-    /** The preview form sends text, but BIRT refuses a string for a typed parameter such as an integer. */
-    private static Object toParameterType(IReportRunnable runnable, String name, Object value) {
-        if (!(value instanceof String text)) return value;
-        if (!(runnable.getDesignHandle() instanceof ReportDesignHandle design)) return value;
-        if (!(design.findParameter(name) instanceof ScalarParameterHandle param)) return value;
-        String raw = text.trim();
-        String type = String.valueOf(param.getDataType());
-        try {
-            return switch (type) {
-                case DesignChoiceConstants.PARAM_TYPE_INTEGER -> DataTypeUtil.toInteger(raw);
-                case DesignChoiceConstants.PARAM_TYPE_FLOAT -> DataTypeUtil.toDouble(raw);
-                case DesignChoiceConstants.PARAM_TYPE_DECIMAL -> DataTypeUtil.toBigDecimal(raw);
-                case DesignChoiceConstants.PARAM_TYPE_BOOLEAN -> DataTypeUtil.toBoolean(raw);
-                case DesignChoiceConstants.PARAM_TYPE_DATE -> DataTypeUtil.toSqlDate(raw);
-                case DesignChoiceConstants.PARAM_TYPE_TIME -> DataTypeUtil.toSqlTime(raw);
-                case DesignChoiceConstants.PARAM_TYPE_DATETIME -> DataTypeUtil.toDate(raw);
-                default -> value;
-            };
-        } catch (BirtException e) {
-            throw new IllegalArgumentException("Parameter " + name + " (" + type + "): invalid value \"" + text + "\"");
-        }
-    }
-
     /** Axelor gives each report the language of its user under this name, without a parameter in the report */
     private static void giveAxelorLocale(IRunAndRenderTask task, byte[] xmlBytes, Map<String, Object> params) {
         String xml = new String(xmlBytes, StandardCharsets.UTF_8);
@@ -2887,9 +2903,10 @@ public final class BirtDaemon {
             if (runnable.getDesignHandle() instanceof ReportDesignHandle copy) params.putAll(DataService.useConnection(copy, connection));
             if (!params.isEmpty()) {
                 for (Map.Entry<String, Object> e : params.entrySet()) {
-                    if (e.getValue() != null && !String.valueOf(e.getValue()).isEmpty()) {
-                        task.setParameterValue(e.getKey(), toParameterType(runnable, e.getKey(), e.getValue()));
-                    }
+                    if (!ParameterList.given(e.getValue())) continue;
+                    Object value = ParameterList.typed(runnable.getDesignHandle(), e.getKey(), e.getValue());
+                    if (value instanceof Object[] several) task.setParameterValue(e.getKey(), several);
+                    else task.setParameterValue(e.getKey(), value);
                 }
             }
             giveAxelorLocale(task, xmlBytes, params);

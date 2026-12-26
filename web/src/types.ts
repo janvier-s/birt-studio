@@ -88,11 +88,19 @@ export interface CreateDataSetPayload {
   columns?: { name: string; dataType: string; displayName?: string }[];
 }
 
+export interface ParameterChoice {
+  value: string;
+  label: string;
+}
+
+/** The answer to a parameter. Several answers are a list */
+export type ParamValue = string | string[];
+
 export interface PreviewDataSetPayload {
   mode?: 'auto' | 'live' | 'mock';
   maxRows?: number;
   allowDdl?: boolean;
-  params?: Record<string, string>;
+  params?: Record<string, ParamValue>;
   expression?: string;
   elementId?: number;
   property?: string;
@@ -171,7 +179,16 @@ export interface ElementNode {
   defaultValue?: string | null;
   isRequired?: boolean;
   /** Values of a parameter with a fixed list */
-  choices?: { value: string; label: string }[];
+  choices?: ParameterChoice[];
+  /** A list read by a query. A null column is a formula written by hand */
+  list?: { dataSet: string; valueColumn: string | null; labelColumn?: string | null };
+  /** The parameter answered before this one, when its list depends on it */
+  after?: string;
+  /** Several answers at once */
+  multiple?: boolean;
+  defaultValues?: string[];
+  /** The program that runs the BIRT gives the value */
+  notAsked?: boolean;
   /** A password: its value is not shown */
   concealed?: boolean;
   dataSource?: string | null;
@@ -189,6 +206,8 @@ export interface ElementNode {
   /** How many values the query waits for (its "?"), and how many nothing gives yet */
   inputCount?: number;
   missingInputs?: number;
+  /** The parameters that fill a "?" of the query */
+  inputParameters?: string[];
   boundDataColumns?: BoundColumnInfo[];
   tableGroups?: TableGroupInfo[];
   sortKeys?: SortKeyInfo[];

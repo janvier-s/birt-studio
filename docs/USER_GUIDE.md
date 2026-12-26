@@ -86,7 +86,7 @@ Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérif
 - Basculez entre **PDF** (~336 ms) et **HTML** (~136 ms), générés directement depuis votre modèle en mémoire (inutile d'enregistrer avant de tester).
 - **Cliquez sur un élément de l'aperçu** pour le sélectionner sur le canevas, dans la Structure, dans l'inspecteur et dans le XML. À l'inverse, un élément sélectionné ailleurs est encadré en bleu dans l'aperçu. Glisser la souris sélectionne du texte, et les liens du rapport restent cliquables.
 - En bas à droite du PDF : page, zoom (cliquez sur le pourcentage pour ajuster à la largeur) et ouverture dans un nouvel onglet pour imprimer ou rechercher.
-- Si le rapport comporte des paramètres, cliquez sur **Paramètres** pour tester différentes valeurs en direct.
+- Si le rapport comporte des paramètres, cliquez sur **Paramètres** pour tester différentes valeurs en direct. Les listes et les cases à cocher sont celles du BIRT.
 - Vous travaillez sur un rapport relié à une requête SQL lente ? Décochez **Auto** pour mettre en pause l'aperçu automatique le temps d'enchaîner vos modifications, puis cliquez sur **Générer**.
 - Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré.
 
@@ -196,6 +196,26 @@ Un paramètre est une valeur que le BIRT demande avant de s'afficher, par exempl
 3. Choisissez un paramètre, ou une colonne de la ligne quand un tableau est placé dans un autre tableau.
 
 Le bouton en forme de maillon, sur la ligne du jeu de données, rouvre cette fenêtre. Il est orange tant qu'une valeur manque. Un seul `Cmd+Z` (ou `Ctrl+Z`) annule chaque étape.
+
+### Proposer une liste de réponses
+Dans la fenêtre du paramètre, la question **Comment la personne répond-elle ?** offre trois choix :
+
+- **Elle écrit sa réponse** : une simple case à remplir.
+- **Elle choisit dans une liste que j'écris** : tapez les réponses possibles. La **valeur** (`FR`) va dans la requête, le **texte affiché** (`France`) est ce que lit la personne.
+- **Elle choisit dans une liste lue dans la base de données** : choisissez la requête qui donne la liste, la colonne qui sert de réponse et celle à montrer. Créez d'abord cette requête dans **Jeux de données**.
+
+Le crayon, à droite d'un paramètre, rouvre cette fenêtre. Le nom et la sorte de réponse n'y changent pas.
+
+**Des listes liées, par exemple un pays puis ses villes.** Créez d'abord le paramètre du pays, puis celui de la ville. À la question **Cette liste dépend-elle d'une autre réponse ?**, choisissez **Oui, de la réponse à « Pays »**. Deux façons de préparer les requêtes :
+
+- la plus simple : une seule requête qui donne le pays et la ville, pour les deux listes ;
+- ou une requête pour les villes avec un **?**, par exemple `where pays = ?`, reliée au paramètre du pays avec le maillon.
+
+**Plusieurs réponses à la fois.** Cochez **On peut choisir plusieurs réponses à la fois**. Cliquez ensuite sur le maillon de la requête à filtrer et dites quelle colonne doit être une des réponses. N'écrivez pas de **?** ni de `in (?)` pour ce paramètre : BIRT n'accepte qu'une valeur par **?**. La requête lit donc toutes les lignes, puis le BIRT garde les bonnes. Sur une très grande table, préférez une seule réponse.
+
+La requête qui donne une liste ne peut pas être filtrée par les réponses à cette même liste : pour le tableau, créez une deuxième requête.
+
+Dans **Aperçu**, le bouton **Paramètres** montre ces listes. Changer de pays vide la ville. Si BIRT Studio n'a pas encore votre accord pour lire la base, cliquez sur **Lire les listes**.
 
 ### Tester une connexion
 

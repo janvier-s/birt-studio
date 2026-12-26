@@ -43,7 +43,7 @@ final class ReportTrust {
             + "|com\\.ibm\\.icu\\.(text|util|math)\\.[\\w$]+");
     /** What BIRT itself hands to the scripts. Fine as an object it gives, refused to a script that asks for the class by name */
     private static final Pattern GIVEN = Pattern.compile(
-        "org\\.eclipse\\.birt\\.report\\.engine\\.(javascript\\.JavascriptEngine\\$1|executor\\.ExecutionContext(\\$ReportObject)?|api\\.impl\\.RunAndRenderTask|api\\.DefaultStatusHandler|script\\.internal\\.(instance\\.)?[\\w$]+)"
+        "org\\.eclipse\\.birt\\.report\\.engine\\.(javascript\\.JavascriptEngine\\$1|executor\\.ExecutionContext(\\$ReportObject)?|api\\.impl\\.(RunAndRender|GetParameterDefinition)Task|api\\.DefaultStatusHandler|script\\.internal\\.(instance\\.)?[\\w$]+)"
             + "|org\\.eclipse\\.birt\\.core\\.script\\.(Birt\\w+|ParameterAttribute)"
             + "|org\\.eclipse\\.birt\\.data\\.engine\\.script\\.[\\w$]+"
             + "|org\\.eclipse\\.birt\\.chart\\.internal\\.log\\.JavaUtilLoggerImpl");

@@ -146,6 +146,7 @@ Gap list: [FEATURE_AUDIT.md](specs/FEATURE_AUDIT.md).
 - **Usage report:** tokens and cost per conversation and report.
 - **Settings:** pages for the assistant, MCP and agents.
 - **Voice**: dictation on the computer itself *(built, awaiting the user's test)*.
+- **Parameter lists**: fixed choices, choices read by a query, several answers at once, and linked lists such as country then city *(built, awaiting the user's test)*.
 
 ---
 

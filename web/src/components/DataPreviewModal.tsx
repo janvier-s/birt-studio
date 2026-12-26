@@ -18,7 +18,7 @@ import { InlineAlert } from './ui/inline-alert';
 import { cleanNumber } from '../lib/numbers';
 import { valueTypeName } from '../lib/parameter-text';
 import type { Messages } from '../i18n';
-import type { DataPreviewResult, ElementNode } from '../types';
+import type { DataPreviewResult, ElementNode, ParamValue } from '../types';
 import { Modal } from './Modal';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -32,7 +32,7 @@ interface Props {
   /** Its real rows are in a database: nothing connects to it until asked */
   database: boolean;
   /** The values typed for the preview of the report */
-  params: Record<string, string>;
+  params: Record<string, ParamValue>;
   t: Messages;
   onClose: () => void;
 }

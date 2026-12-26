@@ -187,7 +187,7 @@ export function structureOnly(tool, result) {
   if (!result || typeof result !== 'object') return result;
   if (tool === 'birt_get_state') {
     const { path: _, fileName: __, parameters = [], ...rest } = result;
-    return { ...rest, parameters: parameters.map(({ defaultValue: ___, ...p }) => p) };
+    return { ...rest, parameters: parameters.map(({ defaultValue: _d, defaultValues: _ds, choices: _c, ...p }) => p) };
   }
   if (tool === 'birt_get_element' && /data-?source|parameter/i.test(result.type || '')) {
     return { id: result.id, type: result.type, name: result.name, note: 'Its values are hidden while the web is on.' };
