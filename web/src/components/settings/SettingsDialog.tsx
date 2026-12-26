@@ -17,6 +17,8 @@ import { SHOWN_ROWS, type LookTab } from '../../lib/settings-rows';
 import { AiSection, type AiTab } from './AiSection';
 import { LookSection } from './LookSection';
 import { Journal, Shortcuts, Storage } from './Pages';
+import { NotifyRow, SettingsFileRow } from './Extras';
+import { extraText } from '../../lib/extra-text';
 import { SettingRow, Switch } from './SettingRow';
 import { TemplatesPage } from '../Templates';
 import { ToursPage } from '../TourGuide';
@@ -55,7 +57,7 @@ function settingIndex(t: Messages, lang: Lang): { title: string; hint: string; p
   return [
     ...at({ page: 'general' }, [s.lang, s.langHint]),
     ...(lang === 'fr' ? at({ page: 'general' }, [s.eclipseTerms, s.eclipseTermsHint]) : []),
-    ...at({ page: 'general' }, [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [t.terminal.title, t.terminal.hint], [s.reset, s.resetHint]),
+    ...at({ page: 'general' }, [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [t.terminal.title, t.terminal.hint], [extraText().settings.notify, extraText().settings.notifyHint], [extraText().settings.file, extraText().settings.fileHint], [s.reset, s.resetHint]),
     ...at({ page: 'look', tab: 'app' }, [s.theme, `${s.themeHint} ${[...themeNames('light'), ...themeNames('dark')].join(' ')}`], [t.lookColors.title, `${t.lookColors.hint} ${Object.values(t.lookColors.names).join(' ')}`], [t.lookColors.birtie.title, t.lookColors.birtie.hint]),
     ...SHOWN_ROWS.flatMap((row) => at({ page: 'look', tab: row.tab }, [t.settingRows[row.name].title, t.settingRows[row.name].hint])),
     ...at({ page: 'ai', tab: 'assistant' }, [s.instructions, s.instructionsHint], [t.aiLevel, s.levelHint], [s.join, s.joinHint], [s.share, s.shareHint], [s.keep, s.keepHint], [s.clear, s.clearHint], [t.aiModeAppBadge, t.aiModeAppDesc]),
@@ -190,6 +192,8 @@ function General({ lang, defaultDir, t }: { lang: Lang; defaultDir: string; t: M
         control={<SegmentedControl label={s.preview} value={preview} onValueChange={setPreview} options={[{ value: 'auto', label: t.previewModeAuto }, { value: 'live', label: t.previewModeLive }, { value: 'mock', label: t.previewModeMock }]} />}
       />
       <TerminalRow t={t} />
+      <NotifyRow />
+      <SettingsFileRow />
       <SettingRow
         title={s.reset}
         hint={s.resetHint}

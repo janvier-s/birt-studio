@@ -306,8 +306,13 @@ public final class BirtDaemon {
                     requireReport(ex);
                     DesignElementHandle h = findElement(id);
                     requireNoContents(h, propName);
+                    if (Boolean.TRUE.equals(body.get("ask")) && "name".equals(propName) && !clear && !isBlank(value) && Renames.concerns(h)) {
+                        Renames.ask(h, String.valueOf(value).trim());
+                    }
                     if (h instanceof ParameterHandle param && "name".equals(propName) && !clear && !isBlank(value)) {
                         References.renameParameter(param, String.valueOf(value).trim(), Boolean.TRUE.equals(body.get("agreed")));
+                    } else if ("name".equals(propName) && !clear && !isBlank(value) && Renames.concerns(h)) {
+                        Renames.rename(h, String.valueOf(value).trim());
                     } else if (clear && !propName.contains(".")) {
                         h.clearProperty(propName);
                     } else if (clear) {
@@ -338,6 +343,55 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("GET".equals(method) && "/api/styles/predefined".equals(path)) {
+                sendJson(ex, 200, Map.of("names", StyleService.predefined()));
+                return;
+            }
+            if ("POST".equals(method) && ("/api/style".equals(path) || path.startsWith("/api/style/"))) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    requireReport(ex);
+                    SharedStyleHandle style = null;
+                    if (path.length() > "/api/style/".length()) {
+                        if (!(findElement(parseId(path.substring("/api/style/".length()))) instanceof SharedStyleHandle s)) throw new IllegalArgumentException("This element is not a style.");
+                        style = s;
+                        if (Boolean.TRUE.equals(body.get("ask")) && !isBlank(body.get("name"))) Renames.ask(style, String.valueOf(body.get("name")).trim());
+                    }
+                    long id = StyleService.save(currentDesign, style, body);
+                    sendJson(ex, 200, Map.of("ok", true, "id", id, "report", buildReportSnapshot()));
+                }
+                return;
+            }
+            if ("POST".equals(method) && "/api/styles/css".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    requireReport(ex);
+                    Map<String, Object> out = new LinkedHashMap<>(StyleService.css(currentDesign, body));
+                    if (!Boolean.TRUE.equals(body.get("preview"))) out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/rename-binding")) {
+                long id = parseId(path.substring("/api/element/".length(), path.length() - "/rename-binding".length()));
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    requireReport(ex);
+                    if (!(findElement(id) instanceof ReportItemHandle owner)) throw new IllegalArgumentException("Element #" + id + " has no columns.");
+                    String old = String.valueOf(body.get("name"));
+                    String name = body.get("newName") == null ? "" : String.valueOf(body.get("newName")).trim();
+                    if (Boolean.TRUE.equals(body.get("preview"))) {
+                        sendJson(ex, 200, Renames.previewBinding(owner, old, name));
+                        return;
+                    }
+                    int count = Renames.renameBinding(owner, old, name);
+                    sendJson(ex, 200, Map.of("ok", true, "count", count, "report", buildReportSnapshot()));
+                }
+                return;
+            }
             if ("POST".equals(method) && "/api/elements/rename-batch".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
                 synchronized (LOCK) {
@@ -361,6 +415,11 @@ public final class BirtDaemon {
                     requireOpen();
                     requireReport(ex);
                     DesignElementHandle h = findElement(id);
+                    if (Boolean.TRUE.equals(body.get("preview"))) {
+                        sendJson(ex, 200, Renames.preview(h, newName));
+                        return;
+                    }
+                    if (Boolean.TRUE.equals(body.get("ask")) && !newName.isEmpty() && Renames.concerns(h)) Renames.ask(h, newName);
                     if (h instanceof ParameterHandle param && !newName.isEmpty()) {
                         References.renameParameter(param, newName, Boolean.TRUE.equals(body.get("agreed")));
                     } else {
@@ -697,6 +756,28 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("POST".equals(method) && "/api/master-page".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    requireReport(ex);
+                    long newId = PageModels.add(currentDesign, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("newId", newId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if ("GET".equals(method) && "/api/file-state".equals(path)) {
+                Map<String, Object> state;
+                synchronized (LOCK) {
+                    state = FileWatch.state(currentPath, fileAtOpen);
+                }
+                sendJson(ex, 200, state);
+                return;
+            }
             if ("DELETE".equals(method) && path.startsWith("/api/element/")) {
                 long id = parseId(path.substring("/api/element/".length()));
                 synchronized (LOCK) {
@@ -844,6 +925,7 @@ public final class BirtDaemon {
             if ("POST".equals(method) && "/api/render".equals(path)) {
                 Map<String, Object> body = readJsonBody(ex);
                 String format = String.valueOf(body.getOrDefault("format", "PDF")).toUpperCase(Locale.ROOT);
+                if (!RENDER_TYPES.containsKey(format)) throw new IllegalArgumentException("Unknown format: " + format + ". Use PDF, HTML, DOCX or XLSX.");
                 @SuppressWarnings("unchecked")
                 Map<String, Object> params = body.get("params") instanceof Map<?, ?> m
                     ? (Map<String, Object>) m : Collections.emptyMap();
@@ -1251,6 +1333,7 @@ public final class BirtDaemon {
         out.put("cubes", serializeSlot(currentDesign.getCubes()));
         out.put("parameters", serializeParameters(currentDesign.getParameters()));
         out.put("styles", serializeSlot(currentDesign.getStyles()));
+        out.put("cssStyles", StyleService.linked(currentDesign));
         String text = new String(xml, StandardCharsets.UTF_8);
         out.put("axelorLogins", AxelorCredentials.find(currentDesign, text));
         out.put("xml", text);
@@ -1379,7 +1462,7 @@ public final class BirtDaemon {
             }
             node.put("hasScript", hasScript);
             node.put("hasDdlStatements", DataService.hasDdlStatements(dsh));
-        } else if (h instanceof TableHandle tbl) {
+        } else if (h instanceof ListingHandle tbl) {
             DataService.serializeTableMetadata(tbl, node);
         } else if (h instanceof SimpleMasterPageHandle mph) {
             node.put("pageType", mph.getPageType());
@@ -1538,6 +1621,7 @@ public final class BirtDaemon {
             pMap.put("isLocal", ph.isLocal());
             pMap.put("isSet", ph.isSet());
             pMap.put("group", classifyGroup(pd));
+            if (pd.isStyleProperty()) pMap.put("origin", StyleOrigin.describe(h, pd));
 
             Object defVal = pd.getDefault();
             if (defVal != null) pMap.put("defaultValue", defVal.toString());
@@ -1776,6 +1860,10 @@ public final class BirtDaemon {
                 DataService.renameGroup(group, newName);
                 return;
             }
+            if (Renames.concerns(h) && !clear) {
+                Renames.rename(h, newName);
+                return;
+            }
             try {
                 h.setName(clear ? null : newName);
                 // Without a name, the label stored below would show again
@@ -1838,6 +1926,7 @@ public final class BirtDaemon {
             value = edit.get("value");
         }
         IElementPropertyDefn pd = h.getPropertyDefn(propName);
+        if ("style".equals(propName) && !isBlank(value)) StyleService.requireStyle(h, value);
         if (h instanceof GroupHandle group && "groupName".equals(propName) && !isBlank(value)) {
             DataService.renameGroup(group, String.valueOf(value));
             return;
@@ -1907,6 +1996,8 @@ public final class BirtDaemon {
                 requireNoContents(target, name);
                 if (target instanceof ParameterHandle param && "name".equals(name)) {
                     References.renameParameter(param, String.valueOf(change.get("value")), false);
+                } else if ("name".equals(name) && !isBlank(change.get("value")) && Renames.concerns(target)) {
+                    Renames.rename(target, String.valueOf(change.get("value")).trim());
                 } else if (Boolean.TRUE.equals(change.get("clear"))) {
                     target.clearProperty(name);
                 } else {
@@ -1962,6 +2053,15 @@ public final class BirtDaemon {
             // Renaming a binding: the data items that read it by resultSetColumn must follow it
             String oldBinding = "boundDataColumns".equals(propName) && fields.containsKey("name") && sh.getMember("name") != null
                 ? sh.getMember("name").getStringValue() : null;
+            String newBinding = oldBinding == null ? null : String.valueOf(fields.get("name")).trim();
+            if (oldBinding != null && !newBinding.isEmpty() && h instanceof ReportItemHandle owner) {
+                if (Boolean.TRUE.equals(body.get("ask"))) Renames.askBinding(owner, oldBinding, newBinding);
+                // While it has its old name: that is how the places that read it are found
+                Renames.renameBinding(owner, oldBinding, newBinding);
+                fields = new LinkedHashMap<>(fields);
+                fields.remove("name");
+            }
+            if (sh instanceof ComputedColumnHandle column) fields = Calculations.setOptions(column, fields);
             // The last value of a list first: clearing one moves the next ones
             List<Map.Entry<String, Object>> edits = new ArrayList<>(fields.entrySet());
             edits.sort(Comparator.comparingInt(e -> -positionIn(e.getKey())));
@@ -1971,7 +2071,7 @@ public final class BirtDaemon {
                 if (expression != null) ExpressionService.write(expression, StructureService.linkValue(sh.getStructure(), e.getKey(), e.getValue()));
                 else if (mh != null) mh.setValue(isBlank(e.getValue()) ? null : StructureService.stored(sh.getStructure(), e.getKey(), e.getValue()));
             }
-            if (oldBinding != null) References.followBindingRename(h, oldBinding, String.valueOf(fields.get("name")));
+            if (sh instanceof ComputedColumnHandle column) Calculations.settle(column);
         }
     }
 
@@ -2055,6 +2155,8 @@ public final class BirtDaemon {
         } else if (parent instanceof GridHandle || parent instanceof TableHandle || parent instanceof RowHandle) {
             // Grids/Tables/Rows cannot directly host report items; add into Report Body
             targetSlot = currentDesign.getBody();
+        } else if (parent instanceof ListHandle || parent instanceof ListGroupHandle) {
+            targetSlot = hasExplicitSlot ? parent.getSlot(slotId) : DataService.bandOf(parent, slotName);
         } else {
             targetSlot = parent.getSlot(slotId);
         }
@@ -2096,6 +2198,14 @@ public final class BirtDaemon {
             case "Table" -> {
                 int cols = body.get("cols") instanceof Number n ? n.intValue() : 3;
                 yield factory.newTableItem(null, cols, 1, 1, 1);
+            }
+            case "List" -> factory.newList(null);
+            case "TextData" -> {
+                TextDataHandle td = factory.newTextData(null);
+                // As in Eclipse
+                td.setContentType(DesignChoiceConstants.TEXT_DATA_CONTENT_TYPE_HTML);
+                if (text != null && !text.isBlank()) td.setValueExpr(text);
+                yield td;
             }
             case "Row" -> {
                 int cols = body.get("cols") instanceof Number n ? n.intValue() : defaultRowCols;
@@ -2164,6 +2274,9 @@ public final class BirtDaemon {
         }
         if (targetParent instanceof GridHandle gh) {
             return gh.getRows();
+        }
+        if (targetParent instanceof ListHandle || targetParent instanceof ListGroupHandle) {
+            return slotName == null && slotId != null ? targetParent.getSlot(slotId) : DataService.bandOf(targetParent, slotName);
         }
         return targetParent.getSlot(slotId != null ? slotId : 0);
     }
@@ -2270,6 +2383,9 @@ public final class BirtDaemon {
             insertPos = body.get("position") instanceof Number n
                 ? Math.max(0, Math.min(targetSlot.getCount(), n.intValue()))
                 : targetSlot.getCount();
+        } else if (slotName != null && (targetParent instanceof ListHandle || targetParent instanceof ListGroupHandle)) {
+            targetSlot = DataService.bandOf(targetParent, slotName);
+            insertPos = targetSlot.getCount();
         } else if (targetParent.getContainerSlotHandle() != null) {
             targetSlot = targetParent.getContainerSlotHandle();
             insertPos = targetSlot.findPosn(targetParent) + 1;
@@ -2888,6 +3004,12 @@ public final class BirtDaemon {
         return out;
     }
 
+    /** What the app can make of a report, with the type of its file */
+    private static final Map<String, String> RENDER_TYPES = Map.of(
+        "PDF", "application/pdf",
+        "HTML", "text/html; charset=utf-8",
+        "DOCX", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "XLSX", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
     private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> asked, Map<?, ?> body, ReportTrust.Guard guard, RenderJob job) throws Exception {
         long t0 = System.currentTimeMillis();
@@ -2929,6 +3051,14 @@ public final class BirtDaemon {
                     wanted.put(IMetadataFilter.KEY_OUTPUT_IID, Boolean.TRUE);
                     return wanted;
                 });
+                task.setRenderOption(opt);
+            } else if (!"PDF".equals(format)) {
+                // The writers of BIRT with their usual settings, as when Axelor or a server makes the file
+                RenderOption opt = new RenderOption();
+                opt.setOutputFormat(format.toLowerCase(Locale.ROOT));
+                opt.setOutputStream(out);
+                // Otherwise each page break of the report starts a sheet
+                if ("XLSX".equals(format) && Boolean.TRUE.equals(body.get("singleSheet"))) opt.setOption("ExcelEmitter.SingleSheet", Boolean.TRUE);
                 task.setRenderOption(opt);
             } else {
                 PDFRenderOption opt = new PDFRenderOption();
@@ -2972,7 +3102,7 @@ public final class BirtDaemon {
 
             job.done();
             byte[] bytes = out.toByteArray();
-            ex.getResponseHeaders().set("Content-Type", "HTML".equals(format) ? "text/html; charset=utf-8" : "application/pdf");
+            ex.getResponseHeaders().set("Content-Type", RENDER_TYPES.get(format));
             ex.getResponseHeaders().set("X-Render-Ms", String.valueOf(elapsed));
             // Encoded: a header refuses most characters, and one accent would lose the whole preview
             ex.getResponseHeaders().set("X-Render-Errors", URLEncoder.encode(errSummary, StandardCharsets.UTF_8).replace("+", "%20"));
@@ -2980,13 +3110,13 @@ public final class BirtDaemon {
                 ex.getResponseHeaders().set("X-Render-Problems",
                     URLEncoder.encode(Json.stringify(problems), StandardCharsets.UTF_8).replace("+", "%20"));
             }
-            List<String> fonts = "HTML".equals(format) ? List.of() : FontService.missing(xmlBytes);
+            List<String> fonts = !"PDF".equals(format) ? List.of() : FontService.missing(xmlBytes);
             if (!fonts.isEmpty()) {
                 ex.getResponseHeaders().set("X-Render-Missing-Fonts",
                     URLEncoder.encode(Json.stringify(fonts), StandardCharsets.UTF_8).replace("+", "%20"));
             }
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
-            if (!"HTML".equals(format)) ex.getResponseHeaders().set("X-Render-Source", rememberSource(baseName, xmlBytes));
+            if ("PDF".equals(format)) ex.getResponseHeaders().set("X-Render-Source", rememberSource(baseName, xmlBytes));
             ex.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = ex.getResponseBody()) {
                 os.write(bytes);

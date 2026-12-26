@@ -1,0 +1,106 @@
+// Lists, dynamic text, named styles, CSS files, and renaming everywhere
+const en = {
+  newStyle: 'New style',
+  editStyle: 'Edit the style',
+  importCss: 'Import a CSS sheet',
+  noStyle: 'No style',
+  cssGroup: 'From linked CSS files',
+  name: 'Name',
+  nameHint: 'To apply it, choose it in the "Style" property of an element.',
+  byNameHint: 'BIRT applies this style by itself, to everything of this kind.',
+  text: 'Text',
+  font: 'Font', size: 'Size', color: 'Color', bold: 'Bold', italic: 'Italic', underline: 'Underlined',
+  align: 'Alignment', aligns: { left: 'Left', center: 'Center', right: 'Right', justify: 'Justified' } as Record<string, string>,
+  background: 'Background', backgroundColor: 'Background color',
+  borders: 'Borders', sides: { Top: 'Top', Right: 'Right', Bottom: 'Bottom', Left: 'Left' } as Record<string, string>,
+  line: 'Line', lines: { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', double: 'Double' } as Record<string, string>, width: 'Thickness',
+  spacing: 'Inner spacing',
+  stripes: 'Colored rows', stripesOn: 'Color one row out of two', stripesColor: 'Row color', stripesText: 'Text color', stripesStart: 'Start with',
+  starts: { first: 'the 1st row', second: 'the 2nd row' } as Record<string, string>,
+  stripesHint: 'Shows on the repeated row of a table: apply the style to that row, not to the table.',
+  applyTo: 'Apply to: {what}', applyToRow: 'Apply to the repeated row of: {what}',
+  unset: 'Not set', pick: 'Pick a color', sample: 'Sample', sampleText: 'Example', kept: 'The other settings of this style stay as they are.',
+  create: 'Create', save: 'Save', close: 'Close',
+  chooseFile: 'Choose a file', orPaste: 'Or paste the CSS here', look: 'Show the styles', found: 'Styles found',
+  exists: 'already in the report', replace: 'Replace the styles that are already in the report', ignored: 'BIRT ignores: {list}', skipped: 'BIRT cannot use: {list}',
+  importN: (n: number) => `Import (${n})`,
+  from: {
+    style: 'From the style "{name}"', by_name: 'From the style "{name}", applied by its name', parent: 'From the library element "{name}"',
+    column: 'From the column {what}', container: 'From {what}',
+  } as Record<string, string>,
+  over: {
+    style: 'Replaces {value} from the style "{name}"', by_name: 'Replaces {value} from the style "{name}"', parent: 'Replaces {value} from the library element "{name}"',
+    column: 'Replaces {value} from the column {what}', container: 'Replaces {value} from {what}',
+  } as Record<string, string>,
+  goTo: 'Click to select it',
+  renameTitle: 'Rename everywhere?',
+  renameUses: (n: number) => (n === 1 ? '1 other place changes with it.' : `${n} other places change with it.`),
+  renameTo: '"{old}" becomes "{name}".',
+  renameByName: 'BIRT applies this style by its name. With another name, it will no longer apply by itself.',
+  renameHint: 'A new name is changed everywhere this column is used.',
+  insertIn: 'Insert in: {band}',
+  emptyBand: 'Drop an element or a column here',
+  editDynamic: 'Edit the expression',
+  errors: {
+    NAME_TAKEN: '"{detail}" is already used. Choose another name.', NO_STYLE: 'This report has no style named "{detail}".',
+    CSS_EMPTY: 'This CSS file is empty.', CSS_TOO_BIG: 'This CSS file is too long.', CSS_UNREAD: 'BIRT cannot read this CSS file.',
+    CSS_NOTHING: 'BIRT finds no style it can use in this CSS file.',
+  } as Record<string, string>,
+};
+
+const fr: typeof en = {
+  newStyle: 'Nouveau style',
+  editStyle: 'Modifier le style',
+  importCss: 'Importer une feuille CSS',
+  noStyle: 'Aucun style',
+  cssGroup: 'Des fichiers CSS liés',
+  name: 'Nom',
+  nameHint: 'Pour l’appliquer, choisissez-le dans la propriété « Style » d’un élément.',
+  byNameHint: 'BIRT applique ce style tout seul, à tous les éléments de ce genre.',
+  text: 'Texte',
+  font: 'Police', size: 'Taille', color: 'Couleur', bold: 'Gras', italic: 'Italique', underline: 'Souligné',
+  align: 'Alignement', aligns: { left: 'Gauche', center: 'Centre', right: 'Droite', justify: 'Justifié' },
+  background: 'Fond', backgroundColor: 'Couleur de fond',
+  borders: 'Bordures', sides: { Top: 'Haut', Right: 'Droite', Bottom: 'Bas', Left: 'Gauche' },
+  line: 'Trait', lines: { solid: 'Continu', dashed: 'Tirets', dotted: 'Pointillés', double: 'Double' }, width: 'Épaisseur',
+  spacing: 'Marges intérieures',
+  stripes: 'Lignes colorées', stripesOn: 'Colorer une ligne sur deux', stripesColor: 'Couleur des lignes', stripesText: 'Couleur du texte', stripesStart: 'Commencer par',
+  starts: { first: 'la 1re ligne', second: 'la 2e ligne' },
+  stripesHint: 'Se voit sur la ligne répétée d’un tableau : appliquez le style à cette ligne, pas au tableau.',
+  applyTo: 'Appliquer à : {what}', applyToRow: 'Appliquer à la ligne répétée de : {what}',
+  unset: 'Non défini', pick: 'Choisir une couleur', sample: 'Exemple', sampleText: 'Exemple', kept: 'Les autres réglages de ce style restent comme ils sont.',
+  create: 'Créer', save: 'Enregistrer', close: 'Fermer',
+  chooseFile: 'Choisir un fichier', orPaste: 'Ou collez le CSS ici', look: 'Voir les styles', found: 'Styles trouvés',
+  exists: 'déjà dans le BIRT', replace: 'Remplacer les styles déjà dans le BIRT', ignored: 'BIRT ignore : {list}', skipped: 'BIRT ne peut pas utiliser : {list}',
+  importN: (n: number) => `Importer (${n})`,
+  from: {
+    style: 'Vient du style « {name} »', by_name: 'Vient du style « {name} », appliqué par son nom', parent: 'Vient de l’élément de bibliothèque « {name} »',
+    column: 'Vient de la colonne {what}', container: 'Vient de {what}',
+  },
+  over: {
+    style: 'Remplace {value} du style « {name} »', by_name: 'Remplace {value} du style « {name} »', parent: 'Remplace {value} de l’élément de bibliothèque « {name} »',
+    column: 'Remplace {value} de la colonne {what}', container: 'Remplace {value} de {what}',
+  },
+  goTo: 'Cliquez pour le sélectionner',
+  renameTitle: 'Renommer partout ?',
+  renameUses: (n: number) => (n === 1 ? '1 autre endroit change avec lui.' : `${n} autres endroits changent avec lui.`),
+  renameTo: '« {old} » devient « {name} ».',
+  renameByName: 'BIRT applique ce style grâce à son nom. Avec un autre nom, il ne s’appliquera plus tout seul.',
+  renameHint: 'Un nouveau nom est changé partout où cette colonne sert.',
+  insertIn: 'Insérer dans : {band}',
+  emptyBand: 'Déposez un élément ou une colonne ici',
+  editDynamic: 'Modifier l’expression',
+  errors: {
+    NAME_TAKEN: '« {detail} » est déjà utilisé. Choisissez un autre nom.', NO_STYLE: 'Ce BIRT n’a pas de style nommé « {detail} ».',
+    CSS_EMPTY: 'Ce fichier CSS est vide.', CSS_TOO_BIG: 'Ce fichier CSS est trop long.', CSS_UNREAD: 'BIRT ne peut pas lire ce fichier CSS.',
+    CSS_NOTHING: 'BIRT ne trouve aucun style utilisable dans ce fichier CSS.',
+  },
+};
+
+export const STYLE_TEXT = { en, fr };
+
+/** The words of the page for a refusal the daemon explains with a code */
+export function styleError(code: string | undefined, detail: unknown, lang: string): string | undefined {
+  const text = code ? (lang.startsWith('fr') ? fr : en).errors[code] : undefined;
+  return text?.replace('{detail}', () => String(detail ?? ''));
+}

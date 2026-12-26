@@ -88,6 +88,25 @@ function list(name: string): Def<readonly string[]> {
   };
 }
 
+/** Texts by name, stored as JSON */
+function texts(name: string): Def<Readonly<Record<string, string>>> {
+  const none = Object.freeze({});
+  return {
+    key: KEY_PREFIX + name,
+    fallback: () => none,
+    parse: (raw) => {
+      try {
+        const value: unknown = JSON.parse(raw);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+        return Object.freeze(Object.fromEntries(Object.entries(value).filter((x): x is [string, string] => typeof x[1] === 'string')));
+      } catch {
+        return undefined;
+      }
+    },
+    format: (value) => JSON.stringify(value),
+  };
+}
+
 function browserLang(): LangSetting {
   return globalThis.navigator?.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
 }
@@ -157,10 +176,18 @@ export const SETTINGS = {
   autoApply: choice('auto-apply', ['on', 'off'] as const, () => 'on'),
   autoApplyDelay: choice('auto-apply-delay', ['500', '1000', '2000', '5000'] as const, () => '1000'),
   deskPattern: choice('desk-pattern', ['plain', 'dots', 'grid'] as const, () => 'plain'),
+  visualSpelling: choice('visual-spelling', ['on', 'off'] as const, () => 'on'),
   visualDark: choice('visual-dark', ['off', 'on', 'follow'] as const, () => 'off'),
   startProperties: choice('start-properties', ['last', 'open', 'closed'] as const, () => 'last'),
   previewFormat: choice('preview-format', ['PDF', 'HTML'] as const, () => 'PDF'),
   autoRender: choice('auto-render', ['on', 'off'] as const, () => 'on'),
+  /** The preview waits this long after the last change */
+  autoRenderDelay: choice('auto-render-delay', ['200', '1000', '2000', '5000'] as const, () => '200'),
+  /** `pages`: a sheet at each page break, as on a server */
+  excelSheets: choice('excel-sheets', ['pages', 'one'] as const, () => 'pages'),
+  /** The last choice in the data preview */
+  dataPreviewRows: choice('data-preview-rows', ['10', '25', '50', '100'] as const, () => '25'),
+  notifyDone: choice('notify-done', ['on', 'off'] as const, () => 'off'),
   /** Of the preview. `auto`: the computer, or the parameters of an Axelor report */
   renderLocale: choice('render-locale', RENDER_LOCALES, () => 'auto'),
   renderTimeZone: choice('render-time-zone', RENDER_ZONES, () => 'auto'),
@@ -190,6 +217,8 @@ export const SETTINGS = {
   aiJoinSelection: choice<'on' | 'off'>('ai-join-selection', ['on', 'off'], () => 'off'),
   /** Each open chat sees the latest messages of the others */
   aiShareChats: choice<'on' | 'off'>('ai-share-chats', ['on', 'off'], () => 'on'),
+  /** The keys the user changed, by action: see `shortcuts.ts`. Empty: no key. */
+  shortcuts: texts('shortcuts'),
   /** Dictation. `app`: the language of the app */
   voiceModel: choice('voice-model', ['tiny', 'turbo'] as const, () => 'tiny'),
   voiceLanguage: choice('voice-language', ['app', 'fr', 'en', 'auto'] as const, () => 'app'),

@@ -1,15 +1,17 @@
-import { keysText } from '../lib/keys';
-import { useSetting } from '../lib/settings';
+import { getSetting, useSetting } from '../lib/settings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast,
-  Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings } from 'lucide-react';
+  Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet } from 'lucide-react';
+import { extraText } from '../lib/extra-text';
+import { tellDone } from '../lib/notify-done';
 import { ConnectionsDialog, connectionText, useConnections } from './Connections';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
-import { Menu, type MenuEntry } from './ui/menu';
+import { Menu, withKeys, type MenuEntry } from './ui/menu';
+import { actionFor, useKeys } from '../lib/shortcuts';
 import { EmptyState } from './ui/empty';
 import { HtmlZoom, contentWidth } from './HtmlZoom';
 import { Dialog } from './ui/dialog';
@@ -49,6 +51,8 @@ import { addDownloadedFonts } from '../lib/font-library';
 
 
 export type OutputFormat = 'PDF' | 'HTML';
+/** Made to be downloaded: the preview cannot show them */
+export type OfficeFormat = 'DOCX' | 'XLSX';
 
 /** What the top bar and the status bar show of the preview */
 export interface PreviewState {
@@ -57,6 +61,8 @@ export interface PreviewState {
   rendered: boolean;
   hasPdf: boolean;
   download: (() => void) | null;
+  /** Makes a Word or an Excel file with the values of the preview, and downloads it */
+  exportAs: (format: OfficeFormat) => void;
 }
 
 interface Props {
@@ -138,6 +144,15 @@ function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
   );
 }
 
+/** `own`: an address made for this download only */
+function saveFile(url: string, name: string, own = false) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  if (own) setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, onSendNotes, revealAsked, onAskText, onFix, onOpenScript, onFonts, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({});
   const [showParams, setShowParams] = useState(false);
@@ -176,6 +191,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const renderSeq = useRef(0);
   const [pages, setPages] = useState<{ current: number; total: number } | null>(null);
   const viewer = useRef<PdfHandle>(null);
+  const keys = useKeys();
   const [searching, setSearching] = useState(false);
   const notes = useNotes(reportPath);
   const [annotating, setAnnotating] = useState(false);
@@ -287,7 +303,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   // Why a change was not rendered by itself
   const [paused, setPaused] = useState<'pausedStopped' | 'pausedOff' | 'pausedDatabase' | 'pausedWrites' | 'pausedTrust' | null>(null);
   // Queries that change the database wait for an answer, at every render
-  const [writes, setWrites] = useState<(WritingQueries & { format: OutputFormat }) | null>(null);
+  const [writes, setWrites] = useState<(WritingQueries & { format: OutputFormat | OfficeFormat }) | null>(null);
   // Read by the delayed render, which must not use the values of the previous report
   const [saved, setSaved] = useConnections(reportPath);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
@@ -405,7 +421,16 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   /** What the last render was made from */
   const rendered = useRef('');
 
-  async function runRender(targetFormat = format, acceptWrites?: string, askedByUser = true) {
+  function exportAs(target: OfficeFormat) {
+    if (reportPath) agreeToConnect(reportPath, databases);
+    void runRender(target);
+  }
+
+  async function runRender(targetFormat: OutputFormat | OfficeFormat = format, acceptWrites?: string, askedByUser = true) {
+    const office = targetFormat === 'DOCX' || targetFormat === 'XLSX';
+    // The engine makes one file at a time: a preview on its way starts again after this one
+    const interrupted = office && loading;
+    const since = Date.now();
     const seq = ++renderSeq.current;
     clearTimeout(delayed.current);
     stop(runningId.current);
@@ -417,21 +442,28 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     setLoading(true);
     setPaused(null);
     setWrites(null);
-    rendered.current = `${targetFormat} ${renderVersion} ${renderLocale} ${renderTimeZone}`;
+    if (!office) rendered.current = `${targetFormat} ${renderVersion} ${renderLocale} ${renderTimeZone}`;
     try {
       const res = await api.render(targetFormat, paramsRef.current, acceptWrites, id, {
         ...(renderLocale !== 'auto' && { locale: renderLocale }),
         ...(renderTimeZone !== 'auto' && { timeZone: renderTimeZone }),
+        ...(targetFormat === 'XLSX' && getSetting('excelSheets') === 'one' && { singleSheet: true }),
       });
       // A newer render has started: ignore this late answer
       if (seq !== renderSeq.current) {
         if (res.pdfUrl) URL.revokeObjectURL(res.pdfUrl);
         return;
       }
-      setRenderMs(res.renderMs);
+      tellDone(extraText().settings.renderDone, since, reportName);
+      if (!office) setRenderMs(res.renderMs);
       logEvent(res.errors ? 'warning' : 'info', fill(res.errors ? t.journal.renderedErrors : t.journal.rendered, { format: res.format, ms: String(Math.round(res.renderMs)) }), res.errors || undefined);
       setErrors(res.errors);
       setProblems(res.problems);
+      if (res.file) {
+        saveFile(URL.createObjectURL(res.file), `${baseName}.${res.format.toLowerCase()}`, true);
+        if (interrupted) void runRender(format, undefined, false);
+        return;
+      }
       setMissingFonts(res.missingFonts);
       setFailed(false);
       setDetail(false);
@@ -461,7 +493,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       if (code === 'RENDER_STOPPED') {
         setErrors('');
         setPaused('pausedStopped');
-        setEnded({ at, end: 'stopped', format: targetFormat });
+        // The pages on screen are still those of the report
+        if (office) setPaused(null);
+        else setEnded({ at, end: 'stopped', format: targetFormat });
         return;
       }
       if (code === 'REPORT_TRUST') {
@@ -473,11 +507,14 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       const message = code === 'READ_ONLY_CONNECTION' ? connectionText().readOnly : e.message || 'Render failed';
       setErrors(message);
       setProblems(code === 'READ_ONLY_CONNECTION' ? [] : problemsOf(e));
-      setMissingFonts([]);
-      setFailed(true);
-      setRenderMs(null);
+      tellDone(extraText().settings.renderFailed, since, reportName);
       const missing = missingParameter(message);
-      if (!missing) setEnded({ at, end: 'failed', format: targetFormat });
+      if (!office) {
+        setMissingFonts([]);
+        setFailed(true);
+        setRenderMs(null);
+      }
+      if (!missing && !office) setEnded({ at, end: 'failed', format: targetFormat });
       if (missing) {
         setNeeded(parameters.map((p) => p.name || '').filter((name) => name === missing || (!paramsRef.current[name] && parameters.some((p) => p.name === name && p.isRequired))));
         setShowParams(true);
@@ -497,7 +534,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     const why = dataSets.some((d) => d.hasDdlStatements) ? 'pausedWrites' : mayConnect(reportPath || '', databases) ? null : 'pausedDatabase';
     setPaused(why);
     if (why) return;
-    delayed.current = window.setTimeout(() => runRender(format, undefined, false), 200);
+    delayed.current = window.setTimeout(() => runRender(format, undefined, false), Number(getSetting('autoRenderDelay')));
     return () => clearTimeout(delayed.current);
   }, [renderVersion, format, autoRender, renderLocale, renderTimeZone]);
 
@@ -610,22 +647,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     });
   }
 
+  const baseName = (reportName || 'report').replace(/\.[^.]+$/, '');
+
   function handleDownload() {
-    const base = (reportName || 'report').replace(/\.[^.]+$/, '');
-    if (format === 'PDF' && pdfUrl) {
-      const a = document.createElement('a');
-      a.href = pdfUrl;
-      a.download = `${base}.pdf`;
-      a.click();
-    } else if (format === 'HTML' && html) {
-      const blob = new Blob([stripInstanceIds(html)], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${base}.html`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    if (format === 'PDF' && pdfUrl) saveFile(pdfUrl, `${baseName}.pdf`);
+    else if (format === 'HTML' && html) saveFile(URL.createObjectURL(new Blob([stripInstanceIds(html)], { type: 'text/html;charset=utf-8' })), `${baseName}.html`, true);
   }
 
   const shownOutput = format === 'PDF' ? pdfUrl : html;
@@ -633,11 +659,16 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const output = failed ? null : shownOutput;
 
   useEffect(() => {
-    onState({ busy: loading, error: errors, rendered: Boolean(output), hasPdf: format === 'PDF' && Boolean(pdfUrl && output), download: output ? handleDownload : null });
-  }, [loading, errors, output, pdfUrl, format, reportName]);
+    onState({ busy: loading, error: errors, rendered: Boolean(output), hasPdf: format === 'PDF' && Boolean(pdfUrl && output), download: output ? handleDownload : null, exportAs });
+    // With the values and the languages of now
+  }, [loading, errors, output, pdfUrl, format, reportName, reportPath, renderVersion, renderLocale, renderTimeZone, databases]);
 
   useEffect(() => () => onState(null), []);
 
+  const officeEntries: MenuEntry[] = [
+    { id: 'docx', label: `${t.download} ${extraText().export.word}`, icon: <FileText aria-hidden />, onSelect: () => exportAs('DOCX') },
+    { id: 'xlsx', label: `${t.download} ${extraText().export.excel}`, icon: <Sheet aria-hidden />, onSelect: () => exportAs('XLSX') },
+  ];
   const entries: MenuEntry[] = [];
   const usedConnection = saved.connections.find((c) => c.id === saved.chosen);
   const [thumbsSetting, setThumbnails] = useSetting('pdfThumbs');
@@ -697,7 +728,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     onSelect: () => setConnectionsOpen(true),
   });
   if (format === 'PDF' && pdfUrl) {
-    entries.push({ id: 'search', label: t.pdfSearch, icon: <Search aria-hidden />, dividerBefore: true, onSelect: () => setSearching(true) });
+    entries.push({ id: 'search', label: t.pdfSearch, shortcut: keys('searchPdf'), icon: <Search aria-hidden />, dividerBefore: true, onSelect: () => setSearching(true) });
     entries.push({ id: 'annotate', label: t.notes.region, icon: <SquareDashedMousePointer aria-hidden />, checked: annotating, onSelect: () => setAnnotating((v) => !v) });
     entries.push({ id: 'notes', label: `${t.notes.title} (${openNotes})`, icon: <MessageSquareText aria-hidden />, checked: listing, onSelect: () => setListing((v) => !v) });
     entries.push({ id: 'review', label: reviewText().open, icon: <Sparkles aria-hidden />, disabled: reviewing || !pages, onSelect: () => setReviewAsked(true) });
@@ -712,9 +743,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       return d;
     };
     if (format === 'PDF' && pdfUrl) {
-      entries.push({ id: 'print', label: t.pdfPrint, icon: <Printer aria-hidden />, shortcut: 'Cmd+P', dividerBefore: exportDivider(), onSelect: () => void print() });
+      entries.push({ id: 'print', label: t.pdfPrint, icon: <Printer aria-hidden />, shortcut: keys('print'), dividerBefore: exportDivider(), onSelect: () => void print() });
     }
     entries.push({ id: 'download', label: `${t.download} ${format}`, icon: <Download aria-hidden />, dividerBefore: exportDivider(), onSelect: handleDownload });
+    entries.push(...officeEntries);
     if (format === 'PDF') {
       entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, dividerBefore: exportDivider(), onSelect: openTab });
     }
@@ -735,10 +767,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       className="flex flex-col h-full bg-background min-w-0 @container focus:outline-none"
       tabIndex={-1}
       onKeyDown={(e) => {
-        const key = e.key.toLowerCase();
-        if (!(e.metaKey || e.ctrlKey) || (key !== 'f' && key !== 'p') || format !== 'PDF' || !pdfUrl || (key === 'p' && !output)) return;
+        const action = actionFor(e.nativeEvent, 'preview');
+        if ((action !== 'searchPdf' && action !== 'print') || format !== 'PDF' || !pdfUrl || (action === 'print' && !output)) return;
         e.preventDefault();
-        if (key === 'f') setSearching(true);
+        if (action === 'searchPdf') setSearching(true);
         else void print();
       }}
     >
@@ -802,7 +834,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           </div>
         )}
         {format === 'PDF' && pdfUrl && (
-          <IconButton label={t.pdfSearch} pressed={searching} className="hidden @min-[240px]:inline-flex" onClick={() => setSearching((v) => !v)}>
+          <IconButton label={withKeys({ label: t.pdfSearch, shortcut: keys('searchPdf') })} pressed={searching} className="hidden @min-[240px]:inline-flex" onClick={() => setSearching((v) => !v)}>
             <Search aria-hidden />
           </IconButton>
         )}
@@ -833,7 +865,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[480px]:block" />
         )}
         {format === 'PDF' && pdfUrl && output && (
-          <IconButton label={`${t.pdfPrint} (${keysText('Cmd+P')})`} className="hidden @min-[480px]:inline-flex" onClick={() => void print()}>
+          <IconButton label={withKeys({ label: t.pdfPrint, shortcut: keys('print') })} className="hidden @min-[480px]:inline-flex" onClick={() => void print()}>
             <Printer aria-hidden />
           </IconButton>
         )}

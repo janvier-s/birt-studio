@@ -233,7 +233,10 @@ final class ExpressionService {
     static final Pattern VALUE_OF =
         Pattern.compile("(<value-of\\b[^>]*>)(.*?)(</value-of>)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
-    private record Labelled(String label, Place place) {}
+    private record Labelled(String label, String property, Place place) {}
+
+    /** An expression, and the property of the element that holds it. */
+    record Found(String property, Place place) {}
 
     static String label(ComputedColumnHandle binding) {
         return binding.getName() + " (#" + binding.getElementHandle().getID() + ")";
@@ -311,6 +314,10 @@ final class ExpressionService {
         return expressions(h).stream().map(Labelled::place).toList();
     }
 
+    static List<Found> found(DesignElementHandle h) {
+        return expressions(h).stream().map(e -> new Found(e.property(), e.place())).toList();
+    }
+
     /** Every JavaScript expression of an element, also those inside its lists: bindings, filters, sorts, rules... */
     private static List<Labelled> expressions(DesignElementHandle h) {
         List<Labelled> out = new ArrayList<>();
@@ -320,43 +327,43 @@ final class ExpressionService {
             String name = p.getDefn().getName();
             String label = "#" + h.getID() + " " + name;
             if (isSingleEntry(p.getDefn())) {
-                if (p.getValue() instanceof Structure s) addFields(out, label, s.getHandle(p));
+                if (p.getValue() instanceof Structure s) addFields(out, label, name, s.getHandle(p));
             } else if (p.getDefn().getTypeCode() == IPropertyType.STRUCT_TYPE) {
                 for (Iterator<?> entries = p.iterator(); entries.hasNext();) {
-                    if (entries.next() instanceof StructureHandle entry) addFields(out, label, entry);
+                    if (entries.next() instanceof StructureHandle entry) addFields(out, label, name, entry);
                 }
             } else {
-                addPlace(out, label, find(h, name));
+                addPlace(out, label, name, find(h, name));
             }
         }
         return out;
     }
 
-    private static void addFields(List<Labelled> out, String label, StructureHandle entry) {
+    private static void addFields(List<Labelled> out, String label, String property, StructureHandle entry) {
         String own = entry instanceof ComputedColumnHandle c ? label(c) : label;
         for (Iterator<?> it = entry.iterator(); it.hasNext();) {
             if (!(it.next() instanceof MemberHandle field)) continue;
             if (field.getDefn().getTypeCode() == IPropertyType.STRUCT_TYPE) {
                 for (Iterator<?> parts = field.iterator(); parts != null && parts.hasNext();) {
-                    if (parts.next() instanceof StructureHandle part) addFields(out, own, part);
+                    if (parts.next() instanceof StructureHandle part) addFields(out, own, property, part);
                 }
             } else {
-                addPlace(out, own, find(entry, field.getDefn().getName()));
+                addPlace(out, own, property, find(entry, field.getDefn().getName()));
             }
         }
     }
 
-    private static void addPlace(List<Labelled> out, String label, Place place) {
+    private static void addPlace(List<Labelled> out, String label, String property, Place place) {
         if (place == null) return;
         int count = isExpressionList(place.handle().getDefn())
             ? place.handle().getListValue() == null ? 0 : place.handle().getListValue().size() : -1;
         if (count < 0) {
-            if (place.text() != null && !ExpressionType.CONSTANT.equals(place.type())) out.add(new Labelled(label, place));
+            if (place.text() != null && !ExpressionType.CONSTANT.equals(place.type())) out.add(new Labelled(label, property, place));
             return;
         }
         for (int i = 0; i < count; i++) {
             Place one = inList(place.handle(), i);
-            if (one.text() != null && !ExpressionType.CONSTANT.equals(one.type())) out.add(new Labelled(label, one));
+            if (one.text() != null && !ExpressionType.CONSTANT.equals(one.type())) out.add(new Labelled(label, property, one));
         }
     }
 
@@ -409,7 +416,7 @@ final class ExpressionService {
     record Scope(ReportItemHandle item, DataSetHandle dataSet) {}
 
     /** The nearest item with rows of its own, one `_outer` level each: a list, or an item with data or bindings. */
-    private static ReportItemHandle rowsOwner(DesignElementHandle from) {
+    static ReportItemHandle rowsOwner(DesignElementHandle from) {
         for (DesignElementHandle h = from; h != null; h = h.getContainer()) {
             if (h instanceof ListingHandle || h instanceof ReportItemHandle item && (hasOwnData(item)
                 || item.getDataBindingReference() != null || item.columnBindingsIterator().hasNext())) return (ReportItemHandle) h;
@@ -417,7 +424,7 @@ final class ExpressionService {
         return null;
     }
 
-    private static boolean hasOwnData(ReportItemHandle item) {
+    static boolean hasOwnData(ReportItemHandle item) {
         return item.getDataSet() != null || item.getCube() != null;
     }
 

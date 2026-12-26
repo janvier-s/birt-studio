@@ -43,7 +43,13 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   "$ROOT/daemon/src/birtstudio/ReportVersion.java" \
   "$ROOT/daemon/src/birtstudio/ReportTrust.java" \
   "$ROOT/daemon/src/birtstudio/References.java" \
+  "$ROOT/daemon/src/birtstudio/Renames.java" \
+  "$ROOT/daemon/src/birtstudio/StyleService.java" \
+  "$ROOT/daemon/src/birtstudio/StyleOrigin.java" \
   "$ROOT/daemon/src/birtstudio/Clipboard.java" \
+  "$ROOT/daemon/src/birtstudio/PageModels.java" \
+  "$ROOT/daemon/src/birtstudio/Calculations.java" \
+  "$ROOT/daemon/src/birtstudio/FileWatch.java" \
   "$ROOT/daemon/src/birtstudio/ParameterService.java" \
   "$ROOT/daemon/src/birtstudio/ParameterList.java" \
   "$ROOT/daemon/src/birtstudio/MappedPdfEmitter.java" \

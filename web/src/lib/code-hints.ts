@@ -112,6 +112,18 @@ export function colorsIn(text: string): (Hint & { rgb: [number, number, number] 
 const SENTENCES = new Set(['text', 'content', 'heading', 'promptText', 'helpText', 'title', 'caption', 'description', 'subject', 'comments']);
 const blank = (s: string) => ' '.repeat(s.length);
 
+/** The words of a plain text that a dictionary can judge */
+export function judgedWords(text: string): (Hint & { word: string })[] {
+  const words: (Hint & { word: string })[] = [];
+  for (const w of text.matchAll(/(?<![\p{L}\d_])\p{L}+(?:['’-]\p{L}+)*(?![\p{L}\d_])/gu)) {
+    const word = w[0];
+    // Codes and names of columns: PRODUCTNAME, orderDate
+    if (word.length < 3 || word === word.toUpperCase() || /\p{Ll}\p{Lu}/u.test(word)) continue;
+    words.push({ start: w.index, end: w.index + word.length, word });
+  }
+  return words;
+}
+
 /** The words of the texts of a BIRT that a dictionary can judge */
 export function wordsIn(xml: string): (Hint & { word: string })[] {
   const words: (Hint & { word: string })[] = [];
@@ -126,12 +138,7 @@ export function wordsIn(xml: string): (Hint & { word: string })[] {
       // A word written with codes, such as &eacute;, cannot be judged
       .replace(/[\p{L}\d]*(?:&\w+;[\p{L}\d]*)+/gu, blank)
       .replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+|\$\{[^}]*\}|\b(?:row|params|dataSetRow)\[[^\]]*\]/g, blank);
-    for (const w of text.matchAll(/(?<![\p{L}\d_])\p{L}+(?:['’-]\p{L}+)*(?![\p{L}\d_])/gu)) {
-      const word = w[0];
-      // Codes and names of columns: PRODUCTNAME, orderDate
-      if (word.length < 3 || word === word.toUpperCase() || /\p{Ll}\p{Lu}/u.test(word)) continue;
-      words.push({ start: start + w.index, end: start + w.index + word.length, word });
-    }
+    for (const w of judgedWords(text)) words.push({ start: start + w.start, end: start + w.end, word: w.word });
   }
   return words;
 }

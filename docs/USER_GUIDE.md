@@ -70,7 +70,7 @@ Chaque déplacement utilise les commandes natives `SlotHandle.shift` et `SlotHan
 
 ### 4. Clic droit partout pour la mise en page instantanée
 Faites un clic droit sur n'importe quel élément, dans la **Structure du corps** ou sur le **Canevas visuel** :
-- **Actions universelles :** Renommer (`F2`), Dupliquer (`Cmd+D`), Copier (`Cmd+C`), Coller (`Cmd+V`), Monter / Descendre, Supprimer (`⌫`).
+- **Actions universelles :** Renommer (`F2`), Dupliquer (`Cmd+D`), Copier (`Cmd+C`), Couper (`Cmd+X`), Coller (`Cmd+V`), Monter / Descendre, Supprimer (`⌫`).
 - **Sur une cellule (`Cell`) :** Fusionner à droite, Fusionner vers le bas *(les éléments contenus dans les cellules fusionnées sont transférés automatiquement dans la cellule principale, sans perte)*, Scinder la cellule, Insérer une ligne au-dessus / en-dessous, Insérer une colonne à gauche / à droite, Supprimer la ligne, Supprimer la colonne.
 - **Sur une table (`Table`) :** Ajouter une ligne d'en-tête, de détail ou de pied, ajouter une colonne.
 - **Redimensionnement à la souris :** survolez le bord droit d'une cellule pour ajuster la largeur de sa colonne (`ColumnHandle.width`), ou le bord inférieur d'une ligne pour ajuster sa hauteur (`RowHandle.height`).
@@ -83,7 +83,8 @@ Faites un clic droit sur n'importe quel élément, dans la **Structure du corps*
 
 ### 5. Éditer l'en-tête et le pied de page maître sans se battre avec la limite BIRT
 Les zones pointillées en haut et en bas de la feuille représentent l'**En-tête de page** et le **Pied de page** de votre `SimpleMasterPage` :
-- Cliquez directement sur **`+Label`** ou **`+N° Page`** (`AutoText` numéro de page), ou glissez un élément existant dans la zone.
+- Cliquez directement sur **`+Label`**, **`+N° Page`** ou **`+Total`** (nombre total de pages, pour « page 1 sur 5 »), ou glissez un élément existant dans la zone.
+- **Des pages en paysage après des pages en portrait :** clic droit sur un élément du corps, puis **Changer de Master Page à partir d'ici...** Une nouvelle page maître est créée avec la même taille et les mêmes marges, et le bloc qui contient l'élément commence une nouvelle page. Le bouton **`+Master Page`** de l'en-tête crée la page sans l'utiliser tout de suite.
 - Dans BIRT, un en-tête ou un pied de page maître n'accepte qu'**un seul** élément racine. Si la zone est déjà occupée, BIRT Studio encapsule automatiquement l'élément existant et le nouvel élément dans une **grille 1×2** en une seule transaction annulable.
 
 ### 6. Rechercher n'importe quelle propriété Eclipse en une seconde
@@ -100,7 +101,14 @@ Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérif
 - En bas à droite du PDF : page, zoom (cliquez sur le pourcentage pour ajuster à la largeur) et ouverture dans un nouvel onglet pour imprimer ou rechercher.
 - Si le rapport comporte des paramètres, cliquez sur **Paramètres** pour tester différentes valeurs en direct. Les listes et les cases à cocher sont celles du BIRT.
 - Vous travaillez sur un rapport relié à une requête SQL lente ? Décochez **Auto** pour mettre en pause l'aperçu automatique le temps d'enchaîner vos modifications, puis cliquez sur **Générer**.
-- Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré.
+- Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré, ou pour créer un fichier **Word** (`.docx`) ou **Excel** (`.xlsx`) avec les mêmes paramètres.
+- Un aperçu trop fréquent sur un BIRT lourd ? **Réglages > Apparence > Aperçu > Pause avant l'aperçu automatique**.
+
+#### Word et Excel : ce qui change par rapport au PDF
+Les données, les couleurs, les images et les graphiques sont là. La mise en page, elle, n'est pas identique :
+- **Word :** les largeurs de colonnes et les espacements bougent, et les pages ne se coupent pas aux mêmes endroits. Les numéros de page sont de vrais champs Word. Les textes mis en forme (élément **Text** en HTML) sont insérés d'une façon que Microsoft Word sait lire, mais que d'autres logiciels peuvent laisser vides.
+- **Excel :** les nombres restent des nombres. Chaque saut de page du BIRT commence une nouvelle feuille, soit 63 feuilles pour un de nos rapports d'essai. Pour tout avoir sur une seule : **Réglages > Apparence > Aperçu > Feuilles du fichier Excel**. Les numéros de page y sont fixes.
+- Le premier fichier après l'ouverture de BIRT Studio peut prendre une vingtaine de secondes, le temps de lire les polices de l'ordinateur. Les suivants prennent quelques secondes au plus.
 
 L'aperçu se met à jour après chaque modification validée, pas à chaque frappe : tout de suite pour une liste, une case ou une couleur, avec `Entrée` ou un clic ailleurs pour un champ texte, avec `Cmd+S` ou **Appliquer** pour le XML et les scripts.
 
@@ -203,6 +211,9 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
 - **Noms des panneaux** : clic droit sur les icônes des panneaux, en haut, puis **Afficher les noms**.
 - Le menu **...** du code, du visuel et de l'aperçu ouvre directement les réglages de ce panneau. La barre latérale a son engrenage.
 
+#### Corriger une demande
+Sous votre dernier message, le crayon permet de le corriger et de le renvoyer, et la flèche ronde demande une autre réponse. L'ancienne réponse est remplacée. Les changements qu'elle a déjà faits dans le BIRT restent : annulez-les d'abord si vous n'en voulez pas.
+
 #### Fichiers et dictée
 
 Le trombone ajoute des images, des PDF et des fichiers de texte à votre question. Vous pouvez aussi les coller ou les glisser. Les mots de passe reconnus dans les textes sont masqués, mais pas ceux d'une image ou d'une page de PDF. Le microphone écrit ce que vous dites : le son est traité sur votre ordinateur et rien n'est envoyé sans vous. Téléchargez d'abord un modèle dans **Réglages > IA > Voix**. Le modèle **Léger** (68 Mo) comprend le français et l'anglais et n'a besoin de rien d'autre. Le modèle **Précis** (574 Mo) fait moins d'erreurs, mais il faut installer whisper.cpp.
@@ -282,10 +293,35 @@ Pour afficher un champ dans un tableau sans jongler entre trois onglets :
 
 ### Colonnes, totaux et groupes d'un tableau
 Dès que vous sélectionnez un élément **Table** (ou une cellule à l'intérieur), la fenêtre **Colonnes, totaux et groupes** regroupe au même endroit les réglages autrefois dispersés dans Eclipse :
-- **Colonnes & totaux :** consultez et ajoutez des colonnes ainsi que des totaux (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), avec expression BIRT, portée d'agrégation (tableau entier ou groupe donné) et filtre conditionnel.
+- **Colonnes & totaux :** consultez et ajoutez des colonnes ainsi que des totaux (somme, nombre de lignes, nombre sans doublons, moyenne, plus petite et plus grande valeur, première et dernière valeur, textes réunis, somme cumulée, rang), avec expression BIRT, portée d'agrégation (tableau entier ou groupe donné) et filtre conditionnel.
 - **Groupes (`TableGroup`) :** ajoutez, modifiez ou supprimez des ruptures de groupe en définissant le nom du groupe, la clé (`row["..."]`), le sens de tri (`asc` / `desc`), l'ajout automatique de lignes d'en-tête et de pied de groupe, ainsi que les sauts de page avant/après.
 - **Tri (`Sort`) :** configurez les critères de tri du tableau (`asc` / `desc`).
 - **Filtres (`Filter`) :** choisissez une colonne, une comparaison et une valeur. Les guillemets sont ajoutés pour vous. **Une autre expression...** garde la saisie libre avec `fx`.
+
+Pour changer le nom d'une colonne, cliquez sur son crayon, puis changez **Nom interne** : voir « Renommer partout » plus bas.
+
+### Listes et texte dynamique
+Une **liste** répète des éléments pour chaque ligne de données, comme un tableau mais sans colonnes. Elle convient aux fiches, aux adresses et aux étiquettes.
+1. Dans le panneau visuel, cliquez sur **Insérer**, puis sur **List**.
+2. La liste montre ses parties : **Header**, **Detail** (répétée pour chaque ligne) et **Footer**, plus celles de ses groupes. Le bouton **+** d'une partie y insère un élément. Vous pouvez aussi y déposer un élément, ou une colonne prise dans **Données**.
+3. **Colonnes, totaux et groupes** marche aussi sur une liste.
+
+Un **texte dynamique** (**Dynamic text**) affiche le résultat d'une formule, balises HTML comprises, par exemple `"<b>" + row["CLIENT"] + "</b>"`. L'éditeur de formule s'ouvre dès l'insertion. Ensuite, un double-clic sur le texte le rouvre.
+
+### Styles et feuilles CSS
+Un style garde une mise en forme sous un nom. Quand il change, tous les éléments qui le portent changent.
+- **Créer :** **Ressources > Styles**, bouton **+**. Ou, avec un élément sélectionné, le **+** à côté de la propriété **Style** : le nouveau style lui est appliqué aussitôt. La fenêtre règle le texte, le fond, les marges intérieures et les bordures, avec un exemple.
+- **Colorer une ligne sur deux :** cochez la case dans la fenêtre du style. Cela se voit sur la ligne répétée d'un tableau. Si vous avez sélectionné le tableau, le nouveau style va directement sur cette ligne.
+- **Appliquer :** choisissez le style dans la propriété **Style** d'un élément.
+- **Modifier :** crayon à côté de la propriété **Style**, ou clic droit sur le style dans **Ressources**.
+- **Styles appliqués tout seuls :** BIRT applique lui-même certains noms, comme `table-header` à tous les en-têtes de tableau. La fenêtre propose ces noms et le signale.
+- **Importer une feuille CSS :** **Ressources > Styles**, bouton d'import. Choisissez un fichier ou collez le CSS, puis cochez les styles à copier. La fenêtre montre ceux qui existent déjà et ce que BIRT ignore. Rien ne change avant **Importer**. Les styles copiés ne suivent plus le fichier d'origine.
+
+### D'où vient une valeur ?
+Sous une propriété de mise en forme, une ligne dit d'où vient la valeur : « Vient du style « Important » », ou d'une colonne, d'une ligne, d'un tableau. Si l'élément a sa propre valeur, la ligne dit ce qu'elle remplace. Un clic sur la ligne sélectionne la source. La flèche ronde à droite enlève la valeur propre.
+
+### Renommer partout
+Quand vous renommez un style, un jeu de données ou une colonne, BIRT Studio annonce d'abord combien d'autres endroits changent. Après votre accord, il change tout en une fois, et un seul `Cmd+Z` annule tout. Si un graphique lit la colonne, le nom n'est pas changé et un message le dit.
 
 ### Éditeur de formule (bouton `fx`)
 Chaque champ qui contient une expression BIRT a un bouton **`fx`** : dans l'inspecteur ROM (visibilité, mise en forme conditionnelle, filtres, tris, paramètres, table des matières, variables de page...), dans l'atelier **Colonnes, totaux et groupes**, et sous le champ **Content** des textes, avec un bouton par partie dynamique (`<VALUE-OF>`).
@@ -329,6 +365,10 @@ L'éditeur explique une erreur au bout de sa ligne, signale les noms inconnus da
 - **Zoom du canevas :** **Ajuster**, **75%**, **100%** ou **125%** en bas à droite. La page respecte le format et les marges de la page maître.
 - **Tout est redimensionnable :** glissez les séparateurs entre les panneaux principaux, entre la Structure du corps et le Canevas, ainsi qu'au-dessus de l'inspecteur ROM. Vos largeurs et panneaux actifs sont conservés automatiquement.
 - **Français / Anglais et thème Clair / Sombre :** boutons dédiés en haut à droite.
+- **Fichier modifié par un autre programme :** si Eclipse, Git ou un agent modifie le BIRT ouvert, un bandeau le dit en quelques secondes. **Recharger** prend sa version, **Garder ma version** continue avec la vôtre.
+- **Orthographe :** les mots inconnus sont soulignés dans les labels et les textes de la page, à l'écran seulement. Pour l'arrêter : **Réglages > Apparence > Visuel**.
+- **Me prévenir quand c'est fini :** dans **Réglages > Général**, un message de l'ordinateur annonce la fin d'un long aperçu ou d'une réponse de l'IA quand vous êtes ailleurs.
+- **Mêmes réglages sur un autre ordinateur :** **Réglages > Général > Réglages dans un fichier**, avec **Exporter** puis **Importer**. Les dossiers et les mots de passe n'y sont pas.
 - **Rapports qui contiennent du code Java :** un rapport BIRT peut lancer du code Java dès l'aperçu, avec vos droits : lire ou supprimer vos fichiers, lancer un programme, envoyer des données. Avant la première exécution, BIRT Studio vous montre ce que ce code pourrait faire et vous demande si vous faites confiance au rapport. Sans votre accord, rien ne s'exécute, et vous pouvez toujours lire et modifier le rapport. La réponse est gardée pour ce fichier, jusqu'à ce qu'un autre programme le change. Les rapports ordinaires ne posent pas cette question.
 - **Enregistrement sécurisé :** un point orange sur le bouton **Enregistrer** signale des modifications non sauvegardées (avec alerte avant fermeture de l'onglet). Utilisez l'icône **Enregistrer sous** juste à côté pour dupliquer un rapport sans écraser l'original.
 
@@ -337,6 +377,16 @@ L'éditeur explique une erreur au bout de sa ligne, signale les noms inconnus da
 ## 5. Raccourcis clavier et gestes souris
 
 Tant qu'une fenêtre est ouverte (`fx`, **Colonnes, totaux et groupes**, aperçu des données...), les raccourcis de la page sont inactifs. `Échap` ferme la fenêtre.
+
+**Changer un raccourci :** ouvrez **Réglages > Raccourcis**, cliquez sur les touches d'une action, puis appuyez sur les nouvelles. `Échap` abandonne.
+
+- Si les touches servent déjà, un avertissement nomme l'autre action. **Utiliser ici** les lui prend : elle n'a alors plus de raccourci.
+- Certaines touches sont refusées : une lettre seule, celles de l'ordinateur ou du navigateur (`Cmd+W`...) et, pour le code, celles du texte (`Cmd+C`...).
+- La flèche d'une ligne remet ses touches d'origine, **Tout réinitialiser** les remet toutes.
+- Vos choix sont gardés après un redémarrage. Les menus et les infobulles les affichent.
+- Les touches du chat et celles d'un texte en cours de saisie (copier, coller, annuler) ne changent pas.
+
+Le tableau donne les touches d'origine.
 
 | Raccourci / Geste | Action |
 |---|---|
@@ -351,6 +401,7 @@ Tant qu'une fenêtre est ouverte (`fx`, **Colonnes, totaux et groupes**, aperçu
 | `Glisser-déposer` (Données → Tableau) | Lier une colonne (`ComputedColumn` + `Data` + `Label` d'en-tête) en une transaction annulable |
 | `Cmd+D` / `Ctrl+D` | Dupliquer l'élément sélectionné |
 | `Cmd+C` / `Cmd+V` | Copier et coller l'élément dans un conteneur ou après un voisin |
+| `Cmd+X` | Couper l'élément, pour le coller ailleurs |
 | `Retour arrière` / `Suppr` | Supprimer l'élément sélectionné (hors saisie texte) |
 
 ---

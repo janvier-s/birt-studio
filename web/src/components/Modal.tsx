@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PortalContext } from './ui/portal';
+import { actionFor } from '../lib/shortcuts';
 
 interface Props {
   label: string;
@@ -43,7 +44,8 @@ export function Modal({ label, onClose, onKey, closeOnBackdrop = true, className
         e.stopPropagation();
       }
       // An open menu deals with its own keys: Escape closes the menu, not the dialog
-      if ((e.target as Element).closest?.('[role="menu"]')) return;
+      // So does a shortcut that waits for its new keys
+      if ((e.target as Element).closest?.('[role="menu"], [data-recording]')) return;
       if (handlers.current.onKey?.(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -60,7 +62,7 @@ export function Modal({ label, onClose, onKey, closeOnBackdrop = true, className
     };
     // Reached after React's own handlers, and before the shortcuts of the page on `window`
     const holdKeys = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') e.preventDefault();
+      if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') || actionFor(e, 'everywhere') === 'save') e.preventDefault();
       e.stopPropagation();
     };
     const holdFocus = (e: FocusEvent) => {

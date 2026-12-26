@@ -1,4 +1,5 @@
-import { keysText } from '../lib/keys';
+import { actionFor, useKeys } from '../lib/shortcuts';
+import { withKeys } from './ui/menu';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Grid2x2Plus, Italic, PaintBucket, Palette, Underline } from 'lucide-react';
 import { api } from '../api';
@@ -147,18 +148,19 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
   };
   const set = (name: string, next: string) => inspector && run(onSetProperty(inspector.id, name, next, next === ''));
   const setMany = (changes: Change[]) => inspector && changes.length && run(api.setProperties(inspector.id, changes));
+  const keys = useKeys();
   const toggles = {
-    b: () => set('fontWeight', isBold(value('fontWeight')) ? 'normal' : 'bold'),
-    i: () => set('fontStyle', value('fontStyle') === 'italic' ? 'normal' : 'italic'),
-    u: () => set('textUnderline', value('textUnderline') === 'underline' ? 'none' : 'underline'),
+    bold: () => set('fontWeight', isBold(value('fontWeight')) ? 'normal' : 'bold'),
+    italic: () => set('fontStyle', value('fontStyle') === 'italic' ? 'normal' : 'italic'),
+    underline: () => set('textUnderline', value('textUnderline') === 'underline' ? 'none' : 'underline'),
   };
 
   useEffect(() => {
     if (!available) return;
     const onKey = (e: KeyboardEvent) => {
       const at = document.activeElement as HTMLElement | null;
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || at?.closest('input, textarea, select, .monaco-editor, [contenteditable="true"]')) return;
-      const toggle = toggles[e.key.toLowerCase() as keyof typeof toggles];
+      if (e.defaultPrevented || at?.closest('input, textarea, select, .monaco-editor, [contenteditable="true"]')) return;
+      const toggle = toggles[actionFor(e, 'visual') as keyof typeof toggles];
       if (!toggle) return;
       e.preventDefault();
       toggle();
@@ -186,9 +188,9 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
         <ValueField key={`size-${inspector?.id}`} label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
           options={FONT_SIZES} onCommit={(v) => set('fontSize', fontSizeValue(v))} />
         <span className="flex shrink-0 items-center gap-0.5">
-          <IconButton label={`${t.fmt.bold} (${keysText('Cmd+B')})`} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.b}><Bold aria-hidden /></IconButton>
-          <IconButton label={`${t.fmt.italic} (${keysText('Cmd+I')})`} side="bottom" pressed={value('fontStyle') === 'italic'} onClick={toggles.i}><Italic aria-hidden /></IconButton>
-          <IconButton label={`${t.fmt.underline} (${keysText('Cmd+U')})`} side="bottom" pressed={value('textUnderline') === 'underline'} onClick={toggles.u}><Underline aria-hidden /></IconButton>
+          <IconButton label={withKeys({ label: t.fmt.bold, shortcut: keys('bold') })} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.bold}><Bold aria-hidden /></IconButton>
+          <IconButton label={withKeys({ label: t.fmt.italic, shortcut: keys('italic') })} side="bottom" pressed={value('fontStyle') === 'italic'} onClick={toggles.italic}><Italic aria-hidden /></IconButton>
+          <IconButton label={withKeys({ label: t.fmt.underline, shortcut: keys('underline') })} side="bottom" pressed={value('textUnderline') === 'underline'} onClick={toggles.underline}><Underline aria-hidden /></IconButton>
           <Popover label={t.fmt.align} icon={<Current aria-hidden />}>
             {(close) => (
               <>

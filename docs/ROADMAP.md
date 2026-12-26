@@ -86,7 +86,11 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
   - Script and SQL text typed but not applied is kept when another script or element is selected.
 - **Visibility Rules** *(built, awaiting the user's test: guide step 4.68)*
   - A simple "hide this element when..." form using the same editor (932 uses in the Axelor reports).
-- **Styles & Inheritance Inspector**
+- **Lists & Dynamic Text** *(built, awaiting the user's test: guide part 3.8)*
+  - Insert, fill, group and total a list; dynamic text with the `fx` editor.
+- **Styles & Inheritance Inspector** *(built, awaiting the user's test: guide part 3.8)*
+  - Copy styles from a CSS file. Known gap: no button to link a CSS file; the styles of files already linked can be applied.
+  - 3 new MCP tools: `birt_rename_binding`, `birt_save_style` and `birt_import_css`.
   - Rename a style, data set or column binding everywhere it is used, with the number of changes shown first *(Oleafly, F2)*.
   - Known gap: background images are not drawn on the canvas (unused in the Axelor reports).
   - Create, edit, and apply named Report Styles visually (typography, borders, alternating row shading).

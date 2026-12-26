@@ -187,6 +187,19 @@ export function orderTableBands<R extends { slots?: SlotLike<R>[] }>(
   ].filter((b) => b.rows.length > 0);
 }
 
+/** The parts of a list in the order they print, the empty ones too: each says where an item dropped in it goes. */
+export function listBands<R extends { id: number; slots?: SlotLike<R>[] }>(list: R): { band: string; parentId: number; slotName: string; rows: R[] }[] {
+  const part = (owner: R, slotName: string, band = slotName) => ({ band, parentId: owner.id, slotName, rows: owner.slots?.find((s) => s.name === slotName)?.children ?? [] });
+  const groups = part(list, 'groups').rows;
+  return [
+    part(list, 'header'),
+    ...groups.map((g) => part(g, 'header', 'group header')),
+    part(list, 'detail'),
+    ...[...groups].reverse().map((g) => part(g, 'footer', 'group footer')),
+    part(list, 'footer'),
+  ];
+}
+
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export function filterFiles<F extends { name: string; relPath: string }>(files: F[], query: string): F[] {

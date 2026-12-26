@@ -1,4 +1,3 @@
-import { IS_MAC, keysText } from '../lib/keys';
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
 import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, Settings, WrapText, Zap } from 'lucide-react';
@@ -21,7 +20,8 @@ import { IconButton } from './ui/icon-button';
 import { SegmentedControl } from './ui/segmented-control';
 import { Toolbar } from './ui/toolbar';
 import { codeBarFold } from '../lib/toolbar-fold';
-import { Menu, type MenuEntry } from './ui/menu';
+import { Menu, withKeys, type MenuEntry } from './ui/menu';
+import { actionFor, PAGE_ACTION, useKeys } from '../lib/shortcuts';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { EDITOR_OPTIONS } from '../monacoSetup';
 import { shouldAutoApply } from '../lib/auto-apply';
@@ -168,6 +168,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     onDirtyChange?.(dirty || replaced !== null);
   }, [dirty, replaced, onDirtyChange]);
 
+  const keys = useKeys();
   const [autoSetting, setAutoSetting] = useSetting('autoApply');
   const autoApply = autoSetting === 'on';
   const [applyDelay] = useSetting('autoApplyDelay');
@@ -265,7 +266,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     ed.onMouseDown(() => leaveWithTab(false));
     // Cmd+Enter in the editor applies the text; it does not render
     ed.onKeyDown((e: any) => {
-      const { key, code, metaKey, ctrlKey, altKey } = e.browserEvent;
+      const { key } = e.browserEvent;
       // The first Escape closes the suggestions, when there are some
       if (key === 'Escape') {
         if (!document.querySelector('.suggest-widget.visible')) leaveWithTab(true);
@@ -274,16 +275,13 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         e.stopPropagation();
         return;
       } else if (key !== 'Tab' && key !== 'Shift') leaveWithTab(false);
-      if ((metaKey || (ctrlKey && !IS_MAC)) && code === 'KeyF') {
-        e.preventDefault();
-        e.stopPropagation();
-        setFinding(altKey ? 'replace' : 'find');
-        return;
-      }
-      if (e.browserEvent.key !== 'Enter' || !(e.browserEvent.metaKey || e.browserEvent.ctrlKey)) return;
+      // `CodeMenu` has the other ones
+      const action = actionFor(e.browserEvent, 'code');
+      if (action !== 'codeApply' && action !== 'save' && action !== 'render') return;
       e.preventDefault();
       e.stopPropagation();
-      applyRef.current();
+      if (action === 'codeApply') applyRef.current();
+      else window.dispatchEvent(new CustomEvent(PAGE_ACTION, { detail: action }));
     });
     setCursor(ed.getPosition() ?? { lineNumber: 1, column: 1 });
     ed.onMouseUp((e: any) => e.target.position && clickRef.current());
@@ -472,7 +470,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     remove: onTarget(element.remove),
   };
   const tools = [
-    { id: 'find', label: t.codeFind, shortcut: 'Cmd+F', icon: <Search aria-hidden />, pressed: finding !== null, disabled: !hasEditor, onSelect: find },
+    { id: 'find', label: t.codeFind, shortcut: keys('codeFind'), icon: <Search aria-hidden />, pressed: finding !== null, disabled: !hasEditor, onSelect: find },
     {
       id: 'wrap',
       label: t.codeWrap,
@@ -482,7 +480,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
       onSelect: () => setWrap(wrap ? 'off' : 'on'),
     },
     { id: 'fold', label: t.codeFoldAll, icon: <ChevronsDownUp aria-hidden />, disabled: !hasEditor, onSelect: foldOutline },
-    { id: 'unfold', label: t.codeUnfoldAll, shortcut: 'Cmd+K Cmd+J', icon: <ChevronsUpDown aria-hidden />, disabled: !hasEditor, onSelect: run('editor.unfoldAll') },
+    { id: 'unfold', label: t.codeUnfoldAll, shortcut: keys('codeUnfoldAll'), icon: <ChevronsUpDown aria-hidden />, disabled: !hasEditor, onSelect: run('editor.unfoldAll') },
     { id: 'smaller', label: t.codeSmaller, icon: <TextSizeIcon sign="−" />, disabled: fontSize <= CODE_FONT.min, dividerBefore: true, onSelect: () => resizeText(-1) },
     { id: 'larger', label: t.codeLarger, icon: <TextSizeIcon sign="+" />, disabled: fontSize >= CODE_FONT.max, onSelect: () => resizeText(1) },
   ];
@@ -502,7 +500,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   }
 
   const canSave = tab === 'xml' ? dirty : !!codeDraft && !outdated;
-  const saveLabel = `${applying ? t.applying : t.codeApply} (${keysText('Cmd+Enter')})`;
+  const saveLabel = withKeys({ label: applying ? t.applying : t.codeApply, shortcut: keys('codeApply') });
   const scriptName = tab === 'script' && scripts.length > 0;
   const { tabsAsMenu, endInMenu } = codeBarFold(width, tabs.length, scriptName);
   const scriptEntries = scripts.map((sc) => ({

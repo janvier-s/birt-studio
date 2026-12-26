@@ -1,0 +1,131 @@
+import { getSetting } from './settings.ts';
+
+/** Texts of the small additions: exports, new pages, "file changed", correcting a message, settings in a file */
+const fr = {
+  cut: 'Couper',
+  export: {
+    menu: 'Télécharger',
+    word: 'Word (.docx)',
+    excel: 'Excel (.xlsx)',
+    hint: 'La mise en page peut différer du PDF',
+    make: 'Créer un fichier',
+    made: 'Fichier {format} créé en {s} s.',
+  },
+  page: {
+    title: 'Nouvelle page maître',
+    menu: 'Nouvelle page maître…',
+    fromHere: 'Changer de page maître à partir d’ici…',
+    button: '+Page maître',
+    intro: 'Exemple : des pages en portrait, puis une annexe en paysage. La taille et les marges sont reprises de la page actuelle.',
+    name: 'Nom',
+    landscapeName: 'Paysage',
+    orientation: 'Orientation',
+    portrait: 'Portrait',
+    landscape: 'Paysage',
+    from: 'Commencer ces pages à l’élément sélectionné',
+    fromHint: 'Le bloc du corps qui le contient commence une nouvelle page. Ce qui le suit reste sur cette page maître.',
+    noFrom: 'Pour l’utiliser, sélectionnez ensuite un élément du corps, puis « Changer de page maître à partir d’ici » dans son menu.',
+    taken: 'Une page maître porte déjà ce nom.',
+    create: 'Créer',
+    totalPages: 'Nombre total de pages',
+    addTotal: '+Total',
+  },
+  file: {
+    changed: 'Un autre programme vient de modifier {name}.',
+    clean: 'Rechargez-le pour voir ses changements.',
+    dirty: 'Recharger fait perdre vos changements non enregistrés.',
+    reload: 'Recharger',
+    keep: 'Garder ma version',
+  },
+  chat: {
+    edit: 'Corriger et renvoyer',
+    again: 'Demander une autre réponse',
+    send: 'Renvoyer',
+    replaces: 'La réponse actuelle sera remplacée.',
+    changes: 'Les changements déjà faits dans le BIRT restent. Annulez-les d’abord si vous n’en voulez pas.',
+  },
+  settings: {
+    notify: 'Me prévenir quand c’est fini',
+    notifyHint: 'Un message de l’ordinateur quand un long aperçu ou une réponse de l’IA est prêt et que vous êtes ailleurs.',
+    notifyRefused: 'Le navigateur bloque ces messages. Autorisez les notifications pour cette page, puis réessayez.',
+    renderDone: 'L’aperçu est prêt',
+    renderFailed: 'L’aperçu a échoué',
+    answerDone: 'L’IA a répondu',
+    file: 'Réglages dans un fichier',
+    fileHint: 'Pour avoir les mêmes réglages sur un autre ordinateur. Les mots de passe et les dossiers n’y sont pas.',
+    save: 'Exporter',
+    load: 'Importer…',
+    loaded: '{n} réglages importés.',
+    skipped: '{n} réglages inconnus ou incorrects ont été ignorés.',
+    bad: 'Ce fichier ne contient pas de réglages de BIRT Studio.',
+  },
+};
+
+const en: typeof fr = {
+  cut: 'Cut',
+  export: {
+    menu: 'Download',
+    word: 'Word (.docx)',
+    excel: 'Excel (.xlsx)',
+    hint: 'The layout can differ from the PDF',
+    make: 'Make a file',
+    made: '{format} file made in {s} s.',
+  },
+  page: {
+    title: 'New master page',
+    menu: 'New master page…',
+    fromHere: 'Change the master page from here…',
+    button: '+Master page',
+    intro: 'Example: portrait pages, then a landscape annex. The size and the margins come from the current page.',
+    name: 'Name',
+    landscapeName: 'Landscape',
+    orientation: 'Orientation',
+    portrait: 'Portrait',
+    landscape: 'Landscape',
+    from: 'Start these pages at the selected element',
+    fromHint: 'The block of the body that holds it starts a new page. What follows it stays on this master page.',
+    noFrom: 'To use it, select an element of the body, then “Change the master page from here” in its menu.',
+    taken: 'A master page already has this name.',
+    create: 'Create',
+    totalPages: 'Total number of pages',
+    addTotal: '+Total',
+  },
+  file: {
+    changed: 'Another program has just changed {name}.',
+    clean: 'Reload it to see the changes.',
+    dirty: 'Reloading loses your unsaved changes.',
+    reload: 'Reload',
+    keep: 'Keep my version',
+  },
+  chat: {
+    edit: 'Correct and send again',
+    again: 'Ask for another answer',
+    send: 'Send again',
+    replaces: 'The current answer will be replaced.',
+    changes: 'Changes already made to the BIRT stay. Undo them first if you do not want them.',
+  },
+  settings: {
+    notify: 'Tell me when it is finished',
+    notifyHint: 'A message from the computer when a long preview or an AI answer is ready while you are elsewhere.',
+    notifyRefused: 'The browser blocks these messages. Allow notifications for this page, then try again.',
+    renderDone: 'The preview is ready',
+    renderFailed: 'The preview failed',
+    answerDone: 'The AI has answered',
+    file: 'Settings in a file',
+    fileHint: 'To have the same settings on another computer. Passwords and folders are not in it.',
+    save: 'Export',
+    load: 'Import…',
+    loaded: '{n} settings imported.',
+    skipped: '{n} unknown or incorrect settings were ignored.',
+    bad: 'This file holds no BIRT Studio settings.',
+  },
+};
+
+/** With the words of Eclipse, as in the rest of the app */
+const frEclipse: typeof fr = {
+  ...fr,
+  page: Object.fromEntries(Object.entries(fr.page).map(([key, text]) => [key, text.replace(/[Pp]age maître/g, 'Master Page')])) as typeof fr.page,
+};
+
+export const extraText = () => (getSetting('lang') !== 'fr' ? en : getSetting('eclipseTerms') === 'on' ? frEclipse : fr);
+export const EXTRA_TEXTS = { fr, en };

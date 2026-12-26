@@ -251,6 +251,9 @@ body,
   opacity: 0.75;
   font-style: italic;
 }
+::highlight(visual-misspelled) {
+  text-decoration: underline wavy #c0392b 1px;
+}
 .code-misspelled {
   text-decoration: underline wavy var(--link) 1px;
   text-underline-offset: 3px;

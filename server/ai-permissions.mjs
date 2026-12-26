@@ -15,9 +15,13 @@ export const TOOL_CLASSES = {
   birt_render_preview: 'run',
   birt_rename_element: 'change',
   birt_batch_rename: 'change',
+  birt_rename_binding: 'change',
+  birt_save_style: 'change',
+  birt_import_css: 'change',
   birt_set_property: 'change',
   birt_mutate_structure: 'change',
   birt_add_element: 'change',
+  birt_add_master_page: 'change',
   birt_move_element: 'change',
   birt_duplicate_element: 'change',
   birt_table_op: 'change',
@@ -381,6 +385,35 @@ export async function describeAction(name, args, ctx) {
       if (args.parentId != null) await target(args.parentId);
       change(args.type, '', args.text ?? '');
       if (args.text && args.type === 'Text' && !isPlainText(args.text)) out.reasons.push({ kind: 'script', text: args.text, source: 'Text' });
+      if (args.text && args.type === 'TextData') check('valueExpr', 'expression', args.text);
+      return out;
+
+    case 'birt_add_master_page':
+      if (args.from != null) await target(args.from);
+      change('MasterPage', '', [args.name, args.orientation].filter(Boolean).join(' '));
+      return out;
+
+    case 'birt_rename_binding':
+      await target(args.id);
+      change('name', args.name, args.newName);
+      // The name is written inside expressions
+      if (/["'\\\]\n;]/.test(args.newName)) out.reasons.push({ kind: 'script', text: args.newName, source: 'newName' });
+      return out;
+
+    case 'birt_save_style': {
+      const el = args.id != null ? await target(args.id) : null;
+      if (args.name !== undefined) change('name', out.target?.name ?? '', args.name);
+      for (const [key, value] of Object.entries(args.properties || {})) {
+        change(key, el ? propertyOf(el, key)?.value : '', value);
+        check(key, 'string', value);
+      }
+      if (args.stripes || args.removeStripes) change('stripes', '', args.removeStripes ? '' : args.stripes);
+      return out;
+    }
+
+    case 'birt_import_css':
+      change('CSS', '', args.names?.length ? args.names.join(', ') : args.css);
+      for (const [, , file] of args.css.matchAll(/url\(\s*(["']?)(.*?)\1\s*\)/gi)) check('backgroundImage', 'uri', file);
       return out;
 
     case 'birt_move_element':

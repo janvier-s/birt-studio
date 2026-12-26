@@ -178,6 +178,43 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **3.7.14** | Tapez du texte dans le script `onCreate` d'un élément sans l'appliquer. Demandez à l'IA de changer ce même script, puis faites `Cmd+S`. | Le texte de l'IA n'est pas écrasé. Une barre montre les deux versions et vous laisse choisir. |
 | [ ] | **3.7.15** | Sélectionnez un groupe de tableau et changez **TOC** avec `fx`. | La nouvelle expression est dans le XML. |
 
+### 3.8 Listes, texte dynamique et styles
+Travaillez sur une **copie** d'un rapport qui a un jeu de données et un tableau.
+
+| Fait | # | Action | Résultat attendu |
+|:---:|---|---|---|
+| [ ] | **3.8.1** | Dans le panneau visuel, cliquez dans le vide de la page, puis sur **Insérer > List**. | Une liste apparaît avec trois parties vides : **Header**, **Detail**, **Footer**. |
+| [ ] | **3.8.2** | Glissez une colonne de **Données** sur **Detail**. | La colonne s'affiche dans cette partie. Un seul `Cmd+Z` l'enlève. Refaites le geste. |
+| [ ] | **3.8.3** | Cliquez sur le **+** de **Detail**, puis sur **Dynamic text**. Écrivez `"<b>" + row["VOTRE_COLONNE"] + "</b>"` et appliquez. Générez l'aperçu. | Chaque ligne de données apparaît, avec le texte en gras. Les balises ne se voient pas. |
+| [ ] | **3.8.4** | Double-cliquez sur le texte dynamique. | L'éditeur de formule s'ouvre avec votre formule. |
+| [ ] | **3.8.5** | Sélectionnez la liste, ouvrez **Colonnes, totaux et groupes**, onglet **Groupes**, et ajoutez un groupe. | La liste montre l'en-tête et le pied du groupe. |
+| [ ] | **3.8.6** | Sélectionnez un texte. Cliquez sur le **+** à côté de **Style**, nommez le style `Important`, mettez du gras et une couleur, puis **Créer**. | Le texte change aussitôt. La propriété **Style** affiche `Important`. |
+| [ ] | **3.8.7** | Onglet **Font & Text** des propriétés. | Sous la couleur : « Vient du style « Important » ». Un clic sélectionne le style. |
+| [ ] | **3.8.8** | Revenez au texte et changez sa couleur. | La ligne devient « Remplace ... du style « Important » ». La flèche ronde remet la couleur du style. |
+| [ ] | **3.8.9** | Sélectionnez un tableau, créez un style avec **Colorer une ligne sur deux**, puis générez l'aperçu. | Une ligne de données sur deux est colorée. |
+| [ ] | **3.8.10** | **Ressources > Styles**, bouton **Importer une feuille CSS**. Collez `.titre { font-size: 14pt }` et `.Important { color: gray }`, puis **Voir les styles**. | `titre` est coché. `Important` est grisé, « déjà dans le BIRT ». **Importer (1)** n'ajoute que `titre`. |
+| [ ] | **3.8.11** | Dans **Ressources**, renommez le style `Important` en `Urgent` (double-clic). | Une question donne le nombre d'autres endroits. Après **Renommer**, le texte garde sa mise en forme et son style s'appelle `Urgent`. |
+| [ ] | **3.8.12** | **Colonnes, totaux et groupes** : crayon d'une colonne, changez **Nom interne**, puis **Enregistrer**. Acceptez et générez l'aperçu. | L'aperçu affiche les mêmes valeurs. Un seul `Cmd+Z` remet l'ancien nom partout. |
+
+### 3.9 Word, Excel et petits ajouts
+Travaillez sur une **copie** d'un rapport qui a un tableau et un pied de page.
+
+| Fait | # | Action | Résultat attendu |
+|:---:|---|---|---|
+| [ ] | **3.9.1** | Générez l'aperçu PDF, puis icône **Télécharger** > **Télécharger Word (.docx)**. Ouvrez le fichier dans Word. | Les données, couleurs et images sont là. Le PDF reste affiché dans BIRT Studio. |
+| [ ] | **3.9.2** | Même menu, **Télécharger Excel (.xlsx)**. Ouvrez-le dans Excel. | Les montants sont de vrais nombres. Il y a une feuille par saut de page. |
+| [ ] | **3.9.3** | **Réglages > Apparence > Aperçu > Feuilles du fichier Excel > Une seule**, puis refaites le fichier Excel. | Tout est sur une seule feuille. |
+| [ ] | **3.9.4** | Dans le pied de page, cliquez sur **+N° Page**, puis sur **+Total**. Générez l'aperçu. | Le pied montre le numéro de la page et le nombre total de pages. |
+| [ ] | **3.9.5** | Clic droit sur le dernier bloc du corps, **Changer de Master Page à partir d'ici...**, gardez **Paysage**, puis **Créer**. Générez l'aperçu. | Ce bloc commence une page en paysage. Un seul `Cmd+Z` annule tout. |
+| [ ] | **3.9.6** | Sélectionnez un label, `Cmd+X`, puis sélectionnez une autre cellule et `Cmd+V`. | Le label a changé de place. |
+| [ ] | **3.9.7** | **Colonnes, totaux et groupes**, ajoutez un total **Textes réunis**, puis un **Rang**. Générez l'aperçu. | Les textes apparaissent séparés par une virgule. Le rang change à chaque ligne. |
+| [ ] | **3.9.8** | Ouvrez le même fichier dans un éditeur de texte, changez un titre et enregistrez. | En quelques secondes, un bandeau propose **Recharger** ou **Garder ma version**. |
+| [ ] | **3.9.9** | Écrivez un label avec une faute, par exemple `Livraizon`. | Le mot est souligné en rouge sur la page, pas dans le PDF. |
+| [ ] | **3.9.10** | Dans le chat, envoyez une question, puis cliquez sur le crayon sous votre message, corrigez-la et **Renvoyer**. | L'ancienne réponse est remplacée par une nouvelle. |
+| [ ] | **3.9.11** | **Réglages > Général**, activez **Me prévenir quand c'est fini**, lancez un long aperçu et passez à une autre application. | Un message de l'ordinateur annonce la fin. |
+| [ ] | **3.9.12** | **Réglages > Général > Réglages dans un fichier > Exporter**. Changez le zoom, puis **Importer** ce fichier. | Le zoom d'avant revient. |
+| [ ] | **3.9.13** | Ouvrez l'aperçu des données, choisissez 50 lignes, fermez, puis rouvrez-le. | Le choix de 50 lignes est resté. |
+
 ---
 
 ## Partie 4 : Assistant IA (Chat, Q&R, Renommage auto, Mode Développeur)
@@ -284,6 +321,7 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.97** | **Langue et fuseau de l'aperçu** | Dans **Réglages > Apparence > Aperçu**, choisissez **Anglais (États-Unis)**, puis revenez à **Automatique**. | L'aperçu est généré à nouveau et les nombres changent (1,234.50), puis reviennent comme avant. |
 | [ ] | **4.98** | **Accès dans un BIRT d'Axelor** | Dans une copie d'un BIRT d'Axelor, donnez une valeur par défaut au paramètre `UserName`. | Un bandeau dit qu'Axelor refuse ces accès. **Retirer du BIRT** les enlève, et **Annuler** les remet. |
 | [ ] | **4.99** | **Version gardée** | Ouvrez une copie d'un BIRT d'Axelor, changez un texte, enregistrez, puis regardez le début du fichier. | `version="3.2.27"` (ou `3.2.23`) n'a pas changé. |
+| [ ] | **4.100** | **Changer un raccourci** | **Réglages > Raccourcis** : cliquez sur les touches de **Dupliquer**, puis appuyez sur `Cmd+S` (`Ctrl+S` sous Windows et Linux). Annulez, recommencez avec `Cmd+E`, puis rechargez la page. Essayez les nouvelles touches et regardez le menu du clic droit. Terminez par la flèche de la ligne, puis par **Tout réinitialiser**. | `Cmd+S` affiche un avertissement qui nomme **Enregistrer**. `Cmd+E` est gardé après le rechargement, duplique l'élément et s'affiche dans le menu ; `Cmd+D` ne fait plus rien. La flèche, puis le bouton, remettent les touches d'origine. |
 | [ ] | **4.101** | **Relire avec l'IA** | Dans l'aperçu PDF, cliquez sur **Relire avec l'IA** (étoiles). Choisissez Claude Code, puis **Relire**. | La fenêtre dit si l'assistant voit les pages. Des notes marquées **IA** arrivent sur le PDF, au bon endroit. Le BIRT n'est pas modifié (rien à enregistrer). |
 | [ ] | **4.102** | **Assistant sans images** | Rouvrez la fenêtre et choisissez un assistant sous **Lit seulement le texte**. | La fenêtre dit ce qu'il ne peut pas vérifier. La relecture marche quand même. |
 | [ ] | **4.103** | **Trier et corriger** | Supprimez une note de l'IA, puis cliquez sur **Envoyer à l'IA** pour les autres, et envoyez le message. | Les notes arrivent dans le Chat. L'IA corrige et les notes passent à **Envoyée**. |

@@ -35,6 +35,9 @@ import {
   X,
   Wifi,
 } from 'lucide-react';
+import { extraText } from '../lib/extra-text';
+import { tellDone } from '../lib/notify-done';
+import { EditRequest, RequestTools } from './EditRequest';
 import { api } from '../api';
 import { answerAuthor, inlineAlternative, sourceOf } from '../lib/ai-models';
 import { markSent } from '../lib/notes-store';
@@ -324,6 +327,8 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   const [eclipseTerms] = useSetting('eclipseTerms');
   const sharing = useSetting('aiShareChats')[0] === 'on';
   const [typing, setTyping] = useState('');
+  /** The request being corrected, in its place in the conversation */
+  const [editing, setEditing] = useState<string | null>(null);
   const joining = useSetting('aiJoinSelection')[0] === 'on';
   const [providers, setProviders] = useState<ChatProvider[]>([]);
   const [provider, setProvider] = useState<string>('claude');
@@ -513,6 +518,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     if (latest.current.streaming) latest.current.keep();
     void stopStreaming();
   }, []);
+  const lastRequest = [...messages].reverse().find((m) => m.role === 'user');
   const title = (messages.find((m) => m.role === 'user')?.content ?? '').replace(/\s+/g, ' ').slice(0, 60);
   // The other tabs and the bar need it, at each complete message
   useEffect(() => {
@@ -741,7 +747,24 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   }
 
   /** `again`: a request already in the conversation, with the web on, or with the report after a search (`afterWeb`) */
-  async function send(textOverride?: string, { again, web = webOn && canWeb, afterWeb, checked, with: own }: { again?: ChatMessage; web?: boolean; afterWeb?: boolean; checked?: boolean; with?: ChatRef[] } = {}) {
+  /** Replaces the last request: the messages from it on leave the conversation */
+  function sendAgain(old: ChatMessage, typed: string) {
+    const at = messages.indexOf(old);
+    const text = typed.trim();
+    if (at < 0 || !text || streaming || !canSend) return;
+    const command = parseCommand(text, mode);
+    // A command of the chat itself, such as /clear, is not a request
+    if (command && !(command.id in t.aiRequests)) return void send(text);
+    const { request: _, ...kept } = old;
+    const again: ChatMessage = { ...kept, id: crypto.randomUUID(), content: text, ...(command && { request: [t.aiRequests[command.id as RequestId], command.rest].filter(Boolean).join('\n') }) };
+    // The pictures of the notes are kept only for the last message sent
+    if (sentRef.current?.id === old.id) sentRef.current = { ...sentRef.current, id: again.id };
+    setEditing(null);
+    void send(undefined, { again, base: messages.slice(0, at), web: canWeb && !!messages[at + 1]?.web });
+  }
+
+  async function send(textOverride?: string, { again, base, web = webOn && canWeb, afterWeb, checked, with: own }: { again?: ChatMessage; /** With `again`: what stays of the conversation before it */ base?: ChatMessage[]; web?: boolean; afterWeb?: boolean; checked?: boolean; with?: ChatRef[] } = {}) {
+    const before = base ?? messages;
     // Annotations say it all: the message can stay empty
     const prompt = again ? again.content : (textOverride ?? input).trim() || (refs.some((r) => r.note) ? t.notes.request : '');
     const command = again ? null : parseCommand(prompt, mode);
@@ -805,9 +828,10 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       ...(web && { web: { words: [], pages: [] } }),
     };
 
-    const nextHistory = again ? messages : [...messages, userMsg];
+    const nextHistory = again && !base ? messages : [...before, userMsg];
     setMessages([...nextHistory, assistantMsg]);
     setStreaming(true);
+    const since = Date.now();
 
     try {
       const res = await apiFetch('/api/chat', {
@@ -829,7 +853,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
           pictures: sentRefs.flatMap((r) => (r.picture && r.note ? [{ label: `Annotation ${r.note.n}`, data: r.picture }] : [])),
           files: files.map((f) => f.id),
           others,
-          history: messages.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs), ...(m.web && { web: true }), ...(m.files && { files: m.files.map((f) => f.id) }) })),
+          history: before.map((m) => ({ role: m.role, content: withRefs(m.request ?? m.content, m.refs), ...(m.web && { web: true }), ...(m.files && { files: m.files.map((f) => f.id) }) })),
         }),
       });
       if (!res.ok) {
@@ -879,6 +903,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       patchMessage(assistantId, () => ({ status: undefined, approvals: undefined, error: e.message, awaitingChanges: false }));
     } finally {
       patchMessage(assistantId, () => ({ phase: undefined }));
+      tellDone(extraText().settings.answerDone, since, prompt.slice(0, 80));
       turnIdRef.current = null;
       setStreaming(false);
     }
@@ -1150,9 +1175,16 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             <div key={m.id} aria-label={t.you} role="group" className="ml-12 space-y-1.5">
               {m.refs && <RefTags refs={m.refs} t={t} />}
               {m.files && <FileChips files={m.files} lang={lang} t={t} />}
-              <div className="whitespace-pre-wrap break-words rounded-[14px] rounded-br-[4px] bg-primary px-3 py-2 text-primary-foreground">
-                {m.content}
-              </div>
+              {editing === m.id && m.id === lastRequest?.id ? (
+                <EditRequest message={m} changed={!!messages[messages.indexOf(m) + 1]?.reportChanges} disabled={streaming || !canSend} onSend={(text) => sendAgain(m, text)} onCancel={() => setEditing(null)} t={t} />
+              ) : (
+                <div className="whitespace-pre-wrap break-words rounded-[14px] rounded-br-[4px] bg-primary px-3 py-2 text-primary-foreground">
+                  {m.content}
+                </div>
+              )}
+              {m.id === lastRequest?.id && editing !== m.id && !streaming && (
+                <RequestTools disabled={!canSend} onEdit={() => setEditing(m.id)} onAgain={() => sendAgain(m, m.content)} />
+              )}
             </div>
           ) : (
             <div key={m.id} className="space-y-2 text-foreground">

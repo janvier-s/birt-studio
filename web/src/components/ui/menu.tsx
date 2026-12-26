@@ -28,7 +28,7 @@ export interface MenuEntry {
 }
 
 /** The name of a button that also has a menu entry: its tooltip carries the shortcut */
-export const withKeys = ({ label, shortcut }: Pick<MenuEntry, 'label' | 'shortcut'>) => (shortcut ? `${label} (${keysText(shortcut)})` : label);
+export const withKeys = ({ label, shortcut }: { label: string; shortcut?: string }) => (shortcut ? `${label} (${keysText(shortcut)})` : label);
 
 const ITEM =
   'flex min-h-7 cursor-pointer select-none items-center gap-2 rounded-control px-2 py-1 text-dense text-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 data-[highlighted]:bg-selected data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0';

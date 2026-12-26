@@ -5,6 +5,7 @@ import type { Messages } from '../../i18n';
 import { Button } from './button';
 import { IconButton } from './icon-button';
 import { cn, FROSTED } from '../../lib/cn';
+import { actionFor } from '../../lib/shortcuts';
 
 const ICON = 'size-6 [&_svg]:size-3.5';
 const BOX = 'flex min-w-0 flex-1 items-center gap-0.5 rounded-control border border-border bg-field pl-1.5 focus-within:border-ring';
@@ -59,7 +60,7 @@ export function FindBar({ value, onValueChange, label, status, stepDisabled, onS
       e.preventDefault();
       e.stopPropagation();
       onEnter(e.shiftKey);
-    } else if (replace && e.code === 'KeyF' && e.altKey && (e.metaKey || e.ctrlKey)) {
+    } else if (replace && actionFor(e.nativeEvent, 'code') === 'codeReplace') {
       e.preventDefault();
       e.stopPropagation();
       replace.onOpenChange(true);

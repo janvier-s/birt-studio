@@ -1,12 +1,13 @@
 // Layout adapted from Oleafly (commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ListFilter, Sparkles, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal, ChevronRight } from 'lucide-react';
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
 import { shortSize } from '../lib/numbers';
-import type { ElementInspector, ExpressionEdit, RomChoice, RomProperty, RomStructMember } from '../types';
+import type { ElementInspector, ExpressionEdit, RomChoice, RomProperty, RomStructMember, ValueOrigin } from '../types';
 import type { Messages } from '../i18n';
 import { fill } from '../lib/data-text';
+import { originNote } from '../lib/style-form';
 import { propertyGroup, sizeExamples } from '../lib/workbench-edit';
 import { isValueFormat } from '../lib/value-format';
 import { ExpressionField } from './ExpressionField';
@@ -43,6 +44,12 @@ interface Props {
     opts: { index?: number; item?: Record<string, unknown> },
   ) => Promise<void>;
   onSendReference: (id: number) => void;
+  /** The names an element can take as its style, and what can be done with them */
+  styles?: string[];
+  canEditStyle?: (name: string) => boolean;
+  onEditStyle?: (name: string) => void;
+  onNewStyle?: () => void;
+  onSelectSource?: (id: number) => void;
 }
 
 const GROUP_ORDER = [
@@ -59,7 +66,7 @@ const GROUP_ORDER = [
   'Advanced',
 ];
 
-export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStructure, onSendReference, open = true, onToggle }: Props) {
+export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStructure, onSendReference, open = true, onToggle, styles, canEditStyle, onEditStyle, onNewStyle, onSelectSource }: Props) {
   const [group, setGroup] = useState<string>('General');
   const [search, setSearch] = useState('');
   // In a narrow panel the search is an icon that opens the field
@@ -274,6 +281,12 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
             onCommit={(val, clear) => commit(prop.name, val, clear)}
             onApply={(edit) => onSetProperty(inspector.id, prop.name, edit)}
             onMutateStructure={(action, opts) => mutate(prop.name, action, opts)}
+            styleField={
+              prop.name === 'style' && styles ? (
+                <StyleField value={String(prop.value ?? '')} styles={styles} label={prop.displayName} disabled={prop.isReadOnly || busyProp === prop.name} canEdit={!!canEditStyle?.(String(prop.value ?? ''))} onEdit={onEditStyle} onNew={onNewStyle} onPick={(name) => commit('style', name, !name)} t={t} />
+              ) : undefined
+            }
+            onSelectSource={onSelectSource}
           />
         ))}
         {filtered.length === 0 && (
@@ -493,6 +506,8 @@ function PropertyRow({
   onCommit,
   onApply,
   onMutateStructure,
+  styleField,
+  onSelectSource,
 }: {
   prop: RomProperty;
   elementId: number;
@@ -505,6 +520,9 @@ function PropertyRow({
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
   ) => Promise<void>;
+  /** Drawn instead of the usual field */
+  styleField?: ReactNode;
+  onSelectSource?: (id: number) => void;
 }) {
   const strVal = prop.value == null ? '' : typeof prop.value === 'string' ? prop.value : '';
   const [draft, setDraft] = useState(strVal);
@@ -569,7 +587,7 @@ function PropertyRow({
       </div>
 
       <div className="min-w-0">
-        {prop.type === 'expression' ? (
+        {styleField ? styleField : prop.type === 'expression' ? (
           <ExpressionField
             value={draft}
             place={{ elementId, property: prop.name }}
@@ -679,6 +697,7 @@ function PropertyRow({
             }}
           />
         )}
+        <OriginNote origin={prop.origin} onSelect={onSelectSource} t={t} />
       </div>
 
       <div className="flex justify-end">
@@ -689,6 +708,45 @@ function PropertyRow({
         )}
       </div>
     </div>
+  );
+}
+
+/** The style of an element, chosen by its name, with a way to change it or to make one */
+function StyleField({ value, styles, label, disabled, canEdit, onEdit, onNew, onPick, t }: {
+  value: string;
+  styles: string[];
+  label: string;
+  disabled: boolean;
+  canEdit: boolean;
+  onEdit?: (name: string) => void;
+  onNew?: () => void;
+  onPick: (name: string) => void;
+  t: Messages;
+}) {
+  return (
+    <span className="flex items-center gap-1">
+      <Select aria-label={label} value={value} disabled={disabled} onChange={(e) => onPick(e.target.value)}>
+        <option value="">{t.styling.noStyle}</option>
+        {[...new Set([...styles, value])].filter(Boolean).map((name) => <option key={name} value={name}>{name}</option>)}
+      </Select>
+      {canEdit && <IconButton label={t.styling.editStyle} onClick={() => onEdit?.(value)}><Pencil aria-hidden /></IconButton>}
+      <IconButton label={t.styling.newStyle} onClick={() => onNew?.()}><Plus aria-hidden /></IconButton>
+    </span>
+  );
+}
+
+/** Where a value comes from, or what it replaces. A click selects the source. */
+function OriginNote({ origin, onSelect, t }: { origin?: ValueOrigin; onSelect?: (id: number) => void; t: Messages }) {
+  const note = originNote(origin);
+  if (!note) return null;
+  const { source } = note;
+  const what = `${source.type ? (t.canvasTypes[source.type] ?? source.type) : ''}${source.name ? ` « ${source.name} »` : ''}${source.id != null ? ` #${source.id}` : ''}`.trim();
+  const text = fill(t.styling[note.kind][source.from] ?? '', { name: source.name ?? '', what, value: source.value ? (t.romChoices[source.value] ?? source.value) : '' });
+  const className = cn('block max-w-full truncate text-left text-detail', note.kind === 'over' ? 'text-warning' : 'text-muted-foreground');
+  return source.id != null && onSelect ? (
+    <button type="button" data-origin={source.from} title={`${text}\n${t.styling.goTo}`} onClick={() => onSelect(source.id!)} className={cn(className, FOCUS_RING, 'cursor-pointer rounded-sm hover:underline')}>{text}</button>
+  ) : (
+    <span data-origin={source.from} title={text} className={className}>{text}</span>
   );
 }
 

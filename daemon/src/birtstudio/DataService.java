@@ -241,7 +241,7 @@ final class DataService {
         byName.put(name, col);
     }
 
-    static void serializeTableMetadata(TableHandle th, Map<String, Object> node) {
+    static void serializeTableMetadata(ListingHandle th, Map<String, Object> node) {
         // boundDataColumns
         List<Map<String, Object>> bindings = new ArrayList<>();
         try {
@@ -272,6 +272,8 @@ final class DataService {
                     m.put("aggregateFunction", cch.getAggregateFunction());
                     m.put("aggregateOn", cch.getAggregateOn());
                     m.put("filterExpr", cch.getFilterExpression());
+                    m.put("separator", Calculations.separator(cch));
+                    m.put("ascending", Calculations.ascending(cch));
                     bindings.add(m);
                 }
             }
@@ -284,7 +286,7 @@ final class DataService {
             SlotHandle gSlot = th.getGroups();
             if (gSlot != null) {
                 for (DesignElementHandle g : gSlot.getContents()) {
-                    if (g instanceof TableGroupHandle tgh) {
+                    if (g instanceof GroupHandle tgh) {
                         Map<String, Object> gm = new LinkedHashMap<>();
                         gm.put("id", tgh.getID());
                         gm.put("name", tgh.getName());
@@ -1026,7 +1028,8 @@ final class DataService {
 
     static BindResult bindTableColumn(ReportDesignHandle design, long id, Map<String, Object> body) throws Exception {
         Long targetCellId = parseOptionalLong(body.get("targetCellId"));
-        TableHandle table = findEnclosingTable(design, id, targetCellId);
+        Long targetParentId = parseOptionalLong(body.get("targetParentId"));
+        ListingHandle table = findEnclosingTable(design, id, targetCellId);
 
         String columnName = str(body.get("columnName"), "").trim();
         String bindingName = str(body.get("bindingName"), "").trim();
@@ -1108,19 +1111,30 @@ final class DataService {
                 // Forced: BIRT would otherwise keep only a binding of another name that computes the same, and the cell would stay empty
                 table.addColumnBinding(cc, true);
             }
+            Calculations.setOptions(table.findColumnBinding(bindingName), body);
+            Calculations.settle(table.findColumnBinding(bindingName));
 
             Long dataItemId = null;
             Long headerLabelId = null;
 
             // Asked to show the column without saying where: the first empty cell of the repeated rows
             // A running total changes on each row: it goes there too
-            boolean onEachRow = aggregateFunction == null || "RUNNINGSUM".equalsIgnoreCase(aggregateFunction);
+            boolean onEachRow = aggregateFunction == null || Calculations.onEachRow(aggregateFunction);
             if (targetCellId == null && !onEachRow && Boolean.TRUE.equals(body.get("showTotal"))) {
                 Long[] placed = placeTotal(table, bindingName, columnName, aggregateOn, str(body.get("totalLabel"), ""));
                 dataItemId = placed[0];
                 headerLabelId = placed[1];
             }
-            if (targetCellId == null && createHeaderLabel && onEachRow) {
+            if (targetCellId == null && targetParentId == null && createHeaderLabel && onEachRow && table instanceof ListHandle) {
+                targetParentId = table.getID();
+            }
+            if (targetParentId != null) {
+                SlotHandle band = bandOf(design.getElementByID(targetParentId), str(body.get("targetSlotName"), "detail"));
+                DataItemHandle dataItem = factory.newDataItem(null);
+                dataItem.setResultSetColumn(bindingName);
+                band.add(dataItem);
+                dataItemId = dataItem.getID();
+            } else if (targetCellId == null && createHeaderLabel && onEachRow) {
                 targetCellId = new TableGrid(table.getDetail()).spots.stream()
                     .filter(s -> s.cell().getContent().getCount() == 0)
                     .min(Comparator.comparingInt(TableGrid.Spot::row).thenComparingInt(TableGrid.Spot::col))
@@ -1173,17 +1187,18 @@ final class DataService {
      * Shows a total in the last row of the table, or of its group, under the column it adds up, with its text on the
      * left. A row is added when the last one has no room. Gives the new item, then the label if any.
      */
-    private static Long[] placeTotal(TableHandle table, String binding, String column, String group, String text) throws Exception {
+    private static Long[] placeTotal(ListingHandle table, String binding, String column, String group, String text) throws Exception {
         SlotHandle section = table.getFooter();
         if (group != null) {
             section = null;
             for (DesignElementHandle h : table.getGroups().getContents()) {
-                if (h instanceof TableGroupHandle g && group.equals(g.getName())) section = g.getFooter();
+                if (h instanceof GroupHandle g && group.equals(g.getName())) section = g.getFooter();
             }
             if (section == null) throw new IllegalArgumentException("This table has no group named " + group + ".");
         }
         ElementFactory factory = table.getModuleHandle().getElementFactory();
-        int width = Math.max(1, table.getColumnCount());
+        if (table instanceof ListHandle) return placeInBand(section, binding, text);
+        int width = Math.max(1, ((TableHandle) table).getColumnCount());
         int col = column.isBlank() ? 0 : Math.min(shownAt(table, column, width - 1), width - 1);
         boolean labelled = !text.isBlank();
 
@@ -1207,13 +1222,47 @@ final class DataService {
         return new Long[] {item.getID(), label == null ? null : label.getID()};
     }
 
+    /** A list has no cells: the text and the total follow each other on one line. */
+    private static Long[] placeInBand(SlotHandle band, String binding, String text) throws Exception {
+        ElementFactory factory = band.getElementHandle().getModuleHandle().getElementFactory();
+        LabelHandle label = null;
+        if (!text.isBlank()) {
+            label = factory.newLabel(null);
+            label.setText(text.strip() + " ");
+            label.setProperty("display", "inline");
+            band.add(label);
+        }
+        DataItemHandle item = factory.newDataItem(null);
+        item.setResultSetColumn(binding);
+        if (label != null) item.setProperty("display", "inline");
+        band.add(item);
+        return new Long[] {item.getID(), label == null ? null : label.getID()};
+    }
+
+    /** The header, the repeated part or the footer of a list or of one of its groups. */
+    static SlotHandle bandOf(DesignElementHandle owner, String name) {
+        String band = name == null || name.isBlank() ? "detail" : name.toLowerCase(Locale.ROOT);
+        if (owner instanceof ListHandle list) {
+            switch (band) {
+                case "header": return list.getHeader();
+                case "footer": return list.getFooter();
+                case "detail": return list.getDetail();
+                default: break;
+            }
+        } else if (owner instanceof ListGroupHandle group) {
+            if ("footer".equals(band)) return group.getFooter();
+            if ("header".equals(band) || "detail".equals(band)) return group.getHeader();
+        }
+        throw new IllegalArgumentException("Not a part of a list: " + name);
+    }
+
     private static boolean isFree(TableGrid grid, int row, int col) {
         TableGrid.Spot spot = grid.at(row, col);
         return spot != null && spot.row() == row && spot.cell().getContent().getCount() == 0;
     }
 
     /** The place, from 0, where the repeated rows show a column of the data set. */
-    private static int shownAt(TableHandle table, String column, int otherwise) {
+    private static int shownAt(ListingHandle table, String column, int otherwise) {
         String formula = "dataSetRow[\"" + escapeJsString(column) + "\"]";
         for (TableGrid.Spot spot : new TableGrid(table.getDetail()).spots) {
             for (DesignElementHandle h : spot.cell().getContent().getContents()) {
@@ -1305,7 +1354,7 @@ final class DataService {
     }
 
     static long mutateTableGroup(ReportDesignHandle design, long id, Map<String, Object> body) throws Exception {
-        TableHandle table = findEnclosingTable(design, id, null);
+        ListingHandle table = findEnclosingTable(design, id, null);
         String action = str(body.get("action"), "").toLowerCase(Locale.ROOT);
         Long groupId = parseOptionalLong(body.get("groupId"));
         String name = str(body.get("name"), null);
@@ -1321,10 +1370,9 @@ final class DataService {
             case "add" -> {
                 boolean addHeaderRow = !Boolean.FALSE.equals(body.get("addHeaderRow"));
                 boolean addFooterRow = Boolean.TRUE.equals(body.get("addFooterRow"));
-                int cols = Math.max(1, table.getColumnCount());
                 cs.startTrans("Add table group");
                 try {
-                    TableGroupHandle grp = factory.newTableGroup();
+                    GroupHandle grp = table instanceof TableHandle ? factory.newTableGroup() : factory.newListGroup();
                     if (name != null && !name.isBlank()) grp.setName(name);
                     if (keyExpr != null && !keyExpr.isBlank()) grp.setKeyExpr(keyExpr);
                     if (sortDirection != null && !sortDirection.isBlank()) grp.setSortDirection(sortDirection);
@@ -1333,10 +1381,12 @@ final class DataService {
                     if (body.containsKey("repeatHeader") && body.get("repeatHeader") != null) {
                         grp.setRepeatHeader(Boolean.TRUE.equals(body.get("repeatHeader")));
                     }
-                    if (addHeaderRow) {
+                    // A list has no rows: its bands are simply there
+                    int cols = table instanceof TableHandle t ? Math.max(1, t.getColumnCount()) : 0;
+                    if (addHeaderRow && cols > 0) {
                         grp.getHeader().add(factory.newTableRow(cols));
                     }
-                    if (addFooterRow) {
+                    if (addFooterRow && cols > 0) {
                         grp.getFooter().add(factory.newTableRow(cols));
                     }
                     table.getGroups().add(grp);
@@ -1348,7 +1398,7 @@ final class DataService {
                 }
             }
             case "update" -> {
-                TableGroupHandle grp = findTableGroup(design, table, groupId, name);
+                GroupHandle grp = findTableGroup(design, table, groupId, name);
                 cs.startTrans("Update table group");
                 try {
                     if (name != null && !name.isBlank() && !name.equals(grp.getName())) {
@@ -1379,7 +1429,7 @@ final class DataService {
                 }
             }
             case "remove" -> {
-                TableGroupHandle grp = findTableGroup(design, table, groupId, name);
+                GroupHandle grp = findTableGroup(design, table, groupId, name);
                 requireUnused(grp);
                 long removedId = grp.getID();
                 cs.startTrans("Remove table group");
@@ -1396,20 +1446,20 @@ final class DataService {
         }
     }
 
-    private static TableGroupHandle findTableGroup(
+    private static GroupHandle findTableGroup(
         ReportDesignHandle design,
-        TableHandle table,
+        ListingHandle table,
         Long groupId,
         String name
     ) {
         if (groupId != null) {
             DesignElementHandle h = design.getElementByID(groupId);
-            if (h instanceof TableGroupHandle tgh) return tgh;
+            if (h instanceof GroupHandle tgh) return tgh;
         }
         SlotHandle groups = table.getGroups();
         if (groups != null) {
             for (DesignElementHandle g : groups.getContents()) {
-                if (g instanceof TableGroupHandle tgh) {
+                if (g instanceof GroupHandle tgh) {
                     if (groupId != null && tgh.getID() == groupId) return tgh;
                     if (name != null && !name.isBlank() && name.equals(tgh.getName())) return tgh;
                 }
@@ -1418,20 +1468,20 @@ final class DataService {
         throw new IllegalArgumentException("Table group not found (groupId=" + groupId + ", name=" + name + ").");
     }
 
-    private static TableHandle findEnclosingTable(ReportDesignHandle design, long id, Long fallbackCellId) {
-        TableHandle th = walkToTable(design.getElementByID(id));
+    private static ListingHandle findEnclosingTable(ReportDesignHandle design, long id, Long fallbackCellId) {
+        ListingHandle th = walkToTable(design.getElementByID(id));
         if (th != null) return th;
         if (fallbackCellId != null) {
             th = walkToTable(design.getElementByID(fallbackCellId));
             if (th != null) return th;
         }
-        throw new IllegalArgumentException("Element #" + id + " is not a Table or inside a Table.");
+        throw new IllegalArgumentException("Element #" + id + " is not a Table or a List, nor inside one.");
     }
 
-    private static TableHandle walkToTable(DesignElementHandle h) {
+    private static ListingHandle walkToTable(DesignElementHandle h) {
         DesignElementHandle cur = h;
         while (cur != null) {
-            if (cur instanceof TableHandle th) return th;
+            if (cur instanceof ListingHandle th) return th;
             cur = cur.getContainer();
         }
         return null;

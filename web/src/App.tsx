@@ -1,10 +1,12 @@
 import { ProblemText } from './components/ProblemText';
+import { FILE_CHANGED, FileChangedBar } from './components/FileChangedBar';
+import { NewPageDialog, type NewPage } from './components/NewPageDialog';
+import { extraText } from './lib/extra-text';
 import { AxelorLogins } from './components/AxelorLogins';
 import { isAxelorReport } from './lib/form-text';
 import { undeclaredParameters } from './lib/preview';
 import { renderText } from './lib/render-text';
 import { explainProblem } from './lib/render-problems';
-import { keysText } from './lib/keys';
 import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react';
 import {
   AlertTriangle,
@@ -13,6 +15,8 @@ import {
   CircleCheck,
   GraduationCap,
   Download,
+  FileText,
+  Sheet,
   FilePlus2,
   FolderOpen,
   Waypoints,
@@ -60,7 +64,8 @@ import { Button } from './components/ui/button';
 import { Dialog } from './components/ui/dialog';
 import { Field, Input } from './components/ui/field';
 import { IconButton } from './components/ui/icon-button';
-import { Menu, type MenuEntry } from './components/ui/menu';
+import { Menu, withKeys, type MenuEntry } from './components/ui/menu';
+import { actionFor, PAGE_ACTION, useKeys } from './lib/shortcuts';
 import { SECTION_TITLE_CLASS } from './components/ui/section-title';
 import { Tooltip } from './components/ui/tooltip';
 import { cn, FOCUS_RING } from './lib/cn';
@@ -181,6 +186,7 @@ const CLOSE_REPORT = Symbol('close');
 type AfterSave = string | typeof CLOSE_REPORT;
 
 export default function App() {
+  const keys = useKeys();
   const [lang, setLang] = useSetting('lang');
   const [eclipseTerms] = useSetting('eclipseTerms');
   const [paneLabels, setPaneLabels] = useSetting('paneLabels');
@@ -238,7 +244,7 @@ export default function App() {
   const [opened, setOpened] = useState(0);
   const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
   // Questions before a change that breaks something else, and copies that do not fit
-  const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; run: () => Promise<void> } | null>(null);
+  const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; uses?: { count: number; byName?: boolean }; run: () => Promise<void> } | null>(null);
   const [deleteAsk, setDeleteAsk] = useState<{ detail: InUse; id: number } | null>(null);
   const [pasteMissing, setPasteMissing] = useState<PasteMissing | null>(null);
   const [inspector, setInspector] = useState<ElementInspector | null>(null);
@@ -309,6 +315,7 @@ export default function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<AfterSave | null>(null);
   /** Another tab opened this report: ours is not the open one any more */
+  const [newPage, setNewPage] = useState<{ like?: number; from?: number } | null>(null);
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const opening = useRef(false);
   // A save that would erase another file, or what another program wrote. `next` is the action after saving.
@@ -673,6 +680,7 @@ export default function App() {
       else clearReport();
     });
     es.addEventListener('report-opened', () => void checkOpen());
+    es.addEventListener('file-changed', (e) => dispatchEvent(new CustomEvent(FILE_CHANGED, { detail: JSON.parse(e.data) })));
     es.addEventListener('versions', (e) => {
       const { report: about, problem } = JSON.parse(e.data);
       dispatchEvent(new Event(VERSIONS_CHANGED));
@@ -696,7 +704,9 @@ export default function App() {
         document.activeElement?.tagName === 'TEXTAREA' ||
         (document.activeElement as HTMLElement)?.isContentEditable;
 
-      if ((e.key === 'Backspace' || e.key === 'Delete') && !inEditable && selectedId && report && selectedId !== report.id) {
+      if (e.defaultPrevented) return;
+      const action = actionFor(e, 'visual');
+      if (action === 'remove' && !inEditable && selectedId && report && selectedId !== report.id) {
         if (inspector?.id === selectedId && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type)) {
           e.preventDefault();
           handleDeleteElement(selectedId);
@@ -704,40 +714,46 @@ export default function App() {
         return;
       }
 
-      if (!(e.metaKey || e.ctrlKey)) return;
       // The code editor, the chat and the dialogs give Cmd+Enter their own meaning
-      if (e.key === 'Enter') {
-        if (!e.defaultPrevented && !document.querySelector('[role="dialog"]')) {
+      if (action === 'render') {
+        if (!document.querySelector('[role="dialog"]')) {
           e.preventDefault();
           askRender();
         }
         return;
       }
-      const k = e.key.toLowerCase();
-      if (k === 's') {
+      if (action === 'save') {
         e.preventDefault();
         handleSave();
-      } else if (k === 'z' && !e.shiftKey) {
+      } else if (action === 'undo') {
         if (inEditable) return;
         e.preventDefault();
         handleUndo();
-      } else if ((k === 'z' && e.shiftKey) || k === 'y') {
+      } else if (action === 'redo') {
         if (inEditable) return;
         e.preventDefault();
         handleRedo();
-      } else if (k === 'd' && !inEditable && selectedId && report && selectedId !== report.id) {
+      } else if (action === 'duplicate' && !inEditable && selectedId && report && selectedId !== report.id) {
         e.preventDefault();
         handleDuplicateElement(selectedId);
-      } else if (k === 'c' && !inEditable && !window.getSelection()?.toString() && selectedId && report && selectedId !== report.id) {
+      } else if (action === 'copy' && !inEditable && !window.getSelection()?.toString() && selectedId && report && selectedId !== report.id) {
         e.preventDefault();
         void handleCopyElement(selectedId);
-      } else if (k === 'v' && !inEditable && copied && report) {
+      } else if (action === 'cut' && !inEditable && !window.getSelection()?.toString() && selectedId && report && selectedId !== report.id && inspector?.id === selectedId && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type)) {
+        e.preventDefault();
+        void handleCutElement(selectedId);
+      } else if (action === 'paste' && !inEditable && copied && report) {
         e.preventDefault();
         handlePasteElement(selectedId ?? report.id);
       }
     };
+    const onPageAction = (e: Event) => ((e as CustomEvent).detail === 'save' ? void handleSave() : askRender());
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener(PAGE_ACTION, onPageAction);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener(PAGE_ACTION, onPageAction);
+    };
   });
 
   async function openPicker() {
@@ -748,6 +764,10 @@ export default function App() {
 
   /** The report reads parameters by name, and so does the program that runs it: the user decides. True when the question is on screen. */
   function askRename(e: ApiError, name: string, run: () => Promise<void>): boolean {
+    if (e.code === 'RENAME_USES' || e.code === 'RENAME_LEFT') {
+      setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run });
+      return true;
+    }
     if (e.code !== 'PARAM_NAME' && e.code !== 'PARAM_LEFT') return false;
     setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'PARAM_LEFT', run });
     return true;
@@ -794,8 +814,16 @@ export default function App() {
     name: string,
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
-  ) {
-    await showEdit(id, await api.mutateStructure(id, name, action, opts));
+    agreed?: boolean,
+  ): Promise<void> {
+    let res;
+    try {
+      res = await api.mutateStructure(id, name, action, opts, agreed);
+    } catch (e) {
+      if (!askRename(e as ApiError, String(opts.item?.name ?? ''), () => handleMutateStructure(id, name, action, opts, true))) throw e;
+      return;
+    }
+    await showEdit(id, res);
   }
 
   async function handleAddElement(
@@ -812,7 +840,7 @@ export default function App() {
           setErrorMsg(t.insertRowWhere);
           return;
         }
-      } else if (inspector && ['ReportDesign', 'Cell', 'SimpleMasterPage'].includes(inspector.type)) {
+      } else if (inspector && ['ReportDesign', 'Cell', 'SimpleMasterPage', 'List', 'ListGroup'].includes(inspector.type)) {
         parentId = inspector.id;
       }
     }
@@ -830,6 +858,7 @@ export default function App() {
       setRenderVersion((v) => v + 1);
       handleSelect(res.newId);
       if (toFooter) setStatusMsg(t.pageNumberInFooter);
+      return res.newId;
     } catch (e: any) {
       setErrorMsg(e.message);
     }
@@ -870,6 +899,25 @@ export default function App() {
     } catch (e: any) {
       setErrorMsg(e.message);
     }
+  }
+
+  /** Pasted from the copy the engine keeps: the element itself is gone */
+  async function handleCutElement(id: number) {
+    if (!report) return;
+    try {
+      const { copyId } = await api.copyElement(id);
+      setCopied({ id, path: '', copyId });
+    } catch (e: any) {
+      return setErrorMsg(e.message);
+    }
+    await handleDeleteElement(id);
+  }
+
+  async function handleNewPage(page: NewPage) {
+    const res = await api.addMasterPage(page);
+    setReport(res.report);
+    setRenderVersion((v) => v + 1);
+    handleSelect(page.from ?? res.newId);
   }
 
   async function handlePasteElement(targetParentId: number, targetSlotName?: string) {
@@ -933,6 +981,13 @@ export default function App() {
     setReport(res.report);
     setRenderVersion((v) => v + 1);
     if (select !== undefined) handleSelect(select);
+  }
+
+  /** A window that saves by itself gives the report it got back */
+  function handleReportEdited(next: ReportSnapshot) {
+    setReport(next);
+    setRenderVersion((v) => v + 1);
+    void loadInspector(selectedRef.current);
   }
 
   async function handleBindTableColumn(tableId: number, payload: BindTableColumnPayload) {
@@ -1222,6 +1277,10 @@ export default function App() {
   const redone = undoName(report?.redoLabel, t.undoNames);
   const redoLabel = redone ? `${t.redo}: ${redone}` : t.redo;
   const downloadLabel = `${t.download} ${format}`;
+  const officeEntries: MenuEntry[] = [
+    { id: 'docx', label: `${t.download} ${extraText().export.word}`, icon: <FileText aria-hidden />, disabled: !preview?.exportAs, onSelect: () => preview?.exportAs?.('DOCX') },
+    { id: 'xlsx', label: `${t.download} ${extraText().export.excel}`, icon: <Sheet aria-hidden />, disabled: !preview?.exportAs, onSelect: () => preview?.exportAs?.('XLSX') },
+  ];
   const layoutEntries: MenuEntry[] = [
     ...PRESETS.filter((keys) => !narrowWindow || keys.length <= NARROW_PANELS).map((keys, i) => ({
       id: keys.join('+'),
@@ -1238,6 +1297,7 @@ export default function App() {
     { id: 'saveAs', label: t.saveAs, icon: <SaveAll aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
     { id: 'versions', label: t.versions.open, icon: <Waypoints aria-hidden />, disabled: !report, onSelect: () => setVersionsOpen(true) },
     { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
+    ...officeEntries,
     { id: 'tours', label: t.tour.tours, icon: <BirtieIcon />, dividerBefore: true, onSelect: () => openSettings({ page: 'tours' }) },
   ];
   // One icon of the panel switcher: an open panel has a short underline on the pill's edge
@@ -1330,7 +1390,7 @@ export default function App() {
               <FilePlus2 aria-hidden />
             </IconButton>
             <IconButton
-              label={saving ? t.saving : isDirty ? `${t.save} (${keysText('Cmd+S')}) · ${t.unsavedChanges}` : `${t.save} (${keysText('Cmd+S')})`}
+              label={saving ? t.saving : `${withKeys({ label: t.save, shortcut: keys('save') })}${isDirty ? ` · ${t.unsavedChanges}` : ''}`}
               side="bottom"
               disabled={!report || saving}
               className="relative"
@@ -1343,9 +1403,17 @@ export default function App() {
               <IconButton label={t.saveAs} side="bottom" disabled={!report || saving} onClick={openSaveAs}>
                 <SaveAll aria-hidden />
               </IconButton>
-              <IconButton label={downloadLabel} side="bottom" disabled={!preview?.download} onClick={() => preview?.download?.()}>
-                <Download aria-hidden />
-              </IconButton>
+              <Menu
+                entries={[
+                  { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
+                  ...officeEntries.map((entry, i) => (i ? entry : { ...entry, dividerBefore: true, group: extraText().export.hint })),
+                ]}
+                trigger={
+                  <IconButton label={extraText().export.menu} side="bottom" disabled={!preview?.exportAs}>
+                    <Download aria-hidden />
+                  </IconButton>
+                }
+              />
               <IconButton label={t.versions.open} side="bottom" disabled={!report} onClick={() => setVersionsOpen(true)}>
                 <Waypoints aria-hidden />
               </IconButton>
@@ -1400,7 +1468,7 @@ export default function App() {
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
           <div data-tour="render" className="flex shrink-0">
-            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground under-1100:px-2" aria-label={t.render} title={`${t.render} (${keysText('Cmd+Enter')})`} aria-busy={preview?.busy} disabled={!report || preview?.busy} onClick={askRender}>
+            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground under-1100:px-2" aria-label={t.render} title={withKeys({ label: t.render, shortcut: keys('render') })} aria-busy={preview?.busy} disabled={!report || preview?.busy} onClick={askRender}>
               {preview?.busy ? <Spinner /> : <RefreshCw aria-hidden />}
               <span className="under-1100:hidden">{t.render}</span>
             </Button>
@@ -1482,6 +1550,7 @@ export default function App() {
         </div>
       )}
 
+      {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void openPath(report.path)} />}
       {report && <AxelorLogins key={report.path} report={report} onClean={cleanAxelorLogins} t={t} />}
 
       {report && openError && !pickerOpen && (
@@ -1619,10 +1688,13 @@ export default function App() {
                     onSetProperty={handleSetProperty}
                     onMutateStructure={handleMutateStructure}
                     onAddElement={handleAddElement}
+                    onReportEdited={handleReportEdited}
                     onDeleteElement={(id) => handleDeleteElement(id)}
                     onMoveElement={handleMoveElement}
                     onDuplicateElement={handleDuplicateElement}
                     onCopyElement={handleCopyElement}
+                    onCutElement={(id) => void handleCutElement(id)}
+                    onNewPage={(like, from) => setNewPage({ like, from })}
                     onSendReference={handleSendReference}
                     renameAsked={renameAsked}
                     onRenameTaken={() => setRenameAsked(null)}
@@ -1988,7 +2060,7 @@ export default function App() {
       {/* A save that would erase a file: the "save as" window comes back after "cancel" */}
       {renameAsk && (
         <Dialog
-          title={t.safety.renameTitle}
+          title={renameAsk.uses ? t.styling.renameTitle : t.safety.renameTitle}
           closeLabel={t.closeDialog}
           onClose={() => setRenameAsk(null)}
           closeOnBackdrop={false}
@@ -2013,6 +2085,11 @@ export default function App() {
         >
           {renameAsk.left ? (
             <p>{fill(t.safety.renameLeft, { name: renameAsk.detail.name })}</p>
+          ) : renameAsk.uses ? (
+            <>
+              <p>{fill(t.styling.renameTo, { old: renameAsk.detail.name, name: renameAsk.name })} {renameAsk.uses.count > 0 && t.styling.renameUses(renameAsk.uses.count)}</p>
+              {renameAsk.uses.byName && <p className="mt-2 text-warning">{t.styling.renameByName}</p>}
+            </>
           ) : (
             <>
               <p>{fill(t.safety.renameText, { old: renameAsk.detail.name, name: renameAsk.name, n: String(renameAsk.detail.ids.length) })}</p>
@@ -2055,6 +2132,17 @@ export default function App() {
             {deleteAsk.detail.ids.length > 12 && <li>{fill(t.safety.andMore, { n: String(deleteAsk.detail.ids.length - 12) })}</li>}
           </ul>
         </Dialog>
+      )}
+
+      {newPage && report && (
+        <NewPageDialog
+          pages={report.masterPages}
+          like={newPage.like}
+          from={((node) => node && { id: node.id, label: elementName(t, node) })(newPage.from != null ? findNodeInReport(report, newPage.from) : null) || undefined}
+          onCreate={handleNewPage}
+          onClose={() => setNewPage(null)}
+          t={t}
+        />
       )}
 
       {pasteMissing && (

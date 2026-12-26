@@ -1,3 +1,5 @@
+import { styleError } from './lib/style-text';
+import type { StyleChange } from './lib/style-form';
 import { apiFetch } from './lib/page-key';
 import { browserId, FILE_LIMITS, FileError, type ChatFile, type ReadyFile } from './lib/chat-files';
 import { VoiceProblem, type VoiceModelId, type VoiceState } from './lib/voice';
@@ -56,7 +58,7 @@ const apiError = (message: string, code?: string, detail?: string): ApiError => 
   // With a code the page asks a question: not a failure
   // An empty window asks too: nothing is wrong
   if (!message.startsWith('No report open')) logEvent(code ? 'warning' : 'error', message);
-  return Object.assign(new Error(message), { code, detail });
+  return Object.assign(new Error(styleError(code, detail, document.documentElement.lang) ?? message), { code, detail });
 };
 
 /** The latest edit of an element: reading an expression waits for it */
@@ -204,7 +206,7 @@ export const api = {
   getElement: (id: number) => jsonReq<ElementInspector>(`/api/element/${id}`),
   /** `agreed`: the user said yes to rename a parameter and its uses */
   setProperty: (id: number, name: string, value: unknown, clear = false, agreed?: boolean) =>
-    editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/property`, { name, value, clear, agreed }),
+    editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/property`, { name, value, clear, agreed, ...(name === 'name' && !agreed ? { ask: true } : {}) }),
   /** Several properties in one undo step. The notice makes the window read the report again. */
   setProperties: async (id: number, changes: { id?: number; name: string; value?: string; clear?: boolean }[]) => {
     await editReq(`/api/element/${id}/properties`, { changes });
@@ -222,8 +224,16 @@ export const api = {
   renameElement: (id: number, name: string, agreed?: boolean) =>
     jsonReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(
       `/api/element/${id}/rename`,
-      { method: 'POST', body: JSON.stringify({ name, agreed }) },
+      { method: 'POST', body: JSON.stringify({ name, agreed, ask: !agreed }) },
     ),
+  predefinedStyles: () => jsonReq<{ names: string[] }>('/api/styles/predefined'),
+  /** Without an id, a new style */
+  saveStyle: (id: number | null, change: StyleChange, agreed?: boolean) =>
+    editReq<{ ok: boolean; id: number; report: ReportSnapshot }>(id == null ? '/api/style' : `/api/style/${id}`, { ...change, ask: !agreed }),
+  cssStyles: (css: string) =>
+    editReq<{ styles: { name: string; exists: boolean; style?: Record<string, string>; ignored?: string[] }[]; unsupported: string[] }>('/api/styles/css', { css, preview: true }),
+  importCss: (css: string, names: string[], replace: boolean) =>
+    editReq<{ styles: { id: number; name: string }[]; report: ReportSnapshot }>('/api/styles/css', { css, names, replace }),
   batchRename: (items: { id: number; name: string }[]) =>
     jsonReq<{ ok: boolean; count: number; report: ReportSnapshot }>('/api/elements/rename-batch', {
       method: 'POST',
@@ -234,8 +244,12 @@ export const api = {
     name: string,
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
+    agreed?: boolean,
   ) =>
-    editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/structure`, { name, action, ...opts }),
+    editReq<{ ok: boolean; element: ElementInspector; report: ReportSnapshot }>(`/api/element/${id}/structure`, { name, action, ...opts, ...(name === 'boundDataColumns' && !agreed ? { ask: true } : {}) }),
+  /** `like`: the page whose size is taken. `from`: the element that starts the new pages. */
+  addMasterPage: (page: { name: string; orientation?: string; like?: number; from?: number }) =>
+    jsonReq<{ ok: boolean; newId: number; report: ReportSnapshot }>('/api/master-page', { method: 'POST', body: JSON.stringify(page) }),
   addElement: (payload: {
     parentId?: number;
     slotId?: number;
@@ -489,7 +503,7 @@ export const api = {
   renderStatus: (id: string) => jsonReq<RenderStatus>(`/api/render/status?id=${encodeURIComponent(id)}`),
   stopRender: (id: string) => jsonReq<{ stopped: boolean }>('/api/render/stop', { method: 'POST', body: JSON.stringify({ id }) }),
   /** `acceptWrites`: the mark of the queries the user agreed to run (see WritingQueries) */
-  render: async (format: 'PDF' | 'HTML', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string, place: { locale?: string; timeZone?: string } = {}) => {
+  render: async (format: 'PDF' | 'HTML' | 'DOCX' | 'XLSX', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string, place: { locale?: string; timeZone?: string; singleSheet?: boolean } = {}) => {
     const res = await apiFetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -505,13 +519,14 @@ export const api = {
     const missingFonts: string[] = JSON.parse(decodeURIComponent(res.headers.get('x-render-missing-fonts') || '[]'));
     if (format === 'HTML') {
       const html = await res.text();
-      return { format, html, pdfUrl: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
+      return { format, html, pdfUrl: null, file: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     }
     const blob = await res.blob();
+    if (format !== 'PDF') return { format, html: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     const pdfUrl = URL.createObjectURL(blob);
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
     const map = key ? await apiFetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-    return { format, html: null, pdfUrl, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
+    return { format, html: null, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
   },
 };

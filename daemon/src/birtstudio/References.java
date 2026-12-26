@@ -136,31 +136,16 @@ final class References {
     // ---- Following a rename -------------------------------------------------
 
     /**
-     * After a data set or a page model is renamed, the plain-text references BIRT does not follow on its own:
-     * a parameter's data set, and an element's page model.
+     * After a page model is renamed, the plain-text references BIRT does not follow on its own. Styles and data sets
+     * are in `Renames`.
      */
     static void followRename(ReportDesignHandle design, DesignElementHandle renamed, String old, String name) throws Exception {
         if (old == null || old.isEmpty() || name == null || old.equals(name)) return;
-        if (renamed instanceof DataSetHandle) {
-            for (DesignElementHandle e : everything(design)) {
-                if (e instanceof AbstractScalarParameterHandle param && old.equals(param.getDataSetName())) param.setDataSetName(name);
-            }
-        } else if (renamed instanceof MasterPageHandle) {
+        if (renamed instanceof MasterPageHandle) {
             for (DesignElementHandle e : everything(design)) {
                 if (e.getPropertyDefn("masterPage") != null && e.getPropertyHandle("masterPage").isLocal()
                     && old.equals(e.getStringProperty("masterPage"))) e.setProperty("masterPage", name);
             }
-        }
-    }
-
-    /** After a column binding is renamed, the data items under the same container that read it by resultSetColumn. */
-    static void followBindingRename(DesignElementHandle container, String old, String name) throws Exception {
-        if (old == null || old.isEmpty() || name == null || old.equals(name)) return;
-        Module module = container.getModuleHandle().getModule();
-        List<DesignElementHandle> scope = new ArrayList<>(List.of(container));
-        new ContentIterator(module, container.getElement()).forEachRemaining(e -> scope.add(e.getHandle(module)));
-        for (DesignElementHandle e : scope) {
-            if (e instanceof DataItemHandle item && old.equals(item.getResultSetColumn())) item.setResultSetColumn(name);
         }
     }
 

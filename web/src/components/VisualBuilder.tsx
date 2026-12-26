@@ -2,7 +2,7 @@ import { fill } from '../lib/data-text';
 import { accentVariables } from '../lib/color';
 import { getSetting, useSetting } from '../lib/settings';
 import { api } from '../api';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { startDrag } from '../lib/drag';
 import { createPortal } from 'react-dom';
 import {
@@ -19,12 +19,14 @@ import {
   Box,
   Database,
   EyeOff,
+  FileUp,
   FileText,
   Folder,
   FolderTree,
   Grid3x3,
   Hash,
   Image as ImageIcon,
+  LayoutList,
   List,
   ListTree,
   PanelBottom,
@@ -42,6 +44,7 @@ import {
   Table,
   TableCellsSplit,
   Tag,
+  TextQuote,
   Trash2,
   X,
   Baseline,
@@ -56,7 +59,12 @@ import {
   RemoveFormatting,
   TableCellsMerge,
   Settings,
+  FilePlus2,
+  Files,
+  Scissors,
 } from 'lucide-react';
+import { extraText } from '../lib/extra-text';
+import { CanvasSpelling } from './CanvasSpelling';
 import { CanvasNotes } from './CanvasNotes';
 import type {
   BindTableColumnPayload,
@@ -74,6 +82,7 @@ import {
   expandColumns,
   lengthToPx,
   pxToLength,
+  listBands,
   orderTableBands,
   pageSizePx,
   parseTextContent,
@@ -107,6 +116,9 @@ import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { DataExplorer } from './DataExplorer';
 import { DataPreviewModal } from './DataPreviewModal';
 import { TextBlockDialog } from './TextBlockDialog';
+import { StyleDialog } from './StyleDialog';
+import { CssImportDialog } from './CssImportDialog';
+import { useExpressionBuilder } from './ExpressionBuilder';
 import { TableDataWorkbench } from './TableDataWorkbench';
 import { formatting, useFormat, ValueField } from './FormatTools';
 import { useFonts } from '../lib/fonts';
@@ -115,7 +127,8 @@ import { Popover } from './ui/popover';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { Input } from './ui/field';
-import { Menu, type MenuEntry } from './ui/menu';
+import { Menu, withKeys, type MenuEntry } from './ui/menu';
+import { actionFor, useKeys } from '../lib/shortcuts';
 import { EmptyState } from './ui/empty';
 import { SectionStack } from './ui/section-stack';
 import { readsDatabase } from '../lib/database';
@@ -157,7 +170,9 @@ interface Props {
     action: 'add' | 'update' | 'remove',
     opts: { index?: number; item?: Record<string, unknown> },
   ) => Promise<void>;
-  onAddElement: (type: string, opts?: { parentId?: number; slotName?: string; text?: string; pageId?: number }) => Promise<void>;
+  onAddElement: (type: string, opts?: { parentId?: number; slotName?: string; text?: string; pageId?: number }) => Promise<number | void>;
+  /** The styles were changed in their own window */
+  onReportEdited: (report: ReportSnapshot) => void;
   onDeleteElement: (id: number) => Promise<void>;
   onMoveElement: (
     id: number,
@@ -165,6 +180,9 @@ interface Props {
   ) => Promise<void>;
   onDuplicateElement: (id: number) => Promise<void>;
   onCopyElement: (id: number) => void;
+  onCutElement: (id: number) => void;
+  /** `like`: the page to copy the size of. `from`: the element that starts the new pages. */
+  onNewPage: (like?: number, from?: number) => void;
   onPasteElement: (targetParentId: number, targetSlotName?: string) => Promise<void>;
   onTableOp: (id: number, op: TableOpPayload) => Promise<void>;
   onCreateDataSource: (payload: CreateDataSourcePayload) => Promise<void>;
@@ -191,6 +209,12 @@ interface DropIndicator {
   mode: 'before' | 'after' | 'inside';
   slotName?: string;
 }
+
+/** What the parts of a list on the canvas can do: insert an item, take a column */
+const ListParts = createContext<{
+  entries: (parentId: number, slotName: string) => MenuEntry[];
+  dropColumn: (listId: number, col: DraggedColumnData, parentId: number, slotName: string) => void;
+} | null>(null);
 
 interface ColumnDropTarget {
   tableId: number;
@@ -330,10 +354,13 @@ export function VisualBuilder({
   onSetProperty,
   onMutateStructure,
   onAddElement,
+  onReportEdited,
   onDeleteElement,
   onMoveElement,
   onDuplicateElement,
   onCopyElement,
+  onCutElement,
+  onNewPage,
   onPasteElement,
   onTableOp,
   onCreateDataSource,
@@ -352,6 +379,7 @@ export function VisualBuilder({
   narrowWindow,
   sidebarSlot,
 }: Props) {
+  const keys = useKeys();
   const [accent] = useSetting('accent');
   const [darkSetting, setDark] = useSetting('visualDark');
   const dark = darkSetting === 'on' || (darkSetting === 'follow' && appDark);
@@ -474,7 +502,7 @@ export function VisualBuilder({
   const workbenchTable =
     workbenchTableId != null ? findNodeInList(report.body, workbenchTableId) : null;
 
-  async function handleDropColumn(tableId: number, col: DraggedColumnData, cellId?: number) {
+  async function handleDropColumn(tableId: number, col: DraggedColumnData, cellId?: number, part?: { targetParentId: number; targetSlotName: string }) {
     setColumnDropTarget(null);
     await onBindTableColumn(tableId, {
       columnName: col.columnName,
@@ -482,7 +510,8 @@ export function VisualBuilder({
       dataType: col.dataType,
       ...(col.dataSetName ? { dataSetName: col.dataSetName } : {}),
       ...(cellId != null ? { targetCellId: cellId } : {}),
-      createHeaderLabel: true,
+      ...part,
+      createHeaderLabel: !part,
     });
   }
 
@@ -510,8 +539,25 @@ export function VisualBuilder({
     }
   }
 
+  const openExpression = useExpressionBuilder();
+  /** The words of a dynamic text come from an expression */
+  const editDynamicText = (id: number, value: string) =>
+    openExpression({
+      value,
+      place: { elementId: id, property: 'valueExpr' },
+      label: typeName(t, 'TextData'),
+      onApply: (edit) => onSetProperty(id, 'valueExpr', edit),
+    });
+  async function insertElement(type: string, opts?: Parameters<typeof onAddElement>[1]) {
+    const id = await onAddElement(type, opts);
+    if (type === 'TextData' && typeof id === 'number') editDynamicText(id, '');
+  }
+  const [styleWindow, setStyleWindow] = useState<{ style: ElementNode | null; target: ElementNode | null } | null>(null);
+  const [cssWindow, setCssWindow] = useState(false);
+
   function startInlineEdit(node: ElementNode) {
     const key = translationKey(node);
+    if (key == null && node.type === 'TextData') return editDynamicText(node.id, node.text ?? '');
     if (key == null && node.type === 'Text') return setTextBlock(node);
     if (key == null && node.type !== 'Label') return;
     setInlineEditId(node.id);
@@ -578,7 +624,7 @@ export function VisualBuilder({
     items.push({
       label: t.rename,
       icon: <Pencil aria-hidden />,
-      shortcut: 'F2',
+      shortcut: keys('rename'),
       onClick: () => startRename(node),
     });
     items.push({ label: t.sendToAi, icon: <Sparkles aria-hidden />, onClick: () => onSendReference(node.id) });
@@ -587,22 +633,41 @@ export function VisualBuilder({
       items.push({
         label: t.duplicate,
         icon: <Copy aria-hidden />,
-        shortcut: 'Cmd+D',
+        shortcut: keys('duplicate'),
         onClick: () => onDuplicateElement(node.id),
       });
       items.push({
         label: t.copy,
         icon: <Copy aria-hidden />,
-        shortcut: 'Cmd+C',
+        shortcut: keys('copy'),
         onClick: () => onCopyElement(node.id),
       });
+      items.push({
+        label: extraText().cut,
+        icon: <Scissors aria-hidden />,
+        shortcut: keys('cut'),
+        onClick: () => onCutElement(node.id),
+      });
+    }
+
+    if (report.styles.some((s) => s.id === node.id)) {
+      items.push({ label: t.styling.editStyle, icon: <Palette aria-hidden />, dividerBefore: true, onClick: () => setStyleWindow({ style: node, target: null }) });
+    }
+    if (node.type === 'TextData' && translationKey(node) == null) {
+      items.push({ label: t.styling.editDynamic, icon: <Braces aria-hidden />, onClick: () => editDynamicText(node.id, node.text ?? '') });
+    }
+
+    if (node.type === 'SimpleMasterPage') {
+      items.push({ label: extraText().page.menu, icon: <FilePlus2 aria-hidden />, onClick: () => onNewPage(node.id) });
+    } else if (isDraggable && report.body.some((b) => isDescendant(b, node.id))) {
+      items.push({ label: extraText().page.fromHere, icon: <FilePlus2 aria-hidden />, onClick: () => onNewPage(masterPage?.id, node.id) });
     }
 
     if (clipboardId != null && (isContainer || isDraggable)) {
       items.push({
         label: `${t.paste} (#${clipboardId})`,
         icon: <ClipboardPaste aria-hidden />,
-        shortcut: 'Cmd+V',
+        shortcut: keys('paste'),
         onClick: () => onPasteElement(node.id),
       });
     }
@@ -797,10 +862,10 @@ export function VisualBuilder({
     return items;
   }
 
-  // F2 keyboard shortcut to rename currently selected element
+  // Keyboard shortcut to rename currently selected element
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'F2' || selectedId == null || editingId != null || inlineEditId != null) return;
+      if (e.defaultPrevented || actionFor(e, 'visual') !== 'rename' || selectedId == null || editingId != null || inlineEditId != null) return;
       if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
       const found = findNodeInReport(report, selectedId);
       if (found) {
@@ -891,17 +956,26 @@ export function VisualBuilder({
   const inserts = [
     { type: 'Label', icon: Tag },
     { type: 'Text', icon: AlignLeft },
+    { type: 'TextData', icon: TextQuote },
     { type: 'Data', icon: Braces },
     { type: 'Grid', icon: Grid3x3 },
     { type: 'Table', icon: Table },
+    { type: 'List', icon: LayoutList },
     { type: 'Image', icon: ImageIcon },
     { type: 'AutoText', icon: Hash, text: 'page-number' },
+    { type: 'AutoText', icon: Files, text: 'total-page' },
   ].map(({ type, icon: Icon, text }) => ({
-    id: type,
-    label: text ? t.canvasPageNumber : typeName(t, type),
+    id: text === 'total-page' ? 'TotalPages' : type,
+    label: text === 'total-page' ? extraText().page.totalPages : text ? t.canvasPageNumber : typeName(t, type),
     icon: <Icon aria-hidden />,
-    onSelect: () => void onAddElement(type, text ? { text, pageId: masterPage?.id } : undefined),
+    onSelect: () => void insertElement(type, text ? { text, pageId: masterPage?.id } : undefined),
   }));
+  const listParts = {
+    entries: (parentId: number, slotName: string) =>
+      inserts.filter(({ id }) => id !== 'AutoText' && id !== 'TotalPages').map((item) => ({ ...item, onSelect: () => void insertElement(item.id, { parentId, slotName }) })),
+    dropColumn: (listId: number, col: DraggedColumnData, parentId: number, slotName: string) =>
+      void handleDropColumn(listId, col, undefined, { targetParentId: parentId, targetSlotName: slotName }),
+  };
 
   // The canvas is drawn again when the fonts of the PDF are known
   useFonts();
@@ -1012,8 +1086,8 @@ export function VisualBuilder({
   // The key deletes neither cells, rows, columns nor the master page
   const deleteKey = canDelete && !!inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type);
   const actions: ToolbarItem[] = [
-    { id: 'duplicate', label: t.duplicate, shortcut: 'Cmd+D', icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
-    { id: 'delete', label: deleteLabel, shortcut: deleteKey ? 'Delete' : undefined, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
+    { id: 'duplicate', label: t.duplicate, shortcut: keys('duplicate'), icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
+    { id: 'delete', label: deleteLabel, shortcut: deleteKey ? keys('remove') : undefined, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
     { id: 'dark', label: t.visualDark, icon: <Contrast aria-hidden />, pressed: dark, dividerBefore: true, onSelect: toggleDark },
   ];
   const parentCtx = selectedNode ? findParentContext(report, selectedNode.id) : null;
@@ -1023,9 +1097,10 @@ export function VisualBuilder({
   const canPaste = clipboardId != null && !!selectedNode && (canDuplicate || selectedNode.type === 'Cell' || selectedNode.type === 'SimpleMasterPage');
   const ownFormat = inspector && inspector.id === selectedId ? formatting(inspector) : null;
   const moreMenu: MenuEntry[] = [
-    { id: 'rename', label: t.rename, icon: <Pencil aria-hidden />, shortcut: 'F2', disabled: !selectedNode, onSelect: () => selectedNode && startRename(selectedNode) },
-    { id: 'copy', label: t.copy, icon: <Copy aria-hidden />, shortcut: 'Cmd+C', disabled: !canDuplicate, onSelect: () => onCopyElement(selectedId!) },
-    { id: 'paste', label: t.paste, icon: <ClipboardPaste aria-hidden />, shortcut: 'Cmd+V', disabled: !canPaste, onSelect: () => void onPasteElement(selectedId!) },
+    { id: 'rename', label: t.rename, icon: <Pencil aria-hidden />, shortcut: keys('rename'), disabled: !selectedNode, onSelect: () => selectedNode && startRename(selectedNode) },
+    { id: 'copy', label: t.copy, icon: <Copy aria-hidden />, shortcut: keys('copy'), disabled: !canDuplicate, onSelect: () => onCopyElement(selectedId!) },
+    { id: 'cut', label: extraText().cut, icon: <Scissors aria-hidden />, shortcut: keys('cut'), disabled: !canDuplicate, onSelect: () => onCutElement(selectedId!) },
+    { id: 'paste', label: t.paste, icon: <ClipboardPaste aria-hidden />, shortcut: keys('paste'), disabled: !canPaste, onSelect: () => void onPasteElement(selectedId!) },
     { id: 'up', label: t.moveUp, icon: <ArrowUp aria-hidden />, disabled: !movable || parentCtx!.index <= 0, onSelect: () => moveTo(parentCtx!.index - 1) },
     { id: 'down', label: t.moveDown, icon: <ArrowDown aria-hidden />, disabled: !movable || parentCtx!.index >= parentCtx!.siblingCount - 1, onSelect: () => moveTo(parentCtx!.index + 2) },
     { id: 'ai', label: t.sendToAi, icon: <Sparkles aria-hidden />, disabled: !canDelete, onSelect: () => onSendReference(selectedId!) },
@@ -1120,7 +1195,7 @@ export function VisualBuilder({
                   )),
                   body: (
                     <>
-                <SidebarFilter value={outlineFilter} onChange={setOutlineFilter} placeholder={t.filterOutline} title={t.renameHint} />
+                <SidebarFilter value={outlineFilter} onChange={setOutlineFilter} placeholder={t.filterOutline} title={withKeys({ label: t.renameHint, shortcut: keys('rename') })} />
                 {t.canvasBands.body && <h3 className="px-3 py-1 text-detail font-semibold text-muted-foreground">{t.canvasBands.body}</h3>}
                 <div
                   role="tree"
@@ -1211,7 +1286,12 @@ export function VisualBuilder({
                 {report.cubes.length > 0 && <ResourceSubGroup {...resourceRows} title={t.safety.cubes} icon={<Box className="text-kind-data" />} nodes={report.cubes} />}
                 <ResourceSubGroup {...resourceRows} title={t.parameters} icon={<SlidersHorizontal className="text-link" />} nodes={report.parameters} />
                 <div data-tour="resources-styles">
-                  <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} />
+                  <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} actions={
+                      <>
+                        <IconButton label={t.styling.newStyle} onClick={() => setStyleWindow({ style: null, target: null })}><Plus aria-hidden /></IconButton>
+                        <IconButton label={t.styling.importCss} onClick={() => setCssWindow(true)}><FileUp aria-hidden /></IconButton>
+                      </>
+                    } />
                 </div>
                 <ResourceSubGroup {...resourceRows} title={t.masterPages} icon={<FileText className="text-muted-foreground" />} nodes={report.masterPages} />
               </div>
@@ -1237,6 +1317,7 @@ export function VisualBuilder({
   ) : null;
 
   return (
+    <ListParts.Provider value={listParts}>
     <div ref={rootRef} className={shown ? 'flex h-full min-w-0 border-r border-border bg-background text-foreground' : 'contents'}>
       {sidebarSlot && createPortal(sidebar, sidebarSlot)}
 
@@ -1375,6 +1456,7 @@ export function VisualBuilder({
               {kindOf(t, selectedNode)} #{selectedNode.id}
             </span>
           )}
+          <CanvasSpelling page={pageRef} />
           <CanvasNotes key={report.path} report={report.path} version={report} zoom={zoom} scroller={canvasRef} page={pageRef} onSelect={onSelect} t={t} />
           <div
             ref={pageRef}
@@ -1447,6 +1529,26 @@ export function VisualBuilder({
                       className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
                     >
                       {t.addPageNum}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddElement('AutoText', { parentId: masterPage.id, slotName: 'pageHeader', text: 'total-page' });
+                      }}
+                      title={extraText().page.totalPages}
+                      className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
+                    >
+                      {extraText().page.addTotal}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onNewPage(masterPage.id);
+                      }}
+                      title={extraText().page.menu}
+                      className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
+                    >
+                      {extraText().page.button}
                     </button>
                   </div>
                 </div>
@@ -1610,6 +1712,16 @@ export function VisualBuilder({
                     >
                       {t.addPageNum}
                     </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddElement('AutoText', { parentId: masterPage.id, slotName: 'pageFooter', text: 'total-page' });
+                      }}
+                      title={extraText().page.totalPages}
+                      className="h-6 cursor-pointer whitespace-nowrap rounded-control px-1.5 hover:bg-fill hover:text-foreground"
+                    >
+                      {extraText().page.addTotal}
+                    </button>
                   </div>
                 </div>
                 {(masterFooterSlot?.children || []).length > 0 && (
@@ -1701,6 +1813,14 @@ export function VisualBuilder({
           onSetProperty={onSetProperty}
           onMutateStructure={onMutateStructure}
           onSendReference={onSendReference}
+          styles={[...report.styles.map((s) => s.name ?? ''), ...(report.cssStyles ?? []).map((s) => s.name)]}
+          onEditStyle={(name) => {
+            const style = report.styles.find((s) => s.name === name);
+            if (style) setStyleWindow({ style, target: null });
+          }}
+          canEditStyle={(name) => report.styles.some((s) => s.name === name)}
+          onNewStyle={() => setStyleWindow({ style: null, target: selectedNode })}
+          onSelectSource={(id) => onSelect(id)}
         />
       </div>
       </div>
@@ -1727,6 +1847,19 @@ export function VisualBuilder({
         />
       )}
 
+      {styleWindow && (
+        <StyleDialog
+          key={styleWindow.style?.id ?? 'new'}
+          style={styleWindow.style}
+          target={styleWindow.target}
+          targetLabel={styleWindow.target ? `${kindOf(t, styleWindow.target)} #${styleWindow.target.id}` : ''}
+          t={t}
+          onSaved={onReportEdited}
+          onClose={() => setStyleWindow(null)}
+        />
+      )}
+      {cssWindow && <CssImportDialog t={t} onImported={onReportEdited} onClose={() => setCssWindow(false)} />}
+
       {textBlock && <TextBlockDialog node={textBlock} run={format.run} onClose={() => setTextBlock(null)} t={t} />}
 
       {/* Table Data Workbench Modal */}
@@ -1743,6 +1876,7 @@ export function VisualBuilder({
         />
       )}
     </div>
+    </ListParts.Provider>
   );
 }
 
@@ -2053,6 +2187,7 @@ function ResourceSubGroup({
   title,
   icon,
   nodes,
+  actions,
   selectedId,
   editingId,
   editDraft,
@@ -2067,6 +2202,7 @@ function ResourceSubGroup({
   title: string;
   icon: React.ReactNode;
   nodes: ElementNode[];
+  actions?: React.ReactNode;
   selectedId: number | null;
   editingId: number | null;
   editDraft: string;
@@ -2081,8 +2217,10 @@ function ResourceSubGroup({
   const [open, setOpen] = useState(false);
   return (
     <div>
+      <div className="flex items-center">
       <TreeRow
         depth={0}
+        className="min-w-0 flex-1"
         expanded={open}
         onToggle={() => setOpen((v) => !v)}
         onClick={() => setOpen((v) => !v)}
@@ -2090,6 +2228,8 @@ function ResourceSubGroup({
         label={title}
         meta={nodes.length}
       />
+      {actions}
+      </div>
       {open &&
         nodes.map((n) => (
           <BodyTreeNode
@@ -2112,6 +2252,66 @@ function ResourceSubGroup({
             onContextMenuNode={onContextMenuNode}
           />
         ))}
+    </div>
+  );
+}
+
+/** One part of a list: items and columns can be dropped in it, also when it is empty. */
+function ListBand({ listId, band, owner, slotName, empty, dragId, canDropOn, onDropMove, t, children }: {
+  listId: number;
+  band: string;
+  owner: number;
+  slotName: string;
+  empty: boolean;
+  dragId: number | null;
+  canDropOn: (sourceId: number | null, targetId: number) => boolean;
+  onDropMove: (sourceId: number, targetParentId: number, slotName: string | undefined, position?: number) => void;
+  t: Messages;
+  children: React.ReactNode;
+}) {
+  const parts = useContext(ListParts);
+  const [over, setOver] = useState(false);
+  const label = t.styling.insertIn.replace('{band}', () => bandName(t, band));
+  const accepts = (e: React.DragEvent) => isColumnDrag(e) || (dragId != null && canDropOn(dragId, owner));
+  return (
+    <div
+      data-list-band={`${owner}:${slotName}`}
+      onDragOver={(e) => {
+        if (!accepts(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = isColumnDrag(e) ? 'copy' : 'move';
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        setOver(false);
+        if (!accepts(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const col = isColumnDrag(e) ? parseDraggedColumn(e) : null;
+        if (col) parts?.dropColumn(listId, col, owner, slotName);
+        else if (dragId != null) onDropMove(dragId, owner, slotName);
+      }}
+      className={cn('border-t border-dashed border-border-soft p-1', over && 'bg-primary/10 outline-1 -outline-offset-1 outline-primary')}
+    >
+      <div className="flex h-6 items-center gap-1 font-sans text-detail text-muted-foreground">
+        <span className="truncate">{bandName(t, band)}</span>
+        {parts && (
+          // A click in the menu must not select the list behind it
+          <span className="flex" onClick={(e) => e.stopPropagation()}>
+            <Menu
+              align="start"
+              entries={parts.entries(owner, slotName)}
+              trigger={<IconButton label={label} className="size-5"><Plus aria-hidden /></IconButton>}
+            />
+          </span>
+        )}
+      </div>
+      {children}
+      {empty && <div className="rounded-control border border-dashed border-border-soft px-2 py-1 font-sans text-detail italic text-muted-foreground">{t.styling.emptyBand}</div>}
     </div>
   );
 }
@@ -2342,7 +2542,7 @@ function CanvasNode({
   };
 
   if (node.type === 'List') {
-    const bands = orderTableBands(node.slots || []);
+    const bands = listBands(node);
     return (
       <div
         {...dragProps}
@@ -2356,16 +2556,12 @@ function CanvasNode({
         <div className="truncate px-1 text-detail text-muted-foreground">
           {kindOf(t, node)} #{node.id}{node.displayLabel ? ` · ${node.displayLabel}` : ''}{node.dataSet ? ` [${node.dataSet}]` : ''}
         </div>
-        {bands.map(({ band, rows }, i) => (
-          <div key={`${band}-${i}`} className="border-t border-dashed border-border-soft p-1">
-            <div className="text-detail text-muted-foreground">{bandName(t, band)}</div>
-            {rows.map((child) => {
-              const at = findParentContextInList([node], 0, '', child.id)!;
-              return (
-                <CanvasNode key={child.id} {...inner} node={child} parentId={at.parentId} parentSlotName={at.slotName} indexInParent={at.index} enclosingTableId={enclosingTableId} />
-              );
-            })}
-          </div>
+        {bands.map(({ band, rows, parentId: owner, slotName }, i) => (
+          <ListBand key={`${band}-${i}`} listId={node.id} band={band} owner={owner} slotName={slotName} empty={!rows.length} dragId={dragId} canDropOn={canDropOn} onDropMove={onDropMove} t={t}>
+            {rows.map((child, at) => (
+              <CanvasNode key={child.id} {...inner} node={child} parentId={owner} parentSlotName={slotName} indexInParent={at} enclosingTableId={node.id} />
+            ))}
+          </ListBand>
         ))}
       </div>
     );
@@ -2708,7 +2904,7 @@ function CanvasNode({
             className="w-full rounded border border-primary bg-field px-1 py-0.5 text-foreground focus:outline-none"
           />
         ) : (
-          node.text || <span className="italic text-muted-foreground">{t.canvasEmptyLabel}</span>
+          node.text ? <span data-spelled>{node.text}</span> : <span className="italic text-muted-foreground">{t.canvasEmptyLabel}</span>
         )}
       </div>
     );
@@ -2725,12 +2921,12 @@ function CanvasNode({
         onClick={handleClick}
         onContextMenu={handleContext}
         onDoubleClick={(e) => {
-          if (node.type === 'Text' || translationKey(node) != null) {
+          if (node.type === 'Text' || node.type === 'TextData' || translationKey(node) != null) {
             e.stopPropagation();
             onStartInlineEdit(node);
           }
         }}
-        title={tip(node.bindingHint, node.text, node.type === 'Text' || translationKey(node) != null ? t.dblClickEditHint : null)}
+        title={tip(node.bindingHint, node.text, node.type === 'Text' || node.type === 'TextData' || translationKey(node) != null ? t.dblClickEditHint : null)}
         style={boxStyle}
         className={`px-0.5 cursor-pointer text-xs ${isInlineEditing ? '' : 'whitespace-pre-line break-words'} ${ring}`}
       >
@@ -2752,7 +2948,7 @@ function CanvasNode({
         ) : (
           segments.map((seg, i) =>
             seg.kind === 'text' ? (
-              <span key={i}>{seg.value}</span>
+              <span key={i} data-spelled>{seg.value}</span>
             ) : (
               <span key={i} title={seg.raw} className="inline-block max-w-full truncate border-b border-dotted border-link/50 align-bottom">
                 {seg.label}
@@ -2793,7 +2989,7 @@ function CanvasNode({
         className={`inline-flex cursor-pointer items-center gap-1 rounded-sm bg-fill px-1.5 font-mono text-xs text-muted-foreground ${ring}`}
       >
         <Hash className="size-3" />
-        {node.autoTextType || 'page-number'}
+        {node.autoTextType === 'total-page' ? extraText().page.totalPages : !node.autoTextType || node.autoTextType === 'page-number' ? t.canvasPageNumber : node.autoTextType}
       </div>
     );
   }

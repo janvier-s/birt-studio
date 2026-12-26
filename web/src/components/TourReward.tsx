@@ -5,6 +5,7 @@ import type { Messages } from '../i18n';
 import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
 import { keysText } from '../lib/keys';
+import { keysOf } from '../lib/shortcuts';
 import { levelProgress, TOUR_IDS, type finishTour, type TOUR_LEVELS, type TourId } from '../lib/tours';
 import { Mascot } from './Mascot';
 import { Button } from './ui/button';
@@ -75,6 +76,7 @@ export function TourReward({ result, t, onDismiss, onStart }: {
     const timer = window.setTimeout(onDismiss, 9000);
     return () => clearTimeout(timer);
   }, [hover, focus, onDismiss]);
+  const tipKeys = keysOf(id === 'start' ? 'save' : 'render');
   return (
     <aside
       className="fixed bottom-10 left-4 z-40 w-96 max-w-[calc(100*var(--vw)-2rem)] rounded-dialog tour-pop bg-raised p-4 text-foreground"
@@ -94,7 +96,8 @@ export function TourReward({ result, t, onDismiss, onStart }: {
           </div>
           <div>
             <p className="text-ui font-semibold">{!next ? t.tour.graduated : level ? fill(t.tour.levelDone, { name: t.tour.levels[level] }) : t.tour.congratulations}</p>
-            <p className="text-dense text-muted-foreground"><strong className="block text-foreground">{t.tour.takeaway}</strong><TourText>{fill(t.tour.tips[id], { keys: keysText(id === 'start' ? 'Cmd+S' : 'Cmd+Enter') })}</TourText></p>
+            {/* The user may have left this action without keys */}
+            {(tipKeys || !t.tour.tips[id].includes('{keys}')) && <p className="text-dense text-muted-foreground"><strong className="block text-foreground">{t.tour.takeaway}</strong><TourText>{fill(t.tour.tips[id], { keys: keysText(tipKeys) })}</TourText></p>}
           </div>
         </div>
         <TourProgress count={done.length} t={t} />

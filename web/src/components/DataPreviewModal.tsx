@@ -1,6 +1,6 @@
 import { ProblemText } from './ProblemText';
 import { connectionText } from './Connections';
-import { getSetting } from '../lib/settings';
+import { getSetting, useSetting } from '../lib/settings';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
   AlertTriangle,
@@ -67,7 +67,8 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
     const chosen = getSetting('dataPreviewMode');
     return database && chosen === 'auto' ? 'live' : chosen;
   });
-  const [maxRows, setMaxRows] = useState<number>(25);
+  const [keptRows, keepRows] = useSetting('dataPreviewRows');
+  const maxRows = Number(keptRows);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<DataPreviewResult | null>(null);
@@ -185,7 +186,7 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
           />
           <label className="flex items-center gap-1.5 text-dense text-muted-foreground">
             <span>{t.previewMaxRows}:</span>
-            <Select value={maxRows} onChange={(e) => setMaxRows(Number(e.target.value))} className="w-20">
+            <Select value={maxRows} onChange={(e) => keepRows(e.target.value as typeof keptRows)} className="w-20">
               {[10, 25, 50, 100].map((n) => (
                 <option key={n} value={n}>
                   {n}

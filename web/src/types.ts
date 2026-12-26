@@ -18,6 +18,10 @@ export interface BoundColumnInfo {
   /** Field of the binding that holds `expression`: its argument for an aggregation */
   expressionField?: string;
   aggregateFunction?: string | null;
+  /** Of joined texts; null when it is a formula or not set */
+  separator?: string | null;
+  /** Of a rank */
+  ascending?: boolean | null;
   aggregateOn?: string | null;
   filterExpr?: string | null;
 }
@@ -114,11 +118,16 @@ export interface BindTableColumnPayload {
   expression?: string;
   dataSetName?: string;
   targetCellId?: number;
+  /** A list has parts instead of cells: the list or one of its groups, and the part */
+  targetParentId?: number;
+  targetSlotName?: string;
   createHeaderLabel?: boolean;
   /** Show the total at the end of the table or of its group, with `totalLabel` on its left */
   showTotal?: boolean;
   totalLabel?: string;
   aggregateFunction?: string;
+  separator?: string;
+  ascending?: boolean;
   aggregateOn?: string;
   filterExpr?: string;
 }
@@ -249,6 +258,8 @@ export interface ReportSnapshot {
   dataSets: ElementNode[];
   parameters: ElementNode[];
   styles: ElementNode[];
+  /** The styles of the linked CSS files: they apply, but are changed in their file */
+  cssStyles?: { name: string; file: string }[];
   cubes: ElementNode[];
   /** The logins an Axelor report must not contain: their place, never their value */
   axelorLogins?: { place: string; elementId: number }[];
@@ -267,6 +278,16 @@ export interface RomStructMember {
   choices?: string[];
 }
 
+/** Where a look setting comes from. `over`: what the value of the element itself replaces */
+export interface ValueOrigin {
+  from: 'own' | 'style' | 'by_name' | 'parent' | 'column' | 'container' | 'default';
+  name?: string;
+  type?: string;
+  id?: number;
+  value?: string;
+  over?: ValueOrigin;
+}
+
 export interface RomProperty {
   name: string;
   displayName: string;
@@ -279,6 +300,7 @@ export interface RomProperty {
   isLocal: boolean;
   isSet: boolean;
   group: string;
+  origin?: ValueOrigin;
   defaultValue?: string | null;
   choices?: RomChoice[];
   units?: string[];

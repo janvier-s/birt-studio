@@ -15,7 +15,7 @@ export function findEnclosingTable(
   currentTable: ElementNode | null = null,
 ): ElementNode | null {
   for (const n of nodes) {
-    const nextTable = n.type === 'Table' ? n : currentTable;
+    const nextTable = n.type === 'Table' || n.type === 'List' ? n : currentTable;
     if (n.id === targetId) return nextTable;
     for (const s of n.slots || []) {
       const hit = findEnclosingTable(s.children, targetId, nextTable);

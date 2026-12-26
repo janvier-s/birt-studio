@@ -141,8 +141,65 @@ export const TOOLS = [
       properties: {
         id: { type: 'number', description: 'Element numeric ID (defaults to currently selected element)' },
         name: { type: 'string', description: 'New display name (empty string clears it)' },
+        preview: { type: 'boolean', description: 'For a style or a data set: only count the places that would change' },
       },
       required: ['name'],
+    },
+  },
+  {
+    name: 'birt_rename_binding',
+    description:
+      'Rename a column binding of a Table, List, Grid or other element that has data, everywhere it is used (expressions, totals, groups, sorts, filters, highlights) in one undoable step. Use preview:true first to know how many places change.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Numeric ID of the element that owns the binding' },
+        name: { type: 'string', description: 'Current name of the column binding' },
+        newName: { type: 'string', description: 'New name' },
+        preview: { type: 'boolean', description: 'Only count the places that would change' },
+      },
+      required: ['id', 'name', 'newName'],
+    },
+  },
+  {
+    name: 'birt_save_style',
+    description:
+      'Create a named style, or change one (pass its id), in one undoable step. To apply it, set the "style" property of an element with birt_set_property. A predefined name (table, table-header, table-detail...) applies by itself. Coloured rows (stripes) only show when the style is applied to the repeated Row (detail), not to the Table.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Numeric ID of the style to change (omit to create one)' },
+        name: { type: 'string', description: 'Name of the style (required to create one; a new name renames it everywhere)' },
+        properties: {
+          type: 'object',
+          description: 'BIRT style properties, e.g. {"fontFamily":"Arial","fontSize":"10pt","fontWeight":"bold","color":"#1F2937","backgroundColor":"#EEF2FF","borderBottomStyle":"solid","borderBottomWidth":"1px","borderBottomColor":"#CBD5E1","paddingTop":"4pt","textAlign":"right"}. An empty string takes a setting away.',
+        },
+        stripes: {
+          type: 'object',
+          description: 'One row in two in another colour',
+          properties: {
+            color: { type: 'string', description: 'Background colour' },
+            textColor: { type: 'string', description: 'Text colour' },
+            start: { type: 'string', enum: ['first', 'second'], description: 'Which row is coloured first' },
+          },
+        },
+        removeStripes: { type: 'boolean', description: 'Take the coloured rows away' },
+      },
+    },
+  },
+  {
+    name: 'birt_import_css',
+    description:
+      'Turn the classes of a CSS text into named styles of the report, in one undoable step. Use preview:true first: it lists the styles, the ones that already exist and what BIRT cannot read.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        css: { type: 'string', description: 'CSS text (not a file path)' },
+        names: { type: 'array', items: { type: 'string' }, description: 'Only these styles (omit for all)' },
+        replace: { type: 'boolean', description: 'Replace the styles that already exist (otherwise they are left as they are)' },
+        preview: { type: 'boolean', description: 'Only list what would be imported' },
+      },
+      required: ['css'],
     },
   },
   {
@@ -229,19 +286,33 @@ export const TOOLS = [
   },
   {
     name: 'birt_add_element',
-    description: 'Insert a new BIRT element (Label, Text, Data, Image, AutoText, Grid, Table, Row) into a container slot.',
+    description: 'Insert a new BIRT element (Label, Text, dynamic text TextData, Data, Image, AutoText, Grid, Table, List, Row) into a container slot. A List has bands instead of cells: use it as parentId with slotName header, detail or footer (its groups have header and footer).',
     inputSchema: {
       type: 'object',
       properties: {
         parentId: { type: 'number', description: 'Parent container ID (omit for Report Body)' },
         slotId: { type: 'number', description: 'Slot ID (default 0)' },
         slotName: { type: 'string', description: 'Optional slot name (header, detail, footer, pageHeader, pageFooter)' },
-        type: { type: 'string', enum: ['Label', 'Text', 'Data', 'Image', 'AutoText', 'Grid', 'Table', 'Row'] },
-        text: { type: 'string', description: 'Optional initial text/content/column name or AutoText type (page-number, total-page)' },
+        type: { type: 'string', enum: ['Label', 'Text', 'Data', 'Image', 'AutoText', 'Grid', 'Table', 'List', 'TextData', 'Row'] },
+        text: { type: 'string', description: 'Optional initial text/content/column name, AutoText type (page-number, total-page) or, for TextData, the expression that gives the HTML text' },
         cols: { type: 'number', description: 'Columns for Grid/Table/Row' },
         rows: { type: 'number', description: 'Rows for Grid' },
       },
       required: ['type'],
+    },
+  },
+  {
+    name: 'birt_add_master_page',
+    description: 'Create a master page (page layout) with the size and margins of an existing one, for example landscape pages for an annex. With `from`, the pages change at that element of the body: it starts a new page, and what follows it stays on the new layout. One undo step.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Name of the new master page, not used yet' },
+        orientation: { type: 'string', enum: ['auto', 'portrait', 'landscape'], description: 'Default: that of the page it starts from' },
+        like: { type: 'number', description: 'ID of the master page whose size and margins are taken (default: the first)' },
+        from: { type: 'number', description: 'ID of the element that starts the new pages' },
+      },
+      required: ['name'],
     },
   },
   {
@@ -455,7 +526,7 @@ export const TOOLS = [
   {
     name: 'birt_bind_column',
     description:
-      'Bind a dataset column or aggregation (SUM, COUNT, AVE for the average, MIN, MAX, RUNNINGSUM) onto a Table, optionally inserting a bound Data item into targetCellId and a header Label in a single undoable transaction.',
+      'Bind a dataset column or aggregation (SUM, COUNT, AVE for the average, MIN, MAX, RUNNINGSUM) onto a Table or a List, optionally inserting a bound Data item into targetCellId (or into a band of a List with targetParentId) and a header Label in a single undoable transaction.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -473,14 +544,18 @@ export const TOOLS = [
         },
         aggregateFunction: {
           type: 'string',
-          description: 'Optional aggregation function (SUM, COUNT, AVE for the average, MIN, MAX, RUNNINGSUM)',
+          description: 'Optional aggregation function (SUM, COUNT, COUNTDISTINCT, AVE for the average, MIN, MAX, FIRST, LAST, CONCATENATE, RUNNINGSUM, RANK)',
         },
+        separator: { type: 'string', description: 'For CONCATENATE: the text between two values' },
+        ascending: { type: 'boolean', description: 'For RANK: true gives rank 1 to the smallest value (the default), false to the largest' },
         aggregateOn: { type: 'string', description: 'Optional aggregation scope (table or group name)' },
         filterExpr: { type: 'string', description: 'Optional aggregation filter expression' },
         targetCellId: {
           type: 'number',
           description: 'Optional Cell ID in the Table where a bound Data item will be inserted',
         },
+        targetParentId: { type: 'number', description: 'For a List: ID of the List or of one of its groups where the Data item goes' },
+        targetSlotName: { type: 'string', enum: ['header', 'detail', 'footer'], description: 'For a List: the band (default detail)' },
         createHeaderLabel: {
           type: 'boolean',
           description: 'If true with targetCellId, also creates a Label in the matching Table header cell',
@@ -531,11 +606,12 @@ export const TOOLS = [
   },
   {
     name: 'birt_render_preview',
-    description: 'Render the current in-memory report via the warm BIRT ReportEngine to PDF or HTML, returning timing, byte size, and any engine errors. Each problem names its element (elementId, or places when several could be the faulty one), its script and line when known.',
+    description: 'Render the current in-memory report via the warm BIRT ReportEngine to PDF, HTML, Word (DOCX) or Excel (XLSX), returning timing, byte size, and any engine errors. Each problem names its element (elementId, or places when several could be the faulty one), its script and line when known.',
     inputSchema: {
       type: 'object',
       properties: {
-        format: { type: 'string', enum: ['PDF', 'HTML'], default: 'PDF' },
+        format: { type: 'string', enum: ['PDF', 'HTML', 'DOCX', 'XLSX'], default: 'PDF' },
+        singleSheet: { type: 'boolean', description: 'For XLSX: everything on one sheet. Default: a new sheet at each page break' },
         params: { type: 'object', description: 'Optional report parameter overrides. Several answers are an array. A name that only a script reads can be given too' },
         locale: { type: 'string', description: 'Language of numbers and dates, such as fr_FR. Default: the computer, or the Locale parameter of an Axelor report' },
         timeZone: { type: 'string', description: 'Time zone, such as Europe/Paris. Default: the computer, or the Timezone parameter of an Axelor report' },
@@ -569,15 +645,18 @@ export async function runTool(name, args = {}) {
     case 'birt_search_docs':
       return searchDocs(args.query, args.source);
     case 'birt_get_state': {
-      const [report, selectedElementId] = await Promise.all([
+      const [report, selectedElementId, file] = await Promise.all([
         api(DAEMON, '/api/report'),
         getSelectedId(),
+        api(DAEMON, '/api/file-state').catch(() => null),
       ]);
       return {
         path: report.path,
         fileName: report.fileName,
         reportId: report.id,
         selectedElementId,
+        // Another program wrote the file: a save would replace its work
+        ...(file?.changed ? { fileChangedOnDisk: true } : {}),
         units: report.units,
         canUndo: report.canUndo,
         ...(report.axelorLogins?.length ? { axelorLogins: report.axelorLogins } : {}),
@@ -635,6 +714,7 @@ export async function runTool(name, args = {}) {
           value: p.value,
           isLocal: p.isLocal,
           defaultValue: p.defaultValue,
+          ...(p.origin ? { origin: p.origin } : {}),
           ...(p.choices ? { choices: p.choices.map((c) => c.name) } : {}),
           ...(p.structMembers ? { structMembers: p.structMembers.map((m) => m.name) } : {}),
         })),
@@ -644,12 +724,35 @@ export async function runTool(name, args = {}) {
     case 'birt_rename_element': {
       const id = args.id ?? (await getSelectedId());
       if (id == null) throw new Error('No element id provided and nothing is currently selected.');
+      if (args.preview) return await api(DAEMON, `/api/element/${id}/rename`, { method: 'POST', body: { name: args.name, preview: true } });
       await api(DAEMON, `/api/element/${id}/rename`, {
         method: 'POST',
         body: { name: args.name ?? '' },
       });
       await notifyUi(`rename:${id}`);
       return { ok: true, id, name: args.name ?? '' };
+    }
+    case 'birt_rename_binding': {
+      const body = { name: args.name, newName: args.newName, ...(args.preview ? { preview: true } : {}) };
+      const res = await api(DAEMON, `/api/element/${args.id}/rename-binding`, { method: 'POST', body });
+      if (args.preview) return res;
+      await notifyUi(`rename-binding:${args.id}`);
+      return { ok: true, count: res.count, name: args.newName };
+    }
+    case 'birt_save_style': {
+      const body = {};
+      if (args.name !== undefined) body.name = args.name;
+      if (args.properties) body.properties = Object.fromEntries(Object.entries(args.properties).map(([k, v]) => [k, v === '' ? null : v]));
+      if (args.stripes || args.removeStripes) body.stripes = args.removeStripes ? null : args.stripes;
+      const res = await api(DAEMON, args.id != null ? `/api/style/${args.id}` : '/api/style', { method: 'POST', body });
+      await notifyUi(`style:${res.id}`);
+      return { ok: true, id: res.id };
+    }
+    case 'birt_import_css': {
+      const body = { css: args.css, replace: Boolean(args.replace), preview: Boolean(args.preview), ...(args.names?.length ? { names: args.names } : {}) };
+      const { report, ...res } = await api(DAEMON, '/api/styles/css', { method: 'POST', body });
+      if (!args.preview) await notifyUi('styles:css');
+      return res;
     }
     case 'birt_batch_rename': {
       const items = Array.isArray(args.items) ? args.items : [];
@@ -701,6 +804,11 @@ export async function runTool(name, args = {}) {
     case 'birt_add_element': {
       const res = await api(DAEMON, '/api/element/add', { method: 'POST', body: args });
       await notifyUi(`add:${res.newId}`);
+      return { ok: true, newId: res.newId };
+    }
+    case 'birt_add_master_page': {
+      const res = await api(DAEMON, '/api/master-page', { method: 'POST', body: args });
+      await notifyUi(`master-page:${res.newId}`);
       return { ok: true, newId: res.newId };
     }
     case 'birt_move_element': {
@@ -815,7 +923,11 @@ export async function runTool(name, args = {}) {
         'aggregateFunction',
         'aggregateOn',
         'filterExpr',
+        'separator',
+        'ascending',
         'targetCellId',
+        'targetParentId',
+        'targetSlotName',
         'createHeaderLabel',
         'dataSetName',
       ]) {
@@ -868,7 +980,7 @@ export async function runTool(name, args = {}) {
         method: 'POST',
         headers: { ...host.headers(), 'Content-Type': 'application/json' },
         // Set by the bridge once the user agreed, never by the agent
-        body: JSON.stringify(await host.withConnection('/api/render', { format, params: args.params || {}, locale: args.locale, timeZone: args.timeZone, allowDdl: args.allowDdl === true })),
+        body: JSON.stringify(await host.withConnection('/api/render', { format, params: args.params || {}, locale: args.locale, timeZone: args.timeZone, singleSheet: args.singleSheet === true, allowDdl: args.allowDdl === true })),
       });
       const buf = Buffer.from(await res.arrayBuffer());
       if (!res.ok) {
@@ -883,7 +995,7 @@ export async function runTool(name, args = {}) {
         }
         throw new Error(reason);
       }
-      const outFile = path.join(os.tmpdir(), `birt-studio-preview.${format === 'HTML' ? 'html' : 'pdf'}`);
+      const outFile = path.join(os.tmpdir(), `birt-studio-preview.${format.toLowerCase()}`);
       writeFileSync(outFile, buf, { mode: 0o600 });
       return {
         ok: res.ok,

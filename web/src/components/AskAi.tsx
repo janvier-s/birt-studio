@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { KeyCode, KeyMod } from 'monaco-editor';
 import { Sparkles } from 'lucide-react';
 import { cn, FOCUS_RING } from '../lib/cn';
 
@@ -55,11 +54,10 @@ export function AskAi({ editor, label, onAsk }: { editor: any; label: string; on
       editor.onDidChangeCursorSelection(update),
       // The menu has the same entry
       editor.onContextMenu(() => setShown(false)),
-      // For the keyboard and the right-click menu
+      // For the keyboard (see `CodeMenu`) and the right-click menu
       editor.addAction({
         id: 'birt.ask-ai',
         label,
-        keybindings: [KeyMod.CtrlCmd | KeyCode.KeyL],
         run: () => askRef.current(),
       }),
     ];

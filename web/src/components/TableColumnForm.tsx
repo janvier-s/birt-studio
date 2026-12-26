@@ -11,7 +11,12 @@ import { Field, Input } from './ui/field';
 import { SegmentedControl } from './ui/segmented-control';
 import { Select } from './ui/select';
 
-const CALCULATIONS = ['SUM', 'COUNT', 'AVE', 'MIN', 'MAX', 'RUNNINGSUM'] as const;
+const CALCULATIONS = ['SUM', 'COUNT', 'COUNTDISTINCT', 'AVE', 'MIN', 'MAX', 'FIRST', 'LAST', 'CONCATENATE', 'RUNNINGSUM', 'RANK'] as const;
+/** Another value on each row: shown in the repeated rows */
+const EACH_ROW = ['RUNNINGSUM', 'RANK'];
+/** The result is a value of the column itself */
+const SAME_TYPE = ['MIN', 'MAX', 'FIRST', 'LAST'];
+const WHOLE = ['COUNT', 'COUNTDISTINCT', 'RANK'];
 const DATA_TYPES = ['string', 'integer', 'decimal', 'float', 'date', 'date-time', 'boolean'];
 /** In the list of columns: a formula is written instead */
 export const OTHER = '=expression';
@@ -40,7 +45,7 @@ export function TableColumnForm({ t, columns, bound, groups, hasRoom, busy, entr
   /** The entry being changed: its name, its place and its title in the report stay */
   editing?: BoundColumnInfo;
   onAdd: (payload: BindTableColumnPayload) => void;
-  onSave?: (fields: Record<string, string>) => void;
+  onSave?: (fields: Record<string, string>, options: { separator?: string; ascending?: boolean }) => void;
   onCancel: () => void;
 }) {
   const text = formText();
@@ -55,8 +60,13 @@ export function TableColumnForm({ t, columns, bound, groups, hasRoom, busy, entr
   const [show, setShow] = useState(true);
   const [more, setMore] = useState(written);
   const [filter, setFilter] = useState(editing?.filterExpr ?? '');
+  const [separator, setSeparator] = useState(editing?.separator ?? ', ');
+  // A new rank starts with the largest value; without an order in the report, BIRT starts with the smallest
+  const [ascending, setAscending] = useState(editing?.aggregateFunction?.toUpperCase() === 'RANK' ? editing.ascending ?? true : false);
   // Empty: the value worked out from the answers is used
   const [ownName, setOwnName] = useState('');
+  // The name of an entry that exists: changed everywhere it is used, after a question
+  const [newName, setNewName] = useState(editing?.name ?? '');
   const [ownType, setOwnType] = useState('');
   const [ownFormula, setOwnFormula] = useState(written ? was : '');
 
@@ -64,7 +74,7 @@ export function TableColumnForm({ t, columns, bound, groups, hasRoom, busy, entr
   // The BIRT may not list the columns of its data: the table then knows at least its own
   const linked = bound.flatMap((b) => (b.aggregateFunction ? [] : columnOf(b.expression ?? '') ?? [])).map((name) => ({ name }) as DataSetColumn);
   const choices = columns.length > 0 || !total ? columns : linked;
-  const onEachRow = !total || calculation === 'RUNNINGSUM';
+  const onEachRow = !total || EACH_ROW.includes(calculation);
   const counting = total && calculation === 'COUNT';
   const byFormula = column === OTHER;
   const source = byFormula ? '' : column.trim();
@@ -76,8 +86,9 @@ export function TableColumnForm({ t, columns, bound, groups, hasRoom, busy, entr
 
   const base = !total ? source : counting ? 'count' : source && `${calculation.toLowerCase()}_${source}`;
   const name = editing?.name || ownName.trim() || (base && freeName(base, bound.map((b) => b.name)));
-  const sameType = !total || calculation === 'MIN' || calculation === 'MAX';
-  const type = ownType || (counting ? 'integer' : sameType ? known?.dataType || 'string' : 'decimal');
+  const sameType = !total || SAME_TYPE.includes(calculation);
+  const type = ownType || (total && WHOLE.includes(calculation) ? 'integer' : calculation === 'CONCATENATE' && total ? 'string' : sameType ? known?.dataType || 'string' : 'decimal');
+  const options: { separator?: string; ascending?: boolean } = !total ? {} : calculation === 'CONCATENATE' ? { separator } : calculation === 'RANK' ? { ascending } : {};
   // Counting rows needs no column: any value that is never empty will do
   const formula = ownFormula.trim() || (counting ? '1' : source && `dataSetRow[${JSON.stringify(source)}]`);
 
@@ -86,11 +97,12 @@ export function TableColumnForm({ t, columns, bound, groups, hasRoom, busy, entr
     if (invalidColumn || !name || !formula) return;
     if (editing) {
       onSave?.({
+        ...(newName.trim() && newName.trim() !== editing.name ? { name: newName.trim() } : {}),
         ...(total ? { aggregateFunction: calculation } : {}),
         ...(formula !== was ? { [editing.expressionField || 'expression']: formula } : {}),
         ...(filter.trim() !== (editing.filterExpr ?? '') ? { filterExpr: filter.trim() } : {}),
         dataType: type,
-      });
+      }, options);
       return;
     }
     const shown = title.trim();
@@ -104,6 +116,7 @@ export function TableColumnForm({ t, columns, bound, groups, hasRoom, busy, entr
       ...(total ? { aggregateFunction: calculation } : {}),
       ...(total && !onEachRow && show ? { showTotal: true, totalLabel: shown } : {}),
       ...(total && group ? { aggregateOn: group } : {}),
+      ...options,
       ...(total && filter.trim() ? { filterExpr: filter.trim() } : {}),
     });
   }
@@ -164,6 +177,21 @@ export function TableColumnForm({ t, columns, bound, groups, hasRoom, busy, entr
             }
           </Field>
         )}
+        {total && calculation === 'CONCATENATE' && (
+          <Field label={text.total.separator} hint={text.total.separatorHint}>
+            {(id, hint) => <Input id={id} aria-describedby={hint} value={separator} onChange={(e) => setSeparator(e.target.value)} />}
+          </Field>
+        )}
+        {total && calculation === 'RANK' && (
+          <Field label={text.total.rank}>
+            {(id) => (
+              <Select id={id} value={ascending ? 'up' : 'down'} onChange={(e) => setAscending(e.target.value === 'up')}>
+                <option value="down">{text.total.largestFirst}</option>
+                <option value="up">{text.total.smallestFirst}</option>
+              </Select>
+            )}
+          </Field>
+        )}
         {!editing && total && !onEachRow && (
           <Field label={text.total.where}>
             {(id) => (
@@ -184,6 +212,12 @@ export function TableColumnForm({ t, columns, bound, groups, hasRoom, busy, entr
       )}
 
       {!editing && onEachRow && (hasRoom ? tick(show, setShow, text.column.show) : <p className="text-detail text-muted-foreground">{text.column.noRoom}</p>)}
+
+      {editing && (
+        <Field label={text.name} hint={t.styling.renameHint}>
+          {(id, hint) => <Input id={id} aria-describedby={hint} value={newName} onChange={(e) => setNewName(e.target.value)} />}
+        </Field>
+      )}
 
       <MoreOptions open={more} onToggle={setMore}>
         {!editing && total && !onEachRow && tick(!show, (hidden) => setShow(!hidden), text.total.hide)}

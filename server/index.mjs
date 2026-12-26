@@ -48,6 +48,7 @@ import {
 import { sortOpenCodeModels } from './model-ranking.mjs';
 import { createVersions } from './versions.mjs';
 import { versionRoutes, watchDaemon } from './versions-routes.mjs';
+import { watchFile } from './file-watch.mjs';
 import { daemonReady } from './daemon-ready.mjs';
 import { findProgram, openFile, runProgram, startProgram, stopProgram } from './programs.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
@@ -594,6 +595,17 @@ function broadcast(event, payload) {
     }
   }
 }
+
+/** Eclipse, git or an agent wrote the open report: the pages say so at once */
+const fileWatch = watchFile({
+  listening: () => sseClients.size > 0,
+  read: async () => {
+    const answer = await daemonFetch('/api/file-state');
+    if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+    return answer.json();
+  },
+  tell: (state) => broadcast('file-changed', state),
+});
 
 async function readBody(req, max = Infinity) {
   if (Number(req.headers['content-length']) > max) {
@@ -1334,6 +1346,7 @@ async function handleRequest(req, res) {
     });
     res.write('event: connected\ndata: {"ok":true}\n\n');
     sseClients.add(res);
+    fileWatch.again();
     req.on('close', () => sseClients.delete(res));
     return;
   }

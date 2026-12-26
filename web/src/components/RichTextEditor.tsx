@@ -5,7 +5,9 @@ import { IconButton } from './ui/icon-button';
 import { InlineAlert } from './ui/inline-alert';
 import { SegmentedControl } from './ui/segmented-control';
 import { cn } from '../lib/cn';
-import { IS_MAC, keysText } from '../lib/keys';
+import { chordOf, IS_MAC, keysText } from '../lib/keys';
+import { actionFor, keysOf, useKeys } from '../lib/shortcuts';
+import { withKeys } from './ui/menu';
 import {
   copiedParts, describeValue, fromTree, openText, saveHtml, saveTokens, toHtml, toTree,
   type ContentType, type Refusal, type RefusalKind, type RichNode, type RichSource, type Token,
@@ -54,6 +56,9 @@ const COMMANDS: { command: Command; label: 'bold' | 'italic' | 'underline' | 'bu
   { command: 'insertUnorderedList', label: 'bulletList', keys: 'Cmd+Shift+8', icon: <List aria-hidden /> },
   { command: 'insertOrderedList', label: 'numberedList', keys: 'Cmd+Shift+7', icon: <ListOrdered aria-hidden /> },
 ];
+
+/** These have the keys of the page, which the user can change */
+const FOLLOWS = new Set<Command>(['bold', 'italic', 'underline']);
 
 const CLIP_TYPE = 'application/x-birt-studio-text';
 
@@ -294,6 +299,7 @@ export function RichTextEditor({ text, contentType, labels, onSave, onCancel, cl
     if (before !== null && before !== lettersBeforeCaret(box.current!)) putCaretAfter(box.current!, before);
   }
 
+  const keysNow = useKeys();
   function onKeyDown(event: KeyboardEvent) {
     // The shortcuts of the page, such as Delete or undo, are not for the text
     event.stopPropagation();
@@ -305,7 +311,7 @@ export function RichTextEditor({ text, contentType, labels, onSave, onCancel, cl
       else leave();
       return;
     }
-    if (mod && !event.altKey && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
+    if (mod && !event.altKey && (event.key === 'Enter' || event.key.toLowerCase() === 's') || actionFor(event.nativeEvent, 'everywhere') === 'save') {
       event.preventDefault();
       if (!event.repeat) save();
       return;
@@ -317,22 +323,21 @@ export function RichTextEditor({ text, contentType, labels, onSave, onCancel, cl
       run('insertLineBreak');
       return;
     }
+    const chord = chordOf(event.nativeEvent);
+    const found = COMMANDS.find(({ command, keys }) => (FOLLOWS.has(command) ? keysOf(command as 'bold') : keys) === chord);
+    if (found) {
+      event.preventDefault();
+      run(found.command);
+      return;
+    }
+    // The browser would still use the keys that the user moved
+    if (COMMANDS.some(({ keys }) => keys === chord)) event.preventDefault();
     if (!mod || event.altKey) return;
     const letter = event.key.toLowerCase();
     if (letter === 'z' || (letter === 'y' && !IS_MAC)) {
       event.preventDefault();
       run(letter === 'y' || event.shiftKey ? 'redo' : 'undo');
-      return;
     }
-    const found = COMMANDS.find(({ keys }) => {
-      const wanted = keys.split('+').at(-1)!;
-      const shift = keys.includes('Shift');
-      // With Shift, a digit key gives another character: its place on the keyboard tells
-      return shift === event.shiftKey && (letter === wanted.toLowerCase() || (shift && event.code === `Digit${wanted}`));
-    });
-    if (!found) return;
-    event.preventDefault();
-    run(found.command);
   }
 
   /** Values are kept for a paste in this editor. Elsewhere, they give their name. */
@@ -403,7 +408,7 @@ export function RichTextEditor({ text, contentType, labels, onSave, onCancel, cl
         {COMMANDS.map(({ command, label, keys, icon }) => (
           <IconButton
             key={command}
-            label={`${labels[label]} (${keysText(keys)})`}
+            label={withKeys({ label: labels[label], shortcut: FOLLOWS.has(command) ? keysNow(command as 'bold') : keys })}
             pressed={view === 'simple' && !!active[command]}
             disabled={view !== 'simple'}
             // The selection stays in the text

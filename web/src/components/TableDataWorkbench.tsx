@@ -553,9 +553,9 @@ export function TableDataWorkbench({
                   busy={busy}
                   entry={(member, label) => newEntry('boundDataColumns', member, label)}
                   onAdd={() => {}}
-                  onSave={(item) => void runAction(async () => {
+                  onSave={(item, options) => void runAction(async () => {
                     await bindMissing(...Object.values(item));
-                    await onMutateStructure(table.id, 'boundDataColumns', 'update', { index, item });
+                    await onMutateStructure(table.id, 'boundDataColumns', 'update', { index, item: { ...item, ...options } });
                     setEditingName(null);
                   })}
                   onCancel={() => setEditingName(null)}
