@@ -34,9 +34,12 @@ import { PdfViewer, type PdfHandle } from './PdfViewer';
 import { chartsAsPictures, elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
 import { boxesOf, type PdfArea } from '../lib/pdf-areas';
 import { changeNotes } from '../lib/notes-store';
-import { nextNumber, noteRef, placeOf, spotOf, type Note, type Rect, type Spot } from '../lib/annotations';
+import { nextNumber, noteRef, placeOf, spotOf, withFindings, type Note, type Rect, type Spot } from '../lib/annotations';
 import type { ChatRef } from '../lib/chat-refs';
 import { NoteComposer, NotesPanel, useNotes } from './PdfNotes';
+import { ReviewDialog, ReviewStatus, useReview } from './PdfReview';
+import type { ReviewAgent } from '../lib/pdf-review';
+import { reviewText } from '../lib/review-text';
 import { allAnswers, answered, byGroup, isSecret, keepParams, keptParams, missingParameter, oneAnswer, startingParams } from '../lib/preview';
 import { parameterText } from '../lib/parameter-text';
 import { ListAnswer } from './ParameterAnswer';
@@ -200,7 +203,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const places = new Map(notes.map((note) => [note.id, pdf && placeOf(note, pdf.areas, pages?.total ?? Infinity)]));
   const marks = notes.flatMap((note) => {
     const place = places.get(note.id);
-    return place && (note.state !== 'done' || note.id === activeNote) ? [{ id: note.id, n: note.n, state: note.state, ...place }] : [];
+    return place && (note.state !== 'done' || note.id === activeNote) ? [{ id: note.id, n: note.n, state: note.state, by: note.by, ...place }] : [];
   });
   const openNotes = notes.filter((note) => note.state !== 'done').length;
   const labelOf = (spot: Spot) => `${spot.element == null ? t.notes.emptyPlace : nameOf(spot.element) ?? t.notes.emptyPlace} · ${t.notes.page(spot.page)}`;
@@ -237,6 +240,23 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       setAnnotating(false);
       await sendNotes([note]);
     }
+  }
+  const review = useReview(reportPath);
+  const [reviewAsked, setReviewAsked] = useState(false);
+  const reviewing = review.state?.step === 'running';
+  /** The notes point at the PDF the AI read, even when a new one was made meanwhile */
+  function startReview(agent: ReviewAgent, numbers: number[]) {
+    setReviewAsked(false);
+    const areas = pdf?.areas ?? [];
+    void review.start(agent, numbers, async (page, picture) => viewer.current?.sheet(page, picture), async (findings) => {
+      const found = findings.map(({ page, rect, text }) => {
+        const spot = spotOf(areas, page, rect);
+        return { ...spot, text, label: labelOf(spot) };
+      });
+      const saved = await editNotes((all) => withFindings(all, found, numbers, () => crypto.randomUUID(), (note) => placeOf(note, areas, Infinity)?.page ?? note.page));
+      if (saved && found.length) setListing(true);
+      return saved !== null;
+    });
   }
   function annotateElement(id: number) {
     const boxes = boxesOf(pdf?.areas ?? [], id);
@@ -680,6 +700,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     entries.push({ id: 'search', label: t.pdfSearch, icon: <Search aria-hidden />, dividerBefore: true, onSelect: () => setSearching(true) });
     entries.push({ id: 'annotate', label: t.notes.region, icon: <SquareDashedMousePointer aria-hidden />, checked: annotating, onSelect: () => setAnnotating((v) => !v) });
     entries.push({ id: 'notes', label: `${t.notes.title} (${openNotes})`, icon: <MessageSquareText aria-hidden />, checked: listing, onSelect: () => setListing((v) => !v) });
+    entries.push({ id: 'review', label: reviewText().open, icon: <Sparkles aria-hidden />, disabled: reviewing || !pages, onSelect: () => setReviewAsked(true) });
     entries.push({ id: 'thumbnails', label: t.pdfThumbnails, icon: <PanelLeft aria-hidden />, checked: thumbnails, dividerBefore: true, onSelect: toggleThumbnails });
     entries.push({ id: 'dark', label: t.pdfDark, icon: <Contrast aria-hidden />, checked: dark, onSelect: toggleDark });
   }
@@ -795,6 +816,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
               <MessageSquareText aria-hidden />
               {openNotes > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-kind-media px-0.5 text-[9px] font-semibold text-background">{openNotes}</span>}
             </IconButton>
+            <IconButton label={reviewText().open} disabled={reviewing || !pages} onClick={() => setReviewAsked(true)}>
+              <Sparkles aria-hidden />
+            </IconButton>
           </div>
         )}
         {format === 'PDF' && pdfUrl && (
@@ -876,6 +900,18 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
 
       {printNote && (
         <InlineAlert tone="warning" title={t.pdfPrintNotes[printNote]} actions={<Button variant="ghost" size="sm" onClick={() => setPrintNote(null)}>{t.closeDialog}</Button>} />
+      )}
+
+      {review.state && <ReviewStatus state={review.state} onStop={review.stop} onClose={review.close} t={t} />}
+      {reviewAsked && pages && (
+        <ReviewDialog
+          current={pages.current}
+          total={pages.total}
+          replaces={notes.some((note) => note.by === 'ai' && note.state === 'open')}
+          onStart={startReview}
+          onClose={() => setReviewAsked(false)}
+          t={t}
+        />
       )}
 
       {paused && !loading && (

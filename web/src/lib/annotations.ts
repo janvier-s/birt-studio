@@ -24,6 +24,8 @@ export interface Note extends Spot {
   label: string;
   text: string;
   state: NoteState;
+  /** Found by the AI while it proofread the PDF. Rewritten by the user, it becomes theirs. */
+  by?: 'ai';
 }
 
 const shared = ([ax, ay, aw, ah]: Rect, [bx, by, bw, bh]: Rect) =>
@@ -56,6 +58,12 @@ export function placeOf(note: Spot, areas: PdfArea[], pages: number): { page: nu
 
 export const nextNumber = (notes: Note[]) => Math.max(0, ...notes.map((note) => note.n)) + 1;
 
+/** The notes after a review: its findings, in the place of those of an earlier one on the same pages that were never sent */
+export function withFindings(notes: Note[], findings: (Spot & { text: string; label: string })[], pages: number[], newId: () => string, placed: (note: Note) => number = (note) => note.page): Note[] {
+  const kept = notes.filter((note) => note.by !== 'ai' || note.state !== 'open' || !pages.includes(placed(note)));
+  return findings.reduce<Note[]>((all, found) => [...all, { ...found, id: newId(), n: nextNumber(all), state: 'open', by: 'ai' }], kept);
+}
+
 /** What the AI reads. `reference` gives the link of an element, or null when the report lost it. */
 export function noteRef(note: Note, { report, place, copies, reference, picture }: {
   report: string;
@@ -72,7 +80,9 @@ export function noteRef(note: Note, { report, place, copies, reference, picture 
     main ?? (note.element == null ? 'No element there: an empty place of the page.' : `The element it was on is gone: ${JSON.stringify(note.label)}.`),
     copies > 1 ? `This element is printed ${copies} times: a change applies to all of them.` : '',
     inside.length ? `Also in the zone:\n${inside.join('\n')}` : '',
-    `Note of the user: ${JSON.stringify(note.text)}`,
+    note.by === 'ai'
+      ? `Found by the AI while proofreading the PDF, and the user asks to fix it: ${JSON.stringify(note.text)}`
+      : `Note of the user: ${JSON.stringify(note.text)}`,
   ];
   return { kind: 'note', label: `${note.n} · ${note.text.length > 30 ? `${note.text.slice(0, 30)}...` : note.text}`, text: lines.filter(Boolean).join('\n'), note: { id: note.id, n: note.n, report }, ...(picture && { picture }) };
 }

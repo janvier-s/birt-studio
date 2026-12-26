@@ -12,6 +12,8 @@ import { isOwnAddress } from '../lib/page-key';
 import { cn } from '../lib/cn';
 import type { PickedText } from './PreviewTextBar';
 import type { Note, Rect } from '../lib/annotations';
+import { reviewText } from '../lib/review-text';
+import { joinPieces, type PageLine, type ReviewPage } from '../lib/pdf-review';
 import { Pin } from './PdfNotes';
 import { PdfThumbnails } from './PdfThumbnails';
 
@@ -49,6 +51,7 @@ export interface NoteMark {
   id: string;
   n: number;
   state: Note['state'];
+  by?: Note['by'];
   page: number;
   rect: Rect;
 }
@@ -85,6 +88,8 @@ export interface PdfHandle {
   goTo: (page: number) => void;
   /** A picture of a zone and what is around it, with the zone outlined in red */
   picture: (page: number, rect: Rect) => Promise<string | undefined>;
+  /** A whole page for a review: its text, and its picture when asked */
+  sheet: (page: number, picture: boolean) => Promise<ReviewPage | undefined>;
   showZone: (page: number, rect: Rect) => void;
   /** Brings the selected element into view */
   reveal: () => void;
@@ -228,7 +233,25 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
     return canvas.toDataURL('image/jpeg', 0.85);
   }
 
-  useImperativeHandle(ref, () => ({ goTo, reveal, showZone, picture }));
+  async function sheet(number: number, picture: boolean): Promise<ReviewPage | undefined> {
+    const page = await loaded?.doc.getPage(number);
+    if (!page) return;
+    const whole = page.getViewport({ scale: 1 });
+    const pieces = (await page.getTextContent()).items.filter((item) => 'str' in item).map(({ str, width, height, transform }): PageLine => {
+      const [x, y] = whole.convertToViewportPoint(transform[4], transform[5]);
+      return [str, x, y - height, width, height];
+    });
+    const result: ReviewPage = { page: number, width: whole.width, height: whole.height, lines: joinPieces(pieces) };
+    if (!picture) return result;
+    const viewport = page.getViewport({ scale: Math.min(2, 1600 / Math.max(whole.width, whole.height)) });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return { ...result, picture: canvas.toDataURL('image/jpeg', 0.85) };
+  }
+
+  useImperativeHandle(ref, () => ({ goTo, reveal, showZone, picture, sheet }));
 
   async function follow(dest: unknown) {
     const doc = loaded?.doc;
@@ -566,8 +589,8 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
       {notes.map((note) => (
         <div key={note.id} className="pointer-events-none absolute z-[7]" style={place(note.rect)}>
           {note.state !== 'done' && <div className={cn('absolute inset-0 rounded-[2px] border-kind-media', note.id === activeNote ? 'border-2 bg-kind-media/10' : 'border border-dashed')} />}
-          <button type="button" aria-label={`${t.notes.title} ${note.n}`} onClick={(e) => { e.stopPropagation(); onNote(note.id); }} className="pointer-events-auto absolute -right-2.5 -top-2.5 cursor-pointer rounded-full shadow">
-            <Pin n={note.n} state={note.state} />
+          <button type="button" aria-label={`${t.notes.title} ${note.n}${note.by ? ` (${reviewText().badge})` : ''}`} onClick={(e) => { e.stopPropagation(); onNote(note.id); }} className="pointer-events-auto absolute -right-2.5 -top-2.5 cursor-pointer rounded-full shadow">
+            <Pin n={note.n} state={note.state} by={note.by} />
           </button>
         </div>
       ))}

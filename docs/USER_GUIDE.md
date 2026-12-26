@@ -137,6 +137,17 @@ Montrez ce qu'il faut changer au lieu de le décrire :
 - Une note suit son élément quand la page change. Si l'élément disparaît, elle affiche **Cible introuvable** et rien n'est perdu.
 - Les notes restent sur cet ordinateur, jamais dans le fichier du BIRT.
 
+#### Relire le PDF avec l'IA
+
+L'inverse des annotations : l'IA lit les pages et vous laisse des notes (colonne décalée, titre coupé, mauvais format de date ou de nombre, zone vide).
+
+- **Relire avec l'IA** (étoiles dans la barre de l'aperçu PDF, ou menu **…** si le volet est étroit) : choisissez l'assistant et les pages, puis cliquez sur **Relire**. Rien ne part avant ce clic. 6 pages au plus à la fois.
+- La liste sépare les assistants qui **voient les pages** (Claude Code, Codex, OpenCode, Copilot, selon le modèle) de ceux qui **lisent seulement le texte** (les autres). Ces derniers vérifient le texte et sa place, pas les couleurs, les images ni les traits.
+- Les pages, avec les données affichées, partent chez le fournisseur de l'assistant choisi.
+- La relecture ne change rien dans le BIRT : l'assistant n'y a aucun outil. **Arrêter** l'interrompt.
+- Ses notes portent la marque **IA**. L'IA peut se tromper : supprimez les notes inutiles (une par une, ou toutes avec **Supprimer les notes de l'IA**), puis **Envoyer à l'IA** pour faire corriger celles qui sont cochées.
+- Une nouvelle relecture remplace les notes **IA** des mêmes pages qui n'ont pas été envoyées. Une note que vous avez réécrite devient la vôtre et reste.
+
 ### 8. Synchronisation Code + Visuel avec annulation du XML brut
 BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
 - Un clic sur un élément dans la Structure ou sur le Canevas fait défiler Monaco directement sur son `id="..."`.

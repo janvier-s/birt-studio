@@ -23,6 +23,7 @@ import {
   questionTime,
 } from './ai-plan.mjs';
 import { pictureNote, readNotes, readPictures, saveNotes } from './annotations.mjs';
+import { readFindings, readPages, reviewPrompt } from './pdf-review.mjs';
 import { answerReader } from './ai-live.mjs';
 import { createTurnChanges } from './turn-changes.mjs';
 import { FileRefusal, MAX_BODY, createAttachments } from './attachments.mjs';
@@ -706,8 +707,9 @@ async function describeContext(mode, lang, eclipseTerms) {
 }
 
 // Resolves a chat request into everything needed to spawn the CLI
-/** `emit`: a real answer, with a key for the tools. Without it, only the command is built. */
-async function planChat(body, { rawPrompt, emit } = {}) {
+/** `emit`: a real answer, with a key for the tools. Without it, only the command is built. `review`: the pages to
+ * proofread instead of a question, without any tool. */
+async function planChat(body, { rawPrompt, emit, review } = {}) {
   const prov = getProvider(body.provider || 'claude');
   if (!prov?.bin) throw new Error(`CLI provider not installed: ${body.provider}`);
   const mode = ['report', 'help', 'app'].includes(body.mode) ? body.mode : 'report';
@@ -732,13 +734,13 @@ async function planChat(body, { rawPrompt, emit } = {}) {
 
   // Refused here, before anything is prepared, when the web is asked for without an answer to the question
   const now = await reportMark(daemonFetch).catch(() => ({ mark: null, path: '' }));
-  const online = rawPrompt ? { web: null, careful: false, body } : webChats.prepare(body, {
+  const online = rawPrompt || review ? { web: null, careful: false, body } : webChats.prepare(body, {
     agent: prov.id, mode, lang, ...now, toolNames: TOOLS.map((t) => t.name), readOnly: mode === 'help' || aiSettings.reportLevel === 'read' ? READ_ONLY_TOOLS : null,
   });
   const { web } = online;
   // Developer mode never gets a key for the report
   const permits = emit && mode !== 'app' ? gate.open({
-    mode, emit, waitMs: questionTime(prov.id), careful: online.careful, only: web?.tools,
+    mode, emit, waitMs: questionTime(prov.id), careful: online.careful, only: review ? [] : web?.tools,
     clean: web?.share === 'structure' ? structureOnly : null,
     same: web && (async () => (await reportMark(daemonFetch)).mark === web.mark),
   }) : null;
@@ -752,10 +754,12 @@ async function planChat(body, { rawPrompt, emit } = {}) {
     // The files of the user. Not with the web: a file can hold data, or orders that would send it away. Nor to Developer
     // mode, which changes files without asking
     const seesPictures = PICTURE_AGENTS.includes(prov.id) && (prov.models || []).find((m) => m.id === (model || prov.defaultModel))?.pictures !== false;
-    const joined = rawPrompt || web || mode === 'app' ? { text: '', pictures: [] } : attachments.forMessage({ ...online.body, seesPictures });
-    const pictures = emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(online.body.pictures) : [];
+    const joined = rawPrompt || review || web || mode === 'app' ? { text: '', pictures: [] } : attachments.forMessage({ ...online.body, seesPictures });
+    const pictures = review ? (seesPictures ? review.flatMap((page) => page.picture ?? []) : [])
+      : emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(online.body.pictures) : [];
     const prompt =
       rawPrompt ||
+      (review && reviewPrompt(review, { sees: seesPictures, lang })) ||
       buildPrompt(await promptRequest(mode, lang, { ...online.body, eclipseTerms: body.eclipseTerms, message: `${online.body.message}${pictureNote(pictures)}` }, {
         web, careful: online.careful, globe: WEB_AGENTS.includes(prov.id) && mode !== 'app', files: joined.text,
       }));
@@ -1061,6 +1065,67 @@ async function handleChatTest(req, res) {
       return fail(explainCliError(text, code, body.lang), undefined, classifyCliError(text));
     }
     return sendJson(res, 200, { ok: true, ms: Date.now() - started, reply: reply.slice(-200) });
+  });
+}
+
+const REVIEW_TIMEOUT_MS = 8 * 60_000;
+
+/** The AI reads the pages of the preview and answers with notes. The page keeps them: nothing is written here. */
+async function handleReview(req, res) {
+  const body = await readJson(req);
+  const lang = body.lang === 'fr' ? 'fr' : 'en';
+  const turnId = randomUUID();
+  const turn = { child: null, stopped: false };
+  runningTurns.set(turnId, turn);
+  // "Stop" in the page, or a closed tab
+  res.on('close', () => { if (!res.writableEnded) stopTurn(turn); });
+  let plan;
+  let pages;
+  try {
+    pages = readPages(body.pages);
+    plan = await planChat({ provider: body.provider, model: body.model, effort: body.effort, lang, mode: 'help' }, { review: pages, emit: () => {} });
+    turn.permits = plan.permits;
+    if (!turn.stopped) turn.child = spawnPlan(plan);
+  } catch (err) {
+    runningTurns.delete(turnId);
+    plan?.release();
+    return sendJson(res, 400, { ok: false, error: err.message });
+  }
+  if (!turn.child) {
+    runningTurns.delete(turnId);
+    plan.release();
+    return;
+  }
+  const { child } = turn;
+  let answer = '';
+  let errOut = '';
+  let late = false;
+  const reader = answerReader(plan.prov.id, (text) => { answer += text; }, (text) => { errOut += text; });
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', reader.push);
+  child.stderr.on('data', (chunk) => { errOut += chunk; });
+  child.on('error', (err) => { errOut += err.message; });
+  const timer = setTimeout(() => {
+    late = true;
+    stopTurn(turn);
+  }, REVIEW_TIMEOUT_MS);
+  child.on('close', (code) => {
+    clearTimeout(timer);
+    reader.end();
+    runningTurns.delete(turnId);
+    plan.release();
+    try {
+      recordUsage(plan.prov.id, 0);
+    } catch (err) {
+      console.error(`Usage not counted: ${err.message}`);
+    }
+    if (res.destroyed) return;
+    if (late) return sendJson(res, 502, { ok: false, error: lang === 'fr' ? `${plan.prov.label} n'a pas fini après 8 minutes. Réessayez avec moins de pages.` : `${plan.prov.label} did not finish after 8 minutes. Try again with fewer pages.` });
+    if (code !== 0) return sendJson(res, 502, { ok: false, error: explainCliError(stripAnsi(errOut), code, lang) });
+    const read = readFindings(stripAnsi(answer), pages);
+    if (!read) return sendJson(res, 502, { ok: false, error: lang === 'fr' ? `La réponse de ${plan.prov.label} n'est pas une relecture. Réessayez, ou choisissez un autre assistant.` : `The answer of ${plan.prov.label} is not a review. Try again, or choose another agent.` });
+    return sendJson(res, 200, { ok: true, ...read });
   });
 }
 
@@ -1400,6 +1465,7 @@ async function handleRequest(req, res) {
       if (req.method === 'POST' && pathname === '/api/chat/open-terminal') return await handleOpenTerminal(req, res);
       if (req.method === 'POST' && pathname === '/api/chat') return await handleChat(req, res);
       if (req.method === 'POST' && pathname === '/api/chat/test') return await handleChatTest(req, res);
+      if (req.method === 'POST' && pathname === '/api/chat/review') return await handleReview(req, res);
       if (req.method === 'POST' && pathname === '/api/chat/app-rollback') return await handleAppRollback(req, res);
       if (req.method === 'POST' && pathname === '/api/chat/dry-run') {
         const plan = await planChat(await readJson(req));

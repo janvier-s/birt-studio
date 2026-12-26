@@ -284,6 +284,10 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.97** | **Langue et fuseau de l'aperçu** | Dans **Réglages > Apparence > Aperçu**, choisissez **Anglais (États-Unis)**, puis revenez à **Automatique**. | L'aperçu est généré à nouveau et les nombres changent (1,234.50), puis reviennent comme avant. |
 | [ ] | **4.98** | **Accès dans un BIRT d'Axelor** | Dans une copie d'un BIRT d'Axelor, donnez une valeur par défaut au paramètre `UserName`. | Un bandeau dit qu'Axelor refuse ces accès. **Retirer du BIRT** les enlève, et **Annuler** les remet. |
 | [ ] | **4.99** | **Version gardée** | Ouvrez une copie d'un BIRT d'Axelor, changez un texte, enregistrez, puis regardez le début du fichier. | `version="3.2.27"` (ou `3.2.23`) n'a pas changé. |
+| [ ] | **4.101** | **Relire avec l'IA** | Dans l'aperçu PDF, cliquez sur **Relire avec l'IA** (étoiles). Choisissez Claude Code, puis **Relire**. | La fenêtre dit si l'assistant voit les pages. Des notes marquées **IA** arrivent sur le PDF, au bon endroit. Le BIRT n'est pas modifié (rien à enregistrer). |
+| [ ] | **4.102** | **Assistant sans images** | Rouvrez la fenêtre et choisissez un assistant sous **Lit seulement le texte**. | La fenêtre dit ce qu'il ne peut pas vérifier. La relecture marche quand même. |
+| [ ] | **4.103** | **Trier et corriger** | Supprimez une note de l'IA, puis cliquez sur **Envoyer à l'IA** pour les autres, et envoyez le message. | Les notes arrivent dans le Chat. L'IA corrige et les notes passent à **Envoyée**. |
+| [ ] | **4.104** | **Arrêter la relecture** | Relancez une relecture, puis cliquez sur **Arrêter**. | Elle s'arrête aussitôt, sans nouvelle note. Les anciennes restent. |
 
 ---
 

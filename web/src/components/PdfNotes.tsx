@@ -6,6 +6,8 @@ import { api } from '../api';
 import { cn, FOCUS_RING } from '../lib/cn';
 import type { Note } from '../lib/annotations';
 import { onNotesChanged } from '../lib/notes-store';
+import { reviewText } from '../lib/review-text';
+import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 
@@ -72,8 +74,8 @@ export function NoteComposer({ target, copies, onSave, onCancel, t }: {
   );
 }
 
-export const Pin = ({ n, state, className }: { n: number; state: Note['state']; className?: string }) => (
-  <span className={cn('grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1 text-[11px] font-semibold tabular-nums', state === 'done' ? 'bg-muted-foreground text-background' : 'bg-kind-media text-background', className)}>{n}</span>
+export const Pin = ({ n, state, by, className }: Pick<Note, 'n' | 'state' | 'by'> & { className?: string }) => (
+  <span className={cn('grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1 text-[11px] font-semibold tabular-nums', state === 'done' ? 'bg-muted-foreground text-background' : 'bg-kind-media text-background', by && 'flex items-center gap-0.5', className)}>{by && <Sparkles aria-hidden className="size-2.5" />}{n}</span>
 );
 
 /** Every note of the report, over the right side of the preview */
@@ -98,6 +100,7 @@ export function NotesPanel({ notes, active, missing, problem, onGo, onChange, on
     list.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
   const open = notes.filter((note) => note.state !== 'done');
+  const found = notes.filter((note) => note.by === 'ai' && note.state === 'open').length;
   const done = notes.filter((note) => note.state === 'done');
   // A note already sent goes again only when it is ticked
   const chosen = open.filter((note) => (note.state === 'open') !== left.has(note.id));
@@ -105,7 +108,7 @@ export function NotesPanel({ notes, active, missing, problem, onGo, onChange, on
   function save(note: Note) {
     const text = draft.trim();
     setEditing(null);
-    if (text && text !== note.text) patch(note.id, { text, state: 'open' });
+    if (text && text !== note.text) patch(note.id, { text, state: 'open', by: undefined });
   }
   const item = (note: Note) => (
     <li key={note.id} data-active={note.id === active || undefined} className={cn('rounded-card border p-2', note.id === active ? 'border-primary' : 'border-border')}>
@@ -125,9 +128,10 @@ export function NotesPanel({ notes, active, missing, problem, onGo, onChange, on
           />
         )}
         <button type="button" onClick={() => onGo(note)} disabled={missing.has(note.id)} title={missing.has(note.id) ? s.missingHint : s.show} className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left text-detail text-muted-foreground enabled:hover:text-foreground disabled:cursor-default', FOCUS_RING)}>
-          <Pin n={note.n} state={note.state} />
+          <Pin n={note.n} state={note.state} by={note.by} />
           <span className="truncate">{missing.has(note.id) ? `${s.missing} · ${note.label}` : note.label}</span>
         </button>
+        {note.by === 'ai' && <Badge title={reviewText().badgeHint} className="[&_svg]:size-3"><Sparkles aria-hidden />{reviewText().badge}</Badge>}
         {note.state === 'sent' && <span className="shrink-0 rounded-full bg-fill px-1.5 text-detail text-muted-foreground">{s.sent}</span>}
         <IconButton label={note.state === 'done' ? s.reopen : s.finish} className="size-6 shrink-0" onClick={() => patch(note.id, { state: note.state === 'done' ? 'open' : 'done' })}>
           {note.state === 'done' ? <RotateCcw aria-hidden /> : <Check aria-hidden />}
@@ -183,6 +187,11 @@ export function NotesPanel({ notes, active, missing, problem, onGo, onChange, on
           <Button variant="primary" size="sm" className="w-full" disabled={!chosen.length} onClick={() => { onSend(chosen); setLeft(new Set()); }}>
             <Sparkles aria-hidden />{s.send(chosen.length)}
           </Button>
+          {found > 0 && (
+            <Button variant="ghost" size="sm" className="mt-1 w-full" onClick={() => onChange((all) => all.filter((note) => note.by !== 'ai' || note.state !== 'open'))}>
+              <Trash2 aria-hidden />{reviewText().removeAll(found)}
+            </Button>
+          )}
         </footer>
       )}
     </aside>

@@ -5,6 +5,7 @@ import { logEvent } from './lib/log';
 import { parseProblems } from './lib/render-problems';
 import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
+import type { Finding, ReviewPage } from './lib/pdf-review';
 import type { ReportCommit, VersionList, VersionSettings, VersionSummary } from './lib/versions';
 import type { FontLibrary } from './lib/font-library';
 import type { TemplateCheck, TemplateList } from './lib/templates';
@@ -406,6 +407,9 @@ export const api = {
   notes: (report: string) => jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`),
   saveNotes: (report: string, notes: Note[]) =>
     jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) }),
+  /** The AI proofreads the pages of the PDF. It has no tool: the answer is notes, kept by the page. */
+  reviewPdf: (body: { provider: string; model: string; effort: string; lang: string; pages: ReviewPage[] }, signal: AbortSignal) =>
+    jsonReq<{ findings: Finding[]; dropped: number }>('/api/chat/review', { method: 'POST', body: JSON.stringify(body), signal }),
   versions: (report: string) => jsonReq<VersionList>(`/api/versions?${new URLSearchParams({ report })}`),
   reportCommits: (report: string) => jsonReq<{ commits: ReportCommit[] }>(`/api/versions/git?${new URLSearchParams({ report })}`),
   compareCommit: (report: string, id: string) =>

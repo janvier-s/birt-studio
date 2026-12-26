@@ -40,6 +40,17 @@ AI chat:   [1 Label #42] [2 Invoice.rptdesign, line 120]  [message]  [Envoyer]
 - **Screenshot:** only for the PDF preview, a crop around the target with its rectangle drawn. It goes to the agents that accept images. The others get the text alone, and the chip says so.
 - Annotating never changes the report, and is not part of undo.
 
+## The reverse: "Relire avec l'IA" (built, 2026-12-27)
+
+The AI proofreads the rendered pages and leaves notes with `by: 'ai'`, in the same list and file.
+
+- **Started by the user each time**, in a window that names the agent, the pages (6 at most) and what is sent.
+- **No tool at all:** the turn runs in help mode with an empty tool list, so the bridge refuses every call. The answer is only text, read by `server/pdf-review.mjs` (`POST /api/chat/review`).
+- **Pictures** go to the agents in `PICTURE_AGENTS` whose model reads them. The others get the text and its place, and the window says so.
+- **Place:** the agent names lines of text (`3-12`) and the bridge computes the zone. An empty place is given in percent of the page. A remark without a valid place is dropped, and counted on screen.
+- **A new review** replaces the AI notes of its pages that are still open. Rewriting one makes it the user's.
+- Format and flow adapted from Oleafly `src/features/pdf-review`.
+
 ## Approaches
 
 | Approach | Trade-off | Verdict |

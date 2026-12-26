@@ -23,6 +23,8 @@ function clean(note) {
     under: (Array.isArray(note.under) ? note.under : []).filter(id).slice(0, 12),
     text: note.text.slice(0, 4000),
     state: note.state,
+    // Written by the AI while it proofread the pages
+    ...(note.by === 'ai' && { by: 'ai' }),
   };
 }
 

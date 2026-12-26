@@ -156,7 +156,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     const tool = tools.find((t) => t.name === name);
     const cls = TOOL_CLASSES[name];
     if (!tool || !cls) throw new Refusal(`Unknown tool: ${name}`);
-    if (turn.only && !turn.only.includes(name)) throw new Refusal(`${name} is refused while the web is on. Go on without it.`);
+    if (turn.only && !turn.only.includes(name)) throw new Refusal(turn.only.length ? `${name} is refused while the web is on. Go on without it.` : `${name} is refused: answer without any tool.`);
     const requireLive = () => {
       if (turn.ended || signal?.aborted) throw new Refusal(ENDED, 401);
       if (levelOf(turn) === 'read' && !READ_ONLY_TOOLS.includes(name)) {
