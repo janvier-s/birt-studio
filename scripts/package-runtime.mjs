@@ -79,13 +79,13 @@ try {
   cpSync(path.join(engine, 'lib'), path.join(runtime, 'birt', 'lib'), { recursive: true });
   for (const name of ['about.html', 'about_files', 'epl-2.0.html', 'notice.html']) cpSync(path.join(engine, '..', name), path.join(runtime, 'birt', name), { recursive: true });
 
-  const sources = path.join(ROOT, 'daemon', 'src', 'birtstudio');
+  const sources = path.join(ROOT, 'daemon', 'src');
   const lib = path.join(engine, 'lib');
   execFileSync(path.join(hostJava, host.javaHome, 'bin', 'java'), [
     '-jar', compiler, '-21', '-nowarn', '-encoding', 'UTF-8',
     '-cp', readdirSync(lib).filter((f) => f.endsWith('.jar')).map((f) => path.join(lib, f)).join(path.delimiter),
     '-d', path.join(runtime, 'daemon'),
-    ...readdirSync(sources).filter((f) => f.endsWith('.java')).map((f) => path.join(sources, f)),
+    ...readdirSync(sources, { recursive: true }).filter((f) => f.endsWith('.java')).map((f) => path.join(sources, f)),
   ], { stdio: 'inherit' });
   cpSync(path.join(ROOT, 'daemon', 'resources'), path.join(runtime, 'daemon'), { recursive: true });
 

@@ -2721,6 +2721,16 @@ public final class BirtDaemon {
         }
     }
 
+    /** Axelor gives each report the language of its user under this name, without a parameter in the report */
+    private static void giveAxelorLocale(IRunAndRenderTask task, byte[] xmlBytes, Map<String, Object> params) {
+        String xml = new String(xmlBytes, StandardCharsets.UTF_8);
+        if (!xml.contains("__locale") || xml.contains("<scalar-parameter name=\"__locale\"")) return;
+        Object chosen = params.get("__locale") != null ? params.get("__locale") : params.get("Locale");
+        // The scripts read its first two letters
+        String locale = chosen == null || String.valueOf(chosen).length() < 2 ? "fr" : String.valueOf(chosen);
+        task.setParameterValue("__locale", locale);
+    }
+
     private static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> params, ReportTrust.Guard guard, RenderJob job) throws Exception {
         long t0 = System.currentTimeMillis();
         FontService.waitFor(xmlBytes);
@@ -2742,6 +2752,7 @@ public final class BirtDaemon {
                     }
                 }
             }
+            giveAxelorLocale(task, xmlBytes, params);
             ByteArrayOutputStream out = new ByteArrayOutputStream(65536);
             List<long[]> areas = new ArrayList<>();
             if ("HTML".equals(format)) {

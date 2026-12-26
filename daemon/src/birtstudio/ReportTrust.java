@@ -32,7 +32,9 @@ import java.util.regex.Pattern;
 final class ReportTrust {
     /** Tools of a script that touch nothing outside the report */
     private static final Pattern HARMLESS = Pattern.compile(
-        "java\\.lang\\.(Object|String|StringBuilder|StringBuffer|Boolean|Character|Number|Byte|Short|Integer|Long|Float|Double|Math|Iterable|Comparable|CharSequence|\\w*Exception)"
+        // Our own, in daemon/src/com/axelor: they open nothing
+        "com\\.axelor\\.(report\\.tool\\.ImageTool|i18n\\.I18n)|"
+            + "java\\.lang\\.(Object|String|StringBuilder|StringBuffer|Boolean|Character|Number|Byte|Short|Integer|Long|Float|Double|Math|Iterable|Comparable|CharSequence|\\w*Exception)"
             + "|java\\.math\\.\\w+"
             + "|java\\.sql\\.(Date|Time|Timestamp)"
             + "|java\\.text\\.\\w+"

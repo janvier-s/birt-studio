@@ -15,7 +15,7 @@ fi
 
 # Another folder keeps a running app safe while developing
 OUT_DIR="${BIRT_DAEMON_BUILD:-$ROOT/daemon/build}"
-rm -rf "$OUT_DIR/birtstudio" "$OUT_DIR/META-INF" "$OUT_DIR/plugin.xml"
+rm -rf "$OUT_DIR/birtstudio" "$OUT_DIR/com/axelor" "$OUT_DIR/META-INF" "$OUT_DIR/plugin.xml"
 mkdir -p "$OUT_DIR"
 
 CP=$(printf '%s:' "$BIRT_ENGINE"/lib/*.jar)
@@ -26,6 +26,8 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   -21 -nowarn \
   -cp "$CP" \
   -d "$OUT_DIR" \
+  "$ROOT/daemon/src/com/axelor/report/tool/ImageTool.java" \
+  "$ROOT/daemon/src/com/axelor/i18n/I18n.java" \
   "$ROOT/daemon/src/birtstudio/Json.java" \
   "$ROOT/daemon/src/birtstudio/TableGrid.java" \
   "$ROOT/daemon/src/birtstudio/DataService.java" \
