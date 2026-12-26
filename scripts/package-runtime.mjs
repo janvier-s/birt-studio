@@ -4,7 +4,7 @@
 // BIRT itself comes from BIRT_ENGINE, the "ReportEngine" folder of birt-runtime-4.26.0.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,7 +72,8 @@ try {
   mkdirSync(runtime, { recursive: true });
   writeFileSync(path.join(out, '.birt-studio-app'), `${args.target}\n`);
 
-  renameSync(path.join(java, target.javaHome), path.join(runtime, 'java'));
+  // Copied, not moved: the temporary folder may be on another disk
+  cpSync(path.join(java, target.javaHome), path.join(runtime, 'java'), { recursive: true, verbatimSymlinks: true });
   cpSync(path.join(node, target.nodeBin), path.join(runtime, path.basename(target.nodeBin)));
   cpSync(path.join(node, 'LICENSE'), path.join(runtime, 'NODE-LICENSE.txt'));
   cpSync(path.join(engine, 'lib'), path.join(runtime, 'birt', 'lib'), { recursive: true });
@@ -95,6 +96,8 @@ try {
   const pty = path.join(ROOT, 'server', 'node_modules', 'node-pty');
   const ptyOut = path.join(out, 'server', 'node_modules', 'node-pty');
   for (const name of ['package.json', 'LICENSE', 'lib', path.join('prebuilds', target.terminal)]) cpSync(path.join(pty, name), path.join(ptyOut, name), { recursive: true, dereference: true, filter: (from) => !from.endsWith('.pdb') });
+  // Some files of Java are read-only: a new build, an update or an uninstall could not replace them
+  if (process.platform !== 'win32') execFileSync('/bin/chmod', ['-R', 'u+w', out]);
   console.log(out);
 } finally {
   rmSync(work, { recursive: true, force: true });

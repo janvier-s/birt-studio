@@ -175,8 +175,8 @@ Gap list: [FEATURE_AUDIT.md](specs/FEATURE_AUDIT.md).
 - **Zero-Eclipse Packaging**
   - Bundle the BIRT 4.26 runtime + minimal JRE (`jlink`) into a self-contained desktop app, with no Eclipse IDE installation needed. Decided on 2026-12-26: BIRT Studio becomes a real app, the browser version is the prototype.
   - Shape: a Tauri (Rust) window around the same page, with the Node server and the Java service started by the app. **Windows first**, then Mac.
-  - [x] Stage 1: one folder with Java, Node, BIRT and the app, for Windows and Mac (`scripts/package-runtime.mjs`, started by `server/launch.mjs`, checked by `scripts/check-app.mjs`). Checked on a Mac without Eclipse; not yet on Windows.
-  - [ ] Stage 2: the Tauri window, opened by double-click.
+  - [x] Stage 1: one folder with Java, Node, BIRT and the app, for Windows and Mac (`scripts/package-runtime.mjs`, started by `server/launch.mjs`, checked by `scripts/check-app.mjs`). Checked on a Mac without Eclipse, and on Windows.
+  - [x] Stage 2: the Tauri window (`desktop/`), opened by double-click. The Windows installer needs no administrator rights: tried by an ordinary user on a test machine.
   - [ ] Stage 3: clean start and stop, on free ports, on a real Windows.
   - [ ] Stage 4: display, terminal and AI agents on Windows (WebView2), then in the Safari engine.
   - [ ] Stage 5: full tests, then the user tries it.

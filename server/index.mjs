@@ -1104,14 +1104,18 @@ async function handleRequest(req, res) {
     removeOldLinks(PORT);
     if (!useLink(PORT, url.searchParams.get('k'))) return sendSignInPage(req, res);
     const { cookie, key } = pages.add();
-    res.writeHead(303, {
-      // After the "#": the browser keeps it for the page and sends it nowhere
-      Location: `/#key=${key}`,
+    // After the "#": the browser keeps it for the page and sends it nowhere
+    const home = `/#key=${key}`;
+    // The window of the app comes from its own start page, which is another site: a "Strict" cookie would not follow a
+    // redirection. This page is of this site, and so is the step it makes.
+    const inApp = process.env.BIRT_STUDIO_APP === '1';
+    res.writeHead(inApp ? 200 : 303, {
+      ...(inApp ? { 'Content-Type': 'text/html; charset=utf-8' } : { Location: home }),
       'Set-Cookie': `${COOKIE}=${cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000`,
       'Cache-Control': 'no-store',
       'Referrer-Policy': 'no-referrer',
     });
-    return res.end();
+    return res.end(inApp ? `<!doctype html><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="0;url=${home}">` : undefined);
   }
 
   // The only routes for an agent. Its key opens nothing else

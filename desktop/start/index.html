@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>BIRT Studio</title>
+    <style>
+      :root { color-scheme: light dark; --page: #fff; --text: #171717; --soft: #6b6b6b; --line: #e5e5e5; --accent: #1d5fe6; }
+      @media (prefers-color-scheme: dark) { :root { --page: #0c0c0c; --text: #ededed; --soft: #a0a0a0; --line: #2a2a2a; } }
+      body { margin: 0; height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--page); color: var(--text); font: 15px/1.5 system-ui, sans-serif; cursor: default; }
+      h1 { margin: 0; font-size: 20px; font-weight: 600; }
+      p { margin: 0; color: var(--soft); }
+      .bar { width: 160px; height: 3px; border-radius: 2px; overflow: hidden; background: var(--line); }
+      .bar::after { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); animation: go 1.2s ease-in-out infinite alternate; }
+      @keyframes go { to { transform: translateX(150%); } }
+      @media (prefers-reduced-motion: reduce) { .bar::after { animation: none; } }
+      pre { max-width: 640px; max-height: 240px; overflow: auto; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; font-size: 12px; user-select: text; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>BIRT Studio</h1>
+    <div class="bar" id="bar"></div>
+    <p id="text" role="status">Démarrage…</p>
+    <pre id="why" hidden></pre>
+    <script>
+      // Called by the window when the start fails
+      window.failed = (why) => {
+        document.getElementById('bar').hidden = true;
+        document.getElementById('text').textContent = 'BIRT Studio n’a pas pu démarrer. Fermez cette fenêtre, puis ouvrez-le de nouveau.';
+        const box = document.getElementById('why');
+        box.textContent = why;
+        box.hidden = false;
+      };
+    </script>
+  </body>
+</html>

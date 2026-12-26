@@ -1,4 +1,4 @@
-// Starts BIRT Studio as an app, on any system: the Java service, then this server, on free ports.
+// Starts BIRT Studio as an app, on any system: the Java service, then this server.
 // The window that starts it reads one line: {"url": "..."} or {"error": "..."}. When the window ends, even by a crash,
 // the pipe of its messages closes: this program ends too, and Java after it.
 //   node server/launch.mjs            what is next to it, made by scripts/package-runtime.mjs
@@ -15,15 +15,18 @@ const WINDOWS = process.platform === 'win32';
 const START_MS = 90_000;
 const say = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 
-function freePorts(count) {
-  const open = Array.from({ length: count }, () => new Promise((resolve, reject) => {
-    const server = createServer().once('error', reject).listen(0, '127.0.0.1', () => resolve(server));
-  }));
-  // All held at once, so that they differ
-  return Promise.all(open).then((servers) => Promise.all(servers.map((server) => new Promise((resolve) => {
+/** The browser keeps the layout and the chats of an address, port included: the same one each time, unless it is taken */
+const USUAL_PORT = 41713;
+const hold = (port) => new Promise((resolve) => {
+  const server = createServer().once('error', () => resolve(null)).listen(port, '127.0.0.1', () => resolve(server));
+});
+async function choosePorts() {
+  // Both held at once, so that they differ
+  const held = [(await hold(USUAL_PORT)) ?? (await hold(0)), await hold(0)];
+  return Promise.all(held.map((server) => new Promise((resolve) => {
     const { port } = server.address();
     server.close(() => resolve(port));
-  }))));
+  })));
 }
 
 const temp = mkdtempSync(path.join(os.tmpdir(), 'birt-studio-app-'));
@@ -83,7 +86,7 @@ async function answers(url) {
 
 process.stdin.on('end', () => end(0)).on('error', () => end(0)).resume();
 try {
-  const [javaPort, port] = await freePorts(2);
+  const [port, javaPort] = await choosePorts();
   // The messages of the server go to the journal of the window, not among the lines it reads
   console.log = console.info = console.error;
   Object.assign(process.env, { BIRT_BRIDGE_PORT: String(port), BIRT_DAEMON_PORT: String(javaPort), BIRT_DAEMON_URL: `http://127.0.0.1:${javaPort}`, BIRT_STUDIO_APP: '1' });

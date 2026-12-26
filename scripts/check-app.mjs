@@ -14,7 +14,7 @@ const WINDOWS = process.platform === 'win32';
 // Spaces and accents: the folders of real people have some
 const work = mkdtempSync(path.join(os.tmpdir(), 'BIRT é vérif '));
 const home = path.join(work, 'réglages');
-const under = process.env.BIRT_CHECK_UNDER?.split(' ') ?? [];
+const under = (process.env.BIRT_CHECK_UNDER ?? '').split(' ').filter(Boolean);
 const nodeBin = path.join(app, 'runtime', WINDOWS ? 'node.exe' : 'node');
 // Nothing of this computer: no PATH to a Java or a Node
 const env = { BIRT_STUDIO_HOME: home, BIRT_WORKSPACE_DIR: work, ...(process.env.BIRT_RUNTIME && { BIRT_RUNTIME: process.env.BIRT_RUNTIME }) };
@@ -57,7 +57,7 @@ try {
 
   const signIn = await fetch(one.url, { redirect: 'manual' });
   const origin = new URL(one.url).origin;
-  const headers = { Cookie: signIn.headers.get('set-cookie').split(';')[0], 'X-Birt-Page': /#key=(.+)$/.exec(signIn.headers.get('location'))[1], Origin: origin, 'Content-Type': 'application/json' };
+  const headers = { Cookie: signIn.headers.get('set-cookie').split(';')[0], 'X-Birt-Page': /#key=([\w-]+)/.exec(await signIn.text())[1], Origin: origin, 'Content-Type': 'application/json' };
   const ask = async (at, body) => {
     const res = await fetch(origin + at, { headers, ...(body && { method: 'POST', body: JSON.stringify(body) }) });
     if (!res.ok) throw new Error(`${at}: ${res.status} ${(await res.text()).slice(0, 300)}`);

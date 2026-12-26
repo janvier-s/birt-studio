@@ -1,0 +1,76 @@
+# Builds BIRT Studio for Windows and tries it there: the folder, the installer without administrator rights, the window.
+name: Windows
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+  actions: read
+concurrency: { group: windows, cancel-in-progress: true }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: pwsh } }
+    env:
+      ENGINE_SHA256: e1c05c593912360f047f100a0e4b543162480287da0c23fc22c5afa47fcc38a0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/src-tauri/target/release/deps
+            desktop/src-tauri/target/release/build
+            desktop/src-tauri/target/release/.fingerprint
+            ~/.cache/birt-studio-app/downloads
+          key: windows-${{ hashFiles('desktop/src-tauri/Cargo.lock', 'scripts/package-runtime.mjs') }}
+          restore-keys: windows-
+      - name: BIRT engine
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download engine-4.26.0 --repo $env:GITHUB_REPOSITORY --pattern '*.tar.gz' --dir engine
+          if ((Get-FileHash engine/birt-engine-4.26.0.tar.gz).Hash -ne $env:ENGINE_SHA256) { throw 'Not the expected engine' }
+          & "$env:SystemRoot\System32\tar.exe" -xf engine/birt-engine-4.26.0.tar.gz -C engine
+      - name: Page
+        run: |
+          npm ci --prefix server --ignore-scripts --no-audit --no-fund
+          npm ci --prefix desktop --no-audit --no-fund
+          npm install -g pnpm@12.16.1
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm exec vite build --outDir ../page --emptyOutDir
+      - name: One folder with everything
+        run: |
+          $env:BIRT_ENGINE = "$PWD\engine\ReportEngine"
+          node scripts/package-runtime.mjs --target win-x64 --web page --out desktop/src-tauri/payload
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Check the folder
+        run: node scripts/check-app.mjs desktop/src-tauri/payload --keep results/pdf
+      - name: Installer
+        run: |
+          cd desktop
+          npx tauri build --bundles nsis
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe ../results/
+      # Kept even when a later step fails
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/src-tauri/target/release/deps
+            desktop/src-tauri/target/release/build
+            desktop/src-tauri/target/release/.fingerprint
+            ~/.cache/birt-studio-app/downloads
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with: { name: installer, path: results/*-setup.exe, compression-level: 0, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pdf, path: results/pdf, retention-days: 14 }
+  try:
+    needs: windows
+    uses: ./.github/workflows/windows-try.yml
+    with: { run: '${{ github.run_id }}' }
