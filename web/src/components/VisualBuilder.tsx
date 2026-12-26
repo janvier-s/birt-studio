@@ -57,6 +57,7 @@ import {
   TableCellsMerge,
   Settings,
 } from 'lucide-react';
+import { CanvasNotes } from './CanvasNotes';
 import type {
   BindTableColumnPayload,
   CreateDataSetPayload,
@@ -1374,6 +1375,7 @@ export function VisualBuilder({
               {kindOf(t, selectedNode)} #{selectedNode.id}
             </span>
           )}
+          <CanvasNotes key={report.path} report={report.path} version={report} zoom={zoom} scroller={canvasRef} page={pageRef} onSelect={onSelect} t={t} />
           <div
             ref={pageRef}
             style={{

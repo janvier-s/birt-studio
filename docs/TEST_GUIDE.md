@@ -288,6 +288,7 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.102** | **Assistant sans images** | Rouvrez la fenêtre et choisissez un assistant sous **Lit seulement le texte**. | La fenêtre dit ce qu'il ne peut pas vérifier. La relecture marche quand même. |
 | [ ] | **4.103** | **Trier et corriger** | Supprimez une note de l'IA, puis cliquez sur **Envoyer à l'IA** pour les autres, et envoyez le message. | Les notes arrivent dans le Chat. L'IA corrige et les notes passent à **Envoyée**. |
 | [ ] | **4.104** | **Arrêter la relecture** | Relancez une relecture, puis cliquez sur **Arrêter**. | Elle s'arrête aussitôt, sans nouvelle note. Les anciennes restent. |
+| [ ] | **4.105** | **Annotations dans l'éditeur visuel** | Annotez un élément dans l'aperçu PDF, puis regardez l'éditeur visuel et cliquez sur la pastille. | La pastille porte le même numéro. L'élément est sélectionné et la note s'affiche. **Marquer comme fait** retire la pastille des deux côtés. |
 
 ---
 

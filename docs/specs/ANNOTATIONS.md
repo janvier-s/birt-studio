@@ -51,6 +51,10 @@ The AI proofreads the rendered pages and leaves notes with `by: 'ai'`, in the sa
 - **A new review** replaces the AI notes of its pages that are still open. Rewriting one makes it the user's.
 - Format and flow adapted from Oleafly `src/features/pdf-review`.
 
+## Pins on the canvas (built, 2026-12-27)
+
+A note of the PDF with an element also shows as a pin on that element in the canvas (`CanvasNotes.tsx`), with the same number. A click selects the element and shows the note. Notes on an empty place, on the page itself, or already done have no pin. Writing a note from the canvas is still to be built.
+
 ## Approaches
 
 | Approach | Trade-off | Verdict |

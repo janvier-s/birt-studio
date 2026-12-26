@@ -135,6 +135,7 @@ Montrez ce qu'il faut changer au lieu de le décrire :
 - **Envoyer à l'IA** met les notes cochées dans le Chat. L'IA reçoit le texte et les éléments. Claude Code, Codex et OpenCode reçoivent aussi une petite image de la zone.
 - Une note envoyée reste marquée **Envoyée** jusqu'à ce que vous cliquiez sur **Marquer comme fait**.
 - Une note suit son élément quand la page change. Si l'élément disparaît, elle affiche **Cible introuvable** et rien n'est perdu.
+- Dans l'**éditeur visuel**, une pastille avec le même numéro apparaît sur l'élément concerné. Cliquez dessus pour sélectionner l'élément, lire la note et la marquer comme faite. Une note sur un endroit vide ou sur la page n'a pas de pastille.
 - Les notes restent sur cet ordinateur, jamais dans le fichier du BIRT.
 
 #### Relire le PDF avec l'IA

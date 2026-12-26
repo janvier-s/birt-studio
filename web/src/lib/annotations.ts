@@ -56,6 +56,15 @@ export function placeOf(note: Spot, areas: PdfArea[], pages: number): { page: nu
   return { page, rect: [x + dx, y + dy, w, h] };
 }
 
+/** The notes still to be done, with the element each is about, for the canvas */
+export function notesByElement(notes: Note[]): { element: number; notes: Note[] }[] {
+  const groups = new Map<number, Note[]>();
+  for (const note of notes) {
+    if (note.element != null && note.state !== 'done') groups.set(note.element, [...(groups.get(note.element) ?? []), note]);
+  }
+  return [...groups].map(([element, own]) => ({ element, notes: own }));
+}
+
 export const nextNumber = (notes: Note[]) => Math.max(0, ...notes.map((note) => note.n)) + 1;
 
 /** The notes after a review: its findings, in the place of those of an earlier one on the same pages that were never sent */

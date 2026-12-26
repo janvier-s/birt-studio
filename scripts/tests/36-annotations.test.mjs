@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { startTestStack } from './_harness.mjs';
-import { nextNumber, noteRef, placeOf, spotOf } from '../../web/src/lib/annotations.ts';
+import { nextNumber, noteRef, notesByElement, placeOf, spotOf } from '../../web/src/lib/annotations.ts';
 import { keepRefs } from '../../web/src/lib/chat-refs.ts';
 
 const { pictureNote, readNotes, readPictures, saveNotes } = await import('../../server/annotations.mjs');
@@ -58,6 +58,12 @@ describe('A note on the PDF', () => {
     assert.match(noteRef(note, { report: '/r', place: null, copies: 0, reference: () => null }).text, /The element it was on is gone: "Cellule"/);
     assert.equal(nextNumber([note]), 5);
   });
+});
+
+test('the canvas shows the notes still to be done, together when they are on one element', () => {
+  const note = (n, element, state = 'open') => ({ id: `n${n}`, n, page: 1, rect: [0, 0, 9, 9], under: [], label: '', text: 'x', state, ...(element && { element }) });
+  const groups = notesByElement([note(1, 7), note(2), note(3, 9, 'done'), note(4, 8, 'sent'), note(5, 7)]);
+  assert.deepEqual(groups.map((g) => [g.element, g.notes.map((one) => one.n)]), [[7, [1, 5]], [8, [4]]]);
 });
 
 describe('Pictures for the agents', () => {
