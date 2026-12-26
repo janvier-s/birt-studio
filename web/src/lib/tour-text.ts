@@ -32,6 +32,7 @@ const en = {
   resumeTitle: 'Continue your tour?', resumeText: 'You were partway through “{name}”.', resume: 'Continue', restart: 'Start over', dismiss: 'Dismiss', showMe: 'Show me', notOnScreen: 'This control is not on screen right now.',
   step: 'Step {n} of {total}', back: 'Back', next: 'Next', finish: 'Finish', leave: 'Exit',
   needsBirt: 'Open a report to start', needsBirtText: 'This tour needs an open report. Start with our demo report right away, or open one of your own files.', openDemo: 'Use demo report', openOwn: 'Open my report', understood: 'Got it',
+  needsPdf: 'No PDF rendered yet', needsPdfText: 'To explore all PDF tools (pages, search, annotations, print), render your report first or try our demo report (no database required).', needsPdfFailed: 'The PDF could not be rendered. Try the demo report, or continue without a PDF.', renderPdf: 'Render PDF', renderingPdf: 'Rendering PDF...', continueWithoutPdf: 'Continue without PDF',
   list: {
     start: {
       title: 'Getting started', about: 'Open a report, edit it, and preview the result.',
@@ -40,7 +41,7 @@ const en = {
         structure: ['Outline', 'The `Outline` panel lists the elements in your report. Selecting one highlights it on the canvas too.'],
         visual: ['Visual editor', 'A click selects an element on the canvas. A double-click lets you edit text.'],
         properties: ['Properties', 'This panel shows settings for the selected element, including size, color, and borders.'],
-        preview: ['Preview', 'The `Preview` panel shows the most recent rendering of your report in `PDF` or `HTML`.'],
+        preview: ['Preview', 'The `Preview` panel shows the rendered `PDF` of your report.'],
         render: ['Render', 'The `Render` button refreshes the preview. The arrow beside it gives you access to `Auto`, which refreshes it after each edit.'],
         panels: ['Show or hide panels', 'Each icon shows or hides a panel. For example, `Code` reveals the XML of your report.'],
         help: ['More tours in Help', 'The `Help` menu lets you revisit a tour or discover another one. A check mark identifies completed tours.'],
@@ -80,7 +81,6 @@ const en = {
       title: 'PDF', about: 'Browse, search, annotate, and print the rendered report.',
       steps: {
         panel: ['Click to select', 'Clicking an element in the `PDF` selects it on the canvas and in the `Outline`.'],
-        format: ['PDF or HTML', 'The `PDF` format shows the print layout. The `HTML` format shows how the report looks in a browser.'],
         pages: ['Switch pages', 'The arrows move between pages. You can also enter a page number to jump directly to it.'],
         search: ['Search the PDF', 'The search finds a word or phrase across all pages of the `PDF`.'],
         notes: ['Annotate', 'This tool lets you draw a box around part of a page and leave a note. You can then include your notes in a request to the AI.'],
@@ -121,17 +121,18 @@ const fr: typeof en = {
   resumeTitle: 'Reprendre le tuto ?', resumeText: 'Vous n’aviez pas terminé « {name} ».', resume: 'Reprendre', restart: 'Recommencer', dismiss: 'Ignorer', showMe: 'Montrer', notOnScreen: 'Ce bouton n’est pas à l’écran pour le moment.',
   step: 'Étape {n} sur {total}', back: 'Précédent', next: 'Suivant', finish: 'Terminer', leave: 'Quitter',
   needsBirt: 'Ouvrir un BIRT pour démarrer', needsBirtText: 'Ce tuto nécessite un BIRT ouvert. Démarrez tout de suite avec notre BIRT de démo, ou ouvrez l’un de vos fichiers.', openDemo: 'Utiliser le BIRT de démo', openOwn: 'Ouvrir mon BIRT', understood: 'Compris',
+  needsPdf: 'Aucun PDF affiché', needsPdfText: 'Pour découvrir tous les outils du PDF (pages, recherche, annotations, impression), générez d’abord votre BIRT ou utilisez le BIRT de démo (sans base de données).', needsPdfFailed: 'L’aperçu PDF n’a pas pu être généré. Essayez le BIRT de démo ou continuez sans PDF.', renderPdf: 'Générer le PDF', renderingPdf: 'Génération du PDF...', continueWithoutPdf: 'Continuer sans PDF',
   list: {
     start: {
       title: 'Premiers pas', about: 'Ouvrir un BIRT, le modifier et voir l’aperçu.',
       steps: {
         open: ['Ouvrir ou créer un BIRT', 'Ce bouton ouvre un BIRT existant. Pour partir d’un modèle de facture ou de bon de commande, choisissez `Nouveau BIRT`.'],
         structure: ['Structure', 'Le panneau `Structure` liste les éléments du BIRT. Quand vous en sélectionnez un, il est aussi mis en évidence sur la page.'],
-        visual: ['Éditeur visuel', 'Un clic sélectionne un élément sur la page. Un double-clic sur un texte permet de le modifier.'],
+        visual: ['Éditeur visuel', 'Cliquer sur un élément de la page le sélectionne. Double-cliquer sur un texte permet de le modifier.'],
         properties: ['Propriétés', 'Ce panneau regroupe les réglages de l’élément sélectionné, comme sa taille, sa couleur ou ses bordures.'],
-        preview: ['Aperçu', 'Le panneau `Aperçu` montre le résultat de la dernière génération en `PDF` ou en `HTML`.'],
+        preview: ['Aperçu', 'Le panneau `Aperçu` montre le `PDF` généré de votre BIRT.'],
         render: ['Générer', 'Le bouton `Générer` actualise l’aperçu. La flèche à côté donne accès au mode `Auto`, qui le met à jour après chaque modification.'],
-        panels: ['Afficher ou masquer les panneaux', 'Chaque icône affiche ou masque un panneau. Par exemple, un clic sur `Code` permet de voir le XML du BIRT.'],
+        panels: ['Afficher ou masquer les panneaux', 'Chaque icône affiche ou masque un panneau. Par exemple, cliquer sur `Code` affiche le XML du BIRT.'],
         help: ['Autres tutos dans l’Aide', 'Le menu `Aide` permet de reprendre un tuto ou d’en découvrir un autre. Une coche indique les tutos terminés.'],
       },
     },
@@ -149,7 +150,7 @@ const fr: typeof en = {
       title: 'Tuto Propriétés', about: 'Trouver et modifier les réglages d’un élément.',
       steps: {
         panel: ['Élément sélectionné', 'Ce panneau affiche les réglages de l’élément que vous sélectionnez sur la page ou dans `Structure`.'],
-        groups: ['Onglets de propriétés', 'Chaque onglet regroupe des réglages. Par exemple, un clic sur `Bordure` affiche les options de contour de l’élément.'],
+        groups: ['Onglets de propriétés', 'Chaque onglet regroupe des réglages. Par exemple, cliquer sur `Bordure` affiche les options de contour de l’élément.'],
         search: ['Rechercher un réglage', 'Ce champ cherche dans tous les onglets à la fois. Par exemple, le mot `marge` permet de retrouver les réglages de marge.'],
         modified: ['Modifiés seulement', 'Cette option n’affiche que les réglages dont la valeur diffère de celle par défaut.'],
         formula: ['Expressions', 'Le bouton `fx` ouvre l’éditeur d’expressions. Vous pouvez y combiner des colonnes, des paramètres et des fonctions.'],
@@ -158,18 +159,17 @@ const fr: typeof en = {
     ai: {
       title: 'Tuto IA', about: 'Demander des modifications ou des explications, et contrôler ce que l’IA peut faire.',
       steps: {
-        panel: ['Assistant IA', 'L’IA peut expliquer le contenu de votre BIRT ou vous aider à le modifier. Ce tuto n’envoie aucune demande à l’IA.'],
-        mode: ['Modes Chat et Aide', 'Le mode `Chat` permet de demander des modifications. En mode `Aide`, l’IA répond à vos questions sans modifier le BIRT.'],
-        agent: ['Agent et modèle', 'Ce menu permet de choisir l’agent et le modèle qui répondent à vos demandes. Certains modèles proposent aussi un niveau de réflexion.'],
-        level: ['Permissions', 'Ce menu détermine si l’IA peut uniquement lire le BIRT, doit demander votre accord avant chaque modification ou peut modifier le BIRT directement.'],
-        write: ['Écrire une demande', 'Ce champ accueille votre demande, par exemple « Mets le total en gras ». Un clic sur `Envoyer` ou la touche `Entrée` transmet le message.'],
+        panel: ['Assistant IA', 'L’IA peut expliquer votre BIRT ou le modifier pour vous. Ce tuto n’envoie aucune requête à l’IA.'],
+        mode: ['Modes Chat et Aide', 'Utilisez `Chat` pour faire modifier votre BIRT par l’IA. Utilisez `Aide` pour poser des questions en lecture seule, sans aucun risque de modifier le fichier.'],
+        agent: ['Agent et modèle', 'Ce menu permet de choisir l’agent et le modèle qui répondent à vos requêtes. Certains modèles proposent aussi un niveau de réflexion.'],
+        level: ['Permissions', 'Choisissez ici ce que l’IA a le droit de faire : lire le BIRT seulement, demander votre accord avant chaque changement, ou modifier le BIRT directement.'],
+        write: ['Écrire un message', 'Écrivez ici ce que vous voulez faire, par exemple « Mets le total en gras », puis cliquez sur `Envoyer` ou appuyez sur `Entrée`.'],
       },
     },
     pdf: {
       title: 'Tuto PDF', about: 'Parcourir, rechercher, annoter et imprimer le rendu.',
       steps: {
-        panel: ['Cliquer pour sélectionner', 'Un clic sur un élément du `PDF` le sélectionne aussi sur la page et dans `Structure`.'],
-        format: ['PDF ou HTML', 'Le format `PDF` montre la mise en page imprimée. Le format `HTML` montre le résultat dans un navigateur.'],
+        panel: ['Cliquer pour sélectionner', 'Cliquer sur un élément du `PDF` le sélectionne aussi sur la page et dans `Structure`.'],
         pages: ['Changer de page', 'Les flèches permettent de passer d’une page à l’autre. Vous pouvez aussi saisir un numéro de page pour y accéder directement.'],
         search: ['Rechercher dans le PDF', 'La recherche retrouve un mot ou une expression dans toutes les pages du `PDF`.'],
         notes: ['Annoter', 'Cet outil permet d’encadrer une zone de la page pour y laisser une note. Vous pouvez ensuite joindre vos notes à une demande à l’IA.'],
@@ -216,12 +216,12 @@ export function eclipseTour(
       properties: { ...properties, steps: {
         ...properties.steps,
         panel: [properties.steps.panel[0], 'Ce panneau affiche les réglages de l’élément que vous sélectionnez sur la page ou dans `' + sidebarOutline + '`.'],
-        groups: [properties.steps.groups[0], 'Chaque onglet regroupe des réglages. Par exemple, un clic sur `Border` affiche les options de contour de l’élément.'],
+        groups: [properties.steps.groups[0], 'Chaque onglet regroupe des réglages. Par exemple, cliquer sur `Border` affiche les options de contour de l’élément.'],
         search: [properties.steps.search[0], 'Ce champ cherche dans tous les onglets à la fois. Par exemple, le mot `margin` permet de retrouver les réglages de marge.'],
       } },
       pdf: { ...pdf, steps: {
         ...pdf.steps,
-        panel: [pdf.steps.panel[0], 'Un clic sur un élément du `PDF` le sélectionne aussi sur la page et dans `' + sidebarOutline + '`.'],
+        panel: [pdf.steps.panel[0], 'Cliquer sur un élément du `PDF` le sélectionne aussi sur la page et dans `' + sidebarOutline + '`.'],
       } },
     },
   };

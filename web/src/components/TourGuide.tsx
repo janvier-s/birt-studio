@@ -101,10 +101,13 @@ export function Spotlight({ what, onDone, t }: { what: Pick<UiRef, 'target' | 's
 export function TourGuide({
   tour,
   hasReport,
+  hasPdf = false,
+  pdfBusy = false,
   onClose,
   onFinish,
   onOpenDemo,
   onOpenReport,
+  onRenderPdf,
   from = 0,
   t,
 }: {
@@ -112,10 +115,13 @@ export function TourGuide({
   /** The step to start at, when a tour is taken up again */
   from?: number;
   hasReport: boolean;
+  hasPdf?: boolean;
+  pdfBusy?: boolean;
   onClose: () => void;
   onFinish: (tour: TourId) => void;
   onOpenDemo?: () => void;
   onOpenReport?: () => void;
+  onRenderPdf?: () => void;
   t: Messages;
 }) {
   const { needsReport, steps } = TOURS[tour];
@@ -131,12 +137,34 @@ export function TourGuide({
   const main = useRef<HTMLButtonElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const [practicing, setPracticing] = useState(false);
+  const [skipPdfGate, setSkipPdfGate] = useState(false);
+  const [waitingForPdf, setWaitingForPdf] = useState(false);
+  const [pdfFailed, setPdfFailed] = useState(false);
+  const sawBusy = useRef(false);
   const closed = needsReport && !hasReport;
+  const pdfGate = tour === 'pdf' && hasReport && !hasPdf && !skipPdfGate;
   const step = steps[index];
+
+  // Once the user clicks Render PDF in the pre-tour dialog, wait for the render to finish (or report failure)
+  useEffect(() => {
+    if (!waitingForPdf) return;
+    if (hasPdf) {
+      setWaitingForPdf(false);
+      setPdfFailed(false);
+      return;
+    }
+    if (pdfBusy) {
+      sawBusy.current = true;
+    } else if (sawBusy.current) {
+      sawBusy.current = false;
+      setWaitingForPdf(false);
+      setPdfFailed(true);
+    }
+  }, [waitingForPdf, hasPdf, pdfBusy]);
 
   // Finds the target, after showing the panel it is in. A step without a target is skipped
   useEffect(() => {
-    if (closed || practicing) return;
+    if (closed || practicing || pdfGate) return;
     let timer = 0;
     const start = Date.now();
     const pressed = new Set<string>();
@@ -171,11 +199,11 @@ export function TourGuide({
     };
     look();
     return () => clearTimeout(timer);
-  }, [index, closed, practicing]);
+  }, [index, closed, practicing, pdfGate]);
 
   // The page still moves under the tour: a preview arrives, the window changes size
   useEffect(() => {
-    if (!target || practicing) return;
+    if (!target || practicing || pdfGate) return;
     const follow = () => {
       const now = target.isConnected && target.getClientRects().length ? target : onScreen(step.target(t));
       if (!now) return;
@@ -246,6 +274,48 @@ export function TourGuide({
       >
         <p>{practice ? t.tour.practice.intro : t.tour.needsBirtText}</p>
         {practice}
+      </Dialog>
+    );
+  }
+  if (pdfGate) {
+    const busy = waitingForPdf || pdfBusy;
+    return (
+      <Dialog
+        title={t.tour.needsPdf}
+        closeLabel={t.closeDialog}
+        onClose={leave}
+        className="max-w-lg"
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setSkipPdfGate(true)}>
+              {t.tour.continueWithoutPdf}
+            </Button>
+            {onOpenDemo && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={onOpenDemo}>
+                {t.tour.openDemo}
+              </Button>
+            )}
+            {onRenderPdf && (
+              <Button
+                variant="primary"
+                size="sm"
+                autoFocus
+                disabled={busy}
+                onClick={() => {
+                  sawBusy.current = false;
+                  setPdfFailed(false);
+                  setWaitingForPdf(true);
+                  onRenderPdf();
+                }}
+              >
+                {busy ? t.tour.renderingPdf : t.tour.renderPdf}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <p>{t.tour.needsPdfText}</p>
+        {pdfFailed && <p className="mt-2 text-detail text-warning">{t.tour.needsPdfFailed}</p>}
       </Dialog>
     );
   }

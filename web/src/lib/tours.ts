@@ -75,7 +75,6 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
     needsReport: true,
     steps: [
       { id: 'panel', target: () => [PREVIEW], show: (t) => [preview(t)] },
-      { id: 'format', target: (t) => [`${PREVIEW} ${named(t.previewFormat)}`], show: (t) => [preview(t)] },
       { id: 'pages', target: () => [`${PREVIEW} [data-testid="pdf-page-count"]`] },
       { id: 'search', target: (t) => [`${PREVIEW} button${named(t.pdfSearch)}`] },
       { id: 'notes', target: (t) => [`${PREVIEW} button${named(t.notes.region)}`] },

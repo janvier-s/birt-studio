@@ -294,7 +294,7 @@ export default function App() {
   useEffect(() => { if (tour) dismissReward(); }, [tour, dismissReward]);
   // Above 0 when a tour is taken up again
   const [tourFrom, setTourFrom] = useState(0);
-  const [tourAfterOpen, setTourAfterOpen] = useState<TourId | null>(null);
+  const [tourAfterOpen, setTourAfterOpen] = useState<{ id: TourId; fromPath: string | null } | null>(null);
   /** The window that makes a new BIRT, with the template to start on */
   const [newBirt, setNewBirt] = useState<{ template?: string } | null>(null);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
@@ -329,14 +329,19 @@ export default function App() {
   }, [report, changeDrafts]);
 
   useEffect(() => {
-    if (!tourAfterOpen || pickerOpen || newBirt) return;
-    if (report) {
-      setTour(tourAfterOpen);
+    if (!tourAfterOpen || pickerOpen || newBirt || pendingOpen) return;
+    if (report && report.path !== tourAfterOpen.fromPath) {
+      if (tourAfterOpen.id === 'pdf') {
+        if (format !== 'PDF') setFormat('PDF');
+        if (!visible.preview) togglePanel('preview');
+        setRenderAsked(true);
+      }
+      setTour(tourAfterOpen.id);
       setTourAfterOpen(null);
     } else if (openError) {
       setTourAfterOpen(null);
     }
-  }, [tourAfterOpen, report, pickerOpen, newBirt, openError]);
+  }, [tourAfterOpen, report, pickerOpen, newBirt, pendingOpen, openError, format, visible.preview]);
 
   const lostDrafts = useMemo(
     () => codeDrafts.filter((d) => report && (d.report !== report.path || elementSpot(report.xml, d.id) === null)),
@@ -444,17 +449,30 @@ export default function App() {
 
   const openDemoForTour = useCallback(
     async (id: TourId) => {
-      setTourAfterOpen(id);
+      const fromPath = report?.path ?? null;
+      setTourAfterOpen({ id, fromPath });
       setTour(null);
       try {
         const { path } = await api.openDemoTemplate();
-        await openPath(path);
+        if (path === fromPath) {
+          setTourAfterOpen(null);
+          if (id === 'pdf') {
+            if (format !== 'PDF') setFormat('PDF');
+            if (!visible.preview) togglePanel('preview');
+            setRenderAsked(true);
+          }
+          setTour(id);
+          return;
+        }
+        const unsaved = isDirty || (await api.getReport().catch(() => null))?.needsSave;
+        if (unsaved) setPendingOpen(path);
+        else await openPath(path);
       } catch (e: any) {
         setTourAfterOpen(null);
         setErrorMsg(String(e?.message || e));
       }
     },
-    [openPath],
+    [openPath, report?.path, isDirty, format, visible.preview],
   );
 
   // Opening another report drops the unsaved changes of the current one: ask first
@@ -1704,13 +1722,19 @@ export default function App() {
             setReward(result);
           }}
           hasReport={report !== null}
+          hasPdf={Boolean(preview?.hasPdf)}
+          pdfBusy={Boolean(preview?.busy)}
           onClose={() => {
             setTour(null);
             setTourFrom(0);
           }}
+          onRenderPdf={() => {
+            if (format !== 'PDF') setFormat('PDF');
+            askRender();
+          }}
           onOpenDemo={() => void openDemoForTour(tour)}
           onOpenReport={() => {
-            setTourAfterOpen(tour);
+            setTourAfterOpen({ id: tour, fromPath: report?.path ?? null });
             setTour(null);
             void openPicker();
           }}

@@ -9,7 +9,6 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
-import { SegmentedControl } from './ui/segmented-control';
 import { Menu, type MenuEntry } from './ui/menu';
 import { EmptyState } from './ui/empty';
 import { HtmlZoom, contentWidth } from './HtmlZoom';
@@ -51,6 +50,7 @@ export interface PreviewState {
   busy: boolean;
   error: string;
   rendered: boolean;
+  hasPdf: boolean;
   download: (() => void) | null;
 }
 
@@ -597,8 +597,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const output = failed ? null : shownOutput;
 
   useEffect(() => {
-    onState({ busy: loading, error: errors, rendered: Boolean(output), download: output ? handleDownload : null });
-  }, [loading, errors, output, format, reportName]);
+    onState({ busy: loading, error: errors, rendered: Boolean(output), hasPdf: format === 'PDF' && Boolean(pdfUrl && output), download: output ? handleDownload : null });
+  }, [loading, errors, output, pdfUrl, format, reportName]);
 
   useEffect(() => () => onState(null), []);
 
@@ -688,7 +688,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     entries.push({ id: 'previous', label: t.pagePrevious, icon: <ChevronUp aria-hidden />, disabled: pages.current <= 1, onSelect: () => viewer.current?.goTo(pages.current - 1) });
     entries.push({ id: 'next', label: t.pageNext, icon: <ChevronDown aria-hidden />, disabled: pages.current >= pages.total, onSelect: () => viewer.current?.goTo(pages.current + 1) });
   }
-  entries.push({ id: 'auto', label: t.autoRender, icon: <Zap aria-hidden />, checked: autoRender, dividerBefore: entries.length > 0, onSelect: () => onAutoRenderChange(!autoRender) });
+  entries.push({ id: 'format-pdf', label: 'PDF', icon: <FileText aria-hidden />, checked: format === 'PDF', dividerBefore: true, onSelect: () => onFormatChange('PDF') });
+  entries.push({ id: 'format-html', label: 'HTML', icon: <Globe aria-hidden />, checked: format === 'HTML', onSelect: () => onFormatChange('HTML') });
+  entries.push({ id: 'auto', label: t.autoRender, icon: <Zap aria-hidden />, checked: autoRender, dividerBefore: true, onSelect: () => onAutoRenderChange(!autoRender) });
   entries.push({ id: 'settings', label: t.settings.openPreview, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: onSettings });
 
   return (
@@ -709,26 +711,24 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             <IconButton label={t.pdfThumbnails} pressed={thumbnails} className="hidden @min-[520px]:inline-flex" onClick={toggleThumbnails}>
               <PanelLeft aria-hidden />
             </IconButton>
-            <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[520px]:block" />
+            {(renderMs !== null || parameters.length > 0) && (
+              <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[520px]:block" />
+            )}
           </>
         )}
-        <SegmentedControl
-          label={t.previewFormat}
-          value={format}
-          onValueChange={onFormatChange}
-          options={[
-            { value: 'PDF', label: 'PDF', icon: <FileText aria-hidden className="hidden @min-[340px]:block" /> },
-            { value: 'HTML', label: 'HTML', icon: <Globe aria-hidden className="hidden @min-[340px]:block" />, tooltip: t.previewHtmlTip },
-          ]}
-        />
+        {format === 'HTML' && (
+          <Badge className="font-mono" title={t.previewHtmlTip}>HTML</Badge>
+        )}
         {renderMs !== null && (
-          <Badge tone={errors ? 'warning' : 'success'} className="ml-1 hidden font-mono @min-[440px]:inline-flex">
+          <Badge tone={errors ? 'warning' : 'success'} className="hidden font-mono @min-[440px]:inline-flex">
             {(renderMs / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s
           </Badge>
         )}
         {parameters.length > 0 && (
           <>
-            <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[560px]:block" />
+            {(format === 'HTML' || renderMs !== null) && (
+              <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[560px]:block" />
+            )}
             <IconButton label={paramsLabel} pressed={showParams} className="hidden @min-[560px]:inline-flex" onClick={() => setShowParams((v) => !v)}>
               <SlidersHorizontal aria-hidden />
             </IconButton>
