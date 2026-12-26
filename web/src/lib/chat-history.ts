@@ -35,7 +35,7 @@ export function remember(list: readonly Conversation[], now: Omit<Conversation, 
   const first = now.messages.find((m) => m.role === 'user');
   if (!first) return [...list];
   const old = list.find((c) => c.id === now.id);
-  const messages = now.messages.slice(-MAX_MESSAGES).map(({ status, approvals, ...m }) => m);
+  const messages = now.messages.slice(-MAX_MESSAGES).map(({ status, approvals, phase, ...m }) => m);
   const title = old?.title ?? first.content.replace(/\s+/g, ' ').slice(0, 80);
   // Opening an old conversation does not make it a recent one
   const same = old && old.messages.length === messages.length && old.messages.at(-1)?.id === messages.at(-1)?.id;

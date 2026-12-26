@@ -6,7 +6,9 @@ import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from
 import { api, type ApiError } from '../api';
 import { keysText } from '../lib/keys';
 import { askTrust } from '../lib/trust';
+import { valueTypeName } from '../lib/parameter-text';
 import type { Messages } from '../i18n';
+import { formText } from '../lib/form-text';
 import { fill } from '../lib/data-text';
 import { buildDeclarations, insertSnippet, isSingleReference, unknownNames } from '../lib/expression';
 import type { ExpressionCheck, ExpressionContext, ExpressionType } from '../types';
@@ -54,12 +56,12 @@ function listSections(ctx: ExpressionContext, t: Messages): Section[] {
     sections.get(title)!.rows.push(row);
   };
   const detail = (item: { name: string; displayName?: string | null; dataType?: string | null }) =>
-    [item.displayName !== item.name && item.displayName, item.dataType].filter(Boolean).join(' · ');
+    [item.displayName !== item.name && item.displayName, valueTypeName(item.dataType)].filter(Boolean).join(' · ');
 
   for (const c of ctx.columns) {
     const prefix = c.insert.slice(0, c.insert.indexOf('['));
     add(
-      `${c.origin} · ${prefix}`,
+      `${t.exprColumnsOf.replace('{name}', () => c.origin)}${prefix === 'row' ? '' : ` (${prefix})`}`,
       { key: c.insert, name: c.name, detail: detail(c), title: c.insert, insert: c.insert, isColumn: true },
       // The nearest rows first, the enclosing ones on demand
       { startsClosed: sections.size > 0 },
@@ -69,7 +71,7 @@ function listSections(ctx: ExpressionContext, t: Messages): Section[] {
   for (const v of ctx.variables) add(t.exprVariables, { key: v.insert, name: v.name, detail: detail(v), title: v.insert, insert: v.insert });
   for (const f of ctx.functions) {
     add(
-      f.group,
+      t.exprGroups[f.group] ?? f.group,
       { key: f.insert, name: f.signature, detail: '', title: f.description || f.signature, insert: f.insert },
       { startsClosed: true, isFunction: true, note: f.axelorOnly ? t.exprAxelorOnly : undefined },
     );
@@ -292,13 +294,13 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
             'flex w-full cursor-pointer items-center gap-2 text-left',
             s.isFunction
               ? 'mx-2 h-[30px] w-[calc(100%-1rem)] rounded-control px-2 text-dense hover:bg-selected'
-              : 'px-4 pb-1 pt-3 text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground',
+              : 'px-4 pb-1 pt-3 text-detail font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground',
             FOCUS_RING,
             'focus-visible:-outline-offset-2',
           )}
         >
           <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className={cn('truncate', s.isFunction && 'font-mono')} title={s.title}>{s.title}</span>
+          <span className={cn('truncate', s.isFunction && 'text-dense')} title={s.title}>{s.title}</span>
           <span className="ml-auto shrink-0 font-mono text-detail font-normal text-muted-foreground">{s.rows.length}</span>
         </button>
         {isOpen &&
@@ -328,14 +330,14 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
   };
 
   const heading = (title: string, tip?: string) => (
-    <h3 title={tip} className="px-4 pb-1 pt-3 text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+    <h3 title={tip} className="px-4 pb-1 pt-3 text-detail font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
   );
 
   return (
     <Modal label={t.exprTitle} onClose={leaving ? () => setLeaving(false) : requestClose} onKey={onKey} closeOnBackdrop={false} className="z-[70]">
       <div
         ref={bodyRef}
-        className="flex h-[min(660px,90vh)] w-full max-w-[1040px] flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float"
+        className="flex h-[min(660px,calc(90*var(--vh)))] w-full max-w-[1040px] flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float"
       >
         <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border pl-5 pr-3">
           <span aria-hidden className="font-serif text-[17px] font-semibold italic text-link">fx</span>
@@ -355,7 +357,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
                   setResult(null);
                 }}
                 options={[
-                  { value: 'javascript', label: 'JavaScript' },
+                  { value: 'javascript', label: t.exprFormula },
                   { value: 'constant', label: t.exprConstant },
                 ]}
               />
@@ -366,6 +368,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
           </IconButton>
         </div>
 
+        <p className="shrink-0 border-b border-border px-5 py-2 text-dense text-muted-foreground">{formText().formulaWindow.intro}</p>
         <div className="flex min-h-0 flex-1">
           <div className="flex w-56 shrink-0 flex-col border-r border-border md:w-[290px]">
             <div className="relative shrink-0 px-3 pb-1 pt-3">

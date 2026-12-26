@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="frame03" x1="128" y1="64" x2="896" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#323846"/>
+      <stop offset="100%" stop-color="#1c2028"/>
+    </linearGradient>
+    <linearGradient id="paper03" x1="128" y1="128" x2="896" y2="896" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8fafe"/>
+      <stop offset="100%" stop-color="#e5eaf2"/>
+    </linearGradient>
+    <linearGradient id="blue03" x1="196" y1="196" x2="828" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2a6ef4"/>
+      <stop offset="60%" stop-color="#195be3"/>
+      <stop offset="100%" stop-color="#1348bd"/>
+    </linearGradient>
+    <linearGradient id="col03" x1="196" y1="416" x2="408" y2="828" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c3240"/>
+      <stop offset="100%" stop-color="#1d212b"/>
+    </linearGradient>
+    <linearGradient id="mid03" x1="464" y1="416" x2="828" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b96aa"/>
+      <stop offset="100%" stop-color="#6f7a8f"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="196" fill="url(#frame03)"/>
+  <rect x="68" y="68" width="888" height="888" rx="192" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="8"/>
+  <rect x="128" y="128" width="768" height="768" rx="136" fill="url(#paper03)"/>
+  <rect x="196" y="196" width="632" height="164" rx="34" fill="url(#blue03)"/>
+  <rect x="196" y="416" width="212" height="412" rx="32" fill="url(#col03)"/>
+  <rect x="464" y="416" width="364" height="224" rx="32" fill="url(#mid03)"/>
+  <rect x="464" y="692" width="364" height="136" rx="32" fill="#363e4e"/>
+</svg>

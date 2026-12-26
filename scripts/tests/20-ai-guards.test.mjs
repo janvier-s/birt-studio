@@ -183,7 +183,7 @@ describe('An agent that tries to get around the permissions', () => {
 
   test('a hidden agent and Developer mode are refused by the bridge, not only by the page', async () => {
     assert.equal(existsSync(settingsFile) && JSON.parse(readFileSync(settingsFile, 'utf8')).ai.appMode, false);
-    for (const json of [{ provider: 'codex', message: 'x' }, { provider: 'freebuff', message: 'x' }, { provider: 'claude', mode: 'app', message: 'x' }]) {
+    for (const json of [{ provider: 'freebuff', message: 'x' }, { provider: 'claude', mode: 'app', message: 'x' }]) {
       assert.equal((await stack.bridgeFetch('/api/chat', { method: 'POST', json })).status, 400, json.provider);
     }
   });

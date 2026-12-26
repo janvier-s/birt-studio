@@ -20,14 +20,20 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 | **Éditer le XML, les scripts JS et le SQL** | Basculer d'un onglet à l'autre (`Layout` / `Script` / `XML Source`) en perdant le contexte | **Code + Visuel côte à côte par défaut** : un clic dans le visuel fait défiler Monaco directement sur `id="..."`. Onglets dédiés **Scripts** et **SQL**. `Cmd+S` applique automatiquement vos modifications en cours, et **même Appliquer XML est annulable avec `Cmd+Z`** |
 | **Prévisualiser en PDF / HTML** | Run → View Report → As PDF (nouvelle JVM à chaque fois, 5 à 15 s) | Moteur `IReportEngine` préchauffé (**~336 ms en PDF / ~136 ms en HTML**), gestion des paramètres, case **Auto** pour mettre en pause l'aperçu automatique et bouton **Télécharger** |
 | **Explorer et créer des Sources / Jeux de données** | Vue *Data Explorer* séparée et assistants multi-étapes | Onglet **Données** (`Structure \| Données`) dans la barre latérale : création rapide JDBC, Flat File, XML et Scripté, liste des colonnes typées et badges de sécurité **`beforeOpen`** et **`DDL`** |
-| **Prévisualiser un jeu de données** | Boîte *Preview Results* qui échoue sans base accessible et sans garde-fou SQL | **Aperçu des données** intégré : mode **Live**, mode **Mock hors ligne** (lignes synthétiques typées sans base de données) et **garde DDL** qui bloque `DROP`/`CREATE`/`UPDATE`/`DELETE` par défaut |
+| **Prévisualiser un jeu de données** | Boîte *Preview Results* qui échoue sans base accessible et sans garde-fou SQL | **Aperçu des données** intégré : **Vraies données**, ou **Lignes inventées** hors ligne (lignes synthétiques typées sans base de données) et **garde DDL** qui bloque `DROP`/`CREATE`/`UPDATE`/`DELETE` par défaut |
 | **Lier une colonne à un tableau** | Glisser depuis *Data Explorer* puis ajuster manuellement les liaisons et libellés | **Glisser-déposer une colonne** sur une cellule de Tableau : crée automatiquement le `ComputedColumn`, l'élément `Data` lié et le `Label` d'en-tête correspondant en **un seul `Cmd+Z`** |
-| **Groupes, agrégations, tris et filtres d'un tableau** | Onglets *Binding*, *Groups*, *Sorting*, *Filters* dispersés dans le Property Editor | **Atelier Données & Groupes** unifié sur le Tableau sélectionné : agrégations (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), groupes (en-tête/pied, tri, sauts de page), tris et filtres au même endroit |
+| **Groupes, agrégations, tris et filtres d'un tableau** | Onglets *Binding*, *Groups*, *Sorting*, *Filters* dispersés dans le Property Editor | **Atelier Colonnes, totaux et groupes** unifié sur le Tableau sélectionné : agrégations (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), groupes (en-tête/pied, tri, sauts de page), tris et filtres au même endroit |
 | **Refactorisations et mises en page répétitives** | Clics répétitifs sur des dizaines de cellules | **Agents IA intégrés** reliés en direct à `IDesignEngine` via MCP (y compris sources, jeux de données, aperçus, liaisons et groupes) : chaque modification apparaît immédiatement dans les 4 panneaux et s'annule avec `Cmd+Z` |
 
 ---
 
 > **Windows et Linux :** dans ce guide, remplacez `Cmd` par `Ctrl`. L'application montre les raccourcis de votre ordinateur.
+
+### Fermer un BIRT
+
+Cliquez sur **×** à côté du nom du rapport. Un point orange sur **Enregistrer** signale les modifications en attente. Vous pouvez les enregistrer, les abandonner ou annuler la fermeture. Le moteur partage le rapport entre les fenêtres. La fermeture laisse le studio ouvert et le fichier sur le disque.
+
+Pour démarrer sans ouvrir le dernier rapport, choisissez **Réglages > Général > Au démarrage > Aucun BIRT**. Si le moteur a déjà un rapport ouvert, une nouvelle fenêtre le retrouve.
 
 ## 2. Dix fonctions puissantes auxquelles les habitués d'Eclipse ne pensent pas
 
@@ -88,7 +94,7 @@ L'aperçu se met à jour après chaque modification validée, pas à chaque frap
 
 #### Générations longues et aperçu automatique
 
-- Il n'y a pas de durée maximale. Après 20 secondes, l'aperçu indique le travail en cours et le temps écoulé, avec un bouton **Arrêter**.
+- Il n'y a pas de durée maximale. L'aperçu montre l'étape en cours (ouverture du BIRT, données et pages, fichier) et le temps écoulé, avec un bouton **Arrêter**. Quand des pages sont déjà affichées, ce suivi n'apparaît qu'après 2 secondes. En cas d'erreur, l'étape en échec est marquée en rouge.
 - Si **Aperçu automatique** est désactivé, un message signale que l'aperçu n'est plus à jour.
 - BIRT Studio travaille sur un seul BIRT à la fois. Si un autre onglet en ouvre un autre, le premier onglet vous prévient et ne peut plus modifier le mauvais fichier.
 
@@ -106,7 +112,7 @@ Montrez ce qu'il faut changer au lieu de le décrire :
 ### 8. Synchronisation Code + Visuel avec annulation du XML brut
 BIRT Studio s'ouvre par défaut sur **Code + Visuel + ROM** :
 - Un clic sur un élément dans la Structure ou sur le Canevas fait défiler Monaco directement sur son `id="..."`.
-- Sélectionnez un élément ayant des scripts (`onCreate`, `onRender`, `beforeFactory`, `onFetch`) puis ouvrez l'onglet **Scripts** pour éditer en JavaScript avec coloration syntaxique.
+- Sélectionnez un élément ayant des scripts (`onCreate`, `onRender`, `beforeFactory`, `onFetch`) puis ouvrez l'onglet **Scripts** du panneau Code pour éditer en JavaScript avec coloration syntaxique. Chaque événement y est expliqué, ceux qui contiennent du code en premier. Dans la liste des données, le bouton **Script** d'un jeu de données ouvre directement son script.
 - Sélectionnez un jeu de données (dans **Ressources du BIRT**) puis ouvrez l'onglet **SQL** pour modifier sa requête `queryText`.
 - Vous pouvez passer à un autre script ou à un autre élément sans perdre votre texte : un astérisque rouge signale ce qui n'est pas encore appliqué, et la flèche à côté du bouton d'enregistrement l'abandonne.
 - Si le rapport a changé au même endroit pendant votre frappe (par l'IA, par exemple), `Cmd+S` n'écrase rien. Une barre montre les deux versions : **Garder mon texte** ou **Prendre le BIRT**. Si l'élément a été supprimé, une barre en haut permet de copier votre texte.
@@ -152,7 +158,7 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
   - **Contexte** : tout ce que l'IA reçoit avec un message, partie par partie, avec sa taille.
   - **Utilisation** : ce qu'il reste de vos abonnements (Claude Code, Codex, Antigravity, Copilot), avec l'heure de remise à zéro. Les lire ne consomme rien. En dessous : messages et modifications des 7 derniers jours, comptés par BIRT Studio seulement. Le petit anneau sous le message montre la limite la plus utilisée de l'agent choisi. Il passe du vert au rouge. Cliquez dessus pour voir tous vos abonnements.
 - Les autres pages des **Réglages** : **Général** (langue, démarrage, dossiers de BIRT, aperçu des données), **Apparence** et **À propos**. Un champ de recherche trouve un réglage par son nom, et une petite flèche remet sa valeur de départ.
-- **Apparence** a six onglets : **Application** (thèmes comme GitHub, Dracula, Sonokai, Solarized ou Nord, un pour le mode clair et un pour le mode sombre, couleur d'accent, police, angles), **Éditeur de code** (thème du code s'il doit être différent, police, taille, affichage, curseur, saisie, avec un exemple en direct), **Visuel**, **Aperçu**, **Panneaux** et **Terminal**.
+- **Apparence** a six onglets : **Application** (thèmes comme BIRT Studio, celui de départ, GitHub, Charcoal, Dracula, Islands ou Nord, un pour le mode clair et un pour le mode sombre, couleur d'accent, couleurs du thème à remplacer une par une, couleurs de la grenouille Birtie, police, taille du texte, zoom de toute l'application, angles), **Éditeur de code** (thème du code s'il doit être différent, police, taille, affichage, curseur, saisie, avec un exemple en direct), **Visuel**, **Aperçu**, **Panneaux** et **Terminal**.
 - **Général**, **Terminal** : ajoute un vrai terminal à l'application. Il est éteint au départ, car ses commandes peuvent changer ou supprimer vos fichiers. Le bouton en haut l'ouvre et le ferme, et il commence dans le dossier du rapport. Avec plusieurs terminaux, une liste à droite montre s'ils sont côte à côte ou empilés : cliquez sur un nom pour y aller, ou sur son icône, qui devient une croix, pour le fermer. Les boutons à droite : diviser côte à côte, diviser l'un sous l'autre, nouveau terminal, fermer ce terminal, réglages, réduire. **Réduire** laisse tout tourner ; **Fermer ce terminal** arrête ce qu'il fait. Huit terminaux au plus. L'IA ne peut pas y écrire.
 - **Noms des panneaux** : clic droit sur les icônes des panneaux, en haut, puis **Afficher les noms**.
 - Le menu **...** du code, du visuel et de l'aperçu ouvre directement les réglages de ce panneau. La barre latérale a son engrenage.
@@ -176,10 +182,20 @@ La **Phase 2A** apporte une prise en charge complète du cycle de travail autour
 ### Explorateur de Données (`Structure | Données`)
 Dans la barre latérale gauche du panneau central, basculez sur l'onglet **Données** (`Outline | Data` en anglais) :
 - **Inventaire clair :** consultez toutes les **Sources de données** (avec leur type d'extension) et tous les **Jeux de données** avec leurs colonnes et leurs types BIRT (`string`, `integer`, `decimal`, `date`...).
-- **Création rapide :** créez directement des Sources de données (**JDBC**, **Flat File**, **XML**, **Scripté**) et des Jeux de données (**ODA SQL/Flat File/XML** ou **Scripté** avec scripts `open`/`fetch` et définition de colonnes), sans enchaîner les assistants modaux d'Eclipse.
+- **Ajouter un total :** ouvrez **Colonnes, totaux et groupes** sur le tableau, puis **Ajouter une colonne ou un total**. Choisissez **Total**, le calcul, la colonne et l'endroit. Le total se place seul sous sa colonne, avec son texte à gauche.
+- **Création rapide :** créez directement des Sources de données (**Base de données**, **Fichier XML**, **Script**) et des Jeux de données (**Requête** ou **Script** avec scripts `open`/`fetch` et définition de colonnes), sans enchaîner les assistants modaux d'Eclipse.
 - **Badges de vigilance intégrés :**
   - Badge **`beforeOpen`** : signale immédiatement qu'un jeu de données possède un script `beforeOpen` susceptible de réécrire `this.queryText` à l'exécution (fréquent sur les rapports Axelor). Vous savez ainsi d'un coup d'œil que le SQL statique diffère de la requête finale.
-  - Badge **`DDL`** : signale que la requête SQL contient des instructions potentiellement destructrices ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), protégées automatiquement par la garde DDL.
+  - **Triangle orange** (« Peut modifier la base ») : signale que la requête SQL contient des instructions potentiellement destructrices ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), que BIRT Studio ne lance pas sans votre accord.
+
+### Créer un paramètre et le relier à une requête
+Un paramètre est une valeur que le BIRT demande avant de s'afficher, par exemple le numéro de la facture à imprimer.
+
+1. Dans **Données**, cliquez sur **+** à côté de **Paramètres**. Exemple : nom `InvoiceId`, question `Numéro de la facture`, réponse `Nombre entier`, réponse par défaut `14`.
+2. Dans la requête, écrivez **?** à la place de la valeur, par exemple `where id = ?`. À la création du jeu de données, BIRT Studio demande d'où vient chaque **?**.
+3. Choisissez un paramètre, ou une colonne de la ligne quand un tableau est placé dans un autre tableau.
+
+Le bouton en forme de maillon, sur la ligne du jeu de données, rouvre cette fenêtre. Il est orange tant qu'une valeur manque. Un seul `Cmd+Z` (ou `Ctrl+Z`) annule chaque étape.
 
 ### Tester une connexion
 
@@ -187,12 +203,12 @@ Dans la barre latérale gauche du panneau central, basculez sur l'onglet **Donn�
 - Le test ouvre la connexion puis la referme. Il ne lit aucune donnée et ne change pas le BIRT.
 - Une adresse calculée à l'exécution ne peut être testée qu'en affichant les données d'un jeu de données.
 
-### Aperçu des données : Live, Mock hors ligne et garde DDL
+### Aperçu des données : vraies données ou lignes inventées
 Ouvrez l'**Aperçu des données** sur n'importe quel jeu de données pour inspecter les premières lignes sans quitter le studio :
-- **Mode Auto / Live :** exécute la requête sur votre source de données connectée (avec bascule automatique vers le mode Mock en mode `Auto` si la base n'est pas joignable).
-- **Mode Mock hors ligne :** génère instantanément des lignes de données synthétiques cohérentes avec les types de colonnes déclarés (`integer`, `decimal`, `string`, `date`...). Contrairement à la boîte *Preview Results* d'Eclipse BIRT qui échoue dès qu'une base de données ou un service Tomcat/Axelor n'est pas disponible, vous pouvez vérifier la structure et travailler la mise en page **100 % hors ligne**.
-- **Garde DDL (DDL Safety Guard) :** en mode Live, si un jeu de données contient une instruction DDL ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), BIRT Studio **bloque l'exécution par défaut** tant que vous ne confirmez pas explicitement l'autorisation. Vos bases de pré-production et de test restent protégées.
-- **Rapports qui lisent une base de données :** l'aperçu des données s'ouvre en mode Mock, et l'aperçu du rapport n'est pas généré tout seul tant que vous n'avez pas cliqué une première fois sur **Générer**. Si ses requêtes modifient la base, BIRT Studio les montre et demande à chaque fois.
+- **Automatique / Vraies données :** exécute la requête sur votre source de données connectée (avec bascule automatique vers les lignes inventées en mode `Automatique` si la base n'est pas joignable).
+- **Lignes inventées :** génère instantanément des lignes de données synthétiques cohérentes avec les types de colonnes déclarés (`integer`, `decimal`, `string`, `date`...). Contrairement à la boîte *Preview Results* d'Eclipse BIRT qui échoue dès qu'une base de données ou un service Tomcat/Axelor n'est pas disponible, vous pouvez vérifier la structure et travailler la mise en page **100 % hors ligne**.
+- **Protection de la base :** avec les vraies données, si un jeu de données contient une instruction DDL ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), BIRT Studio **bloque l'exécution par défaut** tant que vous ne confirmez pas explicitement l'autorisation. Vos bases de pré-production et de test restent protégées.
+- **Rapports qui lisent une base de données :** l'aperçu des données s'ouvre sur les lignes inventées, et l'aperçu du rapport n'est pas généré tout seul tant que vous n'avez pas cliqué une première fois sur **Générer**. Si ses requêtes modifient la base, BIRT Studio les montre et demande à chaque fois.
 
 ### Glisser-déposer une colonne directement sur un Tableau
 Pour afficher un champ dans un tableau sans jongler entre trois onglets :
@@ -204,15 +220,15 @@ Pour afficher un champ dans un tableau sans jongler entre trois onglets :
    - le `Label` d'en-tête correspondant dans la ligne d'en-tête du Tableau.
 4. Envie de revenir en arrière ? Un **seul `Cmd+Z`** annule l'ensemble proprement (liaison, `Data` et `Label` d'en-tête).
 
-### Atelier Données & Groupes sur les Tableaux
-Dès que vous sélectionnez un élément **Table** (ou une cellule à l'intérieur), l'**Atelier Données & Groupes** regroupe au même endroit les réglages autrefois dispersés dans Eclipse :
-- **Bindings & Agrégations :** consultez et ajoutez des liaisons de colonnes ainsi que des agrégations (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), avec expression BIRT, portée d'agrégation (tableau entier ou groupe donné) et filtre conditionnel.
+### Colonnes, totaux et groupes d'un tableau
+Dès que vous sélectionnez un élément **Table** (ou une cellule à l'intérieur), la fenêtre **Colonnes, totaux et groupes** regroupe au même endroit les réglages autrefois dispersés dans Eclipse :
+- **Colonnes & totaux :** consultez et ajoutez des colonnes ainsi que des totaux (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), avec expression BIRT, portée d'agrégation (tableau entier ou groupe donné) et filtre conditionnel.
 - **Groupes (`TableGroup`) :** ajoutez, modifiez ou supprimez des ruptures de groupe en définissant le nom du groupe, la clé (`row["..."]`), le sens de tri (`asc` / `desc`), l'ajout automatique de lignes d'en-tête et de pied de groupe, ainsi que les sauts de page avant/après.
 - **Tri (`Sort`) :** configurez les critères de tri du tableau (`asc` / `desc`).
 - **Filtres (`Filter`) :** choisissez une colonne, une comparaison et une valeur. Les guillemets sont ajoutés pour vous. **Une autre expression...** garde la saisie libre avec `fx`.
 
-### Éditeur d'expression (bouton `fx`)
-Chaque champ qui contient une expression BIRT a un bouton **`fx`** : dans l'inspecteur ROM (visibilité, mise en forme conditionnelle, filtres, tris, paramètres, table des matières, variables de page...), dans l'atelier **Données & Groupes**, et sous le champ **Content** des textes, avec un bouton par partie dynamique (`<VALUE-OF>`).
+### Éditeur de formule (bouton `fx`)
+Chaque champ qui contient une expression BIRT a un bouton **`fx`** : dans l'inspecteur ROM (visibilité, mise en forme conditionnelle, filtres, tris, paramètres, table des matières, variables de page...), dans l'atelier **Colonnes, totaux et groupes**, et sous le champ **Content** des textes, avec un bouton par partie dynamique (`<VALUE-OF>`).
 - **À gauche :** les colonnes disponibles à cet endroit, les paramètres, les variables et les fonctions. Un clic insère au curseur. Les colonnes portent déjà le bon préfixe (`row`, `row._outer` ou `dataSetRow`). Les groupes marqués **Axelor seulement** (`I18n`, `ImageTool`) peuvent manquer dans l'aperçu.
 - **Remplacer une colonne par une autre :** ouvrez `fx`, cliquez sur la nouvelle colonne, puis sur **Appliquer**. Plus rapide : un double-clic sur la colonne remplace toute l'expression et applique.
 - **Au centre :** l'éditeur, avec autocomplétion des colonnes et des fonctions.
@@ -229,7 +245,13 @@ Dans **Propriétés > Visibilité > Ajouter**, choisissez **Quand…**, une colo
 
 ### Versions d'un BIRT
 
-BIRT Studio enregistre une version de votre BIRT après chaque PDF, si le BIRT a changé. L'icône en forme d'horloge, **Versions de ce BIRT**, montre la liste. Vous pouvez comparer une version avec l'état actuel et y revenir : l'état actuel est d'abord gardé, et votre fichier ne change que lorsque vous enregistrez. Une version contient le fichier entier, y compris les mots de passe des bases de données. Git doit être installé sur l'ordinateur.
+Cliquez sur l'icône de branche **Versions et Git**. Git doit être installé sur l'ordinateur. Aucun compte en ligne n'est nécessaire.
+
+- **Versions locales** garde une version après un enregistrement ou un aperçu PDF si le BIRT a changé. Pour revenir sur les modifications intermédiaires, utilisez **Annuler**. **Enregistrer une version** permet de conserver un état précis, même si les versions automatiques sont désactivées. Le champ de recherche retrouve les noms et les modifications. Le signet affiche uniquement les versions nommées.
+- **Comparer** montre ce qui changerait dans le BIRT ouvert. **Restaurer** garde d'abord l'état actuel puis remplace le contenu de l'éditeur. Vous pouvez annuler cette opération. Le fichier sur disque ne change que lorsque vous l'enregistrez.
+- **Git** affiche la branche, l'état du fichier sur disque et les 50 derniers commits concernant ce fichier à son emplacement actuel. Vous pouvez les comparer au BIRT ouvert. Cette vue est en lecture seule.
+
+Dans **Réglages > Versions**, vous pouvez désactiver les versions automatiques et choisir leur durée de conservation (90 jours par défaut). Après 24 heures, seule la dernière version automatique de chaque heure est conservée. Les versions manuelles, les versions nommées et la plus récente échappent au nettoyage. Chaque version locale contient le BIRT entier, y compris les mots de passe des bases de données.
 
 ### Modèles et polices
 
@@ -254,7 +276,7 @@ L'éditeur explique une erreur au bout de sa ligne, signale les noms inconnus da
 
 ## 5. Raccourcis clavier et gestes souris
 
-Tant qu'une fenêtre est ouverte (`fx`, **Données & Groupes**, aperçu des données...), les raccourcis de la page sont inactifs. `Échap` ferme la fenêtre.
+Tant qu'une fenêtre est ouverte (`fx`, **Colonnes, totaux et groupes**, aperçu des données...), les raccourcis de la page sont inactifs. `Échap` ferme la fenêtre.
 
 | Raccourci / Geste | Action |
 |---|---|
@@ -302,7 +324,7 @@ Pour dérouler un scénario de test complet de bout en bout (Phases 0, 1 et 2A, 
 
 BIRT Studio évolue par phases successives (voir le détail dans [ROADMAP.md](ROADMAP.md)) :
 - **Phases 0 et 1 (terminées) :** IDE 4 panneaux, inspecteur `rom.def` complet, aperçu préchauffé, 8 CLI IA + MCP, édition directe sur canevas, glisser-déposer, outils Table/Grille, pages maîtres, aperçu des images et annulation du XML.
-- **Phase 2A (terminée) :** **Explorateur de Données** (`Structure | Données`), création JDBC/Flat File/XML/Scripté, badges `beforeOpen`/`DDL`, **Aperçu des données Live + Mock hors ligne + garde DDL**, **glisser-déposer de colonnes sur Tableau**, **Atelier Données & Groupes** (`Bindings`, agrégations `SUM`/`COUNT`/`AVG`/`MIN`/`MAX`/`RUNNINGSUM`, `Groupes`, `Tri`, `Filtres`) et 5 nouveaux outils MCP.
+- **Phase 2A (terminée) :** **Explorateur de Données** (`Structure | Données`), création JDBC/Flat File/XML/Scripté, badges `beforeOpen`/`DDL`, **Aperçu des données Live + Mock hors ligne + garde DDL**, **glisser-déposer de colonnes sur Tableau**, **Atelier Colonnes, totaux et groupes** (`Bindings`, agrégations `SUM`/`COUNT`/`AVG`/`MIN`/`MAX`/`RUNNINGSUM`, `Groupes`, `Tri`, `Filtres`) et 5 nouveaux outils MCP.
 - **Phase 2B (en cours) :** **éditeur d'expression** (bouton `fx`) construit et relu, à tester. Ensuite : formulaire de visibilité et vue d'héritage des styles.
 - **Phase 2C :** cœur de compatibilité **Axelor** (épinglage de version de schéma, profils de connexion lecture seule, shims `ImageTool`/`I18n`, polices DejaVu, contrôles CI) et ergonomie avancée inspirée d'Oleafly (palette `⌘K`, aperçu résilient avec dernier PDF valide, presets de mise en page).
 - **Phase 3 :** gestion des bibliothèques `.rptlibrary` et modèles `.rpttemplate`, panneau de diagnostics (`checkReport()`) et Preflight, points de contrôle automatiques, exports XLSX/DOCX/PPTX et comparaison visuelle PDF avant/après.

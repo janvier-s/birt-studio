@@ -66,7 +66,7 @@ export function Popover({ label, icon, text, button, disabled, children }: { lab
           role="dialog"
           aria-label={label}
           style={place}
-          className={'fixed z-[60] flex w-max max-w-[min(26rem,calc(100vw-1rem))] flex-col gap-1.5 rounded-card border border-border bg-raised p-2 shadow-float'}
+          className={'fixed z-[60] flex w-max max-w-[min(26rem,calc(100*var(--vw)-1rem))] flex-col gap-1.5 rounded-card border border-border bg-raised p-2 shadow-float'}
         >
           {children(() => setOpen(false))}
         </div>

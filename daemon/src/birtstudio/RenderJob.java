@@ -19,7 +19,7 @@ final class RenderJob implements IProgressMonitor, AutoCloseable {
     private final String id;
     private final long start = System.nanoTime();
     private final Thread thread = Thread.currentThread();
-    /** waiting, data, layout or output; null when it is something else, such as opening the report */
+    /** waiting, run (nothing told yet), data, layout or output; null while the report is opened */
     private volatile String phase = "waiting";
     private volatile int page;
     private volatile boolean stopped;
@@ -113,6 +113,7 @@ final class RenderJob implements IProgressMonitor, AutoCloseable {
         }
         task.setProgressMonitor(this);
         check();
+        phase = "run";
     }
 
     @Override
@@ -130,6 +131,12 @@ final class RenderJob implements IProgressMonitor, AutoCloseable {
     /** All pages are drawn: the file is being written */
     void writing() {
         phase = "output";
+    }
+
+    /** Where a render that failed was */
+    String reached() {
+        String now = phase;
+        return now == null ? "open" : now;
     }
 
     /** From here on it is too late to stop */

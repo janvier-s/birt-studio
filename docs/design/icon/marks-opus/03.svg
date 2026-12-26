@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Balanced Stones</title>
+<defs><linearGradient id="mo-03-t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#343a44"/><stop offset="1" stop-color="#20242b"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#mo-03-t)"/>
+<path fill="#fff" fill-rule="evenodd" d="M208 728C200 640 330 616 500 620C690 622 824 648 820 734C816 812 680 832 510 830C340 828 214 806 208 728Z"/><path fill="#6f9bff" fill-rule="evenodd" d="M372 500C368 430 470 402 590 396C700 392 772 428 770 488C768 552 680 574 572 578C462 580 376 562 372 500Z"/><path fill="#fff" fill-rule="evenodd" d="M356 280C352 214 416 184 492 186C566 188 612 226 608 280C604 334 548 358 480 356C408 354 360 336 356 280Z"/>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="none" stroke="#59616e" stroke-width="8"/>
+</svg>

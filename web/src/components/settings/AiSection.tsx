@@ -19,6 +19,7 @@ import { Context } from './Context';
 import { QuotaList } from './Quota';
 import { SettingRow, Switch } from './SettingRow';
 import { VoiceTab } from './VoiceTab';
+import { openForAgent } from '../../lib/run-in-terminal';
 
 export type AiTab = 'assistant' | 'agents' | 'tools' | 'context' | 'voice' | 'usage';
 const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
@@ -160,7 +161,7 @@ function AgentRow({ agent, lang, t }: { agent: ChatProvider; lang: Lang; t: Mess
 
   async function signIn() {
     try {
-      const res = await api.chatOpenTerminal(agent.id);
+      const res = await openForAgent(agent.id);
       setNote({ ok: false, text: res.opened ? t.aiOpenedLogin : `${t.aiRunCommand}\n${res.command}` });
     } catch (e: any) {
       setNote({ ok: false, text: e.message });

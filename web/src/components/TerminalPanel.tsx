@@ -5,12 +5,13 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { Columns2, LayoutDashboard, Minus, Plus, Rows2, Settings2, SquareTerminal, Trash2, X } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { useCodeTheme } from '../lib/look';
-import { useSetting } from '../lib/settings';
+import { getSetting, useSetting } from '../lib/settings';
 import { openShell, runningShells, type Shell, type ShellMessage } from '../lib/terminal';
 import { MAX_TERMINALS, addTab, allIds, arrangement, focus, idsOf, nextId, numbers, place, remove, resize, restore, split, type Box, type Divider, type Layout } from '../lib/terminal-layout';
 import { THEMES, type Mode, type Theme } from '../lib/themes';
 import { cn } from '../lib/cn';
 import { IconButton } from './ui/icon-button';
+import { hasCommand, RUN_EVENT, takeCommand } from '../lib/run-in-terminal';
 
 /** The colours of the code theme; those of GitHub stand in for BIRT Studio, which is close */
 function shellTheme(name: string): ITheme {
@@ -45,26 +46,33 @@ interface ViewProps {
   /** The panel closes a shell through this */
   shells: React.RefObject<Map<string, Shell>>;
   closed: React.RefObject<Set<string>>;
+  /** Commands to type once a shell is there */
+  typed: React.RefObject<Map<string, string>>;
   onFocus: () => void;
   t: Messages;
 }
 
 /** One shell. It keeps its screen when the others move around it. */
-function TerminalView({ id, active, shown, box, dimmed, shells, closed, onFocus, t }: ViewProps) {
+function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: commands, onFocus, t }: ViewProps) {
   const s = t.terminal;
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const refit = useRef(() => {});
-  const theme = useCodeTheme();
+  const codeTheme = useCodeTheme();
+  const [ownTheme] = useSetting('terminalTheme');
+  const theme = ownTheme === 'app' ? codeTheme : ownTheme;
   const [font] = useSetting('terminalFont');
   const [fontSize] = useSetting('terminalFontSize');
   const [cursorStyle] = useSetting('terminalCursor');
   const [blink] = useSetting('terminalBlink');
   const [lines] = useSetting('terminalLines');
-  const look = { theme: shellTheme(theme), fontFamily: families(font), fontSize, cursorStyle, cursorBlink: blink === 'on', scrollback: Number(lines) };
+  const [fontWeight] = useSetting('terminalFontWeight');
+  const [fontWeightBold] = useSetting('terminalBoldWeight');
+  const [meta] = useSetting('terminalMeta');
+  const look = { theme: shellTheme(theme), fontFamily: families(font), fontSize, cursorStyle, cursorBlink: blink === 'on', scrollback: Number(lines), fontWeight, fontWeightBold, macOptionIsMeta: meta === 'on' };
 
   useEffect(() => {
-    const screen = new Terminal({ macOptionIsMeta: false, ...look });
+    const screen = new Terminal(look);
     const fit = new FitAddon();
     screen.loadAddon(fit);
     screen.open(host.current!);
@@ -102,6 +110,9 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, onFocus,
           shells.current.set(id, opened);
           // A shell that was already running has the size of the last window
           opened.resize(screen.cols, screen.rows);
+          const command = commands.current.get(id);
+          commands.current.delete(id);
+          if (command) opened.write(`${command}\r`);
         },
         (e: Error & { status?: number }) => live && pause(e.status === 501 ? s.missing : e.status === 409 ? s.full : e.message, false),
       );
@@ -111,12 +122,21 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, onFocus,
       if (shell) shell.write(data);
       else if (data === '\r') again?.();
     });
+    // When the mouse is released, also outside: not at each letter
+    const copy = () => {
+      const text = getSetting('terminalCopy') === 'on' ? screen.getSelection() : '';
+      if (text) void navigator.clipboard?.writeText(text).catch(() => {});
+    };
+    const box = host.current!;
+    const picking = () => window.addEventListener('mouseup', () => setTimeout(copy), { once: true });
+    box.addEventListener('mousedown', picking);
     const resized = screen.onResize(({ cols, rows }) => shell?.resize(cols, rows));
     const watch = new ResizeObserver(() => fit.fit());
     watch.observe(host.current!);
     return () => {
       live = false;
       watch.disconnect();
+      box.removeEventListener('mousedown', picking);
       typed.dispose();
       resized.dispose();
       if (!closed.current.has(id)) shell?.leave();
@@ -134,7 +154,7 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, onFocus,
     // The size of a letter may have changed: the observer only sees the box
     refit.current();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, font, fontSize, cursorStyle, blink, lines]);
+  }, [theme, font, fontSize, cursorStyle, blink, lines, fontWeight, fontWeightBold, meta]);
 
   useEffect(() => {
     if (active) term.current?.focus();
@@ -146,7 +166,7 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, onFocus,
       aria-label={s.title}
       onFocus={onFocus}
       className={cn('absolute overflow-hidden py-1.5 pl-3', !shown && 'invisible', dimmed && 'opacity-70')}
-      style={{ left: percent(box.x), top: percent(box.y), width: percent(box.w), height: percent(box.h) }}
+      style={{ left: percent(box.x), top: percent(box.y), width: percent(box.w), height: percent(box.h), background: look.theme.background }}
     >
       <div ref={host} className="h-full" />
     </div>
@@ -169,6 +189,8 @@ export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () 
   const [height, setHeight] = useState(savedHeight);
   const shells = useRef(new Map<string, Shell>());
   const closed = useRef(new Set<string>());
+  const commands = useRef(new Map<string, string>());
+  const [asked, setAsked] = useState(0);
   const area = useRef<HTMLDivElement>(null);
   const theme = useCodeTheme();
 
@@ -178,7 +200,7 @@ export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () 
       (running) => {
         if (!live) return;
         const found = restore(localStorage.getItem(LAYOUT_KEY), running);
-        setLayout(found.tabs.length ? found : addTab(found, nextId(found)));
+        setLayout(found.tabs.length || hasCommand() ? found : addTab(found, nextId(found)));
       },
       (e: Error) => live && setError(e.message),
     );
@@ -187,6 +209,22 @@ export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () 
   useEffect(() => {
     if (layout) localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
   }, [layout]);
+  useEffect(() => {
+    const ask = () => setAsked((n) => n + 1);
+    addEventListener(RUN_EVENT, ask);
+    return () => removeEventListener(RUN_EVENT, ask);
+  }, []);
+  // A command asked for gets a shell of its own
+  const ready = layout !== null;
+  useEffect(() => {
+    if (!layout) return;
+    const command = takeCommand();
+    if (!command) return;
+    const id = nextId(layout);
+    commands.current.set(id, command);
+    setLayout(addTab(layout, id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, asked]);
   useEffect(() => localStorage.setItem(HEIGHT_KEY, String(height)), [height]);
 
   function startResize(e: React.PointerEvent<HTMLElement>) {
@@ -259,6 +297,7 @@ export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () 
               box={places[i].boxes[id]}
               shells={shells}
               closed={closed}
+              typed={commands}
               onFocus={() => setLayout((old) => old && focus(old, id))}
               t={t}
             />

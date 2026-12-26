@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Rubber Stamp</title>
+<defs><linearGradient id="set2-02-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f8fa"/><stop offset="1" stop-color="#dbe0e8"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#set2-02-tile)" stroke="#a9b1bd" stroke-width="8"/>
+<path fill="#20242b" d="M512 184a128 128 0 0 1 128 128c0 72 -56 92 -56 160c0 44 28 72 72 72h88a56 56 0 0 1 56 56v104H224v-104a56 56 0 0 1 56 -56h88c44 0 72 -28 72 -72c0 -68 -56 -88 -56 -160a128 128 0 0 1 128 -128Z"/><rect x="224" y="768" width="576" height="96" rx="24" fill="#195be3"/>
+</svg>

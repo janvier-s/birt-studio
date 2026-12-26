@@ -1,3 +1,4 @@
+import { ProblemText } from './ProblemText';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Copy, Pencil, Sparkles } from 'lucide-react';
@@ -109,7 +110,7 @@ export function PreviewTextBar({ picked, editable, t, onAsk, onEdit, onClose }: 
             }}
             className="block max-h-40 w-full resize-none rounded-control border border-border bg-field px-2 py-1 text-dense outline-none [field-sizing:content] focus:border-ring"
           />
-          {error && <p role="alert" className="pt-1 text-dense text-destructive">{error}</p>}
+          {error && <p role="alert" className="pt-1 text-dense text-destructive"><ProblemText key={error} message={error} t={t} /></p>}
           <div className="flex justify-end gap-1 pt-1.5">
             <Button variant="ghost" size="sm" onClick={onClose}>{t.cancel}</Button>
             <Button variant="primary" size="sm" disabled={saving} onClick={() => void save()}>{t.previewReplace}</Button>

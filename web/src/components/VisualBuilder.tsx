@@ -117,6 +117,7 @@ import { Menu, type MenuEntry } from './ui/menu';
 import { EmptyState } from './ui/empty';
 import { SectionStack } from './ui/section-stack';
 import { readsDatabase } from '../lib/database';
+import { keptParams } from '../lib/preview';
 import { elementName, firstContent, typeName } from '../lib/element-name';
 import { Toolbar, type ToolbarItem } from './ui/toolbar';
 import { TreeRow } from './ui/tree-row';
@@ -164,6 +165,8 @@ interface Props {
   onTableOp: (id: number, op: TableOpPayload) => Promise<void>;
   onCreateDataSource: (payload: CreateDataSourcePayload) => Promise<void>;
   onCreateDataSet: (payload: CreateDataSetPayload) => Promise<void>;
+  onDataChanged: (res: { report: ReportSnapshot; columnsError?: string }, select?: number) => void;
+  onOpenScript: (id: number) => void;
   onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
   onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
   onSendReference: (id: number) => void;
@@ -278,7 +281,7 @@ const TYPE_ICON: Record<string, [typeof Tag, string]> = {
   SimpleMasterPage: [FileText, 'text-muted-foreground'],
 };
 
-function typeIcon(type: string) {
+export function typeIcon(type: string) {
   const [Icon, tone] =
     TYPE_ICON[type] ||
     (type.includes('DataSource')
@@ -329,6 +332,8 @@ export function VisualBuilder({
   onTableOp,
   onCreateDataSource,
   onCreateDataSet,
+  onDataChanged,
+  onOpenScript,
   onBindTableColumn,
   onManageTableGroup,
   onSendReference,
@@ -1051,7 +1056,7 @@ export function VisualBuilder({
 
   const sidebar = showOutline ? (
         <div ref={sidebarBoxRef} data-tour="sidebar" className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
-          <div ref={sidebarRef} style={{ width: outlineWidth }} className="flex min-h-0 max-w-[60vw] shrink-0 flex-col">
+          <div ref={sidebarRef} style={{ width: outlineWidth }} className="flex min-h-0 max-w-[calc(60*var(--vw))] shrink-0 flex-col">
             <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-hidden border-b border-border px-2">
               {/* As wide as the other side: the choices stay in the middle */}
               <span className="flex-1" />
@@ -1164,9 +1169,11 @@ export function VisualBuilder({
                 selectedId={selectedId}
                 t={t}
                 onSelect={onSelect}
+                onOpenScript={onOpenScript}
                 onPreviewDataSet={(ds) => setPreviewDataSetId(ds.id)}
                 onCreateDataSource={onCreateDataSource}
                 onCreateDataSet={onCreateDataSet}
+                onDataChanged={onDataChanged}
               />
                   ),
                 },
@@ -1681,6 +1688,7 @@ export function VisualBuilder({
         <DataPreviewModal
           dataSet={previewDataSet}
           database={readsDatabase(report, previewDataSet)}
+          params={keptParams(report.path, report.parameters)}
           t={t}
           onClose={() => setPreviewDataSetId(null)}
         />
@@ -2602,10 +2610,11 @@ function CanvasNode({
                   onOpenTableWorkbench(node.id);
                 }}
                 title={t.workbenchTitle}
-                className="hidden h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-paper px-2 font-sans text-detail font-medium hover:bg-fill hover:text-foreground @[13rem]:inline-flex"
+                aria-label={t.dataAndGroups}
+                className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-primary px-2.5 font-sans text-detail font-semibold text-primary-foreground shadow-float hover:brightness-110"
               >
                 <FolderTree className="size-3.5" />
-                {t.dataAndGroups}
+                <span className="hidden @[15rem]:inline">{t.dataAndGroups}</span>
               </button>
             )}
           </div>

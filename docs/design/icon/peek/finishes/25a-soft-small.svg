@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16">
+  <title>Peek gradient</title>
+  <rect x=".5" y=".5" width="15" height="15" rx="3.5" fill="#14254f"/>
+  <defs>
+    <linearGradient id="depth" x1="0" y1="1" x2="0" y2="0">
+      <stop stop-color="#10255b"/>
+      <stop offset=".1" stop-color="#113a90"/>
+      <stop offset=".31" stop-color="#195be3"/>
+      <stop offset=".68" stop-color="#2f70f5"/>
+      <stop offset="1" stop-color="#4a8aff"/>
+    </linearGradient>
+    <clipPath id="small-frame"><rect x=".5" y=".5" width="15" height="15" rx="3.5"/></clipPath></defs>
+  <g clip-path="url(#small-frame)"><path fill="url(#depth)" d="M2.5 15.5V11Q2.5 9.8 3 8.8A2.8 2.8 0 1 1 8.25 6.85A2.37 2.37 0 1 1 12.5 8.8Q13.5 10 13.5 11.6V15.5Z"/>
+  <circle cx="5.5" cy="7.5" r="1.94" fill="white"/>
+  <circle cx="6" cy="7" r="1.08" fill="#0f1a3a"/>
+  <circle cx="10.5" cy="7.5" r="1.68" fill="white"/>
+  <circle cx="11" cy="7" r="0.94" fill="#0f1a3a"/></g>
+  <rect x=".5" y=".5" width="15" height="15" rx="3.5" fill="none" stroke="#51679e" stroke-width=".5"/>
+</svg>

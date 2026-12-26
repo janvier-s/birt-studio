@@ -1,5 +1,6 @@
 import type { ChatRef } from './lib/chat-refs';
 import type { ChatFile } from './lib/chat-files';
+import type { TurnStep } from './lib/turn-work';
 
 export interface DataSetColumn {
   name: string;
@@ -106,6 +107,9 @@ export interface BindTableColumnPayload {
   dataSetName?: string;
   targetCellId?: number;
   createHeaderLabel?: boolean;
+  /** Show the total at the end of the table or of its group, with `totalLabel` on its left */
+  showTotal?: boolean;
+  totalLabel?: string;
   aggregateFunction?: string;
   aggregateOn?: string;
   filterExpr?: string;
@@ -179,7 +183,12 @@ export interface ElementNode {
   hasPropertyBindings?: boolean;
   columns?: DataSetColumn[];
   hasBeforeOpenScript?: boolean;
+  /** Code in any script event. Missing from an older daemon */
+  hasScript?: boolean;
   hasDdlStatements?: boolean;
+  /** How many values the query waits for (its "?"), and how many nothing gives yet */
+  inputCount?: number;
+  missingInputs?: number;
   boundDataColumns?: BoundColumnInfo[];
   tableGroups?: TableGroupInfo[];
   sortKeys?: SortKeyInfo[];
@@ -453,6 +462,36 @@ export interface AppChanges {
   error?: string;
 }
 
+/** One property of an element the AI changed. No `from` or `to`: it was not, or is no longer, set */
+export interface TurnProperty { name: string; part?: string; script?: boolean; from?: string; to?: string; hidden?: boolean; long?: boolean }
+export interface TurnChange {
+  what: 'changed' | 'added' | 'removed' | 'moved';
+  id: number;
+  type: string;
+  name: string;
+  extension?: string;
+  /** Header, detail or footer, for a row or a cell */
+  slot?: string;
+  properties?: TurnProperty[];
+  more?: number;
+}
+/** What an answer changed in the report (server/turn-changes.mjs) */
+export interface TurnChanges {
+  turnId: string;
+  path: string;
+  /** The name Git gives to the report before and after: they tell if it can be reverted */
+  before: string;
+  after: string;
+  /** The user changed the report too, during the answer */
+  mixed: boolean;
+  items: TurnChange[];
+  more: number;
+  other?: boolean;
+  large?: boolean;
+  /** The user took it back */
+  reverted?: boolean;
+}
+
 export interface ChatMessage {
   /** Questions to go on with, under a message written by BIRT Studio */
   suggestions?: string[];
@@ -471,6 +510,15 @@ export interface ChatMessage {
   error?: string;
   errorKind?: ChatTestResult['kind'];
   turnId?: string;
+  /** Who answers, for its logo */
+  agent?: { id: string; label: string };
+  /** While it answers: `working` from its first sign of life */
+  phase?: 'starting' | 'working';
+  /** The tools it used, in their order */
+  steps?: TurnStep[];
+  /** How long it worked, without the time the questions waited for an answer */
+  ms?: number;
+  reportChanges?: TurnChanges;
   /** The user stopped this answer */
   stopped?: boolean;
   /** Asked with the web on: the words searched and the pages opened */

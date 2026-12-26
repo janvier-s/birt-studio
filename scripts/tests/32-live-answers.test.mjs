@@ -65,7 +65,7 @@ describe('Answers while they are written', () => {
       const said = [...all.matchAll(/event: chunk\ndata: (.*)/g)].map((m) => JSON.parse(m[1]).text).join('');
       assert.equal(said, 'Un été\n\nFin');
       assert.ok(times.length >= 3 && times.at(-1) - times[0] > 400, `${times.length} parts`);
-      assert.match(all, /event: done\ndata: \{"code":0\}/);
+      assert.match(all, /event: done\ndata: \{"code":0,"ms":\d+\}/);
     });
 
     test('the settings show what the AI receives, in each mode', async () => {

@@ -71,6 +71,11 @@ describe('settings', () => {
     assert.ok(['fr', 'en'].includes(getSetting('lang')));
   });
 
+  test('the empty startup screen is an explicit choice', () => {
+    setSetting('startup', 'empty');
+    assert.equal(getSetting('startup'), 'empty');
+  });
+
   test('keys and values of the previous version are unchanged', () => {
     for (const { key } of Object.values(SETTINGS)) assert.match(key, /^birt-studio-/);
     store.set('birt-studio-theme', 'dark');

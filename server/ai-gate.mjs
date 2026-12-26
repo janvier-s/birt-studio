@@ -62,6 +62,8 @@ export function createGate({ tools, run, report, element, selected, workspace, s
   function open({ mode, emit, waitMs, key = newSecret(), careful = false, only = null, clean = null, same = null }) {
     const turn = {
       key, mode, emit, waitMs, level: settings().reportLevel, reportPath: null, allowAll: false, ended: false, careful, only, clean, same, applied: [], refused: [],
+      // What this answer did to the report: runs of changes with nobody else's in between
+      runs: [], waited: 0,
     };
     turns.set(key, turn);
     return turn;
@@ -77,6 +79,8 @@ export function createGate({ tools, run, report, element, selected, workspace, s
   function turnOf(key) {
     const turn = [...turns.values()].find((t) => sameSecret(t.key, key));
     if (!turn) throw new Refusal(ENDED, 401);
+    // The agent runs, and has found its tools
+    turn.onSeen?.();
     return turn;
   }
 
@@ -120,7 +124,32 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     const turn = turnOf(key);
     const work = (turn.queue || Promise.resolve()).then(() => decide(turn, name, rawArgs, signal));
     turn.queue = work.catch(() => {});
+    if (turn.mode !== 'external') tellStep(turn, name, rawArgs, work);
     return work;
+  }
+
+  /** The page shows each step while the agent works: its tool and its element, never what was sent. */
+  function tellStep(turn, name, args, work) {
+    if (!TOOL_CLASSES[name]) return;
+    const id = newSecret().slice(0, 12);
+    const target = Number.isInteger(args?.id) ? args.id : undefined;
+    turn.emit('step', { id, tool: name, target });
+    const done = (state) => turn.emit('step-done', { id, state });
+    work.then(() => done('done'), (err) => done(err instanceof Refusal ? 'refused' : 'failed'));
+  }
+
+  /** Runs a change and keeps the report before and after it. A change of the user in between starts another run. */
+  async function recorded(turn, current, work) {
+    try {
+      return await work();
+    } finally {
+      const after = await report().catch(() => null);
+      const last = turn.runs.at(-1);
+      if (after && (after.path !== current.path || after.xml !== current.xml)) {
+        if (last && last.path === current.path && last.after === current.xml && after.path === current.path) last.after = after.xml;
+        else turn.runs.push({ path: current.path, before: current.xml, after: after.xml, savedAs: after.path === current.path ? undefined : after.path });
+      }
+    }
   }
 
   async function decide(turn, name, rawArgs, signal) {
@@ -169,7 +198,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
       }
       // As the other reasons: asked each time, without "all of them"
       if (turn.careful && cls === 'change' && !action.reasons.length) action.reasons = [{ kind: 'web', text: '' }];
-      return { action, mark: hashOf(JSON.stringify([current.path, current.xml, current.undoLabel])) };
+      return { action, current, mark: hashOf(JSON.stringify([current.path, current.xml, current.undoLabel])) };
     };
     const needsAnswer = ({ reasons }) => reasons.length > 0 || (cls !== 'run' && levelOf(turn) === 'ask' && !turn.allowAll);
     const note = (list, action) => list.push({ tool: name, target: action.target, kinds: action.reasons.map((r) => r.kind) });
@@ -179,11 +208,11 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     let accepted = null;
     for (let i = 0; i <= MAX_QUESTIONS; i++) {
       const outcome = await alone(async () => {
-        const { action, mark } = await look();
+        const { action, current, mark } = await look();
         if (needsAnswer(action) && accepted !== mark) return { question: { tool: name, ...action }, mark };
         requireLive();
         if (cls === 'run') return { run: action };
-        const result = await execute();
+        const result = await recorded(turn, current, execute);
         note(turn.applied, action);
         return { result };
       });
@@ -195,7 +224,9 @@ export function createGate({ tools, run, report, element, selected, workspace, s
         return seen(result);
       }
       if (!outcome.question) return seen(outcome.result);
+      const asked = Date.now();
       const said = await ask(turn, { ...outcome.question, again: i > 0 }, signal);
+      turn.waited += Date.now() - asked;
       if (said !== 'allowed') {
         note(turn.refused, outcome.question);
         throw new Refusal(said === 'refused' ? REFUSED : said === 'timeout' ? UNANSWERED : ENDED);
@@ -212,5 +243,5 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     for (const q of [...questions.values()]) if (levelOf(q.turn) === 'read') q.settle('refused');
   }
 
-  return { open, end, turnOf, allowedTools, call, answer, fromPage, levelOf, levelChanged };
+  return { open, end, turnOf, allowedTools, call, answer, fromPage, alone, levelOf, levelChanged };
 }

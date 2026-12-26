@@ -12,6 +12,7 @@ export function templateRoutes({ templates, daemonJson, readJson, sendJson }) {
     'GET ': () => templates.list(),
     'GET check': async (req) => templates.check(await openReport(req)),
     'POST create': async (_req, body) => templates.create(body),
+    'POST demo': () => templates.demo(),
     'POST save': async (req, body) => ({ ...templates.save(body, await openReport(req)), ...templates.list() }),
     'POST remove': async (_req, body) => {
       templates.remove(body.id);

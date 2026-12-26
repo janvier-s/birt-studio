@@ -221,7 +221,8 @@ describe('every agent may search the documentation, without a question', () => {
       assert.ok(result.results.length > 0);
       await assert.rejects(gate.call(turn.key, TOOL, {}), /query is required/);
       await assert.rejects(gate.call(turn.key, TOOL, { query: 'x', source: '/etc' }));
-      assert.deepEqual(events, []);
+      // The page is told of the step, never asked
+      assert.deepEqual(events.filter((type) => !type.startsWith('step')), []);
       gate.end(turn);
       await assert.rejects(gate.call(turn.key, TOOL, { query: 'page break' }), /no longer valid/);
     }

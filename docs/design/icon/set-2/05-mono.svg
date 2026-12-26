@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Set Square</title>
+<g transform="matrix(1.4 0 0 1.4 -204.8 -204.8)"><path fill="currentColor" stroke="currentColor" stroke-width="48" stroke-linejoin="round" fill-rule="evenodd" d="M224 256V800H768ZM320 460V704H564Z"/><path fill="currentColor" stroke="currentColor" stroke-width="32" stroke-linejoin="round" d="M388 224H800V304H468ZM556 392H800V472H636Z"/></g>
+</svg>

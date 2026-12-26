@@ -24,6 +24,7 @@ import {
 } from './ai-plan.mjs';
 import { pictureNote, readNotes, readPictures, saveNotes } from './annotations.mjs';
 import { answerReader } from './ai-live.mjs';
+import { createTurnChanges } from './turn-changes.mjs';
 import { FileRefusal, MAX_BODY, createAttachments } from './attachments.mjs';
 import { WEB_AGENTS, createWebChats, markReader, reportMark, structureOnly, webReader } from './ai-web.mjs';
 import { patientFetch } from './patient-fetch.mjs';
@@ -490,6 +491,16 @@ const gate = createGate({
   settings: () => aiSettings,
   mayWrite: (report) => connections.aiMayWrite(report),
 });
+const turnChanges = createTurnChanges({
+  alone: gate.alone,
+  report: () => daemonJson('/api/report'),
+  apply: async (report, xml) => {
+    const answer = await daemonFetch('/api/xml', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report, xml }) });
+    const snapshot = await answer.json();
+    if (!answer.ok) throw new Error(snapshot.error || `HTTP ${answer.status}`);
+    return snapshot;
+  },
+});
 /** What is kept in the folder of BIRT Studio: names and sizes, never the content. The keys of `run` are not shown. */
 function storedFiles() {
   const sizeOf = (file) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
@@ -852,6 +863,7 @@ async function handleChat(req, res) {
     return sendJson(res, 400, { ok: false, error: 'Message is required' });
   }
   const turnId = typeof body.turnId === 'string' && body.turnId ? body.turnId : randomUUID();
+  const asked = Date.now();
 
   let plan;
   let appTurn = null;
@@ -894,6 +906,15 @@ async function handleChat(req, res) {
 
   const runMeta = [plan.mode !== 'report' ? plan.mode : '', plan.model, plan.effort].filter(Boolean).join(' · ');
   emit('status', { text: `${plan.prov.label}${runMeta ? ` (${runMeta})` : ''}...` });
+  // Its first sign of life: it writes, or it asks for its tools
+  let alive = false;
+  const started = () => {
+    if (alive) return;
+    alive = true;
+    emit('started', {});
+  };
+  if (plan.permits) plan.permits.onSeen = started;
+  child.stdout.on('data', started);
 
   let stderrBuf = '';
   let finished = false;
@@ -953,7 +974,18 @@ async function handleChat(req, res) {
       resolveCard(card);
       emit('app-changes', card);
     }
-    emit('done', { code });
+    if (plan.permits) {
+      // A change on its way when the agent left is finished first
+      await gate.alone(() => {});
+      try {
+        const card = turnChanges.add(turnId, plan.permits.runs);
+        if (card) emit('report-changes', card);
+      } catch (err) {
+        console.error(`Changes not described: ${err.message}`);
+      }
+    }
+    // The time the user took to answer the questions is not work
+    emit('done', { code, ms: Date.now() - asked - (plan.permits?.waited ?? 0) });
     res.end();
   });
 
@@ -1386,6 +1418,16 @@ async function handleRequest(req, res) {
         if (turn) stopTurn(turn);
         return sendJson(res, 200, { ok: Boolean(turn) });
       }
+      if (pathname === '/api/chat/report-changes') {
+        try {
+          if (req.method === 'GET') return sendJson(res, 200, { ok: true, runs: turnChanges.comparison(url.searchParams.get('turnId')) });
+          const snapshot = await turnChanges.revert((await readJson(req)).turnId);
+          broadcast('report-updated', { reason: 'revert' });
+          return sendJson(res, 200, snapshot);
+        } catch (err) {
+          return sendJson(res, err.code ? 409 : 400, { ok: false, error: err.message, code: err.code });
+        }
+      }
       if (req.method === 'GET' && pathname === '/api/chat/app-changes') {
         const turn = appTurns.get(url.searchParams.get('turnId'));
         if (!turn) return sendJson(res, 404, { ok: false, error: 'Unknown AI turn' });
@@ -1420,6 +1462,10 @@ async function handleRequest(req, res) {
       const changes = req.method !== 'GET' && !NO_CHANGE.test(pathname);
       const [upstream, buf] = await (changes ? gate.fromPage(send) : send());
       // The other tabs still show the report of before
+      if (pathname === '/api/close' && upstream.ok) {
+        selectedElementId = null;
+        broadcast('report-closed', {});
+      }
       if (pathname === '/api/open' && upstream.ok) broadcast('report-opened', {});
       const headers = {
         'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
@@ -1428,6 +1474,7 @@ async function handleRequest(req, res) {
       if (upstream.headers.has('x-render-ms')) headers['X-Render-Ms'] = upstream.headers.get('x-render-ms');
       if (upstream.headers.has('x-render-errors')) headers['X-Render-Errors'] = upstream.headers.get('x-render-errors');
       if (upstream.headers.has('x-render-problems')) headers['X-Render-Problems'] = upstream.headers.get('x-render-problems');
+      if (upstream.headers.has('x-render-phase')) headers['X-Render-Phase'] = upstream.headers.get('x-render-phase');
       if (upstream.headers.has('x-render-map')) headers['X-Render-Map'] = upstream.headers.get('x-render-map');
       res.writeHead(upstream.status, headers);
       return res.end(buf);

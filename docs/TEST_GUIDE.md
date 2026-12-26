@@ -12,8 +12,10 @@ Ce guide permet de tester méthodiquement l'ensemble des fonctionnalités livré
 Avant ou après vos tests manuels, lancez la suite de tests automatisés de bout en bout (elle démarre des instances isolées du daemon Java et du pont Node sur des ports dédiés) :
 
 ```bash
-node --test scripts/tests/*.test.mjs
+./scripts/test.sh
 ```
+
+Le script lance au maximum deux fichiers de tests en parallèle. Pour les exécuter un par un, utilisez `BIRT_TEST_CONCURRENCY=1 ./scripts/test.sh`.
 
 Résultat attendu : tous les tests passent, sauf 8 échecs connus, dus à un rapport d'exemple modifié hors du projet. Ils couvrent l'ouverture, la création de Data Sources/Data Sets, la Garde DDL, l'aperçu Mock/Auto, le binding avec `Cmd+Z` atomique, les groupes de tableau et le rendu PDF préchauffé.
 
@@ -73,18 +75,18 @@ Résultat attendu : tous les tests passent, sauf 8 échecs connus, dus à un rap
 1. [ ] Dans le volet tout à gauche de la fenêtre, ouvrez la section **Données** (ou son icône en haut du volet ; `Data` en anglais).
 2. [ ] Vérifiez l'affichage des **Sources de données** (avec leur type d'extension) et des **Jeux de données** (déployables pour voir chaque colonne avec son type BIRT).
 3. [ ] Cliquez sur le **`+`** des sources de données (**Nouvelle source de données**) :
-   - Créez une source **Scripted** (ex. `TestScriptDS`) puis une source **JDBC** (ex. `TestJdbcDS` avec `org.postgresql.Driver` et URL `jdbc:postgresql://exemple.invalid:5432/demo`), ou testez **Flat File** / **XML**.
+   - Créez une source **Script** (ex. `TestScriptDS`) puis une source **Base de données** (ex. `TestJdbcDS` avec `org.postgresql.Driver` et adresse `jdbc:postgresql://exemple.invalid:5432/demo`), ou testez **Fichier XML** (les fichiers CSV ne sont pas encore lus).
    - Appuyez sur **`Cmd+Z`** : la dernière source créée disparaît immédiatement, la précédente reste intacte.
 4. [ ] Cliquez sur le **`+`** des jeux de données (**Nouveau jeu de données**) :
-   - Créez un jeu **Scripted** (ex. `MockOrdersDS` rattaché à `TestScriptDS`) avec 3 colonnes (`order_id: integer`, `customer_name: string`, `total_amount: decimal`) et/ou un jeu **ODA** SQL.
+   - Créez un jeu **Script** (ex. `MockOrdersDS` rattaché à `TestScriptDS`) avec 3 colonnes (`order_id: integer`, `customer_name: string`, `total_amount: decimal`) et/ou un jeu **Requête**.
    - Vérifiez que les colonnes apparaissent bien sous le jeu de données et que `Cmd+Z` annule proprement.
 5. [ ] **Avertissement sur le mot de passe** : dans **Nouvelle source de données**, choisissez **JDBC**. Sous **Mot de passe**, un texte prévient qu'il est enregistré dans le fichier du rapport, seulement encodé (base64).
 
-### 3.2 Aperçu des données (`Auto | Direct | Simulé`)
+### 3.2 Aperçu des données (`Automatique | Vraies données | Lignes inventées`)
 1. [ ] Sur `ClassicModelsTopSellingProducts.rptdesign`, cliquez sur l'icône **Aperçu** à droite du jeu de données principal :
-   - En mode **Auto** ou **Direct** : les vraies lignes ClassicModels s'affichent dans la table d'aperçu avec leurs colonnes typées.
-   - Basculez sur le mode **Simulé** : des lignes synthétiques typées sont générées instantanément sans interroger la source de données.
-2. [ ] Sur votre jeu `MockOrdersDS` (Scripted sans base), cliquez sur **Aperçu** en mode **Simulé** : vérifiez que `order_id` est numérique, `customer_name` est une chaîne et `total_amount` est décimal.
+   - En mode **Automatique** ou **Vraies données** : les vraies lignes ClassicModels s'affichent dans la table d'aperçu avec leurs colonnes typées.
+   - Basculez sur le mode **Lignes inventées** : des lignes synthétiques typées sont générées instantanément sans interroger la source de données.
+2. [ ] Sur votre jeu `MockOrdersDS` (Scripted sans base), cliquez sur **Aperçu** en mode **Lignes inventées** : vérifiez que `order_id` est numérique, `customer_name` est une chaîne et `total_amount` est décimal.
 
 ### 3.3 Glisser-déposer une colonne sur une cellule de Tableau
 1. [ ] Déployez les colonnes du jeu de données principal dans l'onglet **Données**.
@@ -95,16 +97,16 @@ Résultat attendu : tous les tests passent, sauf 8 échecs connus, dus à un rap
    - Un `Label` d'en-tête correspondant est inséré dans la cellule d'en-tête de la même colonne.
 4. [ ] Appuyez sur **un seul `Cmd+Z`** : la liaison, le `Data` et le `Label` d'en-tête sont tous annulés d'un coup.
 
-### 3.4 Pas à pas détaillé : l'Atelier `Données & Groupes` (Table Data Workbench)
+### 3.4 Pas à pas détaillé : l'Atelier `Colonnes, totaux et groupes` (Table Data Workbench)
 
-**Comment ouvrir l'Atelier `Données & Groupes` (3 accès au choix) :**
-1. **Depuis le canevas :** cliquez directement sur le badge **`Données & Groupes`** affiché sur l'en-tête du Tableau sur la feuille visuelle.
-2. **Depuis la barre d'outils du canevas :** sélectionnez le Tableau (ou une cellule à l'intérieur) puis cliquez sur **`Données & Groupes`** dans la barre d'outils contextuelle au-dessus du canevas.
-3. **Depuis le menu contextuel :** faites un **clic droit** sur le Tableau (dans la Structure ou sur le canevas) puis choisissez **`Données & Groupes`**.
+**Comment ouvrir l'Atelier `Colonnes, totaux et groupes` (3 accès au choix) :**
+1. **Depuis le canevas :** cliquez directement sur le badge **`Colonnes, totaux et groupes`** affiché sur l'en-tête du Tableau sur la feuille visuelle.
+2. **Depuis la barre d'outils du canevas :** sélectionnez le Tableau (ou une cellule à l'intérieur) puis cliquez sur **`Colonnes, totaux et groupes`** dans la barre d'outils contextuelle au-dessus du canevas.
+3. **Depuis le menu contextuel :** faites un **clic droit** sur le Tableau (dans la Structure ou sur le canevas) puis choisissez **`Colonnes, totaux et groupes`**.
 
 **Quoi tester dans chacun des 4 onglets de l'Atelier :**
 
-1. [ ] **Onglet 1 : `Liaisons & Agrégations`**
+1. [ ] **Onglet 1 : `Colonnes & totaux`**
    - Consultez la liste des colonnes liées (`boundDataColumns`) du Tableau.
    - Cliquez sur **Ajouter une liaison / agrégation** :
      - Nom : `total_qty_sum`
@@ -135,12 +137,12 @@ Résultat attendu : tous les tests passent, sauf 8 échecs connus, dus à un rap
 1. [ ] **Ouvrir le dossier Axelor :** cliquez sur le nom du rapport en haut à gauche. À l'**étape 1**, cliquez sur **Factures Axelor** (ou collez le chemin d'un dossier, puis `Entrée`). À l'**étape 2**, tapez `invoice` dans le filtre : le texte sous le filtre indique `3 rapport(s) sur 35`. Cliquez sur **`Invoice.rptdesign`** pour l'ouvrir.
 2. [ ] **Vérifier la fluidité :** parcourez la Structure du corps et le XML (plus de 14 000 lignes) et vérifiez que la sélection et la recherche restent réactives.
 3. [ ] **Repérer les badges de sécurité dans l'onglet `Données` :**
-   - Repérez les jeux de données portant le badge **`DDL`** (ceux qui contiennent des instructions `DROP FUNCTION` / `CREATE OR REPLACE FUNCTION`).
+   - Repérez les jeux de données portant le triangle orange « Peut modifier la base » (ceux qui contiennent des instructions `DROP FUNCTION` / `CREATE OR REPLACE FUNCTION`).
    - Repérez les jeux de données portant le badge **`beforeOpen`** (ceux dont le SQL est réécrit dynamiquement au runtime).
-4. [ ] **Tester la Garde DDL puis le mode Mock :**
-   - Ouvrez l'**Aperçu** d'un jeu de données marqué **`DDL`**.
-   - Lancez en mode **Live** sans cocher l'autorisation DDL : vérifiez que la **Garde DDL** bloque l'exécution avec un message d'alerte clair (aucune écriture ni exécution en base).
-   - Basculez ensuite sur le mode **Mock** : les lignes synthétiques typées s'affichent immédiatement hors ligne.
+4. [ ] **Tester la protection de la base, puis les lignes inventées :**
+   - Ouvrez l'**Aperçu** d'un jeu de données marqué de ce triangle.
+   - Choisissez **Vraies données** : vérifiez que BIRT Studio ne lance pas la requête et l'explique avec un message d'alerte clair (aucune écriture ni exécution en base).
+   - Basculez ensuite sur **Lignes inventées** : les lignes synthétiques typées s'affichent immédiatement hors ligne.
 
 ### 3.6 Lisibilité du canevas sur `InvoiceLineTable1`
 Avec `Invoice.rptdesign` ouvert, faites défiler le canevas jusqu'à **`Table · InvoiceLineTable1`** (14 colonnes).
@@ -155,14 +157,14 @@ Avec `Invoice.rptdesign` ouvert, faites défiler le canevas jusqu'à **`Table ·
 | [ ] | **3.6.6** | En bas à droite du canevas, utilisez **−** et **+** (50 à 150 %), puis cliquez sur le pourcentage pour **Ajuster** à la largeur. | La page garde son format réel (A4 ici) et reste entière en largeur avec **Ajuster**. Le choix est conservé après rechargement. |
 | [ ] | **3.6.7** | Glissez le bord droit de la colonne `description`, puis `Cmd+Z`. | La largeur change et reste exprimée en pouces (`in`), puis revient à `2in`. |
 
-### 3.7 Éditeur d'expression (bouton `fx`)
+### 3.7 Éditeur de formule (bouton `fx`)
 Travaillez sur une **copie** de `Invoice.rptdesign`.
 
 | Fait | # | Action | Résultat attendu |
 |:---:|---|---|---|
 | [ ] | **3.7.1** | Sélectionnez un texte violet d'`InvoiceLineTable1`. Dans les Propriétés, cliquez sur le bouton `fx` du champ **Contenu**. | L'éditeur s'ouvre. À gauche : les colonnes du texte (`row`), puis celles du tableau (`row._outer`). |
 | [ ] | **3.7.2** | Appuyez sur `Échap`. | L'éditeur se ferme. Aucun point n'apparaît sur **Enregistrer** : rien n'a changé. |
-| [ ] | **3.7.3** | Ouvrez **Données & Groupes** sur le tableau, onglet **Tri**, puis `fx` sur la première ligne. Cliquez sur une autre colonne, puis sur **Appliquer**. | La colonne est remplacée en deux clics. L'atelier reste ouvert. |
+| [ ] | **3.7.3** | Ouvrez **Colonnes, totaux et groupes** sur le tableau, onglet **Tri**, puis `fx` sur la première ligne. Cliquez sur une autre colonne, puis sur **Appliquer**. | La colonne est remplacée en deux clics. L'atelier reste ouvert. |
 | [ ] | **3.7.4** | Fermez l'atelier, puis appuyez une fois sur `Cmd+Z`. | L'ancienne colonne revient. |
 | [ ] | **3.7.5** | Rouvrez l'atelier et `fx`, puis double-cliquez sur une colonne. | L'expression est remplacée et appliquée d'un coup. |
 | [ ] | **3.7.6** | Collez une expression sur plusieurs lignes où il manque une parenthèse. | Un avertissement donne le numéro de la ligne. **Appliquer** reste possible. |
@@ -185,7 +187,7 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.1** | **Sélecteurs Agent / Modèle / Effort** | Ouvrez le panneau **Chat IA** et cliquez sur le bouton du modèle, sous le message. | Les agents sont à gauche, les modèles de l'agent choisi à droite, l'effort en bas. Le menu reste ouvert pendant vos choix. Sélectionnez **OpenCode** : **Go**, **Gratuit** et **API** apparaissent au-dessus des modèles. Dans **Go**, **DeepSeek V4.1 Flash 1214** est sélectionné par défaut, **Kimi K3.2 Flash** juste en dessous, puis les autres par score décroissant. **Effort** ne propose que les niveaux acceptés par ce modèle, et **Auto**. |
 | [ ] | **4.2** | **Commande `/renommer`** | Ouvrez un rapport contenant des `Row`/`Cell` anonymes et envoyez `/renommer` (mode **Chat**). | L'IA appelle `birt_batch_rename`, met à jour toute la Structure en direct, et un seul `Cmd+Z` rétablit tous les anciens noms. |
 | [ ] | **4.3** | **Mode `Modifier` (édition MCP + question directe)** | 1) Demandez : *« Ajoute un groupe `ByProductLine` sur `row["PRODUCTLINE"]` avec en-tête et pied, puis crée une agrégation `SUM` sur `QUANTITYORDERED`. »*<br>2) Posez ensuite une simple question d'usage : *« Comment activer le mode Mock sur un jeu de données ? »* | 1) L'IA utilise les outils MCP (`birt_manage_table_group`, `birt_bind_column`) et le canevas se met à jour en direct via SSE (`Cmd+Z` annule).<br>2) Sur la question d'usage, l'IA répond clairement en français sans modifier le rapport. |
-| [ ] | **4.4** | **Mode `Aide` (Q&R lecture seule)** | En haut du panneau, au centre, choisissez **Aide** et demandez : *« Comment ajouter une agrégation SUM sur un tableau ? »* puis *« Comment éviter qu'une requête DROP s'exécute sur ma base ? »*. | L'assistant répond par étapes précises (accès à `Données & Groupes`, Garde DDL, mode Mock) sans jamais modifier le rapport ni aucun fichier source. |
+| [ ] | **4.4** | **Mode `Aide` (Q&R lecture seule)** | En haut du panneau, au centre, choisissez **Aide** et demandez : *« Comment ajouter une agrégation SUM sur un tableau ? »* puis *« Comment éviter qu'une requête DROP s'exécute sur ma base ? »*. | L'assistant répond par étapes précises (accès à `Colonnes, totaux et groupes`, Garde DDL, mode Mock) sans jamais modifier le rapport ni aucun fichier source. |
 | [ ] | **4.5** | **Mode `Développeur` (auto-édition de BIRT Studio)** | En mode `./scripts/dev.sh`, activez **Mode Développeur** dans **Réglages**, **IA**, **Assistant**, choisissez le mode **Développeur** avec Claude Code et demandez une petite retouche (ex. *« Change l'infobulle du bouton Tester »*). Vérifiez la carte de fin, puis cliquez sur **Annuler ces modifications**. | La carte liste les fichiers modifiés avec `+` / `-` et indique s'il faut redémarrer. L'annulation remet les fichiers dans l'état exact d'avant la demande, travail non commité compris. Un fichier que vous avez retouché entre-temps est laissé tel quel et signalé. N'utilisez pas `git checkout` pour annuler : il effacerait aussi votre travail non commité. |
 | [ ] | **4.6** | **Bouton `Tester`** | Sélectionnez **OpenCode**, puis **Tester** dans le menu **...** du panneau IA. | Bandeau vert : `Connecté : DeepSeek V4.1 Flash 1214 a répondu en ... s`. En cas d'échec, un bandeau ambre explique quoi faire. |
 | [ ] | **4.7** | **Modèle indisponible** | Avec **OpenCode**, tapez `opencode-go/inexistant` dans la recherche de modèles, choisissez-le et envoyez un message. | Une erreur claire s'affiche et vous invite à actualiser la liste. L'application ne reste pas bloquée. |
@@ -238,7 +240,7 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.54** | **Changer la réponse** | Cliquez de nouveau sur le globe, puis sur « Changer ». Ouvrez ensuite un autre BIRT et cliquez sur le globe. | La question ne revient pas pour le même BIRT, sauf avec « Changer ». Elle revient pour un autre BIRT. |
 | [ ] | **4.55** | **L'IA demande le web (vrai message)** | Dans une nouvelle conversation, globe éteint, demandez une information récente, absente de la documentation. | L'IA dit qu'elle a besoin du web et le globe s'éclaire. Un clic repose la même question. |
 | [ ] | **4.56** | **Choisir une image** | Insérez une image, puis cliquez sur **Choisir une image...**, sur le canevas ou dans **Général**. | L'image choisie est enregistrée dans le BIRT et s'affiche. Une seule annulation la retire. |
-| [ ] | **4.57** | **Filtre simple** | Ouvrez **Données & Groupes** sur un tableau, onglet **Filtres**. Ajoutez : colonne `COUNTRY`, « est égal à », valeur `France`, sans guillemets. | Le filtre se lit comme une phrase. L'aperçu ne montre que les lignes voulues. |
+| [ ] | **4.57** | **Filtre simple** | Ouvrez **Colonnes, totaux et groupes** sur un tableau, onglet **Filtres**. Ajoutez : colonne `COUNTRY`, « est égal à », valeur `France`, sans guillemets. | Le filtre se lit comme une phrase. L'aperçu ne montre que les lignes voulues. |
 | [ ] | **4.58** | **Tester la connexion** | Dans **Données**, créez une source JDBC et cliquez sur **Tester la connexion**, avec une bonne adresse puis une mauvaise. Faites de même sur une source existante, dans **Propriétés**. | Le nom de la base s'affiche, ou une phrase qui dit ce qui ne va pas. Le BIRT ne change pas. |
 | [ ] | **4.59** | **Enregistrer sous** | Cliquez sur **Enregistrer sous**, changez le nom, puis le dossier. | Deux champs séparés. Le dossier propose ceux déjà utilisés. |
 | [ ] | **4.60** | **Zoom de l'aperçu HTML** | Affichez l'aperçu en HTML dans un panneau étroit, puis changez le zoom. | La page tient dans la largeur. Un texte sélectionné ou un clic droit ouvre son menu au bon endroit. |
@@ -254,7 +256,8 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.70** | **Fichiers dans le chat** | Cliquez sur le trombone et choisissez une image, un CSV et un PDF. Collez aussi une capture d'écran, puis glissez un fichier sur la conversation. Cliquez sur un fichier, puis envoyez une question. | Chaque fichier a sa vignette, que la croix retire. Un clic montre ce que l'IA reçoit. L'IA tient compte des fichiers. |
 | [ ] | **4.71** | **Fichiers refusés et gardés** | Ajoutez un fichier Excel. Puis rechargez la page et supprimez la conversation depuis l'historique. | Un message explique le refus. Après le rechargement, les fichiers sont toujours avec la question. Ils sont supprimés avec la conversation. |
 | [ ] | **4.72** | **Dictée** | **Réglages > IA > Voix** : téléchargez le modèle **Léger**. Dans le chat, cliquez sur le microphone, parlez, puis cliquez sur **Écrire le texte**. Recommencez avec **Annuler**. | Le texte arrive dans la zone sans être envoyé. **Annuler** n'ajoute rien. |
-| [ ] | **4.73** | **Versions d'un BIRT** | Sur une copie, changez un titre et générez le PDF. Cliquez sur l'horloge **Versions de ce BIRT**, puis sur **Enregistrer une version** et donnez un nom. | Une version suit chaque PDF si le BIRT a changé. La version nommée est dans la liste. |
+| [ ] | **4.73** | **Versions d'un BIRT** | Sur une copie, changez un titre, enregistrez puis générez le PDF. Cliquez sur l'icône de branche **Versions et Git**, puis sur **Enregistrer une version** et donnez un nom. | Une version suit l'enregistrement. Le PDF identique ne crée aucun doublon. Le signet et la recherche permettent de retrouver la version nommée. |
+| [ ] | **4.73a** | **Git** | Ouvrez un BIRT déjà suivi dans un dépôt Git. Dans **Versions et Git > Git**, recherchez un commit et cliquez sur **Comparer**. | La branche et l'état du fichier sur disque sont visibles. La comparaison porte sur le fichier ouvert. Aucune action de restauration ou de modification du dépôt n'est proposée. |
 | [ ] | **4.74** | **Comparer et restaurer** | Changez encore le titre, puis **Comparer** et **Restaurer**. Cliquez ensuite sur **Annuler** dans la barre du haut. | Le rouge disparaîtrait, le vert reviendrait. L'ancien titre revient, puis **Annuler** ramène le nouveau. Le fichier ne change que si vous enregistrez. |
 | [ ] | **4.75** | **Réglages des versions** | **Réglages > Versions** : changez la durée, regardez l'espace utilisé et supprimez les versions d'un BIRT d'essai. | Une confirmation est demandée avant de supprimer. |
 | [ ] | **4.76** | **Polices à télécharger** | **Réglages > Polices** : téléchargez « Great Vibes », donnez-la à un texte, puis générez le PDF. Supprimez ensuite la police. | La police est dans le menu sans redémarrer, et le texte change sur la page, dans le PDF et en HTML. |
@@ -264,6 +267,9 @@ Travaillez sur une **copie** de `Invoice.rptdesign`.
 | [ ] | **4.80** | **Zoom de la page** | Dans une petite fenêtre, faites défiler la page visuelle jusqu'en bas. | Le bouton de zoom ne cache plus « +N° Page ». |
 | [ ] | **4.81** | **Connexions enregistrées** | Dans **Aperçu**, ouvrez le menu **…**, puis **Base de données** et **Nouvelle connexion**. Remplissez, **Tester**, **Enregistrer**, puis générez le BIRT. | Le BIRT utilise cette base. Ni l'adresse ni le mot de passe ne sont ajoutés au fichier. |
 | [ ] | **4.82** | **SQL qui modifie la base** | Sur un BIRT dont le SQL modifie la base, essayez **Interdire**, **Demander** puis **Autoriser** dans la connexion. | Interdire : refus expliqué. Demander : les requêtes sont montrées. Autoriser : le BIRT est généré sans question. |
+| [ ] | **4.83** | **Taille et zoom** | Dans **Apparence**, **Application**, changez la **Taille du texte de l'application**, puis mettez le **Zoom** à 150 %. Cliquez dans le code, ouvrez un menu, sélectionnez du texte dans le PDF. | La taille ne change que les menus et les panneaux. Le zoom agrandit tout. Le curseur et les menus restent sous la souris, et le PDF reste net. |
+| [ ] | **4.84** | **Couleurs du thème** | Dans **Personnaliser le thème**, changez le **Fond** du mode clair, passez en sombre, puis revenez et cliquez sur **Rétablir les couleurs claires**. | La couleur change aussitôt, en mode clair seulement, puis celle du thème revient. |
+| [ ] | **4.85** | **Couleurs de Birtie** | Dans **Couleurs de Birtie**, changez la **Peau**, rechargez la page, puis cliquez sur **Rétablir Birtie**. | La grenouille change aussitôt dans les réglages, le chat et le menu, et dès l'image de démarrage après le rechargement. Elle redevient bleue ensuite. |
 
 ---
 

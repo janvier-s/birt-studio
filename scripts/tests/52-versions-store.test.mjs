@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { blobId, createVersions, outdated, userRepository } from '../../server/versions.mjs';
+import { blobId, createVersions, outdated, reportCommits, userRepository } from '../../server/versions.mjs';
 import { summarize } from '../../server/version-summary.mjs';
 
 // The sources of the window import each other without an extension
@@ -137,7 +137,7 @@ describe('Which versions go', () => {
   });
   test('after a day, the last one of each hour stays', () => {
     const hour = now - 2 * DAY;
-    const all = [v(now - 1000), v(now - 2000), v(hour + 3000), v(hour + 2000, { name: 'Sent' }), v(hour + 1000), v(hour - 1000)];
+    const all = [v(now - 1000), v(now - 2000), v(hour + 3000), v(hour + 2000, { name: 'Sent' }), v(hour + 1000, { kind: 'save' }), v(hour - 1000)];
     assert.deepEqual(outdated(all, 90, now), [all[4]]);
   });
   test('they are removed after a save', async () => {
@@ -315,6 +315,11 @@ describe('The Git repository of the user', () => {
     Object.assign(process.env, { HOME: own, GIT_DIR: path.join(work, '.git'), GIT_INDEX_FILE: path.join(work, '.git', 'index') });
     try {
       assert.deepEqual(await userRepository(report), { branch: 'clients', state: 'same' });
+      const [commit, ...older] = await reportCommits(report);
+      assert.deepEqual([commit.author, commit.subject, older], ['Someone', 'x', []]);
+      assert.equal(await reportCommits(report, commit.id), design('One'));
+      await assert.rejects(reportCommits(report, 'HEAD'), { code: 'GONE' });
+      await assert.rejects(reportCommits(path.join(work, 'other.rptdesign'), commit.id), { code: 'GONE' });
       await keep(versions, report, design('One'));
       await keep(versions, report, design('Two'), { kind: 'manual', name: 'Sent' });
       await versions.remove(report, (await versions.list(report))[1].id);

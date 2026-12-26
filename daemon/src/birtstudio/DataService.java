@@ -513,6 +513,8 @@ final class DataService {
     static boolean needsColumns(Map<String, Object> body) {
         return "oda".equalsIgnoreCase(str(body.get("kind"), "oda"))
             && !str(body.get("queryText"), "").isBlank()
+            // It cannot run before its "?" have a value: connecting them reads the columns
+            && ParameterService.marks(str(body.get("queryText"), "")) == 0
             && !(body.get("columns") instanceof List<?> l && !l.isEmpty());
     }
 
@@ -525,31 +527,37 @@ final class DataService {
             .openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
         try {
             // BIRT changes a name that is taken
-            String name = copy.getElementByID(createDataSet(copy, body)).getName();
-            java.io.ByteArrayOutputStream xmlOut = new java.io.ByteArrayOutputStream();
-            copy.serialize(xmlOut);
-            byte[] xml = xmlOut.toByteArray();
-            // Reading the columns runs the query. An untrusted report must ask the same question the preview asks,
-            // so a risky database is not reached only to read columns. A refusal leaves the columns unread.
-            ReportTrust.Guard guard = trusted ? null : new ReportTrust.Guard();
-            try {
-                if (guard != null) ReportTrust.require(ReportTrust.parts(copy), guard, xml);
-                PreviewResult result = previewDataSet(designEngine, xml, baseName, 0, name,
-                    false, List.of(), body.get("connection") == null ? Map.of("mode", "live", "maxRows", 1)
-                        : Map.of("mode", "live", "maxRows", 1, "connection", body.get("connection")), guard);
-                if (guard != null) ReportTrust.require(List.of(), guard, xml);
-                if (result.status() != 200) throw new Unread(String.valueOf(result.payload().get("error")));
-                List<Map<String, Object>> columns = new ArrayList<>();
-                for (Object c : (List<?>) result.payload().get("columns")) {
-                    @SuppressWarnings("unchecked") Map<String, Object> column = (Map<String, Object>) c;
-                    columns.add(column);
-                }
-                return columns;
-            } catch (References.Question q) {
-                throw new Unread(q.getMessage());
-            }
+            return columnsOf(designEngine, copy, copy.getElementByID(createDataSet(copy, body)).getName(), baseName, trusted, body.get("connection"));
         } finally {
             copy.close();
+        }
+    }
+
+    /** The columns of one data set of a copy of the report, asked to its database. */
+    static List<Map<String, Object>> columnsOf(
+        IDesignEngine designEngine, ReportDesignHandle copy, String name, String baseName, boolean trusted, Object connection
+    ) throws Exception {
+        java.io.ByteArrayOutputStream xmlOut = new java.io.ByteArrayOutputStream();
+        copy.serialize(xmlOut);
+        byte[] xml = xmlOut.toByteArray();
+        // Reading the columns runs the query. An untrusted report must ask the same question the preview asks,
+        // so a risky database is not reached only to read columns. A refusal leaves the columns unread.
+        ReportTrust.Guard guard = trusted ? null : new ReportTrust.Guard();
+        try {
+            if (guard != null) ReportTrust.require(ReportTrust.parts(copy), guard, xml);
+            PreviewResult result = previewDataSet(designEngine, xml, baseName, 0, name,
+                false, List.of(), connection == null ? Map.of("mode", "live", "maxRows", 1)
+                    : Map.of("mode", "live", "maxRows", 1, "connection", connection), guard);
+            if (guard != null) ReportTrust.require(List.of(), guard, xml);
+            if (result.status() != 200) throw new Unread(String.valueOf(result.payload().get("error")));
+            List<Map<String, Object>> columns = new ArrayList<>();
+            for (Object c : (List<?>) result.payload().get("columns")) {
+                @SuppressWarnings("unchecked") Map<String, Object> column = (Map<String, Object>) c;
+                columns.add(column);
+            }
+            return columns;
+        } catch (References.Question q) {
+            throw new Unread(q.getMessage());
         }
     }
 
@@ -794,8 +802,11 @@ final class DataService {
                         Object pObj = pit.next();
                         if (pObj instanceof DataSetParameterHandle pHandle && pHandle.isInput()) {
                             String pName = pHandle.getName();
-                            if (pName != null && params.containsKey(pName)) {
-                                Object val = params.get(pName);
+                            // A value of the report reaches the query under the name the query gave it
+                            String asked = pName != null && !params.containsKey(pName) && pHandle instanceof OdaDataSetParameterHandle linked
+                                ? linked.getParamName() : pName;
+                            if (pName != null && asked != null && params.containsKey(asked)) {
+                                Object val = params.get(asked);
                                 String jsLiteral = toJsLiteral(val);
                                 qd.addInputParamBinding(
                                     new InputParameterBinding(pName, new ScriptExpression(jsLiteral))
@@ -1101,7 +1112,14 @@ final class DataService {
             Long headerLabelId = null;
 
             // Asked to show the column without saying where: the first empty cell of the repeated rows
-            if (targetCellId == null && createHeaderLabel && aggregateFunction == null) {
+            // A running total changes on each row: it goes there too
+            boolean onEachRow = aggregateFunction == null || "RUNNINGSUM".equalsIgnoreCase(aggregateFunction);
+            if (targetCellId == null && !onEachRow && Boolean.TRUE.equals(body.get("showTotal"))) {
+                Long[] placed = placeTotal(table, bindingName, columnName, aggregateOn, str(body.get("totalLabel"), ""));
+                dataItemId = placed[0];
+                headerLabelId = placed[1];
+            }
+            if (targetCellId == null && createHeaderLabel && onEachRow) {
                 targetCellId = new TableGrid(table.getDetail()).spots.stream()
                     .filter(s -> s.cell().getContent().getCount() == 0)
                     .min(Comparator.comparingInt(TableGrid.Spot::row).thenComparingInt(TableGrid.Spot::col))
@@ -1148,6 +1166,62 @@ final class DataService {
             cs.rollback();
             throw e;
         }
+    }
+
+    /**
+     * Shows a total in the last row of the table, or of its group, under the column it adds up, with its text on the
+     * left. A row is added when the last one has no room. Gives the new item, then the label if any.
+     */
+    private static Long[] placeTotal(TableHandle table, String binding, String column, String group, String text) throws Exception {
+        SlotHandle section = table.getFooter();
+        if (group != null) {
+            section = null;
+            for (DesignElementHandle h : table.getGroups().getContents()) {
+                if (h instanceof TableGroupHandle g && group.equals(g.getName())) section = g.getFooter();
+            }
+            if (section == null) throw new IllegalArgumentException("This table has no group named " + group + ".");
+        }
+        ElementFactory factory = table.getModuleHandle().getElementFactory();
+        int width = Math.max(1, table.getColumnCount());
+        int col = column.isBlank() ? 0 : Math.min(shownAt(table, column, width - 1), width - 1);
+        boolean labelled = !text.isBlank();
+
+        TableGrid grid = new TableGrid(section);
+        int row = grid.rows.size() - 1;
+        if (row < 0 || !isFree(grid, row, col) || (labelled && col > 0 && !isFree(grid, row, col - 1))) {
+            section.add(factory.newTableRow(width));
+            grid = new TableGrid(section);
+            row = grid.rows.size() - 1;
+        }
+        CellHandle cell = grid.at(row, col).cell();
+        LabelHandle label = null;
+        if (labelled) {
+            label = factory.newLabel(null);
+            label.setText(text.strip());
+            (col > 0 ? grid.at(row, col - 1).cell() : cell).getContent().add(label);
+        }
+        DataItemHandle item = factory.newDataItem(null);
+        item.setResultSetColumn(binding);
+        cell.getContent().add(item);
+        return new Long[] {item.getID(), label == null ? null : label.getID()};
+    }
+
+    private static boolean isFree(TableGrid grid, int row, int col) {
+        TableGrid.Spot spot = grid.at(row, col);
+        return spot != null && spot.row() == row && spot.cell().getContent().getCount() == 0;
+    }
+
+    /** The place, from 0, where the repeated rows show a column of the data set. */
+    private static int shownAt(TableHandle table, String column, int otherwise) {
+        String formula = "dataSetRow[\"" + escapeJsString(column) + "\"]";
+        for (TableGrid.Spot spot : new TableGrid(table.getDetail()).spots) {
+            for (DesignElementHandle h : spot.cell().getContent().getContents()) {
+                if (!(h instanceof DataItemHandle item) || item.getResultSetColumn() == null) continue;
+                ComputedColumnHandle shown = table.findColumnBinding(item.getResultSetColumn());
+                if (shown != null && isPlain(shown, formula)) return spot.col();
+            }
+        }
+        return otherwise;
     }
 
     private static boolean isPlain(ComputedColumnHandle binding, String expression) {

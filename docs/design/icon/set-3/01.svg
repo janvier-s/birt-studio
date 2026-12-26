@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg01" x1="160" y1="64" x2="864" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#252a36"/>
+      <stop offset="100%" stop-color="#14171f"/>
+    </linearGradient>
+    <linearGradient id="blue01" x1="212" y1="204" x2="368" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2e72f6"/>
+      <stop offset="55%" stop-color="#195be3"/>
+      <stop offset="100%" stop-color="#1347b8"/>
+    </linearGradient>
+    <linearGradient id="topBand01" x1="424" y1="204" x2="760" y2="482" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e3e8f0"/>
+    </linearGradient>
+    <linearGradient id="botBand01" x1="424" y1="542" x2="812" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#cfd6e2"/>
+      <stop offset="100%" stop-color="#aeb8c9"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg01)"/>
+  <rect x="68" y="68" width="888" height="888" rx="204" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="8"/>
+  <rect x="212" y="204" width="156" height="616" rx="32" fill="url(#blue01)"/>
+  <path d="M 452 204 H 621 A 139 139 0 0 1 621 482 H 452 A 28 28 0 0 1 424 454 V 232 A 28 28 0 0 1 452 204 Z" fill="url(#topBand01)"/>
+  <path d="M 452 542 H 673 A 139 139 0 0 1 673 820 H 452 A 28 28 0 0 1 424 792 V 570 A 28 28 0 0 1 452 542 Z" fill="url(#botBand01)"/>
+</svg>

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, test } from 'node:test';
 import { ROOT_DIR } from './_harness.mjs';
+import { createTemplates } from '../../server/templates.mjs';
 import { TOUR_TEXT } from '../../web/src/lib/tour-text.ts';
 import { cardPlace, rememberTour, stepAfter, TOUR_IDS, TOURS, toursSeen } from '../../web/src/lib/tours.ts';
 
@@ -74,4 +76,19 @@ describe('What was seen', () => {
     globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
     assert.equal(rememberTour('ai').offered, true);
   });
+});
+
+test('the demo report is created inside the app home folder and stays valid', () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'birt-tour-demo-'));
+  try {
+    const templates = createTemplates({ home });
+    const first = templates.demo();
+    assert.equal(first.path, path.join(home, 'demo', 'facture-demo.rptdesign'));
+    assert.ok(existsSync(first.path));
+    assert.match(readFileSync(first.path, 'utf8'), /<report /);
+    const second = templates.demo();
+    assert.equal(second.path, first.path);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

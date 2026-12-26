@@ -1,16 +1,18 @@
 // Adapted from Oleafly (src/components/tour/TourGuide.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, Compass, Play, X } from 'lucide-react';
+import { ArrowLeft, Database, FileDown, Map, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
-import { cardPlace, rememberTour, sidebar, stepAfter, TOUR_IDS, TOURS, toursSeen, type TourId } from '../lib/tours';
+import { cardPlace, pauseTour, pausedTour, rememberTour, sidebar, stepAfter, TOUR_IDS, TOURS, toursSeen, type TourId } from '../lib/tours';
 import { Modal } from './Modal';
 import { SettingRow } from './settings/SettingRow';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { IconButton } from './ui/icon-button';
+import { Mascot } from './Mascot';
+import type { UiRef } from '../lib/ui-refs';
 
 /** A panel takes a moment to appear after its button is pressed */
 const WAIT_MS = 700;
@@ -47,13 +49,75 @@ function boxOf(el: HTMLElement): Box {
   return { left, top, width: Math.min(innerWidth - MARGIN, box.right + MARGIN) - left, height: Math.min(innerHeight - MARGIN, box.bottom + MARGIN) - top };
 }
 
+/** Lights a control for a moment, without taking the clicks: the next click or key puts it out */
+export function Spotlight({ what, onDone, t }: { what: Pick<UiRef, 'target' | 'show'>; onDone: () => void; t: Messages }) {
+  const [box, setBox] = useState<Box | null>(null);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    const ref = what;
+    let timer = 0;
+    const start = Date.now();
+    const pressed = new Set<string>();
+    const done = () => onDone();
+    const look = () => {
+      for (const selector of ref.show?.(t) ?? []) {
+        const button = onScreen([selector]);
+        if (!button || pressed.has(selector)) continue;
+        if ((button.getAttribute('aria-pressed') ?? button.getAttribute('aria-expanded')) === 'false') {
+          pressed.add(selector);
+          button.click();
+          break;
+        }
+      }
+      const found = onScreen(ref.target(t));
+      if (found && (!pressed.size || Date.now() > start + 200)) {
+        uncover(found, t);
+        found.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        setBox(boxOf(found));
+      } else if (Date.now() < start + WAIT_MS) return void (timer = window.setTimeout(look, 50));
+      else setMissing(true);
+      timer = window.setTimeout(done, 4000);
+      addEventListener('pointerdown', done, true);
+      addEventListener('keydown', done, true);
+    };
+    look();
+    return () => {
+      clearTimeout(timer);
+      removeEventListener('pointerdown', done, true);
+      removeEventListener('keydown', done, true);
+    };
+    // One look per thing asked for
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [what]);
+  if (missing) return <p role="status" className="fixed bottom-10 left-4 z-[80] rounded-dialog tour-pop bg-raised px-4 py-2 text-dense text-foreground">{t.tour.notOnScreen}</p>;
+  // Dimmed for a moment, and still: a pulsing veil is tiring to watch
+  return box && <div aria-hidden style={box} className="pointer-events-none fixed z-[80] rounded-card shadow-[0_0_0_9999px_rgb(0_0_0/0.4)] outline-3 outline-primary outline-solid" />;
+}
+
 /** One tour. It only shows and hides panels: it never touches the report, and its card keeps the keys and the clicks for itself. */
-export function TourGuide({ tour, hasReport, onClose, t }: { tour: TourId; hasReport: boolean; onClose: () => void; t: Messages }) {
+export function TourGuide({
+  tour,
+  hasReport,
+  onClose,
+  onOpenDemo,
+  onOpenReport,
+  from = 0,
+  t,
+}: {
+  tour: TourId;
+  /** The step to start at, when a tour is taken up again */
+  from?: number;
+  hasReport: boolean;
+  onClose: () => void;
+  onOpenDemo?: () => void;
+  onOpenReport?: () => void;
+  t: Messages;
+}) {
   const { needsReport, steps } = TOURS[tour];
   const texts = t.tour.list[tour];
   // The step looked for, and the one on the card: they differ until the target is found
-  const [index, setIndex] = useState(0);
-  const [at, setAt] = useState(0);
+  const [index, setIndex] = useState(from);
+  const [at, setAt] = useState(from);
   const way = useRef<1 | -1>(1);
   const [missing, setMissing] = useState<ReadonlySet<number>>(new Set());
   const [target, setTarget] = useState<HTMLElement | null>(null);
@@ -88,13 +152,14 @@ export function TourGuide({ tour, hasReport, onClose, t }: { tour: TourId; hasRe
       const without = new Set(missing).add(index);
       const next = stepAfter(index, way.current, steps.length, without) ?? stepAfter(index, way.current === 1 ? -1 : 1, steps.length, without);
       setMissing(without);
-      if (next === null) onClose();
+      if (next === null) leave();
       else setIndex(next);
     };
     const show = (found: HTMLElement) => {
       uncover(found, t);
       found.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       setAt(index);
+      pauseTour({ tour, step: index });
       setTarget(found);
       setBox(boxOf(found));
     };
@@ -135,12 +200,34 @@ export function TourGuide({ tour, hasReport, onClose, t }: { tour: TourId; hasRe
   function forward() {
     if (after !== null) return go(after, 1);
     rememberTour(tour);
+    leave();
+  }
+  // Left on purpose: nothing to take up again
+  function leave() {
+    pauseTour(null);
     onClose();
   }
 
   if (closed) {
+    const canAct = Boolean(onOpenDemo || onOpenReport);
     return (
-      <Dialog title={t.tour.needsBirt} closeLabel={t.closeDialog} onClose={onClose} className="max-w-md" footer={<Button variant="primary" size="sm" autoFocus onClick={onClose}>{t.tour.understood}</Button>}>
+      <Dialog
+        title={t.tour.needsBirt}
+        closeLabel={t.closeDialog}
+        onClose={leave}
+        className="max-w-lg"
+        footer={
+          canAct ? (
+            <>
+              <Button variant="ghost" size="sm" onClick={leave}>{t.cancel}</Button>
+              {onOpenReport && <Button variant="outline" size="sm" onClick={onOpenReport}>{t.tour.openOwn}</Button>}
+              {onOpenDemo && <Button variant="primary" size="sm" autoFocus onClick={onOpenDemo}>{t.tour.openDemo}</Button>}
+            </>
+          ) : (
+            <Button variant="primary" size="sm" autoFocus onClick={leave}>{t.tour.understood}</Button>
+          )
+        }
+      >
         <p>{t.tour.needsBirtText}</p>
       </Dialog>
     );
@@ -149,7 +236,7 @@ export function TourGuide({ tour, hasReport, onClose, t }: { tour: TourId; hasRe
   return (
     <Modal
       label={`${t.tour.tours} : ${texts.title}`}
-      onClose={onClose}
+      onClose={leave}
       closeOnBackdrop={false}
       className="z-[80] bg-transparent! backdrop-blur-none!"
       onKey={(e) => {
@@ -174,17 +261,22 @@ export function TourGuide({ tour, hasReport, onClose, t }: { tour: TourId; hasRe
         ref={card}
         data-tour-card={steps[at].id}
         style={place ?? { left: 0, top: 0, visibility: 'hidden' }}
-        className="fixed flex w-[min(23rem,calc(100vw-24px))] flex-col rounded-dialog border border-border bg-raised p-4 text-foreground shadow-float transition-[left,top] duration-300 motion-reduce:transition-none"
+        className="fixed flex w-[min(23rem,calc(100*var(--vw)-24px))] flex-col rounded-dialog tour-pop bg-raised p-4 text-foreground transition-[left,top] duration-300 motion-reduce:transition-none"
       >
         <div aria-live="polite">
-          <p className="text-detail font-semibold text-link">{texts.title}</p>
-          <h2 className="mt-0.5 text-ui font-semibold">{title}</h2>
-          <p className="mt-1 text-dense text-muted-foreground">{text}</p>
+          <div className="flex items-center gap-2">
+            <Mascot watch={box} className="w-12 shrink-0" />
+            <div>
+              <p className="text-detail font-semibold text-link">{texts.title}</p>
+              <h2 className="mt-0.5 text-ui font-semibold">{title}</h2>
+            </div>
+          </div>
+          <p className="mt-2 text-dense text-muted-foreground">{text}</p>
         </div>
         <div className="mt-4 flex items-center gap-2">
           <Progress index={shown.indexOf(at)} total={shown.length} label={fill(t.tour.step, { n: String(shown.indexOf(at) + 1), total: String(shown.length) })} />
           <span className="flex-1" />
-          {after !== null && <Button variant="ghost" size="sm" onClick={onClose}>{t.tour.leave}</Button>}
+          {after !== null && <Button variant="ghost" size="sm" onClick={leave}>{t.tour.leave}</Button>}
           {before !== null && <IconButton label={t.tour.back} variant="secondary" onClick={() => go(before, -1)}><ArrowLeft aria-hidden /></IconButton>}
           <Button ref={main} variant="primary" size="sm" onClick={forward}>{after === null ? t.tour.finish : t.tour.next}</Button>
         </div>
@@ -203,29 +295,43 @@ function Progress({ index, total, label }: { index: number; total: number; label
   );
 }
 
-/** Offered at the first opening, in a corner: the app can be used without answering. */
-export function TourOffer({ onStart, t }: { onStart: () => void; t: Messages }) {
-  const [open, setOpen] = useState(() => !toursSeen().offered);
+/**
+ * In a corner, and never in the way: a tour left in the middle can be taken up again, and a first
+ * opening is offered one. The app can be used without answering.
+ */
+export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from: number) => void; still: boolean; t: Messages }) {
+  const [paused, setPaused] = useState(pausedTour);
+  const [open, setOpen] = useState(() => paused !== null || !toursSeen().offered);
   if (!open) return null;
   const answer = () => {
     rememberTour();
+    pauseTour(null);
+    setPaused(null);
     setOpen(false);
   };
+  const start = (tour: TourId, from: number) => {
+    answer();
+    onStart(tour, from);
+  };
+  const title = paused ? t.tour.resumeTitle : t.tour.offerTitle;
   return (
-    <aside aria-label={t.tour.offerTitle} className="fixed bottom-10 left-4 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-dialog border border-border bg-raised p-4 text-foreground shadow-float">
+    <aside aria-label={title} className="fixed bottom-10 left-4 z-40 w-80 max-w-[calc(100*var(--vw)-2rem)] rounded-dialog tour-pop bg-raised p-4 text-foreground">
       <div className="flex items-start gap-2">
-        <Compass aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-        <h2 className="flex-1 text-ui font-semibold">{t.tour.offerTitle}</h2>
+        <Mascot still={still} className="w-12 shrink-0 self-center" />
+        <h2 className="flex-1 self-center text-ui font-semibold">{title}</h2>
         <IconButton label={t.closeDialog} className="-mr-1 -mt-1" onClick={answer}><X aria-hidden /></IconButton>
       </div>
-      <p className="mt-1 text-dense text-muted-foreground">{t.tour.offerText}</p>
+      <p className="mt-1 text-dense text-muted-foreground">{paused ? fill(t.tour.resumeText, { name: t.tour.list[paused.tour].title }) : t.tour.offerText}</p>
       <div className="mt-3 flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={answer}>{t.tour.later}</Button>
-        <Button variant="primary" size="sm" onClick={() => { answer(); onStart(); }}>{t.tour.accept}</Button>
+        <Button variant="ghost" size="sm" onClick={answer}>{paused ? t.tour.dismiss : t.tour.later}</Button>
+        {paused && <Button variant="outline" size="sm" onClick={() => start(paused.tour, 0)}>{t.tour.restart}</Button>}
+        <Button variant="primary" size="sm" onClick={() => start(paused?.tour ?? 'start', paused?.step ?? 0)}>{paused ? t.tour.resume : t.tour.accept}</Button>
       </div>
     </aside>
   );
 }
+
+export const TOUR_ICONS: Record<TourId, typeof Map> = { start: Map, data: Database, properties: SlidersHorizontal, ai: Sparkles, pdf: FileDown };
 
 /** The page of the settings */
 export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: Messages }) {
@@ -233,10 +339,12 @@ export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: 
   return (
     <>
       <p className="text-dense text-muted-foreground">{t.tour.intro}</p>
-      {TOUR_IDS.map((id) => (
+      {TOUR_IDS.map((id) => {
+        const Icon = TOUR_ICONS[id];
+        return (
         <SettingRow
           key={id}
-          title={t.tour.list[id].title}
+          title={<span className="flex items-center gap-2"><Icon aria-hidden className="size-4 shrink-0 text-primary" />{t.tour.list[id].title}</span>}
           hint={t.tour.list[id].about}
           control={
             <span className="flex items-center gap-2">
@@ -247,7 +355,8 @@ export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: 
             </span>
           }
         />
-      ))}
+        );
+      })}
     </>
   );
 }

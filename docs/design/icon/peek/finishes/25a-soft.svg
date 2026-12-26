@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Peek gradient</title>
+  <defs>
+    <linearGradient id="depth" x1="0" y1="1" x2="0" y2="0">
+      <stop stop-color="#10255b"/>
+      <stop offset=".1" stop-color="#113a90"/>
+      <stop offset=".31" stop-color="#195be3"/>
+      <stop offset=".68" stop-color="#2f70f5"/>
+      <stop offset="1" stop-color="#4a8aff"/>
+    </linearGradient>
+    
+    <linearGradient id="navy" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2c5c"/>
+      <stop offset="1" stop-color="#0f1a3a"/>
+    </linearGradient>
+    <clipPath id="frame"><rect x="52" y="52" width="920" height="920" rx="208"/></clipPath>
+  </defs>
+  <rect x="52" y="52" width="920" height="920" rx="208" fill="url(#navy)"/>
+  <g clip-path="url(#frame)">
+  <path fill="url(#depth)" fill-rule="evenodd" d="M176 720C176 640 190 600 212 560A164 164 0 1 1 520 462A134 134 0 1 1 776 540C826 590 848 650 848 730V1024H176Z"/></g>
+  <path fill="#fff" fill-rule="evenodd" d="M248 484a108 108 0 1 0 216 0a108 108 0 1 0 -216 0ZM570 496a82 82 0 1 0 164 0a82 82 0 1 0 -164 0Z"/>
+  <path fill="#0f1a3a" fill-rule="evenodd" d="M334 456a54 54 0 1 0 108 0a54 54 0 1 0 -108 0Z"/>
+  <path fill="#0f1a3a" fill-rule="evenodd" d="M634 474a42 42 0 1 0 84 0a42 42 0 1 0 -84 0Z"/>
+  <rect x="52" y="52" width="920" height="920" rx="208" fill="none" stroke="#465a94" stroke-width="8"/>
+</svg>

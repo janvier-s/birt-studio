@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, Compass, Copy, ExternalLink, HardDrive, History, Info, Keyboard, LayoutTemplate, Palette, Plus, ScrollText, Settings, Sparkles, Type, X } from 'lucide-react';
+import { ArrowUp, Check, Copy, ExternalLink, HardDrive, Waypoints, Info, Keyboard, LayoutTemplate, Palette, Plus, ScrollText, Settings, Sparkles, Type, X } from 'lucide-react';
 import { api } from '../../api';
 import { getMessages, type Lang, type Messages } from '../../i18n';
 import { aboutText, APP_VERSION, commitLabel, LICENSE_ID, LICENSE_TEXT, NOTICE_TEXT, sourceUrl } from '../../lib/about';
@@ -13,13 +13,14 @@ import { SegmentedControl } from '../ui/segmented-control';
 import { keysText } from '../../lib/keys';
 import { shortcutList } from '../../lib/shortcuts';
 import { themeNames } from '../../lib/themes';
-import { SETTING_ROWS, type LookTab } from '../../lib/settings-rows';
+import { SHOWN_ROWS, type LookTab } from '../../lib/settings-rows';
 import { AiSection, type AiTab } from './AiSection';
 import { LookSection } from './LookSection';
 import { Journal, Shortcuts, Storage } from './Pages';
 import { SettingRow, Switch } from './SettingRow';
 import { TemplatesPage } from '../Templates';
 import { ToursPage } from '../TourGuide';
+import { BirtieIcon } from '../BirtieIcon';
 import { TOUR_IDS, type TourId } from '../../lib/tours';
 import { Versions } from './Versions';
 import { LoadingState } from '../ui/empty';
@@ -30,7 +31,7 @@ const FontsPage = lazy(() => import('./FontsPage'));
 export type SettingsPage = 'general' | 'look' | 'ai' | 'templates' | 'fonts' | 'tours' | 'shortcuts' | 'versions' | 'storage' | 'journal' | 'about';
 /** Where the window opens. `find`: the title of the setting to show. */
 export type SettingsPlace = { page: SettingsPage; tab?: LookTab | AiTab; find?: string };
-const PAGES = [['general', Settings], ['look', Palette], ['ai', Sparkles], ['templates', LayoutTemplate], ['fonts', Type], ['tours', Compass], ['shortcuts', Keyboard], ['versions', History], ['storage', HardDrive], ['journal', ScrollText], ['about', Info]] as const;
+const PAGES = [['general', Settings], ['look', Palette], ['ai', Sparkles], ['templates', LayoutTemplate], ['fonts', Type], ['tours', BirtieIcon], ['shortcuts', Keyboard], ['versions', Waypoints], ['storage', HardDrive], ['journal', ScrollText], ['about', Info]] as const;
 
 interface Props {
   place: SettingsPlace;
@@ -53,8 +54,8 @@ function settingIndex(t: Messages): { title: string; hint: string; place: Settin
   const at = (place: SettingsPlace, ...rows: [string, string][]) => rows.map(([title, hint]) => ({ title, hint, place: { ...place, find: title } }));
   return [
     ...at({ page: 'general' }, [s.lang, s.langHint], [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [t.terminal.title, t.terminal.hint], [s.reset, s.resetHint]),
-    ...at({ page: 'look', tab: 'app' }, [s.theme, `${s.themeHint} ${[...themeNames('light'), ...themeNames('dark')].join(' ')}`]),
-    ...SETTING_ROWS.flatMap((row) => at({ page: 'look', tab: row.tab }, [t.settingRows[row.name].title, t.settingRows[row.name].hint])),
+    ...at({ page: 'look', tab: 'app' }, [s.theme, `${s.themeHint} ${[...themeNames('light'), ...themeNames('dark')].join(' ')}`], [t.lookColors.title, `${t.lookColors.hint} ${Object.values(t.lookColors.names).join(' ')}`], [t.lookColors.birtie.title, t.lookColors.birtie.hint]),
+    ...SHOWN_ROWS.flatMap((row) => at({ page: 'look', tab: row.tab }, [t.settingRows[row.name].title, t.settingRows[row.name].hint])),
     ...at({ page: 'ai', tab: 'assistant' }, [s.instructions, s.instructionsHint], [t.aiLevel, s.levelHint], [s.join, s.joinHint], [s.share, s.shareHint], [s.keep, s.keepHint], [s.clear, s.clearHint], [t.aiModeAppBadge, t.aiModeAppDesc]),
     ...at({ page: 'ai', tab: 'agents' }, [s.aiTabs.agents, s.favorites]),
     ...at({ page: 'ai', tab: 'tools' }, [s.outside, s.outsideHint], [t.aiExternal, s.externalHint]),
@@ -171,7 +172,7 @@ function General({ lang, defaultDir, t }: { lang: Lang; defaultDir: string; t: M
   return (
     <>
       <SettingRow title={s.lang} hint={s.langHint} control={<SegmentedControl label={s.lang} value={lang} onValueChange={setLang} options={[{ value: 'fr', label: 'Français' }, { value: 'en', label: 'English' }]} />} />
-      <SettingRow title={s.startup} hint={s.startupHint} control={<SegmentedControl label={s.startup} value={startup} onValueChange={setStartup} options={[{ value: 'last', label: s.startupLast }, { value: 'dialog', label: s.startupDialog }]} />} />
+      <SettingRow title={s.startup} hint={s.startupHint} control={<SegmentedControl label={s.startup} value={startup} onValueChange={setStartup} options={[{ value: 'last', label: s.startupLast }, { value: 'dialog', label: s.startupDialog }, { value: 'empty', label: s.startupEmpty }]} />} />
       <Folders defaultDir={defaultDir} t={t} />
       <SettingRow
         title={s.preview}

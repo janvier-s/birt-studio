@@ -55,17 +55,18 @@ export function parseBlocks(source: string): Block[] {
   return blocks;
 }
 
-export type Piece = { type: 'text' | 'code' | 'strong'; text: string } | { type: 'link'; text: string; href: string };
+export type Piece = { type: 'text' | 'code' | 'strong'; text: string } | { type: 'link'; text: string; href: string } | { type: 'ui'; text: string; kind: 'ui' | 'tour' | 'el' };
 
 /** Links go to web pages only, never to a script */
 export function parseInline(source: string): Piece[] {
   const pieces: Piece[] = [];
   let at = 0;
-  for (const m of source.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g)) {
+  for (const m of source.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\[\[(ui|tour|el):([a-z0-9-]+)\]\]/g)) {
     if (m.index > at) pieces.push({ type: 'text', text: source.slice(at, m.index) });
     if (m[1] !== undefined) pieces.push({ type: 'code', text: m[1] });
     else if (m[2] !== undefined) pieces.push({ type: 'strong', text: m[2] });
-    else pieces.push({ type: 'link', text: m[3], href: m[4] });
+    else if (m[3] !== undefined) pieces.push({ type: 'link', text: m[3], href: m[4] });
+    else pieces.push({ type: 'ui', kind: m[5] as 'ui' | 'tour' | 'el', text: m[6] });
     at = m.index + m[0].length;
   }
   if (at < source.length) pieces.push({ type: 'text', text: source.slice(at) });

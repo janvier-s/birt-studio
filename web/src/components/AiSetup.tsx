@@ -4,8 +4,10 @@ import { api, type AiSetupState } from '../api';
 import type { Lang } from '../i18n';
 import { fill } from '../lib/data-text';
 import { aiSetupText } from '../lib/ai-setup-text';
+import { Mascot } from './Mascot';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
+import { openForAgent } from '../lib/run-in-terminal';
 
 /** What the chat shows when no agent can answer yet. `onReady`: one may, look again. `search`: also for new programs */
 export function AiSetup({ lang, onReady }: { lang: Lang; onReady: (search: boolean) => Promise<boolean> }) {
@@ -42,7 +44,7 @@ export function AiSetup({ lang, onReady }: { lang: Lang; onReady: (search: boole
   const open = async (id: string, action: 'install' | 'login') => {
     setMissing(false);
     try {
-      setTerminal(await api.chatOpenTerminal(id, action));
+      setTerminal(await openForAgent(id, action));
     } catch (e) {
       setFailed((e as Error).message);
     }
@@ -64,6 +66,7 @@ export function AiSetup({ lang, onReady }: { lang: Lang; onReady: (search: boole
       {step === 'choose' ? (
         <>
           <div className="space-y-1.5 text-center">
+            <Mascot className="mx-auto mb-3 w-[90px] [@media(max-height:700px)]:w-16" />
             <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground">{s.title}</h2>
             <p className="text-balance text-dense text-muted-foreground">{s.intro}</p>
           </div>

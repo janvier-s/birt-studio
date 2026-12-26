@@ -29,7 +29,7 @@ const dataOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${na
 
 export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourStep[] }> = {
   start: {
-    needsReport: false,
+    needsReport: true,
     steps: [
       { id: 'open', target: () => ['[data-tour="open"]'] },
       { id: 'structure', target: () => ['[data-tour="sidebar"]'], show: (t) => [sidebar(t)] },
@@ -130,4 +130,26 @@ export function rememberTour(done?: TourId): Seen {
     // Blocked storage: it will be offered again
   }
   return seen;
+}
+
+const PAUSED_KEY = 'birt-studio-tour-paused';
+
+/** The tour left in the middle (the page was reloaded or closed), and the step it was at */
+export function pausedTour(): { tour: TourId; step: number } | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PAUSED_KEY) ?? 'null');
+    const tour = TOUR_IDS.find((id) => id === saved?.tour);
+    return tour && Number.isInteger(saved.step) && saved.step >= 0 && saved.step < TOURS[tour].steps.length ? { tour, step: saved.step } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function pauseTour(paused: { tour: TourId; step: number } | null): void {
+  try {
+    if (paused) localStorage.setItem(PAUSED_KEY, JSON.stringify(paused));
+    else localStorage.removeItem(PAUSED_KEY);
+  } catch {
+    // Blocked storage: the tour cannot be resumed
+  }
 }

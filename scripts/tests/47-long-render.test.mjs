@@ -151,7 +151,7 @@ describe('Long renders', () => {
     assert.ok(Math.max(...pages) >= 2, `pages ${Math.max(...pages)}`);
     assert.deepEqual(pages, [...pages].sort((a, b) => a - b));
     assert.ok(seen.at(-1).seconds >= 2, `${seen.at(-1).seconds} s`);
-    for (const s of seen) assert.ok([null, 'waiting', 'data', 'layout', 'output'].includes(s.phase), s.phase);
+    for (const s of seen) assert.ok([null, 'waiting', 'run', 'data', 'layout', 'output'].includes(s.phase), s.phase);
     assert.deepEqual(await status('told'), { running: false, seconds: 0, phase: null, page: null });
     assert.deepEqual(await stop('told'), { stopped: false });
   });

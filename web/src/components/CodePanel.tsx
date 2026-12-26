@@ -13,6 +13,7 @@ import { CodeDiff } from './CodeDiff';
 import { CodeFind } from './CodeFind';
 import { AskAi } from './AskAi';
 import { CodeMenu, type ReportActions } from './CodeMenu';
+import { ScriptList } from './ScriptList';
 import { definitionAt, nameAt } from '../lib/code-links';
 import type { CodeSelection } from '../lib/chat-refs';
 import { Button } from './ui/button';
@@ -25,6 +26,7 @@ import { cn, FOCUS_RING } from '../lib/cn';
 import { EDITOR_OPTIONS } from '../monacoSetup';
 import { shouldAutoApply } from '../lib/auto-apply';
 import { typeName } from '../lib/element-name';
+import { codeFirst, hasCode, scriptOwner } from '../lib/script-events';
 import { CODE_FONT, codeFontSize } from '../lib/code-font';
 import { useCodeTheme } from '../lib/look';
 import { useCodeOptions } from '../lib/code-options';
@@ -60,6 +62,9 @@ interface Props {
   version?: ReactNode;
   /** Selects the element clicked in the XML */
   onSelect?: (id: number) => void;
+  /** The element whose script the user asked to open, until it is on screen */
+  scriptAsked: number | null;
+  onScriptShown: () => void;
   onSettings: () => void;
   /** Points the AI chat at the selected text */
   onAskAi: (selection: CodeSelection) => void;
@@ -96,7 +101,7 @@ const TextSizeIcon = ({ sign }: { sign: string }) => (
 );
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, onSettings, onAskAi, element, nameOf },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, onScriptShown, onSettings, onAskAi, element, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -105,6 +110,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeScript, setActiveScript] = useState<string>('');
+  const [scriptListOpen, setScriptListOpen] = useState(true);
   const editorRef = useRef<any>(null);
   // The editor on screen, for the find bar
   const [editor, setEditor] = useState<any>(null);
@@ -114,7 +120,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const markRef = useRef<{ clear: () => void } | null>(null);
 
   const sqlProp = inspector?.properties.find((p) => p.name === 'queryText');
-  const scripts = inspector?.scripts || [];
+  const scripts = codeFirst(inspector?.scripts || []);
   // The script or SQL shown in the editor
   const codeName = tab === 'sql' ? 'queryText' : activeScript;
   const codeKey = `${inspector?.id}/${codeName}`;
@@ -323,10 +329,23 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   }, [selectedId, tab, xml, draftXml]);
 
   useEffect(() => {
-    const first = scripts.find((s) => hasDraft(s.name)) || scripts.find((s) => s.isLocal) || scripts[0];
+    const first = scripts.find((s) => hasDraft(s.name)) || scripts[0];
     setActiveScript(first?.name || '');
     if ((tab === 'script' && !first) || (tab === 'sql' && !sqlProp)) setTab('xml');
   }, [inspector?.id]);
+
+  // After the effect above, which picks the script of a newly selected element
+  useEffect(() => {
+    if (scriptAsked === null) return;
+    // Another element was selected meanwhile
+    if (scriptAsked !== selectedId) return onScriptShown();
+    if (inspector?.id !== scriptAsked) return;
+    if (scripts.length > 0) {
+      setTab('script');
+      setActiveScript(scripts[0].name);
+    }
+    onScriptShown();
+  }, [scriptAsked, selectedId, inspector]);
 
   function handleApplyXml(auto = false): Promise<boolean> {
     const sent = textRef.current;
@@ -454,13 +473,13 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     { id: 'smaller', label: t.codeSmaller, icon: <TextSizeIcon sign="−" />, disabled: fontSize <= CODE_FONT.min, onSelect: () => resizeText(-1) },
     { id: 'larger', label: t.codeLarger, icon: <TextSizeIcon sign="+" />, disabled: fontSize >= CODE_FONT.max, onSelect: () => resizeText(1) },
   ];
-  const localScripts = scripts.filter((s) => s.isLocal).length;
+  const written = scripts.filter(hasCode).length;
   const tabs: { value: CodeTab; label: string; tooltip?: string }[] = [{ value: 'xml', label: 'XML' }];
   if (scripts.length > 0) {
     const unsaved = scripts.some((s) => hasDraft(s.name));
     tabs.push({
       value: 'script',
-      label: `${t.scripts} ${localScripts}/${scripts.length}${unsaved ? ' *' : ''}`,
+      label: `${t.scripts} ${written}/${scripts.length}${unsaved ? ' *' : ''}`,
       tooltip: unsaved ? t.unsavedDraft : undefined,
     });
   }
@@ -475,10 +494,11 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const { tabsAsMenu, endInMenu } = codeBarFold(width, tabs.length, scriptName);
   const scriptEntries = scripts.map((sc) => ({
     id: sc.name,
-    label: `${sc.name}${sc.isLocal ? ' •' : ''}${hasDraft(sc.name) ? ' *' : ''}`,
+    label: `${sc.name}${hasCode(sc) ? ' •' : ''}${hasDraft(sc.name) ? ' *' : ''}`,
     checked: activeScript === sc.name,
     onSelect: () => setActiveScript(sc.name),
   }));
+  const scriptNotes: Record<string, string> = t.scriptNotes[scriptOwner(inspector?.type ?? '')];
   const toggleAuto = () => setAutoSetting(autoApply ? 'off' : 'on');
   const discard = () => {
     if (tab !== 'xml') return onDraftsChange((prev) => discardDraft(prev, place));
@@ -511,6 +531,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
                 entries={[
                   ...tabs.map((x) => ({ id: x.value, label: x.label, checked: tab === x.value, onSelect: () => setTab(x.value) })),
                   ...(scriptName ? scriptEntries.map((e, i) => ({ ...e, dividerBefore: i === 0 })) : []),
+                  ...(scriptName ? [{ id: 'script-list', label: t.scriptEvents, checked: scriptListOpen, dividerBefore: true, onSelect: () => setScriptListOpen(!scriptListOpen) }] : []),
                 ]}
                 trigger={
                   <Button variant="ghost" size="sm" className="min-w-0 max-w-32 px-1.5">
@@ -523,16 +544,17 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
               <SegmentedControl label={t.codeToolbar} value={tab} onValueChange={setTab} options={tabs} />
             )}
             {scriptName && !tabsAsMenu && (
-              <Menu
-                align="start"
-                entries={scriptEntries}
-                trigger={
-                  <Button variant="ghost" size="sm" className="min-w-0 px-1.5 font-mono">
-                    <span className="max-w-28 truncate">{activeScript}</span>
-                    <ChevronDown aria-hidden />
-                  </Button>
-                }
-              />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-w-0 px-1.5 font-mono"
+                title={t.scriptEvents}
+                aria-expanded={scriptListOpen}
+                onClick={() => setScriptListOpen(!scriptListOpen)}
+              >
+                <span className="max-w-28 truncate">{activeScript}</span>
+                <ChevronDown aria-hidden className={cn(scriptListOpen && 'rotate-180')} />
+              </Button>
             )}
             <span aria-hidden className="hidden h-4 w-px shrink-0 bg-border @xs:block" />
           </>
@@ -639,6 +661,18 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             {t.xmlForget}
           </Button>
         </div>
+      )}
+
+      {scriptName && scriptListOpen && (
+        <ScriptList
+          t={t}
+          active={activeScript}
+          onPick={setActiveScript}
+          rows={scripts.map(({ name, value }) => {
+            const draft = findDraft(drafts, { ...place, name });
+            return { name, note: scriptNotes[name], code: draft?.text ?? String(value ?? ''), unsaved: draft !== undefined };
+          })}
+        />
       )}
 
       <div className="relative min-h-0 flex-1">

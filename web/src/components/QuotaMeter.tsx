@@ -47,7 +47,7 @@ export function QuotaMeter({ agent, model, busy, onOpen, lang, t }: { agent: str
       )}
     >
       {(close) => (
-        <div className="flex max-h-[min(32rem,80vh)] w-80 flex-col gap-2 overflow-y-auto p-1 text-foreground">
+        <div className="flex max-h-[min(32rem,calc(80*var(--vh)))] w-80 flex-col gap-2 overflow-y-auto p-1 text-foreground">
           <QuotaList small first={agent} lang={lang} t={t} />
           <Button variant="outline" size="sm" className="shrink-0" onClick={() => { close(); onOpen(); }}>{t.settings.quotaMore}</Button>
         </div>

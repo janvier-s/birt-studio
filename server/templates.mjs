@@ -65,6 +65,15 @@ export function createTemplates({ home }) {
       return { path: target };
     },
 
+    /** A ready-to-open demo report inside the app home folder, never touching user files */
+    demo() {
+      const dir = path.join(home, 'demo');
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const target = path.join(dir, 'facture-demo.rptdesign');
+      writeFileSync(target, readFileSync(find('facture').file), { mode: 0o600 });
+      return { path: target };
+    },
+
     /** What the user must know before a report becomes a template */
     check: (xml) => ({ secrets: withoutSecrets(xml).found, files: filesBeside(xml) }),
 

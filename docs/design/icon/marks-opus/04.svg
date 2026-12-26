@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Archway</title>
+<defs><linearGradient id="mo-04-t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f70f5"/><stop offset="1" stop-color="#195be3"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#mo-04-t)"/>
+<path fill="#fff" fill-rule="evenodd" d="M208 496A304 304 0 0 1 816 496V808a24 24 0 0 1 -24 24H752V544A192 192 0 0 0 368 544V832H232a24 24 0 0 1 -24 -24Z"/><path fill="#bcd1ff" fill-rule="evenodd" d="M440 552A124 124 0 0 1 688 552V808a24 24 0 0 1 -24 24H464a24 24 0 0 1 -24 -24Z"/>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="none" stroke="#5a8ffa" stroke-width="8"/>
+</svg>

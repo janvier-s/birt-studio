@@ -23,7 +23,8 @@ import { isOwnAddress } from '../lib/page-key';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { renderProblem } from '../lib/plain-error';
 import { explainProblem, failedDataSet, type RenderProblem } from '../lib/render-problems';
-import { RenderProgress } from './RenderProgress';
+import { RenderEnded, RenderProgress } from './RenderProgress';
+import { stageOf, type RenderEnd } from '../lib/render-stages';
 import { api, type ApiError, type WritingQueries } from '../api';
 import { agreeToConnect, mayConnect } from '../lib/database';
 import { fill } from '../lib/data-text';
@@ -125,7 +126,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [running, setRunning] = useState<{ id: string; since: number } | null>(null);
+  const [running, setRunning] = useState<{ id: string; since: number; format: string } | null>(null);
+  /** The last render, when it gave nothing: where it ended */
+  const [ended, setEnded] = useState<{ at: number; end: RenderEnd; format: string } | null>(null);
+  /** The last stage the engine told */
+  const reached = useRef(0);
   const runningId = useRef('');
   const [renderMs, setRenderMs] = useState<number | null>(null);
   const [errors, setErrors] = useState<string>('');
@@ -294,6 +299,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     setNeeded([]);
     setWrites(null);
     setPaused(null);
+    setEnded(null);
     setRenderMs(null);
     setLoading(false);
   }, [parameters, reportPath]);
@@ -318,7 +324,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     stop(runningId.current);
     const id = crypto.randomUUID();
     runningId.current = id;
-    setRunning({ id, since: Date.now() });
+    setRunning({ id, since: Date.now(), format: targetFormat });
+    setEnded(null);
+    reached.current = 0;
     setLoading(true);
     setPaused(null);
     setWrites(null);
@@ -351,7 +359,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       }
     } catch (e: any) {
       if (seq !== renderSeq.current) return;
-      const { code, detail: asked } = e as ApiError;
+      const { code, detail: asked, phase } = e as ApiError;
+      const at = phase ? stageOf(phase as Parameters<typeof stageOf>[0]) : reached.current;
       if (code === 'DDL_BLOCKED' && asked) {
         setErrors('');
         if (askedByUser) setWrites({ ...(asked as unknown as WritingQueries), format: targetFormat });
@@ -361,6 +370,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       if (code === 'RENDER_STOPPED') {
         setErrors('');
         setPaused('pausedStopped');
+        setEnded({ at, end: 'stopped', format: targetFormat });
         return;
       }
       if (code === 'REPORT_TRUST') {
@@ -375,6 +385,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       setFailed(true);
       setRenderMs(null);
       const missing = missingParameter(message);
+      if (!missing) setEnded({ at, end: 'failed', format: targetFormat });
       if (missing) {
         setNeeded(parameters.map((p) => p.name || '').filter((name) => name === missing || (!paramsRef.current[name] && parameters.some((p) => p.name === name && p.isRequired))));
         setShowParams(true);
@@ -832,7 +843,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       )}
 
       <div className="flex-1 min-h-0 bg-desk relative">
-        {loading && running && <RenderProgress key={running.id} {...running} onStop={() => stop(running.id)} t={t} />}
+        {loading && running && <RenderProgress key={running.id} {...running} over={Boolean(shownOutput)} onStage={(at) => { reached.current = at; }} onStop={() => stop(running.id)} t={t} />}
+        {!loading && ended && !shownOutput && <RenderEnded {...ended} />}
         {/* Faded while they are not the pages of the report as it is now */}
         <div className={cn('h-full transition-opacity', (loading || failed) && 'opacity-50')}>
         {format === 'PDF' && pdf && (

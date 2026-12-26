@@ -232,6 +232,8 @@ Settings with the same answer for the same reason share a row.
 
 ### 2. Appearance, App tab
 
+**Changed on 2026-12-26, asked by the user:** the themes, the theme customisation (colours of each mode), the app font, the text size and the zoom are built, with GitHub and the system font as defaults. So are the editor cursor colour, and the terminal theme, font weights, copy on select and Option as Meta. The rows below keep the first decision. Still left out: scoped CSS, export and import of a theme.
+
 | Oleafly setting | Decision | Reason or feature it waits for |
 |---|---|---|
 | Appearance: System, Light, Dark | **Keep** | **Thème** |
@@ -485,3 +487,5 @@ Everything marked **Leave out** in the audit, with its reason.
 3. **How long are conversations kept?** They can contain client data. *Proposed: 30 days, on this computer only.*
 4. **Order.** Terminal before AI permissions, as above, or the reverse?
 5. **Left out, but close to useful:** spelling of the report's labels, and personas. Does one of them come back?
+
+Later the same day, asked by the user: the names of the BIRT Studio and Charcoal themes are swapped, and the one now named BIRT Studio is the default.

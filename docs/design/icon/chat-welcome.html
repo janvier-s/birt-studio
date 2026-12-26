@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIRT Studio | Chat welcome preview</title>
+<style>
+@font-face {font-family:Geist;src:url(../mockups/assets/geist-latin-wght-normal.woff2) format('woff2');font-weight:100 900}
+@page {size:968px 812px;margin:0}
+* {box-sizing:border-box}
+body {font:13px/1.35 Geist, "Segoe UI", sans-serif; background:#eceef2;color:#15161a;margin:0}
+main {max-width:968px;padding:24px 28px;margin:auto}
+header, .pair, .top, .line, .actions, .status, .mode, .pill, .foot {display:flex;align-items:center}
+header {margin-bottom:20px;gap:11px}
+header img {width:36px;height:36px}
+h1 {white-space:nowrap;font-size:21px;font-weight:625;margin:0;letter-spacing:-.7px}
+header span {margin-left:auto;color:#606675;font-size:13px}
+.pair {justify-content:space-between;align-items:stretch}
+article {width:49%;border:1px solid #d9d9d9;border-radius:14px;background:#fff;color:#0a0a0a;overflow:hidden}
+.dark {background:#0d0d0d;color:#fafafa;border-color:#252525}
+.top {height:38px;gap:16px;border-bottom:1px solid #d9d9d9;padding:0 14px;font-weight:560}
+svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;display:block}
+.space {flex:1}
+.bar {text-align:center;padding:8px 0}
+.mode {width:137px;margin:auto;font-size:12px;border:1px solid #d9d9d9;border-radius:8px;justify-content:space-between;padding:3px}
+.mode span {width:49%;border-radius:5px;padding:4px 8px;line-height:1.25}
+.on {background:#edf3ff;color:#1650c8;font-weight:580}
+.dark .on {background:#142648;color:#a6c1ff}
+.welcome {padding:40px 18px 62px;text-align:center}
+.pet {display:block;width:90px;height:77.34px;margin:0 auto 13px}
+h2 {font-size:24px;line-height:1.2;font-weight:625;margin:0;letter-spacing:-.9px}
+em {font-style:normal;color:#1650c8}
+p {color:#646464;max-width:294px;margin:9px auto 15px;line-height:1.45}
+.pill {font-size:12.5px;font-weight:530;justify-content:center;gap:7px;margin:0 auto 12px;width:144px;border-radius:22px;border:1px solid #d9d9d9;height:31px}
+.list {border:1px solid #d9d9d9;border-radius:11px}
+.line {text-align:left;gap:11px;height:38px;padding:0 13px;font-weight:500}
+.line+.line {border-top:1px solid #ececec}
+.line svg,.pill svg,.add {color:#1650c8}
+.compose {border:1px solid #d9d9d9;border-radius:16px;padding:12px 10px 9px;margin:0 12px;box-shadow:0 1px 3px #0000000a}
+.prompt {color:#646464;height:46px;padding-left:4px;font-size:14px}
+.actions,.status {gap:8px;font-size:12px}
+.actions {padding-left:4px}
+.actions .arrow {width:12px;margin-left:-4px}
+.send {padding:8px;background:#e9eaec;color:#747984;border-radius:50%}
+.status {margin:0 22px 12px;padding:0 12px;height:35px;border:1px solid #d9d9d9;border-top:none;border-radius:0 0 13px 13px;color:#646464}
+.dark .top,.dark .mode,.dark .pill,.dark .list,.dark .line,.dark .compose,.dark .status {border-color:#292929}
+.dark .compose {background:#121212}
+.dark .send {background:#2c2d31;color:#aaa}
+.dark p,.dark .status,.dark .prompt {color:#a7a7a7}
+.dark em,.dark .line svg,.dark .pill svg,.dark .add {color:#7ea6ff}
+@media screen and (max-width:820px) {
+ main {max-width:510px;padding:14px}
+ .pair {display:block}
+ article {width:100%;margin-bottom:14px}
+ header span {display:none}
+}
+</style></head>
+<body><main>
+<header><img src="final/birt-studio.svg" alt=""><h1>BIRT Studio &nbsp; / &nbsp; Chat welcome</h1><span>Light and dark previews</span></header>
+<div class="pair">
+<article class="light" aria-label="light preview">
+<div class="top">AI Chat <svg aria-hidden="true" class="plus" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#454545" viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></svg><div class="space"></div><svg aria-hidden="true" class="history" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#454545" viewBox="0 0 24 24"><path d="M3 4V10H9M3 10A9 9 0 1 1 4 17M12 7V12L15 14"/></svg><svg aria-hidden="true" class="more" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#454545" viewBox="0 0 24 24"><path stroke-width="3" d="M4 12h.2M12 12h.2M20 12h.2"/></svg></div>
+<div class="bar"><div class="mode"><span class="on">Chat</span><span>Help</span></div></div>
+<div class="welcome">
+<img class="pet" src="peek/chat-frog.svg" alt="Smiling frog">
+<h2>What would you like to<br><em>create or change?</em></h2>
+<p>I can help with your report’s text, tables,<br> data and layout.</p>
+<div class="pill"><svg aria-hidden="true" class="shiny" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#1650c8" viewBox="0 0 24 24"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM18 2V8M15 5H21"/></svg>What I can do</div>
+<div class="list">
+<div class="line"><svg aria-hidden="true" class="find" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#1650c8" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0ZM15 15L21 21"/></svg>Explain this report</div>
+<div class="line"><svg aria-hidden="true" class="check" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#1650c8" viewBox="0 0 24 24"><path d="M2 12L7 17L17 6M11 15L14 18L23 8"/></svg>Check the report</div>
+<div class="line"><svg aria-hidden="true" class="pen" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#1650c8" viewBox="0 0 24 24"><path d="M4 16L17 3Q18 2 19 3L21 5Q22 6 21 7L8 20L3 21ZM15 5L19 9"/></svg>Rename the elements</div>
+</div></div>
+<div class="compose"><div class="prompt">Ask for a change, or type /</div>
+<div class="actions"><svg aria-hidden="true" class="plus" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#454545" viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></svg><svg aria-hidden="true" class="globe" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#454545" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0ZM3 12H21M12 3Q4 12 12 21Q20 12 12 3"/></svg><div class="space"></div>Review first <svg aria-hidden="true" class="arrow" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#454545" viewBox="0 0 24 24"><path d="M6 9L12 15L18 9"/></svg><div class="send"><svg aria-hidden="true" class="up" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#454545" viewBox="0 0 24 24"><path d="M12 20V4M5 11L12 4L19 11"/></svg></div></div></div>
+<div class="status"><svg aria-hidden="true" class="page" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#454545" viewBox="0 0 24 24"><path d="M5 2H14L19 7V22H5ZM14 2V7H19M9 12H15M9 16H15"/></svg>Report<div class="space"></div><span class="add">+ &nbsp; Add the selection</span></div>
+</article>
+<article class="dark" aria-label="dark preview">
+<div class="top">AI Chat <svg aria-hidden="true" class="plus" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#cccccc" viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></svg><div class="space"></div><svg aria-hidden="true" class="history" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#cccccc" viewBox="0 0 24 24"><path d="M3 4V10H9M3 10A9 9 0 1 1 4 17M12 7V12L15 14"/></svg><svg aria-hidden="true" class="more" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#cccccc" viewBox="0 0 24 24"><path stroke-width="3" d="M4 12h.2M12 12h.2M20 12h.2"/></svg></div>
+<div class="bar"><div class="mode"><span class="on">Chat</span><span>Help</span></div></div>
+<div class="welcome">
+<img class="pet" src="peek/chat-frog.svg" alt="Smiling frog">
+<h2>What would you like to<br><em>create or change?</em></h2>
+<p>I can help with your report’s text, tables,<br> data and layout.</p>
+<div class="pill"><svg aria-hidden="true" class="shiny" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#7ea6ff" viewBox="0 0 24 24"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM18 2V8M15 5H21"/></svg>What I can do</div>
+<div class="list">
+<div class="line"><svg aria-hidden="true" class="find" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#7ea6ff" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0ZM15 15L21 21"/></svg>Explain this report</div>
+<div class="line"><svg aria-hidden="true" class="check" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#7ea6ff" viewBox="0 0 24 24"><path d="M2 12L7 17L17 6M11 15L14 18L23 8"/></svg>Check the report</div>
+<div class="line"><svg aria-hidden="true" class="pen" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#7ea6ff" viewBox="0 0 24 24"><path d="M4 16L17 3Q18 2 19 3L21 5Q22 6 21 7L8 20L3 21ZM15 5L19 9"/></svg>Rename the elements</div>
+</div></div>
+<div class="compose"><div class="prompt">Ask for a change, or type /</div>
+<div class="actions"><svg aria-hidden="true" class="plus" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#cccccc" viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></svg><svg aria-hidden="true" class="globe" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#cccccc" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0ZM3 12H21M12 3Q4 12 12 21Q20 12 12 3"/></svg><div class="space"></div>Review first <svg aria-hidden="true" class="arrow" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#cccccc" viewBox="0 0 24 24"><path d="M6 9L12 15L18 9"/></svg><div class="send"><svg aria-hidden="true" class="up" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#cccccc" viewBox="0 0 24 24"><path d="M12 20V4M5 11L12 4L19 11"/></svg></div></div></div>
+<div class="status"><svg aria-hidden="true" class="page" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none" stroke="#cccccc" viewBox="0 0 24 24"><path d="M5 2H14L19 7V22H5ZM14 2V7H19M9 12H15M9 16H15"/></svg>Report<div class="space"></div><span class="add">+ &nbsp; Add the selection</span></div>
+</article>
+</div></main></body></html>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Held Field</title>
+<defs><linearGradient id="set2-06-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#343a44"/><stop offset="1" stop-color="#20242b"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#set2-06-tile)" stroke="#59616e" stroke-width="8"/>
+<g fill="none" stroke="#fff" stroke-width="92" stroke-linejoin="round"><path d="M408 232H384Q304 232 304 312V424Q304 512 216 512Q304 512 304 600V712Q304 792 384 792H408"/><path transform="matrix(-1 0 0 1 1024 0)" d="M408 232H384Q304 232 304 312V424Q304 512 216 512Q304 512 304 600V712Q304 792 384 792H408"/></g><rect x="416" y="416" width="192" height="192" rx="36" fill="#5b8dff"/>
+</svg>

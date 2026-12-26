@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Set Square</title>
+<defs><linearGradient id="set2-05-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f8fa"/><stop offset="1" stop-color="#dbe0e8"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#set2-05-tile)" stroke="#a9b1bd" stroke-width="8"/>
+<path fill="#20242b" stroke="#20242b" stroke-width="48" stroke-linejoin="round" fill-rule="evenodd" d="M224 256V800H768ZM320 460V704H564Z"/><path fill="#195be3" stroke="#195be3" stroke-width="32" stroke-linejoin="round" d="M388 224H800V304H468ZM556 392H800V472H636Z"/>
+</svg>

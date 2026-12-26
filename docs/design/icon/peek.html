@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIRT Studio | Peek</title><style>@font-face {font-family:Geist;src:url(../mockups/assets/geist-latin-wght-normal.woff2) format('woff2');font-weight:100 900}
+@page {size:1240px 900px;margin:0}
+* {box-sizing:border-box}
+body {font:14px/1.35 Geist,Segoe UI,sans-serif;background:#f4f5f7;color:#191b20;margin:0}
+main {max-width:1180px;margin:auto;padding:20px 24px}
+h1 {font-weight:625;font-size:26px;margin:0 0 15px;letter-spacing:-.8px}
+h2 {font-size:18px;letter-spacing:-.35px;margin:0 0 15px}
+table,.example {width:100%;border:1px solid #dfe1e6;border-spacing:0;border-radius:14px;background:white;overflow:hidden}
+table {table-layout:fixed;min-width:800px}
+.board {overflow-x:auto}
+th,td {padding:0;text-align:center;vertical-align:middle}
+th:first-child {text-align:left;padding-left:18px;width:119px;font-size:13px;font-weight:520}
+thead th {font-size:17px;font-weight:620;padding:13px 0}
+th+th,td {border-left:1px solid #e8eaef}
+small {font-size:12px;display:block;font-weight:420;color:#616977;margin-top:4px}
+b {font-size:14px;font-weight:590;color:#195be3;margin-right:6px}
+.mono td,.mono th {padding-top:14px;padding-bottom:14px;border-top:1px solid #e8eaef;border-bottom:1px solid #e8eaef}
+img,strong {vertical-align:middle}
+strong {font-size:19px;font-weight:630;letter-spacing:-.7px;margin-left:8px}
+.sz136 {width:136px;height:136px;margin:12px 0}
+.sz64 {width:64px;height:64px}
+.sz32 {width:32px;height:32px}
+.sz16 {width:16px;height:16px}
+.sizes {display:flex;justify-content:space-between;align-items:flex-end;width:176px;margin:0 auto 13px}
+.sizes small {font-size:11px}
+.dark {background:#191b20;color:white}
+.dark td {border-color:#303238}
+.dark small {color:#b4bac4}
+.dark .sizes {margin-top:13px}
+.demo {margin-top:18px}
+input {position:absolute;width:1px;height:1px;opacity:0}
+label {float:right;background:#195be3;color:white;cursor:pointer;padding:7px 15px;border-radius:9px;font-size:13px;font-weight:550;margin-top:-3px}
+input:focus-visible + label {outline:3px solid #96baff}
+.stop,#play:checked + label .start {display:none}
+#play:checked + label .stop {display:inline}
+.panels {display:flex;gap:14px}
+.example {padding:18px 22px;flex:1}
+.tour {flex:1.35}
+.example h3 {font-size:13px;margin:0 0 18px;font-weight:580;color:#565e6a}
+.message {display:flex;align-items:center;gap:12px;min-height:84px}
+.message img {height:48px;width:48px}
+.bubble {padding:12px 15px;background:#edf3ff;border-radius:4px 14px 14px 14px;max-width:300px}
+.stage {position:relative;margin:0 14px;height:90px;border-bottom:1px solid #dce1ea}
+.track {position:absolute;min-width:36px;left:2px;right:180px;bottom:0;height:62px}
+.frog {position:absolute;left:0;bottom:0;height:62px;width:72px}
+.frog svg {display:block;transform-origin:50% 100%}
+.blink {transform-origin:64px 32px}
+.field {position:absolute;right:0;bottom:10px;padding:8px 13px;border:1px dashed #195be3;border-radius:7px;color:#195be3;background:#f5f8ff;font-size:13px}
+#play:checked ~ .panels .frog {animation:travel 5s infinite}
+#play:checked ~ .panels .frog svg {animation:hop 5s infinite}
+#play:checked ~ .panels .blink {animation:blink 5s infinite}
+#play:checked ~ .panels .look {animation:look 5s infinite}
+#play:checked ~ .panels .field {animation:highlight 5s infinite}
+@keyframes travel {
+ 0%,16% {left:0;animation-timing-function:linear}
+ 29%,36% {left:50%;animation-timing-function:linear}
+ 49%,80% {left:100%;animation-timing-function:linear}
+ 100% {left:0}
+}
+@keyframes hop {
+ 0%,12%,33%,53%,77%,100% {transform:translateY(0) scale(1)}
+ 16%,36%,80% {transform:translateY(0) scale(1.12,.8);animation-timing-function:cubic-bezier(.33,.66,.66,1)}
+ 22.5%,42.5%,90% {transform:translateY(-42px) scale(.96,1.04);animation-timing-function:cubic-bezier(.33,0,.66,.33)}
+ 29%,49%,99% {transform:translateY(0) scale(1.14,.78)}
+}
+@keyframes blink {0%,6%,9%,66%,69%,100% {transform:scaleY(1)} 7.5%,67.5% {transform:scaleY(.04)}}
+@keyframes look {0%,55%,100% {transform:translate(0,0)} 59%,72% {transform:translate(1px,7px)} 76%,94% {transform:translate(-10px,1px)}}
+@keyframes highlight {0%,47%,81%,100% {background:#f5f8ff} 53%,75% {background:#dce9ff;border-style:solid}}
+@media screen and (max-width:930px) {
+ main {padding:16px}
+ .panels {flex-direction:column}
+ .track {right:180px}
+ .example {padding:16px}
+ .stage {margin:0}
+}
+</style></head>
+<body><main>
+<h1>BIRT Studio &nbsp; / &nbsp; Peek</h1>
+<div class="board"><table aria-label="Three versions of Peek"><thead><tr><th>Version</th><th scope="col"><b>25A</b> Original<small>Peeking up from below.</small></th><th scope="col"><b>25B</b> Sideways<small>The same frog turned 90°.</small></th><th scope="col"><b>25C</b> Peek B<small>A bigger lower eye shapes the B.</small></th></tr></thead><tbody><tr class="mono"><th scope="row">One colour</th><td><img class="sz32" src="peek/25a-mono.svg" alt="" width="32" height="32"><strong>BIRT Studio</strong></td><td><img class="sz32" src="peek/25b-mono.svg" alt="" width="32" height="32"><strong>BIRT Studio</strong></td><td><img class="sz32" src="peek/25c-mono.svg" alt="" width="32" height="32"><strong>BIRT Studio</strong></td></tr>
+<tr class="day"><th scope="row">Light<small>1024 px<br>scaled down</small></th><td><img class="sz136" src="peek/25a.svg" alt="" width="136" height="136"><div class="sizes"><span><img class="sz64" src="peek/25a.svg" alt="" width="64" height="64"><small>64</small></span><span><img class="sz32" src="peek/25a-small.svg" alt="" width="32" height="32"><small>32</small></span><span><img class="sz16" src="peek/25a-small.svg" alt="" width="16" height="16"><small>16</small></span></div></td><td><img class="sz136" src="peek/25b.svg" alt="" width="136" height="136"><div class="sizes"><span><img class="sz64" src="peek/25b.svg" alt="" width="64" height="64"><small>64</small></span><span><img class="sz32" src="peek/25b-small.svg" alt="" width="32" height="32"><small>32</small></span><span><img class="sz16" src="peek/25b-small.svg" alt="" width="16" height="16"><small>16</small></span></div></td><td><img class="sz136" src="peek/25c.svg" alt="" width="136" height="136"><div class="sizes"><span><img class="sz64" src="peek/25c.svg" alt="" width="64" height="64"><small>64</small></span><span><img class="sz32" src="peek/25c-small.svg" alt="" width="32" height="32"><small>32</small></span><span><img class="sz16" src="peek/25c-small.svg" alt="" width="16" height="16"><small>16</small></span></div></td></tr>
+<tr class="dark"><th scope="row">Dark</th><td><div class="sizes"><span><img class="sz64" src="peek/25a.svg" alt="" width="64" height="64"><small>64</small></span><span><img class="sz32" src="peek/25a-small.svg" alt="" width="32" height="32"><small>32</small></span><span><img class="sz16" src="peek/25a-small.svg" alt="" width="16" height="16"><small>16</small></span></div></td><td><div class="sizes"><span><img class="sz64" src="peek/25b.svg" alt="" width="64" height="64"><small>64</small></span><span><img class="sz32" src="peek/25b-small.svg" alt="" width="32" height="32"><small>32</small></span><span><img class="sz16" src="peek/25b-small.svg" alt="" width="16" height="16"><small>16</small></span></div></td><td><div class="sizes"><span><img class="sz64" src="peek/25c.svg" alt="" width="64" height="64"><small>64</small></span><span><img class="sz32" src="peek/25c-small.svg" alt="" width="32" height="32"><small>32</small></span><span><img class="sz16" src="peek/25c-small.svg" alt="" width="16" height="16"><small>16</small></span></div></td></tr>
+</tbody></table></div>
+<section class="demo">
+<input type="checkbox" id="play"><label for="play"><span class="start">Play hop</span><span class="stop">Stop</span></label>
+<h2>Meet the guide</h2>
+<div class="panels">
+<div class="example"><h3>In chat</h3>
+<div class="message"><img class="sz48" src="peek/25c.svg" alt="Peek B"><div class="bubble">Want a hand with your first invoice?</div></div></div>
+<div class="example tour"><h3>On the tour</h3>
+<div class="stage"><div class="track"><div class="frog"><svg viewBox="0 0 128 110" width="72" height="62" aria-hidden="true">
+  <ellipse cx="22" cy="99" rx="18" ry="8" fill="#1342a0"/>
+  <ellipse cx="106" cy="99" rx="18" ry="8" fill="#1342a0"/>
+  <path d="M8 80Q8 58 16 43A27 27 0 1 1 66 27A23 23 0 1 1 110 43Q121 60 120 80Q119 102 94 102H33Q8 102 8 80Z" fill="#2f70f5"/>
+  <g class="blink">
+    <circle cx="40" cy="31" r="18" fill="white"/><circle cx="89" cy="33" r="14" fill="white"/>
+    <g class="look" fill="#0f1a3a"><circle cx="45" cy="27" r="9"/><circle cx="93" cy="30" r="7"/></g>
+  </g>
+  <path d="M54 62Q64 71 75 62" fill="none" stroke="#0f1a3a" stroke-width="4" stroke-linecap="round"/>
+</svg></div></div><div class="field">Add a field</div></div></div>
+</div></section>
+</main></body></html>

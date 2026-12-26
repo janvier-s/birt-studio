@@ -39,6 +39,11 @@ import { api } from '../api';
 import { answerAuthor, inlineAlternative, sourceOf } from '../lib/ai-models';
 import { markSent } from '../lib/notes-store';
 import { ChatText } from './ChatText';
+import { AgentLogo } from './AgentLogo';
+import { AgentActivity, TurnWork } from './TurnWork';
+import { TurnChangesCard } from './TurnChangesCard';
+import { foldedTurn } from '../lib/turn-work';
+import { blobOf } from '../lib/versions';
 import { TypedText } from './TypedText';
 import { QuotaMeter } from './QuotaMeter';
 import { SegmentedControl } from './ui/segmented-control';
@@ -70,11 +75,16 @@ import { browserId, pastedFiles, type ChatFile } from '../lib/chat-files';
 import { insertText } from '../lib/voice';
 import { useVoice, VoiceBar, VoiceButton, VoiceNotice } from './Voice';
 import { AttachButton, DropHere, FileChips, FileNotes, fileProblem, useFileDrop, useMessageFiles } from './ChatFiles';
+import { openForAgent } from '../lib/run-in-terminal';
 
 interface Props {
   onSettings: (tab?: 'assistant' | 'usage' | 'voice') => void;
   /** Name of the open report, kept with each conversation */
   reportName: string;
+  reportPath: string;
+  reportXml: string;
+  /** Takes back what an answer changed */
+  onRevertTurn: (turnId: string) => Promise<void>;
   /** The selected element: its name, and the text that points the agent at it */
   selection: ChatRef | null;
   lang: Lang;
@@ -87,7 +97,9 @@ interface Props {
 type Insert = { id: number; refs: ChatRef[] };
 
 /** What the shell of the tabs gives to each conversation */
-interface ViewProps extends Props {
+interface ViewProps extends Omit<Props, 'reportXml'> {
+  /** The name Git gives to the text of the report, to know which answers can still be taken back */
+  reportBlob: string;
   tab: ChatTab;
   active: boolean;
   /** The tabs, shown at the top of the open conversation */
@@ -134,7 +146,7 @@ function PickMenu({ icon, label, title, entries, className }: {
 function savedMessages(tab: string): ChatMessage[] {
   try {
     const saved = JSON.parse(sessionStorage.getItem(tabKey('messages', tab)) || '[]');
-    return Array.isArray(saved) ? saved.map((m: ChatMessage) => ({ ...m, status: undefined, approvals: undefined })) : [];
+    return Array.isArray(saved) ? saved.map((m: ChatMessage) => ({ ...m, status: undefined, approvals: undefined, phase: undefined, steps: m.steps?.filter((s) => s.state !== 'running') })) : [];
   } catch {
     return [];
   }
@@ -165,10 +177,19 @@ const MODE_LOOKS = {
   app: { icon: <Code aria-hidden />, chosenClass: 'bg-warning/15 text-warning', text: 'text-warning' },
 };
 
+/** What the card of the changes does not say */
+const NOT_IN_CARD = ['birt_save', 'birt_preview_data', 'birt_render_preview'];
+
 const canAnswer = (p: ChatProvider) => p.available && !p.hidden && !p.terminalOnly;
 
 /** The conversations of the AI, one per tab. Each goes on by itself while another is on screen. */
-export function AiChatPanel({ insert, onInserted, ...props }: Props) {
+export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) {
+  const [reportBlob, setReportBlob] = useState('');
+  useEffect(() => {
+    let mine = true;
+    void blobOf(reportXml).then((blob) => mine && setReportBlob(blob));
+    return () => void (mine = false);
+  }, [reportXml]);
   const { lang, t } = props;
   const settings = useAiSettings();
   const share = useSetting('aiShareChats')[0] === 'on';
@@ -260,6 +281,7 @@ export function AiChatPanel({ insert, onInserted, ...props }: Props) {
     <div key={tab.id} className={tab.id === active ? 'h-full' : 'hidden'}>
       <ChatView
         {...props}
+        reportBlob={reportBlob}
         tab={{ ...tab, mode: modeOf(tab) }}
         active={tab.id === active}
         bar={bar}
@@ -294,7 +316,7 @@ export function AiChatPanel({ insert, onInserted, ...props }: Props) {
   ));
 }
 
-function ChatView({ onSettings, reportName, selection, lang, t, insert, onInserted, tab, active, bar, others, onMode, onNews, onNewTab, onOpen, onChat, onContinue, tabCount }: ViewProps) {
+function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn, selection, lang, t, insert, onInserted, tab, active, bar, others, onMode, onNews, onNewTab, onOpen, onChat, onContinue, tabCount }: ViewProps) {
   const mode = tab.mode;
   const settings = useAiSettings();
   const [keepHistory] = useSetting('aiKeepHistory');
@@ -524,6 +546,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch(m) } : m)));
   }
 
+  const markReverted = (id: string, reverted: boolean) => patchMessage(id, (m) => ({ reportChanges: m.reportChanges && { ...m.reportChanges, reverted } }));
+
   // The page reloaded during a Developer turn: collect its result once the agent is done
   useEffect(() => {
     for (const m of messages) {
@@ -592,7 +616,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
 
   async function openTerminal() {
     try {
-      const res = await api.chatOpenTerminal(provider);
+      const res = await openForAgent(provider);
       setTestResult(null);
       setTerminal({ opened: res.opened, command: res.command });
     } catch (e: any) {
@@ -749,7 +773,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
       role: 'assistant',
       author,
       content: '',
-      status: `${author}...`,
+      agent: { id: provider, label: activeProvider?.label ?? provider },
+      phase: 'starting',
       ...(web && { web: { words: [], pages: [] } }),
     };
 
@@ -805,8 +830,11 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           const payload = JSON.parse(dataStr);
           if (evType === 'web-mark' && payload.mark === 'next') goesOnRef.current = userMsg;
           patchMessage(assistantId, (m) => {
-            if (evType === 'status') return { status: payload.text };
-            if (evType === 'chunk') return { status: undefined, content: m.content + payload.text };
+            if (evType === 'started') return { phase: 'working' };
+            if (evType === 'step') return { phase: 'working', steps: [...(m.steps || []), { ...payload, at: m.content.length, state: 'running' }] };
+            if (evType === 'step-done') return { steps: m.steps?.map((s) => (s.id === payload.id ? { ...s, state: payload.state } : s)) };
+            if (evType === 'report-changes') return { reportChanges: payload };
+            if (evType === 'chunk') return { phase: 'working', content: m.content + payload.text };
             if (evType === 'error') return { status: undefined, error: payload.message, errorKind: payload.kind };
             if (evType === 'web') return { web: payload };
             if (evType === 'web-mark') return { webMark: payload.mark };
@@ -814,7 +842,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
             if (evType === 'approval') return { approvals: [...(m.approvals || []), payload] };
             if (evType === 'approval-done') return { approvals: m.approvals?.filter((a) => a.id !== payload.id) };
             if (evType === 'permissions') return { permissions: payload };
-            if (evType === 'done') return { status: undefined, approvals: undefined };
+            if (evType === 'done') return { approvals: undefined, ms: payload.ms };
             return {};
           });
         }
@@ -822,6 +850,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
     } catch (e: any) {
       patchMessage(assistantId, () => ({ status: undefined, approvals: undefined, error: e.message, awaitingChanges: false }));
     } finally {
+      patchMessage(assistantId, () => ({ phase: undefined }));
       turnIdRef.current = null;
       setStreaming(false);
     }
@@ -1014,7 +1043,7 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
       )}
 
       {/* Messages */}
-      <div hidden={showHistory} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[13.5px] leading-relaxed">
+      <div hidden={showHistory} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-chat leading-relaxed">
         {needsSetup && (
           <AiSetup
             lang={lang}
@@ -1085,8 +1114,11 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
           </div>
         )}
 
-        {messages.map((m) =>
-          m.role === 'user' ? (
+        {messages.map((m) => {
+          const live = streaming && messages.at(-1) === m;
+          const notes = m.permissions && m.reportChanges ? { ...m.permissions, applied: m.permissions.applied.filter((p) => NOT_IN_CARD.includes(p.tool)) } : m.permissions;
+          const turn = foldedTurn(m.content, m.steps ?? [], live);
+          return m.role === 'user' ? (
             <div key={m.id} aria-label={t.you} role="group" className="ml-12 space-y-1.5">
               {m.refs && <RefTags refs={m.refs} t={t} />}
               {m.files && <FileChips files={m.files} lang={lang} t={t} />}
@@ -1096,18 +1128,22 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
             </div>
           ) : (
             <div key={m.id} className="space-y-2 text-foreground">
-              <div className="flex items-center gap-1.5 text-detail text-muted-foreground">
-                <Bot aria-hidden className="size-3.5" />
-                {m.author || t.aiAssistant}
-              </div>
+              {!(live && m.phase === 'starting') && (
+                <div className="flex items-center gap-1.5 text-detail text-muted-foreground">
+                  {m.agent ? <AgentLogo id={m.agent.id} label={m.agent.label} className="size-3.5" /> : <Bot aria-hidden className="size-3.5" />}
+                  {m.author || t.aiAssistant}
+                </div>
+              )}
+              <TurnWork message={m} rows={turn.work} live={live} t={t} />
+              {live && m.phase && m.agent && !turn.answer && !m.approvals?.length && m.steps?.at(-1)?.state !== 'running' && <AgentActivity agent={m.agent} phase={m.phase} t={t} />}
               {m.status && <div className="animate-pulse text-dense text-muted-foreground">{m.status}</div>}
-              {m.content && (typing === m.id ? <TypedText text={m.content} onDone={() => setTyping('')} t={t} /> : <ChatText text={m.content} t={t} />)}
+              {turn.answer && (typing === m.id ? <TypedText text={m.content} onDone={() => setTyping('')} t={t} /> : <ChatText text={turn.answer} t={t} />)}
               {m.web && !m.error && <WebTrace web={m.web} busy={streaming && messages.at(-1) === m} t={t} />}
               {m.webMark && messages.at(-1) === m && !streaming && canWeb && m.webMark === 'wanted' && !m.error && (
                 <p className="text-dense text-link">{t.webSearch.wanted}</p>
               )}
               {m.webMark === 'next' && <p className="text-detail text-muted-foreground">{t.webSearch.goesOn}</p>}
-              {m.stopped && !m.error && <div className="text-dense text-muted-foreground">{t.aiStopped}</div>}
+              {m.stopped && !m.error && m.ms === undefined && <div className="text-dense text-muted-foreground">{t.aiStopped}</div>}
               {m.error && m.errorKind === 'free-limit' && (
                 // Nothing is broken: the free use is over for today
                 <div role="alert" className="space-y-2 rounded-card border border-border bg-muted px-3 py-2 text-dense text-foreground">
@@ -1123,7 +1159,23 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
                 </div>
               )}
               {m.approvals?.map((a) => <ApprovalCard key={a.id} approval={a} t={t} onAnswer={(decision) => answerApproval(m.id, a.id, decision)} />)}
-              {m.permissions && <PermissionList {...m.permissions} t={t} />}
+              {notes && notes.applied.length + notes.refused.length > 0 && <PermissionList {...notes} t={t} />}
+              {m.reportChanges && (
+                <TurnChangesCard
+                  changes={m.reportChanges}
+                  path={reportPath}
+                  current={reportBlob}
+                  busy={streaming}
+                  latest={messages.at(-1) === m}
+                  onRevert={async () => {
+                    await onRevertTurn(m.reportChanges!.turnId);
+                    markReverted(m.id, true);
+                  }}
+                  onBack={() => markReverted(m.id, false)}
+                  lang={lang}
+                  t={t}
+                />
+              )}
               {m.changes && <AppChangesCard message={m} changes={m.changes} t={t} onRollback={() => rollback(m)} />}
               {m.suggestions && typing !== m.id && messages.at(-1) === m && (
                 <div className="flex flex-col items-start gap-1.5 pt-1">
@@ -1145,8 +1197,8 @@ function ChatView({ onSettings, reportName, selection, lang, t, insert, onInsert
                 </Button>
               )}
             </div>
-          ),
-        )}
+          );
+        })}
         <div ref={endRef} />
       </div>
 

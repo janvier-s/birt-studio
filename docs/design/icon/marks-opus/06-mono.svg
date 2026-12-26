@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Spinning Top</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><g transform="translate(524 500) rotate(18)"><path fill="currentColor" fill-rule="evenodd" d="M-46 -290a46 46 0 0 1 92 0V-180H200C280 -180 340 -120 340 -50a30 30 0 0 1 -30 30H-310a30 30 0 0 1 -30 -30C-340 -120 -280 -180 -200 -180H-46Z"/><path fill="currentColor" fill-rule="evenodd" d="M-256 48H256a32 32 0 0 1 24 53L34 366a46 46 0 0 1 -68 0L-280 101a32 32 0 0 1 24 -53Z"/></g></g>
+</svg>

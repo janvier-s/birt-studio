@@ -1,16 +1,17 @@
+import { ProblemText } from './components/ProblemText';
+import { explainProblem } from './lib/render-problems';
 import { keysText } from './lib/keys';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react';
+import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
   CircleCheck,
   CircleHelp,
-  Compass,
   Download,
   FilePlus2,
   FolderOpen,
-  History,
+  Waypoints,
   Info,
   Keyboard,
   LayoutGrid,
@@ -46,6 +47,7 @@ import type {
   ManageTableGroupPayload,
   ReportSnapshot,
 } from './types';
+import { NARROW } from './lib/app-zoom';
 import { filterFiles, translationKey } from './lib/canvas';
 import { discardDraft, elementSpot, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from './lib/code-drafts';
 import { ExpressionBuilder } from './components/ExpressionBuilder';
@@ -70,9 +72,11 @@ import { AiChatPanel } from './components/AiChatPanel';
 import { ContextMenu } from './components/ContextMenu';
 import { elementLabel, elementName } from './lib/element-name';
 import { fill, queryReason } from './lib/data-text';
+import { changeWithRipple } from './lib/theme-ripple';
 import { fitPanels, NARROW_PANELS, PANEL_KEYS, readPanels, shownPanels, togglePanel as toggled, writePanels, type PanelKey, type Panels } from './lib/panels';
 import { isEngineDown, openProblem } from './lib/plain-error';
-import { EmptyState, LoadingState } from './components/ui/empty';
+import { EmptyState } from './components/ui/empty';
+import { Splash } from './components/Splash';
 import { InlineAlert } from './components/ui/inline-alert';
 import { undoName } from './lib/undo-name';
 import { logEvent } from './lib/log';
@@ -82,14 +86,18 @@ import { Spinner } from './components/ui/spinner';
 import { TrustDialog } from './components/TrustDialog';
 import { SettingsDialog, type SettingsPlace } from './components/settings/SettingsDialog';
 import { NewBirtDialog } from './components/Templates';
-import { TourGuide, TourOffer } from './components/TourGuide';
+import { Spotlight, TOUR_ICONS, TourGuide, TourOffer } from './components/TourGuide';
+import { UiActions } from './components/UiChip';
+import { elementRef, UI_REFS, type UiRef } from './lib/ui-refs';
+import { RUN_EVENT } from './lib/run-in-terminal';
+import { BirtieIcon } from './components/BirtieIcon';
 import { TOUR_IDS, type TourId } from './lib/tours';
 import { problemText, VERSIONS_CHANGED } from './lib/versions';
 import { getSetting, reportFolders, resolveTheme, useSetting } from './lib/settings';
 
 
 /** Under this window width, the sidebar stays closed until asked for, then lies over the panels */
-const NARROW_WINDOW = '(max-width: 1099px)';
+const isNarrow = () => window.innerWidth < NARROW;
 /** A panel is at least this wide, or this share of an equal split in a crowded window: there is always room to drag */
 const PANEL_MIN_PX = 240;
 const PANEL_MIN_SHARE = 0.8;
@@ -164,6 +172,9 @@ function watchDark(changed: () => void) {
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'));
 const VersionsDialog = lazy(() => import('./components/VersionsDialog'));
 
+const CLOSE_REPORT = Symbol('close');
+type AfterSave = string | typeof CLOSE_REPORT;
+
 export default function App() {
   const [lang, setLang] = useSetting('lang');
   const [paneLabels, setPaneLabels] = useSetting('paneLabels');
@@ -179,6 +190,29 @@ export default function App() {
   const [savedFolders] = useSetting('folders');
   const [settingsPlace, setSettingsPlace] = useState<SettingsPlace>({ page: 'general' });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The control an answer of the AI is asked to show (`n`: asked again)
+  const [pointed, setPointed] = useState<{ what: Pick<UiRef, 'target' | 'show'>; n: number } | null>(null);
+  const pointAt = (what: Pick<UiRef, 'target' | 'show'>) => setPointed((before) => ({ what, n: (before?.n ?? 0) + 1 }));
+  // The elements an answer of the AI names
+  const chipName = (id: number) => {
+    const node = report && findNodeInReport(report, id);
+    return node ? node.name || node.displayLabel || node.text?.slice(0, 30) || elementName(t, node) : null;
+  };
+  const showElement = (id: number) => {
+    if (!report) return;
+    const isData = [report.dataSources, report.dataSets, report.cubes, report.parameters].some((list) => list.some((x) => x.id === id));
+    handleSelect(id);
+    pointAt(elementRef(id, isData));
+  };
+  // A sign-in asked for the terminal of BIRT Studio
+  useEffect(() => {
+    const show = () => {
+      setSettingsOpen(false);
+      setTerminalOpen(true);
+    };
+    addEventListener(RUN_EVENT, show);
+    return () => removeEventListener(RUN_EVENT, show);
+  }, []);
   const openSettings = (place: SettingsPlace) => {
     setSettingsPlace(place);
     setSettingsOpen(true);
@@ -232,12 +266,12 @@ export default function App() {
   });
   useEffect(() => localStorage.setItem(SIDEBAR_KEY, sidebarOpen ? 'on' : 'off'), [sidebarOpen]);
   const [openedWhenNarrow, setOpenedWhenNarrow] = useState(false);
-  const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia(NARROW_WINDOW).matches);
+  const [narrowWindow, setNarrowWindow] = useState(isNarrow);
   useEffect(() => {
-    const query = window.matchMedia(NARROW_WINDOW);
-    const update = () => setNarrowWindow(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
+    // Also sent when the zoom of the app changes
+    const update = () => setNarrowWindow(isNarrow());
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
   }, []);
   const sidebarShown = narrowWindow ? openedWhenNarrow : sidebarOpen;
   const showSidebar = (open: boolean) => (narrowWindow ? setOpenedWhenNarrow : setSidebarOpen)(open);
@@ -252,6 +286,9 @@ export default function App() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [tour, setTour] = useState<TourId | null>(null);
+  // Above 0 when a tour is taken up again
+  const [tourFrom, setTourFrom] = useState(0);
+  const [tourAfterOpen, setTourAfterOpen] = useState<TourId | null>(null);
   /** The window that makes a new BIRT, with the template to start on */
   const [newBirt, setNewBirt] = useState<{ template?: string } | null>(null);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
@@ -260,13 +297,13 @@ export default function App() {
   const [saveAsBrowse, setSaveAsBrowse] = useState(false);
   const saveAsPath = saveAsPathOf(saveAsFolder, saveAsName);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [pendingOpen, setPendingOpen] = useState<string | null>(null);
+  const [pendingOpen, setPendingOpen] = useState<AfterSave | null>(null);
   /** Another tab opened this report: ours is not the open one any more */
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const opening = useRef(false);
-  // A save that would erase another file, or what another program wrote. `next` is the report to open after it.
-  const [versionAsk, setVersionAsk] = useState<{ need: VersionNeed; path?: string; force: boolean; next?: string } | null>(null);
-  const [overwrite, setOverwrite] = useState<{ code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string; next?: string } | null>(null);
+  // A save that would erase another file, or what another program wrote. `next` is the action after saving.
+  const [versionAsk, setVersionAsk] = useState<{ need: VersionNeed; path?: string; force: boolean; next?: AfterSave } | null>(null);
+  const [overwrite, setOverwrite] = useState<{ code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string; next?: AfterSave } | null>(null);
   const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState('');
   const [workspaceDir, setWorkspaceDir] = useState('');
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
@@ -284,6 +321,16 @@ export default function App() {
   useEffect(() => {
     if (report) changeDrafts((drafts) => trackElements(drafts, report.path, report.xml));
   }, [report, changeDrafts]);
+
+  useEffect(() => {
+    if (!tourAfterOpen || pickerOpen || newBirt) return;
+    if (report) {
+      setTour(tourAfterOpen);
+      setTourAfterOpen(null);
+    } else if (openError) {
+      setTourAfterOpen(null);
+    }
+  }, [tourAfterOpen, report, pickerOpen, newBirt, openError]);
 
   const lostDrafts = useMemo(
     () => codeDrafts.filter((d) => report && (d.report !== report.path || elementSpot(report.xml, d.id) === null)),
@@ -389,6 +436,21 @@ export default function App() {
     [changeDrafts, markSelected, loadInspector, recordRecent, t],
   );
 
+  const openDemoForTour = useCallback(
+    async (id: TourId) => {
+      setTourAfterOpen(id);
+      setTour(null);
+      try {
+        const { path } = await api.openDemoTemplate();
+        await openPath(path);
+      } catch (e: any) {
+        setTourAfterOpen(null);
+        setErrorMsg(String(e?.message || e));
+      }
+    },
+    [openPath],
+  );
+
   // Opening another report drops the unsaved changes of the current one: ask first
   const requestOpen = useCallback(
     async (path: string, at: OpenedFrom = 'path') => {
@@ -465,6 +527,9 @@ export default function App() {
           handleSelect(initialId);
           recordRecent(snap.path);
           setStatusMsg('');
+        } else if (h.explicitlyClosed) {
+          setStatusMsg('');
+          setStart('none');
         } else {
           const last = getRecentFiles()[0];
           if (last && getSetting('startup') === 'last') await openPath(last);
@@ -484,6 +549,57 @@ export default function App() {
   }, [handleSelect, openPath, recordRecent, scanDirectory, t.connecting]);
 
   useEffect(() => void connect(), []);
+
+  const closing = useRef(false);
+  const clearReport = useCallback(() => {
+    pathRef.current = undefined;
+    selectedRef.current = null;
+    setSelectedId(null);
+    setInspector(null);
+    setReport(null);
+    setPreview(null);
+    setRenderAsked(false);
+    setScriptAsked(null);
+    setAiInsert(null);
+    setRenameAsk(null);
+    setDeleteAsk(null);
+    setPasteMissing(null);
+    setVersionAsk(null);
+    setOverwrite(null);
+    setSaveAsOpen(false);
+    setCodeDirty(false);
+    changeDrafts(() => []);
+    setTakenOver(null);
+    setPendingOpen(null);
+    setVersionsOpen(false);
+    setTour(null);
+    setOpenError(null);
+    setErrorMsg(null);
+    setStatusMsg('');
+    setStart('none');
+  }, [changeDrafts]);
+
+  async function closeReport(discard = false) {
+    if (!report || closing.current) return;
+    closing.current = true;
+    try {
+      await api.closeReport(report.path, discard ? report.xml : undefined);
+      clearReport();
+    } catch (e: any) {
+      if (e.code === 'UNSAVED') {
+        await refreshFromDaemon();
+        if (!discard) setPendingOpen(CLOSE_REPORT);
+        else setErrorMsg(e.message);
+      } else setErrorMsg(e.message);
+    } finally {
+      closing.current = false;
+    }
+  }
+
+  async function afterSave(next: AfterSave) {
+    if (next === CLOSE_REPORT) await closeReport();
+    else await openPath(next);
+  }
 
   async function showOther() {
     setTakenOver(null);
@@ -511,11 +627,18 @@ export default function App() {
     return () => removeEventListener(REPORT_CHANGED, check);
   }, [checkOpen]);
 
+  const localDraft = useRef(false);
+  localDraft.current = codeDirty || codeDrafts.length > 0;
   const [outsideAsks, setOutsideAsks] = useState<Approval[]>([]);
   useEffect(() => {
     const es = new EventSource('/api/events');
     es.addEventListener('report-updated', () => {
       refreshFromDaemon();
+    });
+    es.addEventListener('report-closed', () => {
+      if (!pathRef.current || closing.current || opening.current) return;
+      if (localDraft.current) setErrorMsg(t.closedElsewhere);
+      else clearReport();
     });
     es.addEventListener('report-opened', () => void checkOpen());
     es.addEventListener('versions', (e) => {
@@ -532,7 +655,7 @@ export default function App() {
     // The bridge restarted: its questions are gone
     es.addEventListener('error', () => setOutsideAsks([]));
     return () => es.close();
-  }, [refreshFromDaemon, t]);
+  }, [refreshFromDaemon, clearReport, t]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -762,7 +885,7 @@ export default function App() {
   async function handleCreateDataSet(payload: CreateDataSetPayload) {
     setErrorMsg(null);
     const res = await api.createDataSet(payload);
-    if (res.columnsError) setErrorMsg(fill(t.data.columnsUnread, { reason: queryReason(res.columnsError) }));
+    if (res.columnsError) setErrorMsg(fill(t.data.columnsUnread, { reason: explainProblem(queryReason(res.columnsError), t.renderCauses) }));
     setReport(res.report);
     setRenderVersion((v) => v + 1);
     const createdId =
@@ -770,6 +893,14 @@ export default function App() {
     if (createdId != null) {
       handleSelect(createdId);
     }
+  }
+
+  /** A parameter was created, or a query received its values */
+  function handleDataChanged(res: { report: ReportSnapshot; columnsError?: string }, select?: number) {
+    setErrorMsg(res.columnsError ? fill(t.data.columnsUnread, { reason: explainProblem(queryReason(res.columnsError), t.renderCauses) }) : null);
+    setReport(res.report);
+    setRenderVersion((v) => v + 1);
+    if (select !== undefined) handleSelect(select);
   }
 
   async function handleBindTableColumn(tableId: number, payload: BindTableColumnPayload) {
@@ -848,6 +979,11 @@ export default function App() {
     const before = report?.xml ?? '';
     const snap = await api.applyXml(xml, report?.path);
     onSnapshot?.(snap.xml);
+    await showReplaced(snap, before);
+  }
+
+  /** The whole text of the report was replaced */
+  async function showReplaced(snap: ReportSnapshot, before: string) {
     changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before));
     setReport(snap);
     setRenderVersion((v) => v + 1);
@@ -868,6 +1004,14 @@ export default function App() {
     void api.tellRestored().catch(() => {});
     setStatusMsg(t.versions.restored);
     logEvent('info', t.versions.restored);
+  }
+
+  /** Takes back what one answer of the AI changed. The server refuses when anything else changed since. */
+  async function revertTurn(turnId: string) {
+    const before = report?.xml ?? '';
+    if (!(await applyTyped())) throw Object.assign(new Error(t.versions.notReady), { code: 'NOT_READY' });
+    const snap = await api.revertTurn(turnId);
+    await showReplaced(snap, before);
   }
 
   async function handleUndo() {
@@ -893,6 +1037,7 @@ export default function App() {
 
   const [renameAsked, setRenameAsked] = useState<number | null>(null);
   const [revealAsked, setRevealAsked] = useState(0);
+  const [scriptAsked, setScriptAsked] = useState<number | null>(null);
 
   function askAi(...refs: ChatRef[]) {
     if (!visible.ai) togglePanel('ai');
@@ -913,7 +1058,7 @@ export default function App() {
 
   async function handleSave(
     typedPath?: string,
-    { force = false, version, next }: { force?: boolean; version?: VersionChoice; next?: string } = {},
+    { force = false, version, next }: { force?: boolean; version?: VersionChoice; next?: AfterSave } = {},
   ): Promise<boolean> {
     if (!report) return false;
     const targetPath = typedPath && withReportExtension(typedPath);
@@ -965,6 +1110,7 @@ export default function App() {
     if (!report) return;
     setSaveAsName(report.fileName);
     setSaveAsFolder(folderOf(report.path));
+    setSaveAsBrowse(false);
     setSaveError(null);
     setSaveAsOpen(true);
   }
@@ -1033,19 +1179,19 @@ export default function App() {
   const narrowEntries: MenuEntry[] = [
     { id: 'newBirt', label: t.templates.newBirt, icon: <FilePlus2 aria-hidden />, onSelect: () => setNewBirt({}) },
     { id: 'saveAs', label: t.saveAs, icon: <SaveAll aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
-    { id: 'versions', label: t.versions.open, icon: <History aria-hidden />, disabled: !report, onSelect: () => setVersionsOpen(true) },
+    { id: 'versions', label: t.versions.open, icon: <Waypoints aria-hidden />, disabled: !report, onSelect: () => setVersionsOpen(true) },
     { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
-    { id: 'tours', label: t.tour.tours, icon: <Compass aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'tours' }) },
+    { id: 'tours', label: t.tour.tours, icon: <BirtieIcon />, dividerBefore: true, onSelect: () => openSettings({ page: 'tours' }) },
   ];
   // One icon of the panel switcher: an open panel has a short underline on the pill's edge
   const trackItem = (on: boolean) =>
     cn(
       'relative size-7 rounded-sm hover:bg-transparent aria-pressed:bg-transparent',
-      paneLabels === 'on' && 'min-[1280px]:w-auto min-[1280px]:gap-1.5 min-[1280px]:px-2',
+      paneLabels === 'on' && 'not-under-1280:w-auto not-under-1280:gap-1.5 not-under-1280:px-2',
       on ? "text-foreground after:absolute after:-bottom-1 after:left-1/2 after:h-[3px] after:w-6 after:-translate-x-1/2 after:rounded-t-[3px] after:bg-primary after:content-['']" : 'text-muted-foreground hover:text-foreground',
     );
-  const trackName = (name: string) => paneLabels === 'on' && <span className="text-dense font-medium max-[1279px]:hidden">{name}</span>;
-  const separator = <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:hidden" />;
+  const trackName = (name: string) => paneLabels === 'on' && <span className="text-dense font-medium under-1280:hidden">{name}</span>;
+  const separator = <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border under-960:hidden" />;
 
   // Under Visual when it is open, else in the footer of Code, else along the window
   const renderState = preview?.busy ? (
@@ -1097,37 +1243,44 @@ export default function App() {
 
   return (
     <ExpressionBuilder report={report?.path ?? ''} t={t}>
-    <div className="flex flex-col h-screen w-screen bg-background text-foreground select-none">
-      <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pl-4 pr-3 max-[960px]:gap-2 max-[960px]:px-2">
+    <div className="flex flex-col h-full w-full bg-background text-foreground select-none">
+      <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pl-4 pr-3 under-960:gap-2 under-960:px-2">
         <div className="flex min-w-0 items-center gap-1">
           <span className="flex shrink-0 items-center gap-2 text-ui font-semibold whitespace-nowrap">
             <img src="/favicon.svg" alt="" className="size-5" />
-            <span className="max-[1100px]:sr-only">{t.appTitle}</span>
+            <span className="under-1100:sr-only">{t.appTitle}</span>
           </span>
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           <Tooltip label={report?.path || t.openReport} side="bottom">
             <button type="button" onClick={openPicker} className={cn('flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-control px-1.5 text-ui text-muted-foreground hover:bg-fill hover:text-foreground', FOCUS_RING)}>
-              {isDirty && <span role="img" aria-label={t.unsavedChanges} className="size-2 shrink-0 rounded-full bg-warning" />}
               <span className="truncate">{report ? report.fileName.replace(REPORT_EXT_RE, '') : t.openReport}</span>
             </button>
           </Tooltip>
-          <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border max-[960px]:mx-0" />
+          {report && (
+            <IconButton label={t.closeReport} side="bottom" className="size-6 [&_svg]:size-3.5" disabled={saving}
+              onClick={() => isDirty ? setPendingOpen(CLOSE_REPORT) : void closeReport()}>
+              <X aria-hidden />
+            </IconButton>
+          )}
+          <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border under-960:mx-0" />
           <div data-tour="open" className="flex shrink-0 items-center gap-0.5">
             <IconButton label={t.modalOpenTitle} side="bottom" onClick={openPicker}>
               <FolderOpen aria-hidden />
             </IconButton>
-            <IconButton label={t.templates.newBirtTip} side="bottom" className="max-[960px]:hidden" onClick={() => setNewBirt({})}>
+            <IconButton label={t.templates.newBirtTip} side="bottom" className="under-960:hidden" onClick={() => setNewBirt({})}>
               <FilePlus2 aria-hidden />
             </IconButton>
             <IconButton
               label={saving ? t.saving : isDirty ? `${t.save} (${keysText('Cmd+S')}) · ${t.unsavedChanges}` : `${t.save} (${keysText('Cmd+S')})`}
               side="bottom"
               disabled={!report || saving}
+              className="relative"
               onClick={() => handleSave()}
             >
               <Save aria-hidden />
+              {isDirty && <span aria-hidden className="absolute right-0.5 top-0.5 size-2 rounded-full bg-orange-500 ring-2 ring-background" />}
             </IconButton>
-            <div className="flex items-center gap-0.5 max-[960px]:hidden">
+            <div className="flex items-center gap-0.5 under-960:hidden">
               <IconButton label={t.saveAs} side="bottom" disabled={!report || saving} onClick={openSaveAs}>
                 <SaveAll aria-hidden />
               </IconButton>
@@ -1135,10 +1288,10 @@ export default function App() {
                 <Download aria-hidden />
               </IconButton>
               <IconButton label={t.versions.open} side="bottom" disabled={!report} onClick={() => setVersionsOpen(true)}>
-                <History aria-hidden />
+                <Waypoints aria-hidden />
               </IconButton>
             </div>
-            <div className="min-[961px]:hidden">
+            <div className="not-under-960:hidden">
               <Menu
                 entries={narrowEntries}
                 trigger={
@@ -1186,9 +1339,9 @@ export default function App() {
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
           <div data-tour="render" className="flex shrink-0">
-            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground max-[1100px]:px-2" aria-label={t.render} title={`${t.render} (${keysText('Cmd+Enter')})`} aria-busy={preview?.busy} disabled={!report || preview?.busy} onClick={askRender}>
+            <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground under-1100:px-2" aria-label={t.render} title={`${t.render} (${keysText('Cmd+Enter')})`} aria-busy={preview?.busy} disabled={!report || preview?.busy} onClick={askRender}>
               {preview?.busy ? <Spinner /> : <RefreshCw aria-hidden />}
-              <span className="max-[1100px]:hidden">{t.render}</span>
+              <span className="under-1100:hidden">{t.render}</span>
             </Button>
             <Menu
               entries={[
@@ -1219,17 +1372,17 @@ export default function App() {
               {lang.toUpperCase()}
             </Button>
           </Tooltip>
-          <IconButton label={theme === 'dark' ? t.lightMode : t.darkMode} side="bottom" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+          <IconButton label={theme === 'dark' ? t.lightMode : t.darkMode} side="bottom" onClick={(e) => changeWithRipple(e, () => setTheme(theme === 'dark' ? 'light' : 'dark'))}>
             {theme === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}
           </IconButton>
           <Menu
             entries={[
-              ...TOUR_IDS.map((id, i) => ({ id, group: i === 0 ? t.tour.tours : undefined, label: t.tour.list[id].title, icon: <Compass aria-hidden />, onSelect: () => setTour(id) })),
+              ...TOUR_IDS.map((id, i) => ({ id, group: i === 0 ? t.tour.tours : undefined, label: t.tour.list[id].title, icon: createElement(TOUR_ICONS[id], { 'aria-hidden': true }), onSelect: () => setTour(id) })),
               { id: 'shortcuts', label: t.tour.shortcuts, icon: <Keyboard aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'shortcuts' }) },
               { id: 'about', label: t.tour.about, icon: <Info aria-hidden />, onSelect: () => openSettings({ page: 'about' }) },
             ]}
             trigger={
-              <IconButton label={t.tour.help} side="bottom" data-tour="help" className="max-[820px]:hidden">
+              <IconButton label={t.tour.help} side="bottom" data-tour="help" className="under-820:hidden">
                 <CircleHelp aria-hidden />
               </IconButton>
             }
@@ -1243,7 +1396,7 @@ export default function App() {
       {errorMsg && (
         <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-border bg-destructive/10 px-3 py-1 text-dense text-destructive">
           <AlertTriangle aria-hidden className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1 select-text break-words">{errorMsg}</span>
+          <span className="min-w-0 flex-1 select-text break-words"><ProblemText key={errorMsg} message={errorMsg} t={t} /></span>
           <IconButton label={t.closeDialog} onClick={() => setErrorMsg(null)}>
             <X aria-hidden />
           </IconButton>
@@ -1278,7 +1431,7 @@ export default function App() {
       <main ref={mainRef} className="flex-1 min-h-0 min-w-0 flex select-text overflow-hidden">
         {!report && (
           <div className="flex min-w-0 flex-1 items-center justify-center bg-desk">
-            {start === 'loading' && <LoadingState label={statusMsg || t.connecting} />}
+            {start === 'loading' && <Splash label={statusMsg || t.connecting} />}
             {start === 'down' && (
               <EmptyState alert icon={<AlertTriangle />} title={t.engineDown} description={t.engineDownHint}>
                 <Button variant="primary" onClick={() => void connect()}>
@@ -1327,6 +1480,8 @@ export default function App() {
                     xml={report.xml}
                     selectedId={selectedId}
                     inspector={inspector}
+                    scriptAsked={scriptAsked}
+                    onScriptShown={() => setScriptAsked(null)}
                     theme={theme}
                     t={t}
                     onApplyXml={handleApplyXml}
@@ -1391,6 +1546,12 @@ export default function App() {
                     onTableOp={handleTableOp}
                     onCreateDataSource={handleCreateDataSource}
                     onCreateDataSet={handleCreateDataSet}
+                    onDataChanged={handleDataChanged}
+                    onOpenScript={(id) => {
+                      handleSelect(id);
+                      setScriptAsked(id);
+                      if (!visible.code) togglePanel('code');
+                    }}
                     onBindTableColumn={handleBindTableColumn}
                     onManageTableGroup={handleManageTableGroup}
                   />
@@ -1437,7 +1598,7 @@ export default function App() {
                 />
               )}
 
-              {key === 'ai' && <AiChatPanel onSettings={(tab = 'assistant') => openSettings({ page: 'ai', tab })} reportName={report?.fileName ?? ''} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} />}
+              {key === 'ai' && <UiActions.Provider value={{ t, point: (id) => pointAt(UI_REFS[id]), startTour: setTour, elementName: chipName, elementType: (id) => (report && findNodeInReport(report, id)?.type) || '', showElement }}><AiChatPanel onSettings={(tab = 'assistant') => openSettings({ page: 'ai', tab })} reportName={report?.fileName ?? ''} reportPath={report?.path ?? ''} reportXml={report?.xml ?? ''} onRevertTurn={revertTurn} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} /></UiActions.Provider>}
               </div>
               {key === 'visual' && shown && statusBar}
             </div>
@@ -1454,6 +1615,7 @@ export default function App() {
       </main>
       </div>
 
+      {pointed && <Spotlight key={pointed.n} what={pointed.what} onDone={() => setPointed(null)} t={t} />}
       {terminalOpen && (
         <Suspense fallback={null}>
           <TerminalPanel onClose={() => setTerminalOpen(false)} onSettings={() => openSettings({ page: 'look', tab: 'terminal' })} t={t} />
@@ -1512,16 +1674,35 @@ export default function App() {
       <TrustDialog t={t} />
 
       {tour ? (
-        <TourGuide key={tour} tour={tour} hasReport={report !== null} onClose={() => setTour(null)} t={t} />
+        <TourGuide
+          key={tour}
+          tour={tour}
+          from={tourFrom}
+          hasReport={report !== null}
+          onClose={() => {
+            setTour(null);
+            setTourFrom(0);
+          }}
+          onOpenDemo={() => void openDemoForTour(tour)}
+          onOpenReport={() => {
+            setTourAfterOpen(tour);
+            setTour(null);
+            void openPicker();
+          }}
+          t={t}
+        />
       ) : (
-        (report || start !== 'loading') && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={() => setTour('start')} t={t} />
+        (report || start !== 'loading') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={(id, from) => { setTourFrom(from); setTour(id); }} still={visible.ai} t={t} />
       )}
 
       {newBirt && (
         <NewBirtDialog
           template={newBirt.template}
           folders={[...new Set([...reportFolders(savedFolders, defaultWorkspaceDir), ...recentFiles.map(folderOf)])]}
-          onClose={() => setNewBirt(null)}
+          onClose={() => {
+            setNewBirt(null);
+            setTourAfterOpen(null);
+          }}
           onCreated={(path) => {
             setNewBirt(null);
             void requestOpen(path);
@@ -1531,7 +1712,15 @@ export default function App() {
       )}
 
       {pickerOpen && (
-        <Dialog title={t.modalOpenTitle} closeLabel={t.closeDialog} onClose={() => setPickerOpen(false)} className="max-w-xl">
+        <Dialog
+          title={t.modalOpenTitle}
+          closeLabel={t.closeDialog}
+          onClose={() => {
+            setPickerOpen(false);
+            setTourAfterOpen(null);
+          }}
+          className="max-w-xl"
+        >
           <div className="flex flex-col gap-4">
             <Button variant="outline" size="sm" className="self-start" onClick={() => { setPickerOpen(false); setNewBirt({}); }}>
               <FilePlus2 aria-hidden />
@@ -1674,7 +1863,8 @@ export default function App() {
                 className="text-destructive"
                 onClick={() => {
                   setPendingOpen(null);
-                  openPath(pendingOpen);
+                  if (pendingOpen === CLOSE_REPORT) void closeReport(true);
+                  else void openPath(pendingOpen);
                 }}
               >
                 {t.discardAndOpen}
@@ -1688,15 +1878,15 @@ export default function App() {
                   const next = pendingOpen;
                   const ok = await handleSave(undefined, { next });
                   setPendingOpen(null);
-                  if (ok) await openPath(next);
+                  if (ok) await afterSave(next);
                 }}
               >
-                {saving ? t.saving : t.saveAndOpen}
+                {saving ? t.saving : pendingOpen === CLOSE_REPORT ? t.saveAndCloseReport : t.saveAndOpen}
               </Button>
             </>
           }
         >
-          <p>{t.unsavedOpenPrompt.replace('{current}', report.fileName).replace('{next}', pendingOpen.split('/').pop() || pendingOpen)}</p>
+          <p>{pendingOpen === CLOSE_REPORT ? t.unsavedClosePrompt.replace('{current}', report.fileName) : t.unsavedOpenPrompt.replace('{current}', report.fileName).replace('{next}', pendingOpen.split('/').pop() || pendingOpen)}</p>
         </Dialog>
       )}
 
@@ -1823,7 +2013,7 @@ export default function App() {
                 disabled={saving}
                 onClick={async () => {
                   const { path, next } = overwrite;
-                  if ((await handleSave(path, { force: true })) && next) await openPath(next);
+                  if ((await handleSave(path, { force: true })) && next) await afterSave(next);
                 }}
               >
                 {overwrite.code === 'FILE_CHANGED' ? t.overwrite : t.replace}
@@ -1862,7 +2052,7 @@ export default function App() {
                   disabled={saving}
                   onClick={async () => {
                     const { path, force, next } = versionAsk;
-                    if ((await handleSave(path, { force, version, next })) && next) await openPath(next);
+                    if ((await handleSave(path, { force, version, next })) && next) await afterSave(next);
                   }}
                 >
                   {(version === 'keep' ? t.versionKeep : t.versionRaise).replace(
@@ -1930,7 +2120,7 @@ export default function App() {
         </Dialog>
       )}
       {outsideAsks[0] && (
-        <div className="fixed bottom-10 right-4 z-[70] w-96 max-w-[calc(100vw-2rem)] space-y-1 rounded-card border border-border bg-background p-2 shadow-lg">
+        <div className="fixed bottom-10 right-4 z-[70] w-96 max-w-[calc(100*var(--vw)-2rem)] space-y-1 rounded-card border border-border bg-background p-2 shadow-lg">
           <div className="px-1 text-detail text-muted-foreground">{t.aiAskExternal}</div>
           <ApprovalCard
             key={outsideAsks[0].id}

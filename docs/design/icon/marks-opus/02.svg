@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Toucan B</title>
+<defs><linearGradient id="mo-02-t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f8fa"/><stop offset="1" stop-color="#dbe0e8"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#mo-02-t)"/>
+<path fill="#20242b" fill-rule="evenodd" d="M520 208H384A160 160 0 0 0 224 368V776a40 40 0 0 0 40 40H552A164 164 0 0 0 552 488H520ZM328 368a60 60 0 1 0 120 0a60 60 0 1 0 -120 0Z"/><path fill="#20242b" fill-rule="evenodd" d="M376 360a28 28 0 1 0 56 0a28 28 0 1 0 -56 0Z"/><path fill="#195be3" fill-rule="evenodd" d="M584 208C760 208 856 300 856 468C856 484 840 490 828 480C776 436 700 424 584 424Z"/>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="none" stroke="#a9b1bd" stroke-width="8"/>
+</svg>

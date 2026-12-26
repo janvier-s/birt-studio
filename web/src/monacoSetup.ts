@@ -82,6 +82,7 @@ function defineTheme(name: string, base: 'vs' | 'vs-dark', c: Record<'bg' | 'tex
       'editorWidget.border': c.border,
       ...guideColors(base === 'vs' ? 'light' : 'dark', getSetting('codeGuides') === 'rainbow'),
       ...(c.selection && { 'editor.selectionBackground': c.selection, 'editorCursor.foreground': c.text }),
+      ...(getSetting('codeCursorColor') && { 'editorCursor.foreground': getSetting('codeCursorColor') }),
     },
   });
 }
@@ -101,10 +102,11 @@ function defineThemes() {
 }
 defineThemes();
 // Defined again, a theme changes at once in the open editors
-let guides = getSetting('codeGuides');
+const drawn = () => `${getSetting('codeGuides')} ${getSetting('codeCursorColor')}`;
+let last = drawn();
 subscribeSettings(() => {
-  if (guides === getSetting('codeGuides')) return;
-  guides = getSetting('codeGuides');
+  if (last === drawn()) return;
+  last = drawn();
   defineThemes();
 });
 

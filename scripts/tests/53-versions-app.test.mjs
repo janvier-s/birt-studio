@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { CLASSIC_MODELS_REPORT, startTestStack } from './_harness.mjs';
+import { startTestStack } from './_harness.mjs';
 import { findGit } from '../../server/versions.mjs';
 
 describe('Versions in the app', () => {
@@ -38,7 +38,11 @@ describe('Versions in the app', () => {
   before(async () => {
     dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'birt-versions-app-')));
     report = path.join(dir, 'facture.rptdesign');
-    fs.copyFileSync(CLASSIC_MODELS_REPORT, report);
+    fs.writeFileSync(report, `<?xml version="1.0" encoding="UTF-8"?>
+<report xmlns="http://www.eclipse.org/birt/2005/design" version="3.2.23" id="1">
+  <page-setup><simple-master-page name="Simple" id="2"/></page-setup>
+  <body><label id="19"><text-property name="text">${title}</text-property></label></body>
+</report>`);
     // Taken away by the last test
     fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\nexec "${findGit()}" "$@"\n`, { mode: 0o755 });
     stack = await startTestStack({ daemonPort: 4342, bridgePort: 4343, bridgeEnv: { BIRT_GIT: path.join(dir, 'git') } });
@@ -136,15 +140,36 @@ describe('Versions in the app', () => {
     assert.equal((await list()).length, 1);
   });
 
-  test('turned off, a PDF saves nothing; asked for, a version is still saved', async () => {
+  test('a regular save keeps the exact saved report once, even if editing continues', async () => {
+    await setText('Saved on disk');
+    const saved = await stack.bridgeFetch('/api/save', { method: 'POST', json: {} });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.headers.get('x-save-source'), null);
+    await setText('Later edit');
+    const newest = await until(async () => { const v = await list(); return v.length === 2 && v[0]; }, 'saved version');
+    assert.equal(newest.kind, 'save');
+    const seen = await call(`/api/versions/${newest.id}?report=${encodeURIComponent(report)}`);
+    assert.ok(seen.xml.includes('Saved on disk') && !seen.xml.includes('Later edit'));
+    await setText('Saved on disk');
+    await call('/api/save', { method: 'POST', json: {} });
+    await pdf();
+    assert.equal((await list()).length, 2);
+  });
+
+  test('Git history can only be read for the open file', async () => {
+    assert.equal((await call(`/api/versions/git?report=${encodeURIComponent(path.join(dir, 'facture.rptdesign'))}`)).code, 'REPORT_CHANGED');
+  });
+
+  test('turned off, neither saves nor PDFs create versions and a manual version still works', async () => {
     const off = await call('/api/settings/versions', { method: 'POST', json: { auto: false } });
     assert.equal(off.auto, false);
     await setText('While it is off');
+    await call('/api/save', { method: 'POST', json: {} });
     await pdf();
     await new Promise((resolve) => setTimeout(resolve, 600));
-    assert.equal((await list()).length, 1);
-    await call('/api/versions', { method: 'POST', json: {} });
     assert.equal((await list()).length, 2);
+    await call('/api/versions', { method: 'POST', json: {} });
+    assert.equal((await list()).length, 3);
     assert.equal((await call('/api/settings/versions', { method: 'POST', json: { days: 5 } })).status, 409);
   });
 

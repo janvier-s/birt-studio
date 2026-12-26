@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Data to Paper</title>
+<defs><linearGradient id="set2-03-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#343a44"/><stop offset="1" stop-color="#20242b"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#set2-03-tile)" stroke="#59616e" stroke-width="8"/>
+<ellipse cx="512" cy="258" rx="240" ry="84" fill="#fff"/><path fill="#5b8dff" d="M272 330A240 84 0 0 0 752 330V466A240 84 0 0 1 272 466Z"/><path fill="#fff" d="M272 538A240 84 0 0 0 752 538V750L672 840L592 750L512 840L432 750L352 840L272 750Z"/>
+</svg>

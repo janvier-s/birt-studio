@@ -28,19 +28,21 @@ test('the other tabs hear of an opened report, and their changes and saves are r
   const a = path.join(dir, 'été A.rptdesign');
   const b = path.join(dir, 'B.rptdesign');
   const events = (await fetch(`${stack.bridgeUrl}/api/events`, { headers: stack.bridgeAuth() })).body.pipeThrough(new TextDecoderStream()).getReader();
-  assert.equal((await send('/api/open', { path: a })).status, 200);
+  const opened = await send('/api/open', { path: a });
+  assert.equal(opened.status, 200);
+  const property = `/api/element/${(await opened.json()).body[0].id}/property`;
   const label = { name: 'comments', value: 'from tab A' };
-  assert.equal((await send('/api/element/10/property', label, a)).status, 200);
+  assert.equal((await send(property, label, a)).status, 200);
   assert.equal((await send('/api/save', {}, a)).status, 200);
   assert.equal((await send('/api/open', { path: b })).status, 200);
   const untouched = readFileSync(b, 'utf8');
-  for (const [url, body] of [['/api/element/10/property', label], ['/api/save', {}], ['/api/undo', {}]]) {
+  for (const [url, body] of [[property, label], ['/api/close', { path: b }], ['/api/save', {}], ['/api/undo', {}]]) {
     const res = await send(url, body, a);
     assert.equal(res.status, 409, url);
     assert.equal((await res.json()).code, 'REPORT_CHANGED', url);
   }
   assert.equal(readFileSync(b, 'utf8'), untouched);
-  assert.equal((await send('/api/element/10/property', label, b)).status, 200);
+  assert.equal((await send(property, label, b)).status, 200);
   let heard = '';
   while ((heard.match(/event: report-opened/g) || []).length < 2) heard += (await events.read()).value;
   await events.cancel();

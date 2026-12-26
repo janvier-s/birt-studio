@@ -1,6 +1,6 @@
-// The saved versions for the page, and what makes one: a PDF that was made, a BIRT saved under a new name.
+// Versions for the page, including automatic snapshots of successful saves and PDF renders.
 import path from 'node:path';
-import { findGit, userRepository } from './versions.mjs';
+import { findGit, reportCommits, userRepository } from './versions.mjs';
 import { summarize } from './version-summary.mjs';
 
 const refuse = (code, message, status = 409) => Object.assign(new Error(message), { code, status });
@@ -20,15 +20,27 @@ export function watchDaemon(get, versions, failed) {
     await versions.save({ report, xml, kind: 'auto', errors }).catch((err) => failed(report, err));
   }
 
-  async function savedUnder({ path: report }, before) {
-    await versions.fileSaved(report);
-    // The new file starts its own list. What came before stays with the first one
-    if (!before || before === report || !findGit() || !(await versions.settings()).auto) return;
-    const source = await get('/api/report');
-    if (!source.ok) return;
-    const now = await source.json();
-    if (now.path !== report) return;
-    await versions.save({ report, xml: Buffer.from(now.xml), kind: 'copy', from: path.basename(before) }).catch((err) => failed(report, err));
+  async function saved({ path: report }, before, key) {
+    if (!findGit() || !(await versions.settings()).auto) return versions.fileSaved(report);
+    const copy = before && before !== report;
+    try {
+      const source = await get(key ? `/api/render-source/${key}` : '/api/report');
+      if (!source.ok) throw new Error('Saved report unavailable');
+      let xml;
+      if (key) {
+        if (decode(source.headers.get('x-report-path')) !== report) throw refuse('REPORT_CHANGED', 'Wrong save source');
+        xml = Buffer.from(await source.arrayBuffer());
+      } else {
+        // An older daemon may still be running. Never include a later unsaved edit.
+        const now = await source.json();
+        if (now.path !== report || now.needsSave) throw refuse('REPORT_CHANGED', 'Saved report changed');
+        xml = Buffer.from(now.xml);
+      }
+      await versions.save({ report, xml, kind: copy ? 'copy' : 'save', from: copy ? path.basename(before) : '' });
+    } catch (err) {
+      failed(report, err);
+      await versions.fileSaved(report);
+    }
   }
 
   return async (url, options = {}, how) => {
@@ -37,7 +49,7 @@ export function watchDaemon(get, versions, failed) {
       if (url === '/api/render' && answer.headers.has('x-render-source')) {
         void pdfMade(answer.headers.get('x-render-source'), Boolean(answer.headers.get('x-render-errors'))).catch(() => {});
       }
-      if (url === '/api/save') void answer.clone().json().then((saved) => savedUnder(saved, decode(options.headers?.['X-Birt-Report']))).catch(() => {});
+      if (url === '/api/save') void answer.clone().json().then((data) => saved(data, decode(options.headers?.['X-Birt-Report']), answer.headers.get('x-save-source'))).catch(() => {});
     }
     return answer;
   };
@@ -89,6 +101,13 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, now = 
 
     const report = searchParams.get('report') ?? '';
     if (!path.isAbsolute(report)) throw refuse('BAD_REQUEST', 'Report missing', 400);
+    if (method === 'GET' && id === 'git') {
+      const current = await daemonJson('/api/report');
+      if (current.path !== report) throw refuse('REPORT_CHANGED', 'Another report is open now.');
+      if (!action) return { commits: await reportCommits(report) };
+      const xml = await reportCommits(report, action);
+      return { xml, current: current.xml, summary: summarize(current.xml, xml) };
+    }
     if (method === 'DELETE') {
       await versions.remove(report, id);
       return {};

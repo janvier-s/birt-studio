@@ -4,7 +4,8 @@
 const MAX_TEXT = 3_000_000;
 const SHOWN = 4;
 
-const TAG = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([\w:-]+)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
+export const TAG = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([\w:-]+)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
+const SLOT = /^(header|detail|footer)$/;
 const attribute = (attributes, name) => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1];
 const plain = (text) => text
   .replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1')
@@ -16,7 +17,7 @@ const typeOf = (tag) => (tag === 'report' ? 'ReportDesign' : tag.replace(/(?:^|-
 // What tells an element without a name apart, by kind. Never a query, a script or an address.
 const LABELS = { label: 'text', text: 'content', data: 'resultSetColumn', image: 'imageName' };
 
-/** Map of id -> { type, name, extension, parent, order, own }: `own` is its text without the elements inside it. */
+/** Map of id -> { type, name, extension, parent, order, slot, own }: `own` is its text without the elements inside it. */
 export function elementsOf(xml) {
   const found = new Map();
   const open = []; // { tag, element } of each open tag
@@ -48,9 +49,11 @@ export function elementsOf(xml) {
     const alone = attributes.endsWith('/');
     const id = attribute(attributes, 'id');
     if (id && !found.has(id)) {
+      // The part of a table it is in, for a row
+      const slot = SLOT.exec(open.at(-1)?.element ? '' : open.at(-1)?.tag ?? '')?.[1];
       const element = {
         type: typeOf(tag), tag, name: plain(attribute(attributes, 'name') ?? '').slice(0, 60), extension: attribute(attributes, 'extensionName'),
-        parent: owner?.id ?? null, order: found.size, id, own: `${attributes.replace(/\/$/, '').trim()}\n`, label: '',
+        parent: owner?.id ?? null, order: found.size, id, slot, own: `${attributes.replace(/\/$/, '').trim()}\n`, label: '',
       };
       found.set(id, element);
       if (!alone) {
@@ -94,6 +97,14 @@ const shown = (elements, old) => ({
 
 /** From `before` to `after`: { added, removed, changed, moved }, each { count, items }, or the two sizes for a very large BIRT. */
 export function summarize(before, after) {
+  const found = compareElements(before, after);
+  if (found.sizes) return found;
+  const { old, added, removed, changed, moved } = found;
+  return { added: shown(added), removed: shown(removed), changed: shown(changed, old), moved: shown(moved) };
+}
+
+/** The elements themselves: { old, now } as `elementsOf` gives them, and the lists of those added, removed, changed and moved. */
+export function compareElements(before, after) {
   if (before.length > MAX_TEXT || after.length > MAX_TEXT) return { sizes: [before.length, after.length] };
   const [old, now] = [elementsOf(before), elementsOf(after)];
   // A table that comes or goes counts once, not once for each of its cells
@@ -104,10 +115,5 @@ export function summarize(before, after) {
   for (const group of siblings.values()) {
     if (group.length > 1 && group.length < 2000) moved.push(...movedAmong(group.map((e) => old.get(e.id).order)).map((i) => group[i]));
   }
-  return {
-    added: shown(alone(now, old)),
-    removed: shown(alone(old, now)),
-    changed: shown(common.filter((e) => old.get(e.id).own !== e.own), old),
-    moved: shown(moved),
-  };
+  return { old, now, added: alone(now, old), removed: alone(old, now), changed: common.filter((e) => old.get(e.id).own !== e.own), moved };
 }

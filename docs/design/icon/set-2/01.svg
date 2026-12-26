@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Two-Band B</title>
+<defs><linearGradient id="set2-01-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f70f5"/><stop offset="1" stop-color="#195be3"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#set2-01-tile)" stroke="#5a8ffa" stroke-width="8"/>
+<path fill="#fff" fill-rule="evenodd" d="M296 192H576a128 128 0 0 1 0 256H296a32 32 0 0 1 -32 -32V224a32 32 0 0 1 32 -32ZM424 288a32 32 0 0 0 0 64H560a32 32 0 0 0 0 -64Z"/><path fill="#fff" fill-rule="evenodd" d="M296 512H624a160 160 0 0 1 0 320H296a32 32 0 0 1 -32 -32V544a32 32 0 0 1 32 -32ZM424 640a32 32 0 0 0 0 64H608a32 32 0 0 0 0 -64Z"/>
+</svg>

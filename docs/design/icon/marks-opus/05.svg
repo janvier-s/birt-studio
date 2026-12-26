@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Kite</title>
+<defs><linearGradient id="mo-05-t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f8fa"/><stop offset="1" stop-color="#dbe0e8"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#mo-05-t)"/>
+<g transform="translate(584 424) rotate(35)"><path fill="#195be3" fill-rule="evenodd" d="M-48 -230V250L-226 -50Z" stroke="#195be3" stroke-width="32" stroke-linejoin="round"/><path fill="#20242b" fill-rule="evenodd" d="M48 -230V250L226 -50Z" stroke="#20242b" stroke-width="32" stroke-linejoin="round"/></g><path fill="none" stroke="#20242b" stroke-width="68" stroke-linecap="round" d="M372 744C372 850 270 860 256 780C244 712 176 716 168 780"/>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="none" stroke="#a9b1bd" stroke-width="8"/>
+</svg>

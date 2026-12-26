@@ -3,6 +3,11 @@ import type { ReactElement, ReactNode } from 'react';
 import * as Primitive from '@radix-ui/react-tooltip';
 import { usePortalContainer } from './portal';
 
+// Focus given by a window that opens is not someone asking what the button does: only focus moved with the keys is
+let movedByKeys = false;
+window.addEventListener('keydown', (e) => { if (/^(Tab|Arrow|Home|End)/.test(e.key)) movedByKeys = true; }, true);
+window.addEventListener('pointerdown', () => { movedByKeys = false; }, true);
+
 interface Props {
   label: ReactNode;
   side?: 'top' | 'bottom' | 'left' | 'right';
@@ -14,7 +19,7 @@ export function Tooltip({ label, side = 'bottom', children }: Props) {
   return (
     <Primitive.Provider delayDuration={400}>
       <Primitive.Root>
-        <Primitive.Trigger asChild>{children}</Primitive.Trigger>
+        <Primitive.Trigger asChild onFocus={(e) => { if (!movedByKeys) e.preventDefault(); }}>{children}</Primitive.Trigger>
         <Primitive.Portal container={container}>
           <Primitive.Content
             side={side}

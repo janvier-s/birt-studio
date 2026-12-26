@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIRT Studio | Peek shading</title>
+<style>
+@font-face {font-family:Geist;src:url(../mockups/assets/geist-latin-wght-normal.woff2) format('woff2');font-weight:100 900}
+@page {size:1220px 856px; margin:0}
+* {box-sizing:border-box}
+body {font:14px/1.35 Geist, "Segoe UI", sans-serif; color:#191b20; background:#f4f5f7; margin:0}
+main {max-width:1220px;margin:auto;padding:21px 24px}
+h1 {display:inline-block;font-size:25px;letter-spacing:-.75px;font-weight:625;margin:0 0 17px}
+a {float:right;margin-top:8px;color:#195be3;text-decoration:none}
+a:hover {text-decoration:underline}
+section {overflow-x:auto}
+table {border-radius:14px;border:1px solid #dfe1e6;border-spacing:0;table-layout:fixed;width:100%;min-width:908px;background:white;overflow:hidden}
+thead th {text-align:center;font-size:17px;font-weight:600;letter-spacing:-.3px;padding:13px 0;border-bottom:1px solid #e8eaef}
+small {font-size:12px;display:block;font-weight:430;letter-spacing:0;color:#626974;margin-top:3px}
+th:first-child {text-align:left;width:127px;padding-left:18px;font-size:14px;font-weight:560}
+th+th,td {border-left:1px solid #e8eaef}
+td {text-align:center;vertical-align:middle;padding:0}
+.large img {display:block;margin:8px auto 4px}
+b {display:block;font-size:13px;font-weight:610;color:#195be3;margin-bottom:12px}
+.px184 {width:184px;height:184px}
+.px64 {width:64px;height:64px}
+.px32 {width:32px;height:32px}
+.px16 {width:16px;height:16px}
+.dark {background:#191b20;color:#fff}
+.dark td {border-color:#303238}
+.dark small {color:#b4bac4;font-size:11px}
+.sizes {display:flex;justify-content:space-between;align-items:flex-end;width:174px;margin:12px auto}
+.sizes img {display:block;margin:auto}
+footer {margin:14px 0 0;color:#626974;font-size:13px}
+@media screen and (max-width:840px) {main {padding:12px} h1 {font-size:20px} a {font-size:12px} th:first-child {width:105px} }
+</style></head>
+<body><main><a href="peek.html#play">See the tour frog</a>
+<h1>BIRT Studio &nbsp; / &nbsp; Peek</h1>
+<section><table aria-label="Peek shading comparison">
+<thead><tr><th>Finish</th><th>1 &nbsp; Original<small>Flat blue</small></th><th>2 &nbsp; Cel shading<small>A crisp shadow</small></th><th>3 &nbsp; Gradient<small>A soft shadow</small></th><th>4 &nbsp; Blend<small>Crisp edge, soft shading</small></th></tr></thead>
+<tbody>
+<tr class="large"><th scope="row">25A<small>Upright</small></th>
+<td><img src="peek/25a.svg" alt="" class="px184" width="184" height="184"><b>A1</b></td>
+<td><img src="peek/finishes/25a-cel.svg" alt="" class="px184" width="184" height="184"><b>A2</b></td>
+<td><img src="peek/finishes/25a-soft.svg" alt="" class="px184" width="184" height="184"><b>A3</b></td>
+<td><img src="peek/finishes/25a-blend.svg" alt="" class="px184" width="184" height="184"><b>A4</b></td>
+</tr><tr class="dark"><th scope="row">Small sizes<small>Pixels</small></th>
+<td><div class="sizes"><span><img src="peek/25a.svg" alt="" class="px64" width="64" height="64"><small>64</small></span><span><img src="peek/25a-small.svg" alt="" class="px32" width="32" height="32"><small>32</small></span><span><img src="peek/25a-small.svg" alt="" class="px16" width="16" height="16"><small>16</small></span></div></td>
+<td><div class="sizes"><span><img src="peek/finishes/25a-cel.svg" alt="" class="px64" width="64" height="64"><small>64</small></span><span><img src="peek/finishes/25a-cel-small.svg" alt="" class="px32" width="32" height="32"><small>32</small></span><span><img src="peek/finishes/25a-cel-small.svg" alt="" class="px16" width="16" height="16"><small>16</small></span></div></td>
+<td><div class="sizes"><span><img src="peek/finishes/25a-soft.svg" alt="" class="px64" width="64" height="64"><small>64</small></span><span><img src="peek/finishes/25a-soft-small.svg" alt="" class="px32" width="32" height="32"><small>32</small></span><span><img src="peek/finishes/25a-soft-small.svg" alt="" class="px16" width="16" height="16"><small>16</small></span></div></td>
+<td><div class="sizes"><span><img src="peek/finishes/25a-blend.svg" alt="" class="px64" width="64" height="64"><small>64</small></span><span><img src="peek/finishes/25a-blend-small.svg" alt="" class="px32" width="32" height="32"><small>32</small></span><span><img src="peek/finishes/25a-blend-small.svg" alt="" class="px16" width="16" height="16"><small>16</small></span></div></td>
+</tr>
+<tr class="large"><th scope="row">25C<small>Sideways</small></th>
+<td><img src="peek/25c.svg" alt="" class="px184" width="184" height="184"><b>C1</b></td>
+<td><img src="peek/finishes/25c-cel.svg" alt="" class="px184" width="184" height="184"><b>C2</b></td>
+<td><img src="peek/finishes/25c-soft.svg" alt="" class="px184" width="184" height="184"><b>C3</b></td>
+<td><img src="peek/finishes/25c-blend.svg" alt="" class="px184" width="184" height="184"><b>C4</b></td>
+</tr><tr class="dark"><th scope="row">Small sizes<small>Pixels</small></th>
+<td><div class="sizes"><span><img src="peek/25c.svg" alt="" class="px64" width="64" height="64"><small>64</small></span><span><img src="peek/25c-small.svg" alt="" class="px32" width="32" height="32"><small>32</small></span><span><img src="peek/25c-small.svg" alt="" class="px16" width="16" height="16"><small>16</small></span></div></td>
+<td><div class="sizes"><span><img src="peek/finishes/25c-cel.svg" alt="" class="px64" width="64" height="64"><small>64</small></span><span><img src="peek/finishes/25c-cel-small.svg" alt="" class="px32" width="32" height="32"><small>32</small></span><span><img src="peek/finishes/25c-cel-small.svg" alt="" class="px16" width="16" height="16"><small>16</small></span></div></td>
+<td><div class="sizes"><span><img src="peek/finishes/25c-soft.svg" alt="" class="px64" width="64" height="64"><small>64</small></span><span><img src="peek/finishes/25c-soft-small.svg" alt="" class="px32" width="32" height="32"><small>32</small></span><span><img src="peek/finishes/25c-soft-small.svg" alt="" class="px16" width="16" height="16"><small>16</small></span></div></td>
+<td><div class="sizes"><span><img src="peek/finishes/25c-blend.svg" alt="" class="px64" width="64" height="64"><small>64</small></span><span><img src="peek/finishes/25c-blend-small.svg" alt="" class="px32" width="32" height="32"><small>32</small></span><span><img src="peek/finishes/25c-blend-small.svg" alt="" class="px16" width="16" height="16"><small>16</small></span></div></td>
+</tr>
+</tbody></table></section>
+<footer>Use 100% zoom to compare the small icons at their actual sizes.</footer>
+</main></body></html>

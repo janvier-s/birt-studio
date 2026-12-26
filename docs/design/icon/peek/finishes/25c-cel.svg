@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Peek B cel shading</title>
+  <defs>
+    <linearGradient id="navy" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2c5c"/>
+      <stop offset="1" stop-color="#0f1a3a"/>
+    </linearGradient>
+    <clipPath id="frame"><rect x="52" y="52" width="920" height="920" rx="208"/></clipPath>
+  </defs>
+  <rect x="52" y="52" width="920" height="920" rx="208" fill="url(#navy)"/>
+  <g clip-path="url(#frame)">
+    <path d="M0 164H370C441 164 464 179 494 189C606 147 729 230 729 349C729 413 700 467 647 498C726 519 785 591 785 677C785 793 677 890 552 850Q515 866 429 866H0Z" fill="#2f70f5"/>
+    <path d="M0 164H290Q188 164 188 266V764Q188 866 290 866H0Z" fill="#123d99"/>
+  </g>
+  <circle cx="564" cy="349" r="104" fill="white"/>
+  <circle cx="597" cy="327" r="55" fill="#0f1a3a"/>
+  <circle cx="600" cy="677" r="118" fill="white"/>
+  <circle cx="638" cy="650" r="62" fill="#0f1a3a"/>
+  <rect x="52" y="52" width="920" height="920" rx="208" fill="none" stroke="#465a94" stroke-width="8"/>
+</svg>

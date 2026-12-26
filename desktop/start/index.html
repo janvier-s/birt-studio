@@ -4,30 +4,96 @@
     <meta charset="utf-8" />
     <title>BIRT Studio</title>
     <style>
-      :root { color-scheme: light dark; --page: #fff; --text: #171717; --soft: #6b6b6b; --line: #e5e5e5; --accent: #1d5fe6; }
-      @media (prefers-color-scheme: dark) { :root { --page: #0c0c0c; --text: #ededed; --soft: #a0a0a0; --line: #2a2a2a; } }
-      body { margin: 0; height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--page); color: var(--text); font: 15px/1.5 system-ui, sans-serif; cursor: default; }
-      h1 { margin: 0; font-size: 20px; font-weight: 600; }
-      p { margin: 0; color: var(--soft); }
-      .bar { width: 160px; height: 3px; border-radius: 2px; overflow: hidden; background: var(--line); }
-      .bar::after { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); animation: go 1.2s ease-in-out infinite alternate; }
-      @keyframes go { to { transform: translateX(150%); } }
-      @media (prefers-reduced-motion: reduce) { .bar::after { animation: none; } }
-      pre { max-width: 640px; max-height: 240px; overflow: auto; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; font-size: 12px; user-select: text; }
+      :root { color-scheme: light dark; --page: #fff; --text: #0a0a0a; --muted-foreground: #646464; --line: #d9d9d9; }
+      @media (prefers-color-scheme: dark) { :root { --page: #0d0d0d; --text: #fafafa; --muted-foreground: #9b9b9b; --line: #252525; } }
+      body { margin: 0; height: 100vh; background: var(--page); color: var(--text); font-family: system-ui, sans-serif; }
+      /* Birtie watches what is around, then a firefly. The eyes and the firefly share one clock, so that they stay together.
+         One animation for each element: the graphics card then plays it alone. Quick moves and real stops: a stop costs nothing. */
+      .splash { height: 100%; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; cursor: default; user-select: none; }
+      .splash p { margin: 0; }
+      .splash-frog { display: block; width: 176px; overflow: visible; }
+      .splash .splash-name { margin-top: 12px; font-size: 20px; line-height: 28px; font-weight: 600; }
+      .splash .splash-text { min-height: 20px; margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
+      .splash-lid { transform: translateY(-40px); animation: splash-blink 5.3s linear calc(-2.9s - var(--elapsed, 0s)) infinite; }
+      .splash-firefly { transform: translate(134px, 14px); animation: splash-fly 7s ease-in-out var(--late) infinite; }
+      .splash-late { animation: splash-in .4s ease-out var(--late) both; }
+      .splash-around0 { animation: splash-around0 3s ease-in-out calc(0s - var(--elapsed, 0s)); }
+      .splash-pupil0 { animation: splash-look0 7s ease-in-out var(--late) infinite; }
+      .splash-around1 { animation: splash-around1 3s ease-in-out calc(0s - var(--elapsed, 0s)); }
+      .splash-pupil1 { animation: splash-look1 7s ease-in-out var(--late) infinite; }
+      @keyframes splash-around0 { 0%, 10% { transform: translate(0px, 0px); } 14%, 35% { transform: translate(-12px, 6.8px); } 39%, 58% { transform: translate(-5.7px, -3.5px); } 62%, 76% { transform: translate(-2px, 4.1px); } 80%, 100% { transform: translate(2.4px, 2.7px); } }
+      @keyframes splash-around1 { 0%, 10% { transform: translate(0px, 0px); } 14%, 35% { transform: translate(-9.3px, 4.4px); } 39%, 58% { transform: translate(-6.5px, -1.9px); } 62%, 76% { transform: translate(-6.3px, 2.9px); } 80%, 100% { transform: translate(.1px, 1.3px); } }
+      @keyframes splash-blink { 0%, 60%, 65%, 100% { transform: translateY(-40px); } 61.5%, 63% { transform: none; } }
+      @keyframes splash-in { from { opacity: 0; } }
+      /* The firefly comes only when the start takes time. --elapsed: how long it has taken, when the picture is drawn again */
+      .splash { --late: calc(3s - var(--elapsed, 0s)); }
+      @keyframes splash-fly { 0%, 10% { transform: translate(134px, 14px); } 14%, 25% { transform: translate(104px, -12px); } 29%, 40% { transform: translate(56px, -26px); } 44%, 55% { transform: translate(4px, -14px); } 59%, 71% { transform: translate(-10px, 16px); } 75%, 85% { transform: translate(40px, -24px); } 89%, 96% { transform: translate(112px, -8px); } 100%, 100% { transform: translate(134px, 14px); } }
+      @keyframes splash-look0 { 0%, 11% { transform: translate(2.4px, 2.7px); } 15%, 26% { transform: translate(1.2px, -.2px); } 30%, 41% { transform: translate(-3px, -3.1px); } 45%, 56% { transform: translate(-9.5px, -1.6px); } 60%, 72% { transform: translate(-11.3px, 2.1px); } 76%, 86% { transform: translate(-5px, -2.9px); } 90%, 97% { transform: translate(1.6px, .4px); } 100%, 100% { transform: translate(2.4px, 2.7px); } }
+      @keyframes splash-look1 { 0%, 11% { transform: translate(.1px, 1.3px); } 15%, 26% { transform: translate(-2.6px, -1.1px); } 30%, 41% { transform: translate(-6.7px, -1.8px); } 45%, 56% { transform: translate(-8.8px, .3px); } 60%, 72% { transform: translate(-9.4px, 2.1px); } 76%, 86% { transform: translate(-7.6px, -1.2px); } 90%, 97% { transform: translate(-1.9px, -.8px); } 100%, 100% { transform: translate(.1px, 1.3px); } }
+      @media (prefers-reduced-motion: reduce) { .splash * { animation: none !important; } }
+      /* The start failed: nothing is awaited any more */
+      .failed .splash * { animation: none; }
+      .failed .splash-late { display: none; }
+      pre { max-width: 640px; max-height: 240px; overflow: auto; margin: 14px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; text-align: left; white-space: pre-wrap; font-size: 12px; cursor: text; user-select: text; }
       [hidden] { display: none; }
     </style>
   </head>
   <body>
-    <img src="icon.svg" alt="" width="88" height="88" />
-    <h1>BIRT Studio</h1>
-    <div class="bar" id="bar"></div>
-    <p id="text" role="status">Démarrage…</p>
+    <div class="splash">
+    <svg class="splash-frog" viewBox="-24 -34 176 150" aria-hidden="true">
+      <defs>
+        <linearGradient id="splash-face" gradientUnits="userSpaceOnUse" x1="0" y1="102" x2="0" y2="1.976">
+          <stop stop-color="#1552d6" />
+          <stop offset=".52" stop-color="#2667f4" />
+          <stop offset="1" stop-color="#508fff" />
+        </linearGradient>
+        <clipPath id="splash-eye0"><circle cx="40" cy="31" r="18.5" /></clipPath>
+        <clipPath id="splash-eye1"><circle cx="89" cy="33" r="14.5" /></clipPath>
+      </defs>
+      <g fill="#1342a0">
+        <ellipse cx="22" cy="99" rx="18" ry="8" />
+        <ellipse cx="106" cy="99" rx="18" ry="8" />
+      </g>
+      <g class="splash-body">
+        <path d="M8 80Q8 58 16 43A27 27 0 1 1 66 27A23 23 0 1 1 110 43Q121 60 120 80Q119 102 94 102H33Q8 102 8 80Z" fill="url(#splash-face)" />
+        <g clip-path="url(#splash-eye0)">
+          <circle cx="40" cy="31" r="18" fill="#fff" />
+          <g class="splash-around0"><circle class="splash-pupil0" cx="45" cy="27" r="9" fill="#0f1a3a" /></g>
+          <g class="splash-lid">
+            <rect x="21" y="12" width="38" height="38" fill="url(#splash-face)" />
+            <path d="M28.8 36.4Q40 45.4 51.2 36.4" fill="none" stroke="#0f1a3a" stroke-width="3" stroke-linecap="round" />
+          </g>
+        </g>
+        <g clip-path="url(#splash-eye1)">
+          <circle cx="89" cy="33" r="14" fill="#fff" />
+          <g class="splash-around1"><circle class="splash-pupil1" cx="93" cy="30" r="7" fill="#0f1a3a" /></g>
+          <g class="splash-lid">
+            <rect x="74" y="18" width="30" height="30" fill="url(#splash-face)" />
+            <path d="M80.3 37.2Q89 44.2 97.7 37.2" fill="none" stroke="#0f1a3a" stroke-width="3" stroke-linecap="round" />
+          </g>
+        </g>
+        <path d="M54 62Q64 71 75 62" fill="none" stroke="#0f1a3a" stroke-width="4" stroke-linecap="round" />
+      </g>
+      <g class="splash-late"><g class="splash-firefly">
+        <circle r="9" fill="#f5a524" opacity=".3" />
+        <circle r="3.5" fill="#f5a524" />
+      </g></g>
+    </svg>
+    <p class="splash-name">BIRT Studio</p>
+    <p class="splash-text" id="text" role="status">Démarrage…</p>
     <pre id="why" hidden></pre>
+    </div>
     <script>
+      // The language of the computer, as the app does until one is chosen
+      const french = navigator.language.toLowerCase().startsWith('fr');
+      document.documentElement.lang = french ? 'fr' : 'en';
+      if (!french) document.getElementById('text').textContent = 'Starting…';
       // Called by the window when the start fails
       window.failed = (why) => {
-        document.getElementById('bar').hidden = true;
-        document.getElementById('text').textContent = 'BIRT Studio n’a pas pu démarrer. Fermez cette fenêtre, puis ouvrez-le de nouveau.';
+        document.documentElement.classList.add('failed');
+        document.getElementById('text').textContent = french
+          ? 'BIRT Studio n’a pas pu démarrer. Fermez cette fenêtre, puis ouvrez-le de nouveau.'
+          : 'BIRT Studio could not start. Close this window, then open it again.';
         const box = document.getElementById('why');
         box.textContent = why;
         box.hidden = false;

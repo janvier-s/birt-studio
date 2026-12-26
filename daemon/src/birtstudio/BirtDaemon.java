@@ -43,6 +43,7 @@ public final class BirtDaemon {
     private static IReportEngine reportEngine;
     private static ReportDesignHandle currentDesign;
     static String currentPath;
+    private static boolean explicitlyClosed;
     private static final Object LOCK = new Object();
     /** Renders and previews at a time. A script that never ends keeps its place, but saving still works. */
     private static final Semaphore SLOW_WORK = new Semaphore(4);
@@ -201,7 +202,10 @@ public final class BirtDaemon {
                 Map<String, Object> res = new LinkedHashMap<>();
                 res.put("ok", true);
                 res.put("birtVersion", "4.26.0");
-                res.put("openPath", currentPath);
+                synchronized (LOCK) {
+                    res.put("openPath", currentPath);
+                    res.put("explicitlyClosed", explicitlyClosed);
+                }
                 res.put("defaultDir", DEFAULT_WORKSPACE_DIR);
                 sendJson(ex, 200, res);
                 return;
@@ -231,6 +235,32 @@ public final class BirtDaemon {
                     openFile(filePath);
                     sendJson(ex, 200, buildReportSnapshot());
                 }
+                return;
+            }
+            if ("POST".equals(method) && "/api/close".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    requireReport(ex);
+                    if (!currentPath.equals(body.get("path"))) {
+                        throw new ExpressionService.Conflict("REPORT_CHANGED", "Another report is open.");
+                    }
+                    // Discard only the exact revision the user agreed to lose.
+                    byte[] xml = serializeDesignBytes();
+                    if (!Arrays.equals(xml, savedXml) && !new String(xml, StandardCharsets.UTF_8).equals(body.get("discardXml"))) {
+                        throw new ExpressionService.Conflict("UNSAVED", "The report has unsaved changes.");
+                    }
+                    currentDesign.close();
+                    currentDesign = null;
+                    currentPath = null;
+                    explicitlyClosed = true;
+                    trusted = false;
+                    fileVersion = null;
+                    fileAtOpen = savedXml = new byte[0];
+                    XML_UNDO.clear();
+                    XML_REDO.clear();
+                }
+                sendJson(ex, 200, Map.of("ok", true));
                 return;
             }
             if ("GET".equals(method) && "/api/report".equals(path)) {
@@ -510,6 +540,32 @@ public final class BirtDaemon {
                 }
                 return;
             }
+            if ("POST".equals(method) && "/api/data/parameter".equals(path)) {
+                Map<String, Object> body = readJsonBody(ex);
+                synchronized (LOCK) {
+                    requireOpen();
+                    requireReport(ex);
+                    long createdId = ParameterService.create(currentDesign, body);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("ok", true);
+                    out.put("id", createdId);
+                    out.put("report", buildReportSnapshot());
+                    sendJson(ex, 200, out);
+                }
+                return;
+            }
+            if (path.startsWith("/api/data/dataset/") && path.endsWith("/inputs") && ("GET".equals(method) || "POST".equals(method))) {
+                long id = parseId(path.substring("/api/data/dataset/".length(), path.length() - "/inputs".length()));
+                if ("GET".equals(method)) {
+                    synchronized (LOCK) {
+                        requireOpen();
+                        sendJson(ex, 200, ParameterService.inputs(ParameterService.queryOf(findElement(id), id)));
+                    }
+                    return;
+                }
+                connectQuery(ex, id, readJsonBody(ex));
+                return;
+            }
             if ("POST".equals(method) && path.startsWith("/api/data/dataset/") && path.endsWith("/columns")) {
                 long id = parseId(path.substring("/api/data/dataset/".length(), path.length() - "/columns".length()));
                 Map<String, Object> body = readJsonBody(ex);
@@ -726,6 +782,7 @@ public final class BirtDaemon {
                     fileAtOpen = Files.readAllBytes(Path.of(currentPath));
                     if (trusted) ReportTrust.remember(currentPath);
                     savedXml = serializeDesignBytes();
+                    ex.getResponseHeaders().set("X-Save-Source", rememberSource(currentPath, savedXml));
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
                     out.put("path", currentPath);
@@ -787,6 +844,7 @@ public final class BirtDaemon {
                         SLOW_WORK.release();
                     }
                 } catch (Throwable e) {
+                    ex.getResponseHeaders().set("X-Render-Phase", job.reached());
                     // A render that is stopped fails in many ways: the answer is always that it was stopped
                     job.check();
                     throw e;
@@ -923,6 +981,61 @@ public final class BirtDaemon {
         }
     }
 
+    /** Gives values to the "?" of a query. A query that could not run before may now tell its columns: one undo step for both. */
+    private static void connectQuery(HttpExchange ex, long id, Map<String, Object> body) throws Exception {
+        // An empty change list retries column discovery without rewriting existing bindings.
+        boolean retry = body.get("inputs") instanceof List<?> inputs && inputs.isEmpty();
+        byte[] xmlBytes = null;
+        String baseName;
+        boolean trustedNow;
+        synchronized (LOCK) {
+            requireOpen();
+            requireReport(ex);
+            OdaDataSetHandle ds = ParameterService.queryOf(findElement(id), id);
+            baseName = currentPath;
+            trustedNow = trusted;
+            if (DataService.extractDataSetColumns(ds).isEmpty() && !DataService.hasDdlStatements(ds)) xmlBytes = serializeDesignBytes();
+        }
+        List<Map<String, Object>> columns = List.of();
+        String unread = null;
+        if (xmlBytes != null) {
+            takeSlowPlace(null);
+            ReportDesignHandle copy = designEngine.newSessionHandle(ULocale.ENGLISH).openDesign(baseName, new ByteArrayInputStream(xmlBytes));
+            try {
+                OdaDataSetHandle ds = ParameterService.queryOf(copy.getElementByID(id), id);
+                if (!retry) ParameterService.setInputs(ds, body.get("inputs"));
+                if (ParameterService.missing(ds) == 0) {
+                    columns = DataService.columnsOf(designEngine, copy, ds.getName(), baseName, trustedNow, body.get("connection"));
+                }
+            } catch (DataService.Unread e) {
+                unread = e.getMessage();
+            } finally {
+                copy.close();
+                SLOW_WORK.release();
+            }
+        }
+        synchronized (LOCK) {
+            requireOpen();
+            requireReport(ex);
+            OdaDataSetHandle ds = ParameterService.queryOf(findElement(id), id);
+            CommandStack cs = currentDesign.getCommandStack();
+            cs.startTrans("Connect Query");
+            try {
+                if (!retry) ParameterService.setInputs(ds, body.get("inputs"));
+                if (!columns.isEmpty()) DataService.keepColumns(currentDesign, ds, columns);
+                cs.commit();
+            } catch (Exception e) {
+                cs.rollback();
+                throw e;
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            if (unread != null) out.put("columnsError", unread);
+            out.put("report", buildReportSnapshot());
+            sendJson(ex, 200, out);
+        }
+    }
+
     private static void openFile(String path) throws Exception {
         Path p = Path.of(path).toAbsolutePath().normalize();
         if (!Files.isRegularFile(p)) {
@@ -940,6 +1053,7 @@ public final class BirtDaemon {
             currentDesign.close();
         }
         currentDesign = opened;
+        explicitlyClosed = false;
         fileVersion = version;
         fileAtOpen = file;
         currentPath = p.toString();
@@ -1202,8 +1316,16 @@ public final class BirtDaemon {
                 node.put("extensionId", "script");
             }
             node.put("columns", DataService.extractDataSetColumns(dsh));
+            node.put("inputCount", ParameterService.count(dsh));
+            node.put("missingInputs", ParameterService.missing(dsh));
             String beforeOpen = dsh.getBeforeOpen();
             node.put("hasBeforeOpenScript", beforeOpen != null && !beforeOpen.isBlank());
+            boolean hasScript = false;
+            for (IElementPropertyDefn event : dsh.getDefn().getMethods()) {
+                String code = dsh.getStringProperty(event.getName());
+                hasScript |= code != null && !code.isBlank();
+            }
+            node.put("hasScript", hasScript);
             node.put("hasDdlStatements", DataService.hasDdlStatements(dsh));
         } else if (h instanceof TableHandle tbl) {
             DataService.serializeTableMetadata(tbl, node);
@@ -2665,7 +2787,7 @@ public final class BirtDaemon {
         }
     });
 
-    /** The report exactly as the last PDFs show it, for its saved versions: it may have changed since. Given once. */
+    /** The report at save or PDF generation time. Later edits must not leak into a version. Given once. */
     private record RenderSource(String path, byte[] xml) {}
 
     private static final Map<String, RenderSource> RENDER_SOURCES = Collections.synchronizedMap(new LinkedHashMap<>() {

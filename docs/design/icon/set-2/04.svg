@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Label Roll</title>
+<defs><linearGradient id="set2-04-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f70f5"/><stop offset="1" stop-color="#195be3"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#set2-04-tile)" stroke="#5a8ffa" stroke-width="8"/>
+<circle cx="392" cy="496" r="76" fill="#fff"/><path fill="#fff" fill-rule="evenodd" d="M392 256a240 240 0 0 1 192 384H656a24 24 0 0 1 24 24V712a24 24 0 0 1 -24 24H392a240 240 0 0 1 0 -480ZM392 352a144 144 0 1 0 0 288a144 144 0 1 0 0 -288Z"/><rect x="736" y="640" width="144" height="96" rx="24" fill="#bcd1ff"/>
+</svg>

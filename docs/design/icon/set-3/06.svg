@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="dark06" x1="120" y1="120" x2="720" y2="720" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#353c4c"/>
+      <stop offset="100%" stop-color="#202530"/>
+    </linearGradient>
+    <linearGradient id="blue06" x1="280" y1="280" x2="900" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2a6ef4"/>
+      <stop offset="55%" stop-color="#195be3"/>
+      <stop offset="100%" stop-color="#1143b0"/>
+    </linearGradient>
+  </defs>
+  <path d="M 802.51 176.23 A 444 444 0 0 0 176.23 802.51 Z" fill="url(#dark06)"/>
+  <rect x="236" y="236" width="112" height="112" rx="26" fill="#f4f7fc"/>
+  <rect x="392" y="236" width="112" height="112" rx="26" fill="#b4bfd1"/>
+  <rect x="236" y="392" width="112" height="112" rx="26" fill="#b4bfd1"/>
+
+  <path d="M 221.49 847.77 A 444 444 0 0 0 847.77 221.49 Z" fill="url(#blue06)"/>
+  <path d="M 702 524 H 746 A 22 22 0 0 1 768 546 V 740 A 28 28 0 0 1 740 768 H 546 A 22 22 0 0 1 524 746 V 702 A 22 22 0 0 1 546 680 H 666 A 14 14 0 0 0 680 666 V 546 A 22 22 0 0 1 702 524 Z" fill="#ffffff"/>
+</svg>

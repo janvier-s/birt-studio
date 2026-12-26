@@ -1,3 +1,4 @@
+import { ProblemText } from './ProblemText';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownAZ,
@@ -15,6 +16,9 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { columnOf, filterValue, otherDirection, shownValue } from '../lib/workbench-edit';
+import { valueTypeName } from '../lib/parameter-text';
+import { formText, freeName } from '../lib/form-text';
+import { MoreOptions, OTHER, TableColumnForm } from './TableColumnForm';
 import type { Messages } from '../i18n';
 import type {
   BindTableColumnPayload,
@@ -62,13 +66,9 @@ interface Props {
 
 type TabKey = 'bindings' | 'groups' | 'sorting' | 'filtering';
 
-const AGG_FUNCTIONS = ['SUM', 'COUNT', 'AVE', 'MIN', 'MAX', 'RUNNINGSUM'] as const;
-const DATA_TYPES = ['string', 'integer', 'decimal', 'float', 'date', 'date-time', 'boolean'];
 const PAGE_BREAK_BEFORE_OPTS = ['auto', 'always', 'always-excluding-first', 'avoid'];
 const PAGE_BREAK_AFTER_OPTS = ['auto', 'always', 'always-excluding-last', 'avoid'];
 const FILTER_OPERATORS = ['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'like', 'not-like', 'between', 'not-between', 'in', 'not-in', 'is-null', 'is-not-null', 'is-true', 'is-false'];
-/** In the list of columns: an expression is typed instead */
-const OTHER = '=expression';
 const UNARY_OPS = new Set(['is-null', 'is-not-null', 'is-true', 'is-false']);
 const RANGE_OPS = new Set(['between', 'not-between']);
 
@@ -138,6 +138,8 @@ export function TableDataWorkbench({
 
   // The form that adds an entry stays folded until asked for
   const [adding, setAdding] = useState(false);
+  // The linked column or total whose questions are asked again
+  const [editingName, setEditingName] = useState<string | null>(null);
   const addButton = (label: string) => (
     <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
       <Plus aria-hidden />
@@ -145,21 +147,11 @@ export function TableDataWorkbench({
     </Button>
   );
 
-  // Bindings / Aggregation form state
-  const [bindingMode, setBindingMode] = useState<'column' | 'aggregation'>('column');
-  const [colName, setColName] = useState('');
-  const [bindingName, setBindingName] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [dataType, setDataType] = useState('string');
-  const [expression, setExpression] = useState('');
-  const [aggFunc, setAggFunc] = useState<string>('SUM');
-  const [aggOn, setAggOn] = useState<string>('');
-  const [aggFilterExpr, setAggFilterExpr] = useState('');
-  const [createHeaderLabel, setCreateHeaderLabel] = useState(false);
-
   // Groups form state
   const [grpName, setGrpName] = useState('');
   const [grpKeyExpr, setGrpKeyExpr] = useState('');
+  const [grpByFormula, setGrpByFormula] = useState(false);
+  const [grpMore, setGrpMore] = useState(false);
   const [grpSortDir, setGrpSortDir] = useState<'asc' | 'desc'>('asc');
   const [grpHeader, setGrpHeader] = useState(true);
   const [grpFooter, setGrpFooter] = useState(true);
@@ -172,6 +164,7 @@ export function TableDataWorkbench({
 
   // Sort form state
   const [sortKey, setSortKey] = useState('');
+  const [sortByFormula, setSortByFormula] = useState(false);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   // Filter form state
@@ -193,68 +186,26 @@ export function TableDataWorkbench({
     }
   }
 
-  function handlePickDataSetColumn(selectedColName: string) {
-    setColName(selectedColName);
-    const col = dataSetCols.find((c) => c.name === selectedColName);
-    if (!col) return;
-    const prefix = bindingMode === 'aggregation' ? `${aggFunc.toLowerCase()}_` : '';
-    setBindingName(`${prefix}${col.name}`);
-    setDisplayName(
-      bindingMode === 'aggregation'
-        ? `${aggFunc} ${col.displayName || col.name}`
-        : col.displayName || col.name,
-    );
-    if (bindingMode === 'aggregation') {
-      setDataType(aggFunc === 'COUNT' ? 'integer' : 'decimal');
-    } else {
-      setDataType(col.dataType || 'string');
-    }
-    setExpression(`dataSetRow[${JSON.stringify(col.name)}]`);
-  }
-
-  async function handleAddBinding(e: React.FormEvent) {
-    e.preventDefault();
-    const resolvedCol = colName.trim() || bindingName.trim();
-    if (!resolvedCol && !expression.trim()) return;
+  async function handleAddBinding(payload: BindTableColumnPayload) {
     // The daemon would rewrite the binding that has this name, and every item that shows it
-    const name = bindingName.trim() || resolvedCol;
-    if (boundColumns.some((b) => b.name === name)) {
-      setError(t.workbenchNameTaken.replace('{name}', name));
+    if (boundColumns.some((b) => b.name === payload.bindingName)) {
+      setError(t.workbenchNameTaken.replace('{name}', () => payload.bindingName ?? ''));
       return;
     }
     await runAction(async () => {
-      const payload: BindTableColumnPayload = {
-        columnName: resolvedCol || 'col',
-        bindingName: bindingName.trim() || resolvedCol,
-        displayName: displayName.trim() || bindingName.trim() || resolvedCol,
-        dataType,
-        expression: expression.trim() || `dataSetRow[${JSON.stringify(resolvedCol)}]`,
-        ...(table.dataSet ? { dataSetName: table.dataSet } : {}),
-        ...(createHeaderLabel && emptyDetailCell && bindingMode === 'column' ? { createHeaderLabel: true } : {}),
-      };
-      if (bindingMode === 'aggregation') {
-        payload.aggregateFunction = aggFunc;
-        if (aggOn) payload.aggregateOn = aggOn;
-        if (aggFilterExpr.trim()) payload.filterExpr = aggFilterExpr.trim();
-      }
-      await onBindTableColumn(table.id, payload);
-      setColName('');
-      setBindingName('');
-      setDisplayName('');
-      setExpression('');
-      setAggFilterExpr('');
-      setAdding(false);
+      await onBindTableColumn(table.id, { ...payload, ...(table.dataSet ? { dataSetName: table.dataSet } : {}) });
+      onClose();
     });
   }
 
   async function handleAddGroup(e: React.FormEvent) {
     e.preventDefault();
-    if (!grpName.trim() || !grpKeyExpr.trim()) return;
+    if (!grpKeyExpr.trim()) return;
     await runAction(async () => {
       await bindMissing(grpKeyExpr);
       await onManageTableGroup(table.id, {
         action: 'add',
-        name: grpName.trim(),
+        name: grpName.trim() || grpAutoName,
         keyExpr: grpKeyExpr.trim(),
         sortDirection: grpSortDir,
         addHeaderRow: grpHeader,
@@ -344,10 +295,79 @@ export function TableDataWorkbench({
     return Array.from(names);
   }, [boundColumns, dataSetCols]);
   const byExpr = filterByExpr || quickRowExprOptions.length === 0;
+  const text = formText();
+  const grpAutoName = freeName(text.group.auto.replace('{name}', () => columnOf(grpKeyExpr) ?? String(tableGroups.length + 1)), tableGroups.map((g) => g.name));
+
+  /** Which column of the rows a group or a sort reads, or a formula */
+  const columnField = (label: string, value: string, set: (value: string) => void, byFormula: boolean, setByFormula: (on: boolean) => void) => {
+    const writing = byFormula || quickRowExprOptions.length === 0;
+    return (
+      <Field label={label}>
+        {(id) => (
+          <div className="space-y-1.5">
+            {quickRowExprOptions.length > 0 && (
+              <Select
+                id={id}
+                value={writing ? OTHER : columnOf(value) ?? ''}
+                onChange={(e) => {
+                  const column = e.target.value;
+                  setByFormula(column === OTHER);
+                  if (column !== OTHER) set(column && `row[${JSON.stringify(column)}]`);
+                }}
+              >
+                <option value="">{t.workbenchPickColumn}...</option>
+                {quickRowExprOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                <option value={OTHER}>{text.other}</option>
+              </Select>
+            )}
+            {/* A group does not exist yet: a sort key of the table reads the same rows */}
+            {writing && (
+              <ExpressionField {...newEntry('sort', 'key', label)} required value={value} onChange={set} onApply={(edit) => set(edit.value)} placeholder={rowExample} />
+            )}
+          </div>
+        )}
+      </Field>
+    );
+  };
+
+  /** Under a column: where its value comes from, unless its name already says it */
+  const rowNote = (bc: BoundColumnInfo) => {
+    const from = columnOf(bc.expression ?? '');
+    const value = bc.aggregateFunction === 'COUNT' && bc.expression === '1' ? '' : from === bc.name ? '' : from ?? bc.expression ?? '';
+    return [value, bc.filterExpr && `${text.onlySome} (${bc.filterExpr})`].filter(Boolean).join(' · ');
+  };
+
+  const orderField = (label: string, value: 'asc' | 'desc', set: (value: 'asc' | 'desc') => void) => (
+    <Field label={label}>
+      {(id) => (
+        <Select id={id} value={value} onChange={(e) => set(e.target.value as 'asc' | 'desc')}>
+          <option value="asc">{t.workbenchSortAsc}</option>
+          <option value="desc">{t.workbenchSortDesc}</option>
+        </Select>
+      )}
+    </Field>
+  );
+
+  const tick = (checked: boolean, set: (checked: boolean) => void, label: string) => (
+    <label className="flex cursor-pointer items-center gap-2 text-dense">
+      <input type="checkbox" checked={checked} onChange={(e) => set(e.target.checked)} className="accent-primary" />
+      {label}
+    </label>
+  );
+
+  const addButtons = (incomplete: boolean) => (
+    <div className="flex justify-end gap-2">
+      <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>{t.cancel}</Button>
+      <Button variant="primary" size="sm" type="submit" disabled={busy || incomplete}>
+        <Plus aria-hidden />
+        {busy ? t.workbenchSaving : text.add}
+      </Button>
+    </div>
+  );
 
   return (
     <Modal label={t.workbenchTitle} onClose={onClose}>
-      <div className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float">
+      <div className="flex max-h-[calc(86*var(--vh))] w-full max-w-3xl flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float">
         {/* Header */}
         <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border pl-5 pr-3">
           <Table2 aria-hidden className="size-4 shrink-0 text-link" />
@@ -407,14 +427,14 @@ export function TableDataWorkbench({
         {askFirst && askId != null && readCols?.id !== askId && (
           <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-1.5 text-dense">
             <span role={readError ? 'alert' : undefined} className={`min-w-0 flex-1 break-words ${readError ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {readError || t.safety.columnsUnknown}
+              {readError ? <ProblemText key={readError} message={readError} t={t} /> : t.safety.columnsUnknown}
             </span>
             <Button variant="outline" size="sm" disabled={asked === askId} onClick={() => setAsked(askId)}>{t.safety.readColumns}</Button>
           </div>
         )}
         {error && (
           <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-5 py-1 text-dense text-destructive">
-            <span>{error}</span>
+            <span><ProblemText key={error} message={error} t={t} /></span>
             <IconButton label={t.cancel} onClick={() => setError(null)}>
               <X aria-hidden />
             </IconButton>
@@ -423,6 +443,7 @@ export function TableDataWorkbench({
 
         {/* Tab Body */}
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-dense">
+          <p className="text-muted-foreground">{t.workbenchIntros[tab]}</p>
           {/* TAB 1: Bindings & Aggregations */}
           {tab === 'bindings' && (
             <>
@@ -450,25 +471,30 @@ export function TableDataWorkbench({
                             )}
                             {bc.dataType && (
                               <Badge className="font-mono">
-                                {bc.dataType}
+                                {valueTypeName(bc.dataType)}
                               </Badge>
                             )}
                             {bc.aggregateFunction && (
                               <Badge tone="accent">
-                                {bc.aggregateFunction}
-                                {bc.aggregateOn ? ` (${bc.aggregateOn})` : ''}
+                                {t.workbenchCalculations[bc.aggregateFunction] ?? bc.aggregateFunction}
+                                {bc.aggregateOn ? ` · ${bc.aggregateOn}` : ''}
                               </Badge>
                             )}
                           </div>
-                          <div className="text-detail font-mono text-muted-foreground truncate">
-                            {bc.expression || `dataSetRow["${bc.name}"]`}
-                            {bc.filterExpr ? ` | filter: ${bc.filterExpr}` : ''}
-                          </div>
+                          {rowNote(bc) && <div className="truncate text-detail text-muted-foreground">{rowNote(bc)}</div>}
                         </div>
                         <div className="ml-auto flex items-center gap-1 shrink-0">
                           {entryButton('boundDataColumns', bc.expressionField || 'expression', idx, bc.expression, `${bc.name} · ${t.workbenchExpression}`)}
                           {bc.filterExpr && entryButton('boundDataColumns', 'filterExpr', idx, bc.filterExpr, `${bc.name} · ${t.workbenchFilterExpr}`)}
                         </div>
+                        <IconButton
+                          disabled={busy}
+                          pressed={editingName === bc.name}
+                          onClick={() => setEditingName(editingName === bc.name ? null : bc.name)}
+                          label={`${text.edit} ${bc.name}`}
+                        >
+                          <Pencil aria-hidden />
+                        </IconButton>
                         <IconButton
                           disabled={busy}
                           onClick={() => {
@@ -515,201 +541,41 @@ export function TableDataWorkbench({
                 </InlineAlert>
               )}
 
+              {boundColumns.map((bc, index) => bc.name === editingName && (
+                <TableColumnForm
+                  key={bc.name}
+                  t={t}
+                  editing={bc}
+                  columns={dataSetCols}
+                  bound={boundColumns}
+                  groups={tableGroups}
+                  hasRoom={false}
+                  busy={busy}
+                  entry={(member, label) => newEntry('boundDataColumns', member, label)}
+                  onAdd={() => {}}
+                  onSave={(item) => void runAction(async () => {
+                    await bindMissing(...Object.values(item));
+                    await onMutateStructure(table.id, 'boundDataColumns', 'update', { index, item });
+                    setEditingName(null);
+                  })}
+                  onCancel={() => setEditingName(null)}
+                />
+              ))}
+
               {/* Add Binding or Aggregation Form */}
               {!adding && addButton(t.workbenchAddBinding)}
               {adding && (
-              <form
-                onSubmit={handleAddBinding}
-                className="space-y-3 rounded-card border border-border bg-background p-3.5"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <SegmentedControl<'column' | 'aggregation'>
-                    label={t.workbenchTabBindings}
-                    value={bindingMode}
-                    onValueChange={(mode) => {
-                      setBindingMode(mode);
-                      if (mode === 'aggregation') setDataType(aggFunc === 'COUNT' ? 'integer' : 'decimal');
-                    }}
-                    options={[
-                      { value: 'column', label: t.workbenchBindingModeCol },
-                      { value: 'aggregation', label: t.workbenchBindingModeAgg },
-                    ]}
-                  />
-
-                  {dataSetCols.length > 0 && (
-                    <Select
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) handlePickDataSetColumn(e.target.value);
-                      }}
-                      className="w-56"
-                    >
-                      <option value="">{t.workbenchPickColumn}...</option>
-                      {dataSetCols.map((c) => (
-                        <option key={c.name} value={c.name}>
-                          {c.name} ({c.dataType})
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </div>
-
-                {bindingMode === 'aggregation' && (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="space-y-1">
-                      <label className="block truncate text-dense font-medium">
-                        {t.workbenchAggFunction}
-                      </label>
-                      <Select
-                        value={aggFunc}
-                        onChange={(e) => {
-                          setAggFunc(e.target.value);
-                          setDataType(e.target.value === 'COUNT' ? 'integer' : 'decimal');
-                        }}
-                      >
-                        {AGG_FUNCTIONS.map((fn) => (
-                          <option key={fn} value={fn}>
-                            {fn === 'AVE' ? 'AVG' : fn}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="block truncate text-dense font-medium">
-                        {t.workbenchAggOn}
-                      </label>
-                      <Select
-                        value={aggOn}
-                        onChange={(e) => setAggOn(e.target.value)}
-                      >
-                        <option value="">{t.workbenchAggTableOverall}</option>
-                        {tableGroups.map((g) => (
-                          <option key={g.id} value={g.name}>
-                            {t.workbenchAggGroupPrefix} {g.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchColumnName}
-                    </label>
-                    <Input
-                      type="text"
-                      value={colName}
-                      onChange={(e) => {
-                        setColName(e.target.value);
-                        if (!bindingName) setBindingName(e.target.value);
-                      }}
-                      placeholder="QUANTITYORDERED"
-                      className="font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchBindingName} *
-                    </label>
-                    <Input
-                      required
-                      type="text"
-                      value={bindingName}
-                      onChange={(e) => setBindingName(e.target.value)}
-                      placeholder={bindingMode === 'aggregation' ? 'total_qty_sum' : 'product_name'}
-                      className="font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchDisplayName}
-                    </label>
-                    <Input
-                      type="text"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="Total Qty"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchDataType}
-                    </label>
-                    <Select
-                      value={dataType}
-                      onChange={(e) => setDataType(e.target.value)}
-                    >
-                      {DATA_TYPES.map((dt) => (
-                        <option key={dt} value={dt}>
-                          {dt}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchExpression}
-                    </label>
-                    <ExpressionField
-                      {...newEntry('boundDataColumns', 'expression', t.workbenchExpression)}
-                      value={expression}
-                      onChange={setExpression}
-                      onApply={(edit) => setExpression(edit.value)}
-                      placeholder='dataSetRow["QUANTITYORDERED"]'
-                    />
-                  </div>
-
-                  {bindingMode === 'aggregation' && (
-                    <div className="space-y-1">
-                      <label className="block truncate text-dense font-medium">
-                        {t.workbenchFilterExpr}
-                      </label>
-                      <ExpressionField
-                        {...newEntry('boundDataColumns', 'filterExpr', t.workbenchFilterExpr)}
-                        value={aggFilterExpr}
-                        onChange={setAggFilterExpr}
-                        onApply={(edit) => setAggFilterExpr(edit.value)}
-                        placeholder='row["STATUS"] == "Shipped"'
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between pt-1">
-                  {bindingMode === 'column' && emptyDetailCell && (
-                    <label className="inline-flex items-center gap-1.5 text-muted-foreground cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={createHeaderLabel}
-                        onChange={(e) => setCreateHeaderLabel(e.target.checked)}
-                        className="accent-primary"
-                      />
-                      {t.workbenchCreateHeader}
-                    </label>
-                  )}
-                  <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAdding(false)}>
-                    {t.cancel}
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    type="submit"
-                    disabled={busy || (!bindingName.trim() && !colName.trim())}
-                  >
-                    <Plus aria-hidden />
-                    {busy
-                      ? t.workbenchSaving
-                      : bindingMode === 'aggregation'
-                        ? t.workbenchAddAggregation
-                        : t.workbenchAddBinding}
-                  </Button>
-                </div>
-              </form>
+                <TableColumnForm
+                  t={t}
+                  columns={dataSetCols}
+                  bound={boundColumns}
+                  groups={tableGroups}
+                  hasRoom={emptyDetailCell}
+                  busy={busy}
+                  entry={(member, label) => newEntry('boundDataColumns', member, label)}
+                  onAdd={(payload) => void handleAddBinding(payload)}
+                  onCancel={() => setAdding(false)}
+                />
               )}
             </>
           )}
@@ -737,8 +603,8 @@ export function TableDataWorkbench({
                               {g.name}
                             </span>
                             <span className="text-detail font-mono text-muted-foreground">#{g.id}</span>
-                            <Badge tone="accent" className="font-mono uppercase">
-                              {g.sortDirection || 'asc'}
+                            <Badge tone="accent">
+                              {g.sortDirection === 'desc' ? t.workbenchSortDesc : t.workbenchSortAsc}
                             </Badge>
                             {g.pageBreakBefore && g.pageBreakBefore !== 'auto' && (
                               <Badge>
@@ -830,7 +696,7 @@ export function TableDataWorkbench({
                           </div>
                         ) : (
                           <div className="flex items-center justify-between gap-2 font-mono text-detail text-muted-foreground">
-                            <span className="min-w-0 break-words">{g.keyExpr || '(no keyExpr)'}</span>
+                            <span className="min-w-0 break-words">{columnOf(g.keyExpr ?? '') ?? g.keyExpr}</span>
                             <ExpressionButton
                               value={g.keyExpr || ''}
                               place={{ elementId: g.id, property: 'keyExpr' }}
@@ -853,148 +719,40 @@ export function TableDataWorkbench({
                 onSubmit={handleAddGroup}
                 className="space-y-3 rounded-card border border-border bg-background p-3.5"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">
-                    {t.workbenchAddGroup}
-                  </span>
-                  {quickRowExprOptions.length > 0 && (
-                    <Select
-                      value=""
-                      onChange={(e) => {
-                        if (!e.target.value) return;
-                        setGrpKeyExpr(`row[${JSON.stringify(e.target.value)}]`);
-                        if (!grpName) setGrpName(`By_${e.target.value}`);
-                      }}
-                      className="w-56"
-                    >
-                      <option value="">{t.workbenchPickColumn}...</option>
-                      {quickRowExprOptions.map((c) => (
-                        <option key={c} value={c}>
-                          row["{c}"]
-                        </option>
-                      ))}
-                    </Select>
-                  )}
+                <p className="text-dense text-muted-foreground">{text.group.intro}</p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {columnField(text.group.by, grpKeyExpr, setGrpKeyExpr, grpByFormula, setGrpByFormula)}
+                  {orderField(text.group.order, grpSortDir, setGrpSortDir)}
                 </div>
+                {tick(grpHeader, setGrpHeader, text.group.header)}
+                {tick(grpFooter, setGrpFooter, text.group.footer)}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchGroupName} *
-                    </label>
-                    <Input
-                      required
-                      type="text"
-                      value={grpName}
-                      onChange={(e) => setGrpName(e.target.value)}
-                      placeholder={t.workbenchGroupNamePlaceholder}
-                    />
+                <MoreOptions open={grpMore} onToggle={setGrpMore}>
+                  <Field label={text.group.name} hint={text.nameHint}>
+                    {(id, hint) => (
+                      <Input id={id} aria-describedby={hint} value={grpName} onChange={(e) => setGrpName(e.target.value)} placeholder={grpAutoName || t.workbenchGroupNamePlaceholder} />
+                    )}
+                  </Field>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field label={t.workbenchPageBreakBefore}>
+                      {(id) => (
+                        <Select id={id} value={grpBreakBefore} onChange={(e) => setGrpBreakBefore(e.target.value)}>
+                          {PAGE_BREAK_BEFORE_OPTS.map((o) => <option key={o} value={o}>{t.workbenchBreaks[o] || o}</option>)}
+                        </Select>
+                      )}
+                    </Field>
+                    <Field label={t.workbenchPageBreakAfter}>
+                      {(id) => (
+                        <Select id={id} value={grpBreakAfter} onChange={(e) => setGrpBreakAfter(e.target.value)}>
+                          {PAGE_BREAK_AFTER_OPTS.map((o) => <option key={o} value={o}>{t.workbenchBreaks[o] || o}</option>)}
+                        </Select>
+                      )}
+                    </Field>
                   </div>
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchKeyExpr} *
-                    </label>
-                    {/* The group does not exist yet: a sort key of the table reads the same rows */}
-                    <ExpressionField
-                      {...newEntry('sort', 'key', t.workbenchKeyExpr)}
-                      required
-                      value={grpKeyExpr}
-                      onChange={setGrpKeyExpr}
-                      onApply={(edit) => setGrpKeyExpr(edit.value)}
-                      placeholder={rowExample}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchSortDir}
-                    </label>
-                    <Select
-                      value={grpSortDir}
-                      onChange={(e) => setGrpSortDir(e.target.value as 'asc' | 'desc')}
-                    >
-                      <option value="asc">{t.workbenchSortAsc}</option>
-                      <option value="desc">{t.workbenchSortDesc}</option>
-                    </Select>
-                  </div>
-                </div>
+                  {tick(grpRepeatHeader, setGrpRepeatHeader, t.workbenchRepeatHeader)}
+                </MoreOptions>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchPageBreakBefore}
-                    </label>
-                    <Select
-                      value={grpBreakBefore}
-                      onChange={(e) => setGrpBreakBefore(e.target.value)}
-                    >
-                      {PAGE_BREAK_BEFORE_OPTS.map((o) => (
-                        <option key={o} value={o}>
-                          {t.workbenchBreaks[o] || o}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchPageBreakAfter}
-                    </label>
-                    <Select
-                      value={grpBreakAfter}
-                      onChange={(e) => setGrpBreakAfter(e.target.value)}
-                    >
-                      {PAGE_BREAK_AFTER_OPTS.map((o) => (
-                        <option key={o} value={o}>
-                          {t.workbenchBreaks[o] || o}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-4">
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={grpHeader}
-                        onChange={(e) => setGrpHeader(e.target.checked)}
-                        className="accent-primary"
-                      />
-                      {t.workbenchAddHeaderRow}
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={grpFooter}
-                        onChange={(e) => setGrpFooter(e.target.checked)}
-                        className="accent-primary"
-                      />
-                      {t.workbenchAddFooterRow}
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={grpRepeatHeader}
-                        onChange={(e) => setGrpRepeatHeader(e.target.checked)}
-                        className="accent-primary"
-                      />
-                      {t.workbenchRepeatHeader}
-                    </label>
-                  </div>
-
-                  <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAdding(false)}>
-                    {t.cancel}
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    type="submit"
-                    disabled={busy || !grpName.trim() || !grpKeyExpr.trim()}
-                  >
-                    <Plus aria-hidden />
-                    {busy ? t.workbenchSaving : t.workbenchAddGroup}
-                  </Button>
-                </div>
+                {addButtons(!grpKeyExpr.trim())}
               </form>
               )}
             </>
@@ -1025,7 +783,7 @@ export function TableDataWorkbench({
                               <ArrowUpAZ className="w-3.5 h-3.5 text-link shrink-0" />
                             )}
                             <span className="font-mono truncate">
-                              {sk.key}
+                              {columnOf(sk.key) ?? sk.key}
                             </span>
                             <button
                               type="button"
@@ -1070,69 +828,14 @@ export function TableDataWorkbench({
               {adding && (
               <form
                 onSubmit={handleAddSort}
-                className="space-y-2.5 rounded-card border border-border bg-background p-3.5"
+                className="space-y-3 rounded-card border border-border bg-background p-3.5"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">
-                    {t.workbenchAddSort}
-                  </span>
-                  {quickRowExprOptions.length > 0 && (
-                    <Select
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) setSortKey(`row[${JSON.stringify(e.target.value)}]`);
-                      }}
-                      className="w-56"
-                    >
-                      <option value="">{t.workbenchPickColumn}...</option>
-                      {quickRowExprOptions.map((c) => (
-                        <option key={c} value={c}>
-                          row["{c}"]
-                        </option>
-                      ))}
-                    </Select>
-                  )}
+                <p className="text-dense text-muted-foreground">{text.sort.intro}</p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {columnField(text.sort.by, sortKey, setSortKey, sortByFormula, setSortByFormula)}
+                  {orderField(text.sort.order, sortDir, setSortDir)}
                 </div>
-
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="flex-1 min-w-[200px] space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchSortExpr} *
-                    </label>
-                    <ExpressionField
-                      {...newEntry('sort', 'key', t.workbenchSortExpr)}
-                      required
-                      value={sortKey}
-                      onChange={setSortKey}
-                      onApply={(edit) => setSortKey(edit.value)}
-                      placeholder='row["TOTAL_SALES"]'
-                    />
-                  </div>
-                  <div className="w-40 space-y-1">
-                    <label className="block truncate text-dense font-medium">
-                      {t.workbenchSortDir}
-                    </label>
-                    <Select
-                      value={sortDir}
-                      onChange={(e) => setSortDir(e.target.value as 'asc' | 'desc')}
-                    >
-                      <option value="asc">{t.workbenchSortAsc}</option>
-                      <option value="desc">{t.workbenchSortDesc}</option>
-                    </Select>
-                  </div>
-                  <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAdding(false)}>
-                    {t.cancel}
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    type="submit"
-                    disabled={busy || !sortKey.trim()}
-                  >
-                    <Plus aria-hidden />
-                    {t.add}
-                  </Button>
-                </div>
+                {addButtons(!sortKey.trim())}
               </form>
               )}
             </>

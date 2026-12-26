@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIRT Studio | Compare icons</title><style>
+@font-face { font-family: Geist; src: url("../mockups/assets/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900 }
+* { box-sizing: border-box }
+body { margin: 0; background: #f4f5f7; color: #181b22; font: 14px/1.35 Geist, "Segoe UI", sans-serif }
+main, .summary { margin: auto; min-width: 1190px; max-width: 1620px; padding: 26px 26px 32px }
+header { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 20px }
+h1 { white-space: nowrap; margin: 0; font-size: 26px; font-weight: 625; letter-spacing: -.9px }
+header p { color: #525960; margin: 0 }
+table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; background: white; border: 1px solid #dfe1e6; border-radius: 14px; overflow: hidden }
+th, td { padding: 0; text-align: center; vertical-align: middle; font-weight: 500 }
+th:first-child { width: 100px; text-align: left; padding-left: 16px; font-size: 13px }
+thead th { padding: 17px 0 14px; font-size: 17px; font-weight: 630; letter-spacing: -.35px; border-bottom: 1px solid #eceef2 }
+b { color: #195be3; font-weight: 580; font-size: 14px; margin-right: 7px }
+small { display: block; color: #525863; font-size: 12px; font-weight: 400; letter-spacing: -.12px; margin-top: 5px }
+td, th+th { border-left: 1px solid #eff0f3 }
+.dark { background: #191b20; color: #fff }
+.dark td { border-color: #292c33 }
+th span { color: #646975; display: block; font-size: 11px; font-weight: 400; margin-top: 5px }
+.large { display: block; width: 128px; height: 128px; margin: 16px auto 14px }
+.sizes { display: flex; align-items: flex-end; justify-content: space-between; width: 144px; margin: 0 auto 15px; color: #646975; font-size: 11px; font-weight: 450 }
+.sizes img { display: block; margin: 0 auto 7px }
+.sizes img[width="64"] { width: 64px; height: 64px }
+.sizes img[width="32"] { width: 32px; height: 32px }
+.sizes img[width="16"] { width: 16px; height: 16px }
+.sizes span:last-child { width: 20px }
+.dark .sizes, .dark th span { color: #bec3cc }
+.mono svg { display: block; margin: 17px auto }
+.mono { background: #fdfdfe }
+
+@page {size:1440px 820px; margin:0}
+main { min-width: 1150px }
+#overview { min-width: 0; padding-bottom: 0 }
+section { padding: 26px 0 0; break-before:page }
+h2 { font-size: 21px; margin: 0 }
+a { color: #195be3; text-decoration: none }
+a:hover { text-decoration: underline }
+section header { margin-bottom: 12px }
+small { padding: 0 3px; font-size: 12px }
+thead th { vertical-align: top }
+.mono svg { width:32px; height:32px }
+.board { margin: 22px 0 10px; text-align:center }
+.board th { padding: 0 10px; vertical-align: middle }
+.board th:first-child { width: 116px; font-weight: 600; font-size: 14px }
+.board td { padding: 16px 0 17px }
+.board td a { display:block; color:inherit; font-size: 14px }
+.board tr + tr > * { border-top: 1px solid #e8ebee }
+.board .big { display:block; margin:0 auto 15px; width:108px; height:108px }
+.board .tiny { width:16px; height:16px; margin:0 6px 0 0; vertical-align: -3px }
+.board b { font-size: 13px }
+#night:checked ~ .board { background: #191b20; color:white; border-color:#303238 }
+#night:checked ~ .board td, #night:checked ~ .board th { border-color:#303238 }
+#night:checked ~ .board b, #night:checked ~ .board th a {color:#8fbbff}
+input { display:inline-block; width:15px; height:15px; accent-color: #195be3; margin:0 5px 0 0; vertical-align: -1px }
+label { display:inline-block; margin-right: 16px; cursor:pointer }
+.hint { color:#555e69; font-size:13px }
+@media screen and (max-width: 1180px) {
+  #overview { padding:18px 12px }
+  .board .big { width:84px; height:84px }
+  .board td a { font-size:12px }
+  .board th:first-child { width:90px; font-size:12px; padding-left:10px }
+  .board td { padding:14px 0 }
+  .board .tiny {display:block; margin:0 auto 6px}
+}
+@media screen and (max-width: 760px) {
+  #overview header { display:block }
+  .board .big { width:60px; height:60px }
+  .board { min-width:690px }
+}
+</style></head>
+<body><div id="overview" class="summary">
+<header><h1>BIRT Studio &nbsp; / &nbsp; Compare icons</h1><p>Click an icon to see its meaning and all four sizes.</p></header>
+<input type="radio" id="day" name="theme" checked><label for="day">Light</label>
+<input type="radio" id="night" name="theme"><label for="night">Dark</label>
+<table class="board" aria-label="All icons at a glance"><tbody>
+<tr><th scope="row"><a href="#group0">Codex</a></th>
+<td><a href="#group0" title="Report rows form a B."><img class="big" src="ideas/band-b.svg" alt=""><img class="tiny" src="ideas/band-b.svg" alt=""><b>01</b>Band B</a></td>
+<td><a href="#group0" title="Blocks fit a report layout."><img class="big" src="ideas/layout.svg" alt=""><img class="tiny" src="ideas/layout.svg" alt=""><b>02</b>Layout</a></td>
+<td><a href="#group0" title="A finished report rolls out."><img class="big" src="ideas/roll.svg" alt=""><img class="tiny" src="ideas/roll.svg" alt=""><b>03</b>Roll</a></td>
+<td><a href="#group0" title="Data sits under the design."><img class="big" src="ideas/layers.svg" alt=""><img class="tiny" src="ideas/layers.svg" alt=""><b>04</b>Layers</a></td>
+<td><a href="#group0" title="A pencil sits inside code."><img class="big" src="ideas/code-pen.svg" alt=""><img class="tiny" src="ideas/code-pen.svg" alt=""><b>05</b>Edit</a></td>
+<td><a href="#group0" title="Data flows into one report."><img class="big" src="ideas/merge.svg" alt=""><img class="tiny" src="ideas/merge.svg" alt=""><b>06</b>Merge</a></td>
+</tr>
+<tr><th scope="row"><a href="#group1">Opus 5.6</a></th>
+<td><a href="#group1" title="Two rows form a B."><img class="big" src="set-2/01.svg" alt=""><img class="tiny" src="set-2/01.svg" alt=""><b>07</b>Two-Band B</a></td>
+<td><a href="#group1" title="One design, many prints."><img class="big" src="set-2/02.svg" alt=""><img class="tiny" src="set-2/02.svg" alt=""><b>08</b>Rubber Stamp</a></td>
+<td><a href="#group1" title="Data becomes a receipt."><img class="big" src="set-2/03.svg" alt=""><img class="tiny" src="set-2/03.svg" alt=""><b>09</b>Data to Paper</a></td>
+<td><a href="#group1" title="Each record fills a label."><img class="big" src="set-2/04.svg" alt=""><img class="tiny" src="set-2/04.svg" alt=""><b>10</b>Label Roll</a></td>
+<td><a href="#group1" title="A ruler lines up the rows."><img class="big" src="set-2/05.svg" alt=""><img class="tiny" src="set-2/05.svg" alt=""><b>11</b>Set Square</a></td>
+<td><a href="#group1" title="Braces hold a data field."><img class="big" src="set-2/06.svg" alt=""><img class="tiny" src="set-2/06.svg" alt=""><b>12</b>Held Field</a></td>
+</tr>
+<tr><th scope="row"><a href="#group2">Gemini Neon</a></th>
+<td><a href="#group2" title="Data and rows form a B."><img class="big" src="set-3/01.svg" alt=""><img class="tiny" src="set-3/01.svg" alt=""><b>13</b>Band Monogram</a></td>
+<td><a href="#group2" title="Table cells become a PDF."><img class="big" src="set-3/02.svg" alt=""><img class="tiny" src="set-3/02.svg" alt=""><b>14</b>Split Folio</a></td>
+<td><a href="#group2" title="A grid guides the layout."><img class="big" src="set-3/03.svg" alt=""><img class="tiny" src="set-3/03.svg" alt=""><b>15</b>Layout Chase</a></td>
+<td><a href="#group2" title="A press prints the data."><img class="big" src="set-3/04.svg" alt=""><img class="tiny" src="set-3/04.svg" alt=""><b>16</b>Press Bridge</a></td>
+<td><a href="#group2" title="AI helps edit a report."><img class="big" src="set-3/05.svg" alt=""><img class="tiny" src="set-3/05.svg" alt=""><b>17</b>Proof Frame</a></td>
+<td><a href="#group2" title="Data meets a page corner."><img class="big" src="set-3/06.svg" alt=""><img class="tiny" src="set-3/06.svg" alt=""><b>18</b>Split Dial</a></td>
+</tr>
+</tbody></table><p class="hint">The small icon beside each number is 16 px at 100% zoom.</p></div><main><section id="group0"><header><h2>Codex</h2><a href="#overview">Back to all icons</a></header><table aria-label="Codex icon details"><thead><tr><th scope="col">Idea</th>
+<th scope="col"><b>01</b>Band B<small>Report rows form a B.</small></th>
+<th scope="col"><b>02</b>Layout<small>Blocks fit a report layout.</small></th>
+<th scope="col"><b>03</b>Roll<small>A finished report rolls out.</small></th>
+<th scope="col"><b>04</b>Layers<small>Data sits under the design.</small></th>
+<th scope="col"><b>05</b>Edit<small>A pencil sits inside code.</small></th>
+<th scope="col"><b>06</b>Merge<small>Data flows into one report.</small></th>
+</tr></thead><tbody>
+<tr class="light"><th scope="row">Light<span>1024 px<br>scaled down</span></th>
+<td><img class="large" src="ideas/band-b.svg" alt="Band B"><div class="sizes"><span><img src="ideas/band-b.svg" width="64" height="64" alt="">64</span><span><img src="ideas/band-b.svg" width="32" height="32" alt="">32</span><span><img src="ideas/band-b.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/layout.svg" alt="Layout"><div class="sizes"><span><img src="ideas/layout.svg" width="64" height="64" alt="">64</span><span><img src="ideas/layout.svg" width="32" height="32" alt="">32</span><span><img src="ideas/layout.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/roll.svg" alt="Roll"><div class="sizes"><span><img src="ideas/roll.svg" width="64" height="64" alt="">64</span><span><img src="ideas/roll.svg" width="32" height="32" alt="">32</span><span><img src="ideas/roll.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/layers.svg" alt="Layers"><div class="sizes"><span><img src="ideas/layers.svg" width="64" height="64" alt="">64</span><span><img src="ideas/layers.svg" width="32" height="32" alt="">32</span><span><img src="ideas/layers.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/code-pen.svg" alt="Edit"><div class="sizes"><span><img src="ideas/code-pen.svg" width="64" height="64" alt="">64</span><span><img src="ideas/code-pen.svg" width="32" height="32" alt="">32</span><span><img src="ideas/code-pen.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/merge.svg" alt="Merge"><div class="sizes"><span><img src="ideas/merge.svg" width="64" height="64" alt="">64</span><span><img src="ideas/merge.svg" width="32" height="32" alt="">32</span><span><img src="ideas/merge.svg" width="16" height="16" alt="">16</span></div></td>
+</tr>
+<tr class="dark"><th scope="row">Dark<span>1024 px<br>scaled down</span></th>
+<td><img class="large" src="ideas/band-b.svg" alt="Band B"><div class="sizes"><span><img src="ideas/band-b.svg" width="64" height="64" alt="">64</span><span><img src="ideas/band-b.svg" width="32" height="32" alt="">32</span><span><img src="ideas/band-b.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/layout.svg" alt="Layout"><div class="sizes"><span><img src="ideas/layout.svg" width="64" height="64" alt="">64</span><span><img src="ideas/layout.svg" width="32" height="32" alt="">32</span><span><img src="ideas/layout.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/roll.svg" alt="Roll"><div class="sizes"><span><img src="ideas/roll.svg" width="64" height="64" alt="">64</span><span><img src="ideas/roll.svg" width="32" height="32" alt="">32</span><span><img src="ideas/roll.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/layers.svg" alt="Layers"><div class="sizes"><span><img src="ideas/layers.svg" width="64" height="64" alt="">64</span><span><img src="ideas/layers.svg" width="32" height="32" alt="">32</span><span><img src="ideas/layers.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/code-pen.svg" alt="Edit"><div class="sizes"><span><img src="ideas/code-pen.svg" width="64" height="64" alt="">64</span><span><img src="ideas/code-pen.svg" width="32" height="32" alt="">32</span><span><img src="ideas/code-pen.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="ideas/merge.svg" alt="Merge"><div class="sizes"><span><img src="ideas/merge.svg" width="64" height="64" alt="">64</span><span><img src="ideas/merge.svg" width="32" height="32" alt="">32</span><span><img src="ideas/merge.svg" width="16" height="16" alt="">16</span></div></td>
+</tr>
+<tr class="mono"><th scope="row">One colour<span>32 px</span></th>
+<td><svg width="32" height="32" viewBox="0 0 16 16" fill="#222630" aria-label="Band B in one colour"><path fill-rule="evenodd" d="M2 2Q2 1 3 1H9C12 1 14 2.45 14 4.8Q14 6.7 12.22 7.72C13.82 8.29 14.6 9.46 14.6 11C14.6 13.55 12.56 15 9.45 15H3Q2 15 2 14V9H6V12H9.12C11.3 12 11.3 9 9.12 9H7V7H8.65C10.7 7 10.7 4 8.65 4H6V7H2Z"/></svg></td>
+<td><svg width="32" height="32" viewBox="0 0 16 16" fill="#222630" aria-label="Layout in one colour"><path d="M1 4A3 3 0 0 1 4 1H10V6H1Z"/><path d="M11 1H12A3 3 0 0 1 15 4V6H11Z"/><path d="M1 7H6V15H4A3 3 0 0 1 1 12Z"/><path d="M7 7H15V10H7ZM7 11H15V12A3 3 0 0 1 12 15H7Z"/></svg></td>
+<td><svg width="32" height="32" viewBox="0 0 16 16" fill="#222630" aria-label="Roll in one colour"><path fill-rule="evenodd" d="M10.8 1H12A3.5 3.5 0 1 1 12 8H9.7Q8.4 3.1 10.8 1ZM12 3.2A1.3 1.3 0 1 0 12 5.8A1.3 1.3 0 1 0 12 3.2Z"/><path fill-rule="evenodd" d="M2.5 4.5A3.5 3.5 0 0 1 6 1H9.15C5.85 4.6 11.9 11 7.3 14.65Q6.85 15 6.3 15H.97Q.28 15 .64 14.38C3.68 10.25 2.5 7.85 2.5 4.5ZM4 6H6.65L6.8 7.5H4.15ZM4.15 9H6.95L6.85 10.5H4Z"/></svg></td>
+<td><svg width="32" height="32" viewBox="0 0 16 16" fill="#222630" aria-label="Layers in one colour"><path d="M1.1 4.18 3.85 2.78 10.95 6.41 8.62 7.6Q8 7.91 7.38 7.6L1.1 4.4Q.85 4.29 1.1 4.18ZM5.25 2.07 7.38.98Q8 .67 8.62.98L14.9 4.18Q15.15 4.29 14.9 4.4L12.35 5.7Z"/><path d="M.8 6 7.38 9.35Q8 9.66 8.62 9.35L15.2 6V8.1Q15.2 8.69 14.68 8.94L8.62 12.03Q8 12.34 7.38 12.03L1.32 8.94Q.8 8.69 .8 8.1Z"/><path d="M.8 10.08 7.38 13.43Q8 13.74 8.62 13.43L15.2 10.08V11.57Q15.2 12.16 14.68 12.41L8.62 15.5Q8 15.81 7.38 15.5L1.32 12.41Q.8 12.16 .8 11.57Z"/></svg></td>
+<td><svg width="32" height="32" viewBox="0 0 16 16" fill="#222630" aria-label="Edit in one colour"><path fill-rule="evenodd" d="M8 .5C13.7 .5 15.5 2.3 15.5 8S13.7 15.5 8 15.5 .5 13.7 .5 8 2.3 .5 8 .5ZM4.85 4.68 1.73 8 4.85 11.32 6 10.08 4.12 8 6 5.92ZM11.15 4.68 10 5.92 11.88 8 10 10.08 11.15 11.32 14.27 8ZM7.84 3.45 6.48 11.17 7.17 13.08 8.45 11.52 9.81 3.8Q9.9 3.3 9.4 3.21L8.42 3.04Q7.93 2.95 7.84 3.45Z"/></svg></td>
+<td><svg width="32" height="32" viewBox="0 0 16 16" fill="#222630" aria-label="Merge in one colour"><path d="M1 1C7.15 1 6 6.5 10 6.5V9.5C4 9.5 5.12 4 1 4Z"/><path d="M1 6.5H10V9.5H1Z"/><path d="M1 15C7.15 15 6 9.5 10 9.5V6.5C4 6.5 5.12 12 1 12Z"/><circle cx="13.35" cy="8" r="2.35"/></svg></td>
+</tr></tbody></table></section>
+<section id="group1"><header><h2>Opus 5.6</h2><a href="#overview">Back to all icons</a></header><table aria-label="Opus 5.6 icon details"><thead><tr><th scope="col">Idea</th>
+<th scope="col"><b>07</b>Two-Band B<small>Two rows form a B.</small></th>
+<th scope="col"><b>08</b>Rubber Stamp<small>One design, many prints.</small></th>
+<th scope="col"><b>09</b>Data to Paper<small>Data becomes a receipt.</small></th>
+<th scope="col"><b>10</b>Label Roll<small>Each record fills a label.</small></th>
+<th scope="col"><b>11</b>Set Square<small>A ruler lines up the rows.</small></th>
+<th scope="col"><b>12</b>Held Field<small>Braces hold a data field.</small></th>
+</tr></thead><tbody>
+<tr class="light"><th scope="row">Light<span>1024 px<br>scaled down</span></th>
+<td><img class="large" src="set-2/01.svg" alt="Two-Band B"><div class="sizes"><span><img src="set-2/01.svg" width="64" height="64" alt="">64</span><span><img src="set-2/01.svg" width="32" height="32" alt="">32</span><span><img src="set-2/01.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/02.svg" alt="Rubber Stamp"><div class="sizes"><span><img src="set-2/02.svg" width="64" height="64" alt="">64</span><span><img src="set-2/02.svg" width="32" height="32" alt="">32</span><span><img src="set-2/02.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/03.svg" alt="Data to Paper"><div class="sizes"><span><img src="set-2/03.svg" width="64" height="64" alt="">64</span><span><img src="set-2/03.svg" width="32" height="32" alt="">32</span><span><img src="set-2/03.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/04.svg" alt="Label Roll"><div class="sizes"><span><img src="set-2/04.svg" width="64" height="64" alt="">64</span><span><img src="set-2/04.svg" width="32" height="32" alt="">32</span><span><img src="set-2/04.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/05.svg" alt="Set Square"><div class="sizes"><span><img src="set-2/05.svg" width="64" height="64" alt="">64</span><span><img src="set-2/05.svg" width="32" height="32" alt="">32</span><span><img src="set-2/05.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/06.svg" alt="Held Field"><div class="sizes"><span><img src="set-2/06.svg" width="64" height="64" alt="">64</span><span><img src="set-2/06.svg" width="32" height="32" alt="">32</span><span><img src="set-2/06.svg" width="16" height="16" alt="">16</span></div></td>
+</tr>
+<tr class="dark"><th scope="row">Dark<span>1024 px<br>scaled down</span></th>
+<td><img class="large" src="set-2/01.svg" alt="Two-Band B"><div class="sizes"><span><img src="set-2/01.svg" width="64" height="64" alt="">64</span><span><img src="set-2/01.svg" width="32" height="32" alt="">32</span><span><img src="set-2/01.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/02.svg" alt="Rubber Stamp"><div class="sizes"><span><img src="set-2/02.svg" width="64" height="64" alt="">64</span><span><img src="set-2/02.svg" width="32" height="32" alt="">32</span><span><img src="set-2/02.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/03.svg" alt="Data to Paper"><div class="sizes"><span><img src="set-2/03.svg" width="64" height="64" alt="">64</span><span><img src="set-2/03.svg" width="32" height="32" alt="">32</span><span><img src="set-2/03.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/04.svg" alt="Label Roll"><div class="sizes"><span><img src="set-2/04.svg" width="64" height="64" alt="">64</span><span><img src="set-2/04.svg" width="32" height="32" alt="">32</span><span><img src="set-2/04.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/05.svg" alt="Set Square"><div class="sizes"><span><img src="set-2/05.svg" width="64" height="64" alt="">64</span><span><img src="set-2/05.svg" width="32" height="32" alt="">32</span><span><img src="set-2/05.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-2/06.svg" alt="Held Field"><div class="sizes"><span><img src="set-2/06.svg" width="64" height="64" alt="">64</span><span><img src="set-2/06.svg" width="32" height="32" alt="">32</span><span><img src="set-2/06.svg" width="16" height="16" alt="">16</span></div></td>
+</tr>
+<tr class="mono"><th scope="row">One colour<span>32 px</span></th>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Two-Band B</title>
+<g transform="matrix(1.4 0 0 1.4 -204.8 -204.8)"><path fill="currentColor" fill-rule="evenodd" d="M296 192H576a128 128 0 0 1 0 256H296a32 32 0 0 1 -32 -32V224a32 32 0 0 1 32 -32ZM424 288a32 32 0 0 0 0 64H560a32 32 0 0 0 0 -64Z"/><path fill="currentColor" fill-rule="evenodd" d="M296 512H624a160 160 0 0 1 0 320H296a32 32 0 0 1 -32 -32V544a32 32 0 0 1 32 -32ZM424 640a32 32 0 0 0 0 64H608a32 32 0 0 0 0 -64Z"/></g>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Rubber Stamp</title>
+<g transform="matrix(1.35 0 0 1.35 -179.2 -179.2)"><path fill="currentColor" d="M512 184a128 128 0 0 1 128 128c0 72 -56 92 -56 160c0 44 28 72 72 72h88a56 56 0 0 1 56 56v104H224v-104a56 56 0 0 1 56 -56h88c44 0 72 -28 72 -72c0 -68 -56 -88 -56 -160a128 128 0 0 1 128 -128Z"/><rect x="224" y="768" width="576" height="96" rx="24" fill="currentColor"/></g>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Data to Paper</title>
+<g transform="matrix(1.35 0 0 1.35 -179.2 -179.2)"><ellipse cx="512" cy="258" rx="240" ry="84" fill="currentColor"/><path fill="currentColor" d="M272 330A240 84 0 0 0 752 330V466A240 84 0 0 1 272 466Z"/><path fill="currentColor" d="M272 538A240 84 0 0 0 752 538V750L672 840L592 750L512 840L432 750L352 840L272 750Z"/></g>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Label Roll</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><circle cx="392" cy="496" r="76" fill="currentColor"/><path fill="currentColor" fill-rule="evenodd" d="M392 256a240 240 0 0 1 192 384H656a24 24 0 0 1 24 24V712a24 24 0 0 1 -24 24H392a240 240 0 0 1 0 -480ZM392 352a144 144 0 1 0 0 288a144 144 0 1 0 0 -288Z"/><rect x="736" y="640" width="144" height="96" rx="24" fill="currentColor"/></g>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Set Square</title>
+<g transform="matrix(1.4 0 0 1.4 -204.8 -204.8)"><path fill="currentColor" stroke="currentColor" stroke-width="48" stroke-linejoin="round" fill-rule="evenodd" d="M224 256V800H768ZM320 460V704H564Z"/><path fill="currentColor" stroke="currentColor" stroke-width="32" stroke-linejoin="round" d="M388 224H800V304H468ZM556 392H800V472H636Z"/></g>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Held Field</title>
+<g transform="matrix(1.3 0 0 1.3 -153.6 -153.6)"><g fill="none" stroke="currentColor" stroke-width="92" stroke-linejoin="round"><path d="M408 232H384Q304 232 304 312V424Q304 512 216 512Q304 512 304 600V712Q304 792 384 792H408"/><path transform="matrix(-1 0 0 1 1024 0)" d="M408 232H384Q304 232 304 312V424Q304 512 216 512Q304 512 304 600V712Q304 792 384 792H408"/></g><rect x="416" y="416" width="192" height="192" rx="36" fill="currentColor"/></g>
+</svg></td>
+</tr></tbody></table></section>
+<section id="group2"><header><h2>Gemini Neon</h2><a href="#overview">Back to all icons</a></header><table aria-label="Gemini Neon icon details"><thead><tr><th scope="col">Idea</th>
+<th scope="col"><b>13</b>Band Monogram<small>Data and rows form a B.</small></th>
+<th scope="col"><b>14</b>Split Folio<small>Table cells become a PDF.</small></th>
+<th scope="col"><b>15</b>Layout Chase<small>A grid guides the layout.</small></th>
+<th scope="col"><b>16</b>Press Bridge<small>A press prints the data.</small></th>
+<th scope="col"><b>17</b>Proof Frame<small>AI helps edit a report.</small></th>
+<th scope="col"><b>18</b>Split Dial<small>Data meets a page corner.</small></th>
+</tr></thead><tbody>
+<tr class="light"><th scope="row">Light<span>1024 px<br>scaled down</span></th>
+<td><img class="large" src="set-3/01.svg" alt="Band Monogram"><div class="sizes"><span><img src="set-3/01.svg" width="64" height="64" alt="">64</span><span><img src="set-3/01.svg" width="32" height="32" alt="">32</span><span><img src="set-3/01.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/02.svg" alt="Split Folio"><div class="sizes"><span><img src="set-3/02.svg" width="64" height="64" alt="">64</span><span><img src="set-3/02.svg" width="32" height="32" alt="">32</span><span><img src="set-3/02.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/03.svg" alt="Layout Chase"><div class="sizes"><span><img src="set-3/03.svg" width="64" height="64" alt="">64</span><span><img src="set-3/03.svg" width="32" height="32" alt="">32</span><span><img src="set-3/03.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/04.svg" alt="Press Bridge"><div class="sizes"><span><img src="set-3/04.svg" width="64" height="64" alt="">64</span><span><img src="set-3/04.svg" width="32" height="32" alt="">32</span><span><img src="set-3/04.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/05.svg" alt="Proof Frame"><div class="sizes"><span><img src="set-3/05.svg" width="64" height="64" alt="">64</span><span><img src="set-3/05.svg" width="32" height="32" alt="">32</span><span><img src="set-3/05.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/06.svg" alt="Split Dial"><div class="sizes"><span><img src="set-3/06.svg" width="64" height="64" alt="">64</span><span><img src="set-3/06.svg" width="32" height="32" alt="">32</span><span><img src="set-3/06.svg" width="16" height="16" alt="">16</span></div></td>
+</tr>
+<tr class="dark"><th scope="row">Dark<span>1024 px<br>scaled down</span></th>
+<td><img class="large" src="set-3/01.svg" alt="Band Monogram"><div class="sizes"><span><img src="set-3/01.svg" width="64" height="64" alt="">64</span><span><img src="set-3/01.svg" width="32" height="32" alt="">32</span><span><img src="set-3/01.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/02.svg" alt="Split Folio"><div class="sizes"><span><img src="set-3/02.svg" width="64" height="64" alt="">64</span><span><img src="set-3/02.svg" width="32" height="32" alt="">32</span><span><img src="set-3/02.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/03.svg" alt="Layout Chase"><div class="sizes"><span><img src="set-3/03.svg" width="64" height="64" alt="">64</span><span><img src="set-3/03.svg" width="32" height="32" alt="">32</span><span><img src="set-3/03.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/04.svg" alt="Press Bridge"><div class="sizes"><span><img src="set-3/04.svg" width="64" height="64" alt="">64</span><span><img src="set-3/04.svg" width="32" height="32" alt="">32</span><span><img src="set-3/04.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/05.svg" alt="Proof Frame"><div class="sizes"><span><img src="set-3/05.svg" width="64" height="64" alt="">64</span><span><img src="set-3/05.svg" width="32" height="32" alt="">32</span><span><img src="set-3/05.svg" width="16" height="16" alt="">16</span></div></td>
+<td><img class="large" src="set-3/06.svg" alt="Split Dial"><div class="sizes"><span><img src="set-3/06.svg" width="64" height="64" alt="">64</span><span><img src="set-3/06.svg" width="32" height="32" alt="">32</span><span><img src="set-3/06.svg" width="16" height="16" alt="">16</span></div></td>
+</tr>
+<tr class="mono"><th scope="row">One colour<span>32 px</span></th>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor">
+  <rect x="136" y="96" width="204" height="832" rx="40"/>
+  <path d="M 452 96 H 643 A 189 189 0 0 1 643 474 H 452 A 36 36 0 0 1 416 438 V 132 A 36 36 0 0 1 452 96 Z"/>
+  <path d="M 452 550 H 699 A 189 189 0 0 1 699 928 H 452 A 36 36 0 0 1 416 892 V 586 A 36 36 0 0 1 452 550 Z"/>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor">
+  <path fill-rule="evenodd" d="M 220 80 H 448 A 36 36 0 0 1 484 116 V 908 A 36 36 0 0 1 448 944 H 220 A 148 148 0 0 1 72 796 V 228 A 148 148 0 0 1 220 80 Z M 156 232 H 400 A 26 26 0 0 1 426 258 V 326 A 26 26 0 0 1 400 352 H 156 A 26 26 0 0 1 130 326 V 258 A 26 26 0 0 1 156 232 Z M 156 408 H 228 A 26 26 0 0 1 254 434 V 546 A 26 26 0 0 1 228 572 H 156 A 26 26 0 0 1 130 546 V 434 A 26 26 0 0 1 156 408 Z M 328 408 H 400 A 26 26 0 0 1 426 434 V 546 A 26 26 0 0 1 400 572 H 328 A 26 26 0 0 1 302 546 V 434 A 26 26 0 0 1 328 408 Z M 156 624 H 228 A 26 26 0 0 1 254 650 V 766 A 26 26 0 0 1 228 792 H 156 A 26 26 0 0 1 130 766 V 650 A 26 26 0 0 1 156 624 Z M 328 624 H 400 A 26 26 0 0 1 426 650 V 766 A 26 26 0 0 1 400 792 H 328 A 26 26 0 0 1 302 766 V 650 A 26 26 0 0 1 328 624 Z"/>
+  <path fill-rule="evenodd" d="M 576 80 H 804 A 148 148 0 0 1 952 228 V 796 A 148 148 0 0 1 804 944 H 576 A 36 36 0 0 1 540 908 V 116 A 36 36 0 0 1 576 80 Z M 624 232 H 868 A 26 26 0 0 1 894 258 V 342 A 26 26 0 0 1 868 368 H 624 A 26 26 0 0 1 598 342 V 258 A 26 26 0 0 1 624 232 Z M 624 424 H 868 A 26 26 0 0 1 894 450 V 594 A 26 26 0 0 1 868 620 H 624 A 26 26 0 0 1 598 594 V 450 A 26 26 0 0 1 624 424 Z M 724 676 H 868 A 26 26 0 0 1 894 702 V 766 A 26 26 0 0 1 868 792 H 724 A 26 26 0 0 1 698 766 V 702 A 26 26 0 0 1 724 676 Z"/>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor">
+  <path fill-rule="evenodd" d="M 260 64 H 764 A 196 196 0 0 1 960 260 V 764 A 196 196 0 0 1 764 960 H 260 A 196 196 0 0 1 64 764 V 260 A 196 196 0 0 1 260 64 Z M 264 136 H 760 A 128 128 0 0 1 888 264 V 760 A 128 128 0 0 1 760 888 H 264 A 128 128 0 0 1 136 760 V 264 A 128 128 0 0 1 264 136 Z"/>
+  <rect x="200" y="200" width="624" height="160" rx="32"/>
+  <rect x="200" y="416" width="212" height="408" rx="30"/>
+  <rect x="468" y="416" width="356" height="220" rx="30"/>
+  <rect x="468" y="692" width="356" height="132" rx="30"/>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor">
+  <rect x="212" y="132" width="156" height="176" rx="28"/>
+  <rect x="434" y="72" width="156" height="236" rx="28"/>
+  <rect x="656" y="104" width="156" height="204" rx="28"/>
+  <path fill-rule="evenodd" d="M 124 352 H 900 A 52 52 0 0 1 952 404 V 500 A 52 52 0 0 1 900 552 H 124 A 52 52 0 0 1 72 500 V 404 A 52 52 0 0 1 124 352 Z M 172 428 H 264 A 24 24 0 0 1 288 452 A 24 24 0 0 1 264 476 H 172 A 24 24 0 0 1 148 452 A 24 24 0 0 1 172 428 Z"/>
+  <path fill-rule="evenodd" d="M 212 592 H 812 A 20 20 0 0 1 832 612 V 896 A 56 56 0 0 1 776 952 H 248 A 56 56 0 0 1 192 896 V 612 A 20 20 0 0 1 212 592 Z M 290 668 H 734 A 22 22 0 0 1 756 690 V 726 A 22 22 0 0 1 734 748 H 290 A 22 22 0 0 1 268 726 V 690 A 22 22 0 0 1 290 668 Z M 290 800 H 518 A 22 22 0 0 1 540 822 V 854 A 22 22 0 0 1 518 876 H 290 A 22 22 0 0 1 268 854 V 822 A 22 22 0 0 1 290 800 Z M 610 800 H 734 A 22 22 0 0 1 756 822 V 854 A 22 22 0 0 1 734 876 H 610 A 22 22 0 0 1 588 854 V 822 A 22 22 0 0 1 610 800 Z"/>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor">
+  <path d="M 446 96 A 52 52 0 0 1 446 200 H 216 A 16 16 0 0 0 200 216 V 808 A 16 16 0 0 0 216 824 H 808 A 16 16 0 0 0 824 808 V 578 A 52 52 0 0 1 928 578 V 876 A 52 52 0 0 1 876 928 H 148 A 52 52 0 0 1 96 876 V 148 A 52 52 0 0 1 148 96 H 446 Z"/>
+  <rect x="284" y="412" width="380" height="108" rx="30"/>
+  <rect x="284" y="604" width="272" height="108" rx="30"/>
+  <path d="M 752 96 C 752 212 812 272 928 272 C 812 272 752 332 752 448 C 752 332 692 272 576 272 C 692 272 752 212 752 96 Z"/>
+</svg></td>
+<td><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor">
+  <path fill-rule="evenodd" d="M 802.51 176.23 A 444 444 0 0 0 176.23 802.51 Z M 262 236 H 322 A 26 26 0 0 1 348 262 V 322 A 26 26 0 0 1 322 348 H 262 A 26 26 0 0 1 236 322 V 262 A 26 26 0 0 1 262 236 Z M 418 236 H 478 A 26 26 0 0 1 504 262 V 322 A 26 26 0 0 1 478 348 H 418 A 26 26 0 0 1 392 322 V 262 A 26 26 0 0 1 418 236 Z M 262 392 H 322 A 26 26 0 0 1 348 418 V 478 A 26 26 0 0 1 322 504 H 262 A 26 26 0 0 1 236 478 V 418 A 26 26 0 0 1 262 392 Z"/>
+  <path fill-rule="evenodd" d="M 221.49 847.77 A 444 444 0 0 0 847.77 221.49 Z M 702 524 H 746 A 22 22 0 0 1 768 546 V 740 A 28 28 0 0 1 740 768 H 546 A 22 22 0 0 1 524 746 V 702 A 22 22 0 0 1 546 680 H 666 A 14 14 0 0 0 680 666 V 546 A 22 22 0 0 1 702 524 Z"/>
+</svg></td>
+</tr></tbody></table></section>
+</main></body></html>

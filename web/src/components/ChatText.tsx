@@ -1,8 +1,9 @@
 import { isOwnAddress } from '../lib/page-key';
-import { memo, useState } from 'react';
+import { memo, useContext, useState } from 'react';
 import { Check, Copy, WrapText } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { parseBlocks, parseInline } from '../lib/markdown';
+import { UiActions, UiChip } from './UiChip';
 import { IconButton } from './ui/icon-button';
 
 /** An answer of the AI: text, lists and code. Never HTML. */
@@ -21,7 +22,18 @@ export const ChatText = memo(function ChatText({ text, t }: { text: string; t: M
 });
 
 function Inline({ text }: { text: string }) {
-  return parseInline(text).map((p, i) => {
+  const actions = useContext(UiActions);
+  const parts = parseInline(text);
+  // Some models write the name again right after the tag of an element: the chip already says it
+  const repeats = (i: number) => {
+    let j = i - 1;
+    while (parts[j]?.type === 'text' && !parts[j].text.trim()) j--;
+    const before = parts[j];
+    return before?.type === 'ui' && before.kind === 'el' && actions?.elementName(Number(before.text)) === parts[i].text;
+  };
+  return parts.map((p, i) => {
+    if (p.type === 'code' && repeats(i)) return null;
+    if (p.type === 'ui') return <UiChip key={i} kind={p.kind} id={p.text} />;
     if (p.type === 'code') return <code key={i} className="rounded-sm bg-fill px-1 py-0.5 font-mono text-[0.92em]">{p.text}</code>;
     if (p.type === 'strong') return <strong key={i} className="font-semibold">{p.text}</strong>;
     if (p.type === 'link' && !isOwnAddress(p.href)) return <a key={i} href={p.href} target="_blank" rel="noreferrer noopener" className="text-link underline">{p.text}</a>;

@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIRT Studio | One colour</title>
+<style>
+@font-face { font-family: Geist; src: url("../mockups/assets/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900 }
+@page {size:1440px 832px; margin:0}
+* {box-sizing:border-box}
+body {font:14px/1.35 Geist, "Segoe UI", Arial, sans-serif; background:#f4f5f7; color:#191b20; margin:0}
+main {max-width:1580px; margin:auto; padding:24px 28px}
+h1 {font-size:26px; font-weight:625; letter-spacing:-.9px; margin:0 0 16px}
+input {display:inline-block; accent-color:#195be3; width:15px; height:15px; margin:0 6px 0 0; vertical-align:-2px; cursor:pointer}
+label {display:inline-block; margin-right:14px; cursor:pointer; font-weight:500}
+.sep {display:inline-block; height:16px; width:1px; background:#c5c8ce; vertical-align:middle; margin:0 18px 0 4px}
+details {display:block; margin:10px 0; border:1px solid #dfe1e6; border-radius:12px; background:white; overflow:hidden}
+summary {display:flex; align-items:center; gap:12px; padding:14px 18px; cursor:pointer; font-weight:580; list-style:none; user-select:none}
+summary::-webkit-details-marker {display:none}
+summary:hover {background:#f9fafb}
+summary:focus-visible {outline:2px solid #195be3; outline-offset:-3px}
+summary .arrow {width:8px; height:8px; margin-right:4px; border-right:2px solid #717984; border-bottom:2px solid #717984; transform:rotate(-45deg)}
+details[open] .arrow {transform:rotate(45deg); margin-bottom:4px}
+.range {font-size:13px; font-weight:450; color:#646975; font-variant-numeric:tabular-nums}
+.action {margin-left:auto; color:#195be3; font-size:13px; font-weight:530}
+details[open] .show,details:not([open]) .hide,details:not([open]) table {display:none}
+table {border-spacing:0; border-collapse:separate; table-layout:fixed; width:100%; border-top:1px solid #e8eaee}
+td {text-align:center; padding:34px 0 22px; vertical-align:middle; color:#191b20; position:relative}
+td + td {border-left:1px solid #e8eaee}
+.vote {position:absolute; right:3px; top:2px; width:36px; height:36px; padding:8px; background:none; border:none; border-radius:50%; cursor:pointer; color:#747e8d}
+.vote svg {width:19px; height:19px; display:block; stroke:currentColor; stroke-width:1.9; fill:none}
+.vote[aria-pressed=true] svg {fill:currentColor}
+.vote:hover,.vote[aria-pressed=true] {color:#195be3}
+.vote:hover {background:#edf3ff}
+.vote:focus-visible {outline:2px solid #195be3}
+#night:checked ~ details .vote {color:#afb6c3}
+#night:checked ~ details .vote:hover {color:#a1c6ff; background:#2b3342}
+#night:checked ~ details .vote[aria-pressed=true] {color:#85b3ff}
+.ballot {display:flex; align-items:baseline; gap:9px; flex-wrap:wrap; margin:22px 0 14px; font-size:13px; color:#555e69}
+.ballot strong {font-weight:620; color:#191b20}
+#numbers {font-weight:540; color:#195be3; font-variant-numeric:tabular-nums; user-select:all; line-height:1.6}
+#storage {margin-left:auto; font-size:12px}
+.night-ink {display:none}
+#night:checked ~ details table .night-ink {display:inline-block}
+#night:checked ~ details table .day-ink {display:none}
+svg {width:32px; height:32px; display:inline-block; vertical-align:middle}
+.logo {white-space:nowrap; line-height:1}
+.logo span {display:inline-block; vertical-align:middle; font-size:17px; font-weight:640; letter-spacing:-.7px; margin-left:7px}
+.caption {margin-top:11px; font-size:12px; color:#626974}
+b {font-weight:620; font-variant-numeric:tabular-nums; margin-right:6px; color:#343a45}
+#large:checked ~ details table .logo svg {width:64px; height:64px}
+#small:checked ~ details table .logo svg {width:16px; height:16px}
+#name:not(:checked) ~ details table .logo span {display:none}
+#night:checked ~ details table {background:#191b20; border-color:#303238}
+#night:checked ~ details table td {color:#fff; border-color:#303238}
+#night:checked ~ details table .caption {color:#b4bac4}
+#night:checked ~ details table b {color:#e4e6eb}
+@media screen and (max-width:1120px) {
+ main {padding:16px}
+ .logo span {font-size:15px; margin-left:4px}
+ #large:checked ~ details table .logo span {display:block; margin:4px 0 0}
+ td {padding:38px 0 20px}
+}
+@media screen and (max-width:960px) {
+ table,tbody {display:block}
+ tr {display:grid; grid-template-columns:repeat(3,minmax(0,1fr))}
+ td {height:auto; padding:38px 0 20px}
+ td:nth-child(3n+1) {border-left:0}
+ td:nth-child(n+4) {border-top:1px solid #e8eaee}
+ label {margin-right:8px; line-height:2}
+ .sep {display:none}
+}
+@media screen and (max-width:540px) {
+ tr {grid-template-columns:repeat(2,minmax(0,1fr))}
+ td:nth-child(even) {border-left:1px solid #e8eaee}
+ td:nth-child(odd) {border-left:0}
+ td:nth-child(n+3) {border-top:1px solid #e8eaee}
+ h1 {font-size:22px}
+ #storage {margin-left:0; width:100%}
+ summary {gap:8px; padding:14px}
+}
+@media (max-width:340px) { .logo span {display:block; margin:5px 0 0} }
+</style>
+</head>
+<body><main>
+<h1>BIRT Studio &nbsp; / &nbsp; One colour</h1>
+<input type="radio" name="theme" id="day" checked><label for="day">Light</label>
+<input type="radio" name="theme" id="night"><label for="night">Dark</label>
+<span class="sep"></span>
+<input type="radio" name="size" id="small"><label for="small">16 px</label>
+<input type="radio" name="size" id="normal" checked><label for="normal">32 px</label>
+<input type="radio" name="size" id="large"><label for="large">64 px</label>
+<span class="sep"></span>
+<input type="checkbox" id="name" checked><label for="name">Show BIRT Studio</label>
+<div class="ballot">
+<strong>Your votes</strong>
+<span id="numbers" aria-live="polite">Tap a heart to vote.</span>
+<span id="storage">Votes stay in this browser.</span>
+</div>
+<noscript>Turn on JavaScript to vote.</noscript>
+<details open>
+<summary><span class="arrow" aria-hidden="true"></span>Row 1<span class="range">Icons 01 to 06</span><span class="action"><span class="show">Show</span><span class="hide">Hide</span></span></summary>
+<table aria-label="Icons 01 to 06"><tbody><tr>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#191b20" aria-label="Band B in one colour"><title>Band B</title><path fill-rule="evenodd" d="M2 2Q2 1 3 1H9C12 1 14 2.45 14 4.8Q14 6.7 12.22 7.72C13.82 8.29 14.6 9.46 14.6 11C14.6 13.55 12.56 15 9.45 15H3Q2 15 2 14V9H6V12H9.12C11.3 12 11.3 9 9.12 9H7V7H8.65C10.7 7 10.7 4 8.65 4H6V7H2Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#ffffff" aria-label="Band B in one colour"><title>Band B</title><path fill-rule="evenodd" d="M2 2Q2 1 3 1H9C12 1 14 2.45 14 4.8Q14 6.7 12.22 7.72C13.82 8.29 14.6 9.46 14.6 11C14.6 13.55 12.56 15 9.45 15H3Q2 15 2 14V9H6V12H9.12C11.3 12 11.3 9 9.12 9H7V7H8.65C10.7 7 10.7 4 8.65 4H6V7H2Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>01</b>Band B</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 01 Band B" data-number="01">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#191b20" aria-label="Layout in one colour"><title>Layout</title><path d="M1 4A3 3 0 0 1 4 1H10V6H1Z"/><path d="M11 1H12A3 3 0 0 1 15 4V6H11Z"/><path d="M1 7H6V15H4A3 3 0 0 1 1 12Z"/><path d="M7 7H15V10H7ZM7 11H15V12A3 3 0 0 1 12 15H7Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#ffffff" aria-label="Layout in one colour"><title>Layout</title><path d="M1 4A3 3 0 0 1 4 1H10V6H1Z"/><path d="M11 1H12A3 3 0 0 1 15 4V6H11Z"/><path d="M1 7H6V15H4A3 3 0 0 1 1 12Z"/><path d="M7 7H15V10H7ZM7 11H15V12A3 3 0 0 1 12 15H7Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>02</b>Layout</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 02 Layout" data-number="02">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#191b20" aria-label="Roll in one colour"><title>Roll</title><path fill-rule="evenodd" d="M10.8 1H12A3.5 3.5 0 1 1 12 8H9.7Q8.4 3.1 10.8 1ZM12 3.2A1.3 1.3 0 1 0 12 5.8A1.3 1.3 0 1 0 12 3.2Z"/><path fill-rule="evenodd" d="M2.5 4.5A3.5 3.5 0 0 1 6 1H9.15C5.85 4.6 11.9 11 7.3 14.65Q6.85 15 6.3 15H.97Q.28 15 .64 14.38C3.68 10.25 2.5 7.85 2.5 4.5ZM4 6H6.65L6.8 7.5H4.15ZM4.15 9H6.95L6.85 10.5H4Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#ffffff" aria-label="Roll in one colour"><title>Roll</title><path fill-rule="evenodd" d="M10.8 1H12A3.5 3.5 0 1 1 12 8H9.7Q8.4 3.1 10.8 1ZM12 3.2A1.3 1.3 0 1 0 12 5.8A1.3 1.3 0 1 0 12 3.2Z"/><path fill-rule="evenodd" d="M2.5 4.5A3.5 3.5 0 0 1 6 1H9.15C5.85 4.6 11.9 11 7.3 14.65Q6.85 15 6.3 15H.97Q.28 15 .64 14.38C3.68 10.25 2.5 7.85 2.5 4.5ZM4 6H6.65L6.8 7.5H4.15ZM4.15 9H6.95L6.85 10.5H4Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>03</b>Roll</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 03 Roll" data-number="03">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#191b20" aria-label="Layers in one colour"><title>Layers</title><path d="M1.1 4.18 3.85 2.78 10.95 6.41 8.62 7.6Q8 7.91 7.38 7.6L1.1 4.4Q.85 4.29 1.1 4.18ZM5.25 2.07 7.38.98Q8 .67 8.62.98L14.9 4.18Q15.15 4.29 14.9 4.4L12.35 5.7Z"/><path d="M.8 6 7.38 9.35Q8 9.66 8.62 9.35L15.2 6V8.1Q15.2 8.69 14.68 8.94L8.62 12.03Q8 12.34 7.38 12.03L1.32 8.94Q.8 8.69 .8 8.1Z"/><path d="M.8 10.08 7.38 13.43Q8 13.74 8.62 13.43L15.2 10.08V11.57Q15.2 12.16 14.68 12.41L8.62 15.5Q8 15.81 7.38 15.5L1.32 12.41Q.8 12.16 .8 11.57Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#ffffff" aria-label="Layers in one colour"><title>Layers</title><path d="M1.1 4.18 3.85 2.78 10.95 6.41 8.62 7.6Q8 7.91 7.38 7.6L1.1 4.4Q.85 4.29 1.1 4.18ZM5.25 2.07 7.38.98Q8 .67 8.62.98L14.9 4.18Q15.15 4.29 14.9 4.4L12.35 5.7Z"/><path d="M.8 6 7.38 9.35Q8 9.66 8.62 9.35L15.2 6V8.1Q15.2 8.69 14.68 8.94L8.62 12.03Q8 12.34 7.38 12.03L1.32 8.94Q.8 8.69 .8 8.1Z"/><path d="M.8 10.08 7.38 13.43Q8 13.74 8.62 13.43L15.2 10.08V11.57Q15.2 12.16 14.68 12.41L8.62 15.5Q8 15.81 7.38 15.5L1.32 12.41Q.8 12.16 .8 11.57Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>04</b>Layers</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 04 Layers" data-number="04">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#191b20" aria-label="Edit in one colour"><title>Edit</title><path fill-rule="evenodd" d="M8 .5C13.7 .5 15.5 2.3 15.5 8S13.7 15.5 8 15.5 .5 13.7 .5 8 2.3 .5 8 .5ZM4.85 4.68 1.73 8 4.85 11.32 6 10.08 4.12 8 6 5.92ZM11.15 4.68 10 5.92 11.88 8 10 10.08 11.15 11.32 14.27 8ZM7.84 3.45 6.48 11.17 7.17 13.08 8.45 11.52 9.81 3.8Q9.9 3.3 9.4 3.21L8.42 3.04Q7.93 2.95 7.84 3.45Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#ffffff" aria-label="Edit in one colour"><title>Edit</title><path fill-rule="evenodd" d="M8 .5C13.7 .5 15.5 2.3 15.5 8S13.7 15.5 8 15.5 .5 13.7 .5 8 2.3 .5 8 .5ZM4.85 4.68 1.73 8 4.85 11.32 6 10.08 4.12 8 6 5.92ZM11.15 4.68 10 5.92 11.88 8 10 10.08 11.15 11.32 14.27 8ZM7.84 3.45 6.48 11.17 7.17 13.08 8.45 11.52 9.81 3.8Q9.9 3.3 9.4 3.21L8.42 3.04Q7.93 2.95 7.84 3.45Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>05</b>Edit</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 05 Edit" data-number="05">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#191b20" aria-label="Merge in one colour"><title>Merge</title><path d="M1 1C7.15 1 6 6.5 10 6.5V9.5C4 9.5 5.12 4 1 4Z"/><path d="M1 6.5H10V9.5H1Z"/><path d="M1 15C7.15 15 6 9.5 10 9.5V6.5C4 6.5 5.12 12 1 12Z"/><circle cx="13.35" cy="8" r="2.35"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="#ffffff" aria-label="Merge in one colour"><title>Merge</title><path d="M1 1C7.15 1 6 6.5 10 6.5V9.5C4 9.5 5.12 4 1 4Z"/><path d="M1 6.5H10V9.5H1Z"/><path d="M1 15C7.15 15 6 9.5 10 9.5V6.5C4 6.5 5.12 12 1 12Z"/><circle cx="13.35" cy="8" r="2.35"/></svg><span>BIRT Studio</span></div><div class="caption"><b>06</b>Merge</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 06 Merge" data-number="06">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+</tr></tbody></table>
+</details>
+<details>
+<summary><span class="arrow" aria-hidden="true"></span>Row 2<span class="range">Icons 07 to 12</span><span class="action"><span class="show">Show</span><span class="hide">Hide</span></span></summary>
+<table aria-label="Icons 07 to 12"><tbody><tr>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Two-Band B</title>
+<g transform="matrix(1.4 0 0 1.4 -204.8 -204.8)"><path fill="#191b20" fill-rule="evenodd" d="M296 192H576a128 128 0 0 1 0 256H296a32 32 0 0 1 -32 -32V224a32 32 0 0 1 32 -32ZM424 288a32 32 0 0 0 0 64H560a32 32 0 0 0 0 -64Z"/><path fill="#191b20" fill-rule="evenodd" d="M296 512H624a160 160 0 0 1 0 320H296a32 32 0 0 1 -32 -32V544a32 32 0 0 1 32 -32ZM424 640a32 32 0 0 0 0 64H608a32 32 0 0 0 0 -64Z"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Two-Band B</title>
+<g transform="matrix(1.4 0 0 1.4 -204.8 -204.8)"><path fill="#ffffff" fill-rule="evenodd" d="M296 192H576a128 128 0 0 1 0 256H296a32 32 0 0 1 -32 -32V224a32 32 0 0 1 32 -32ZM424 288a32 32 0 0 0 0 64H560a32 32 0 0 0 0 -64Z"/><path fill="#ffffff" fill-rule="evenodd" d="M296 512H624a160 160 0 0 1 0 320H296a32 32 0 0 1 -32 -32V544a32 32 0 0 1 32 -32ZM424 640a32 32 0 0 0 0 64H608a32 32 0 0 0 0 -64Z"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>07</b>Two-Band B</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 07 Two-Band B" data-number="07">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Rubber Stamp</title>
+<g transform="matrix(1.35 0 0 1.35 -179.2 -179.2)"><path fill="#191b20" d="M512 184a128 128 0 0 1 128 128c0 72 -56 92 -56 160c0 44 28 72 72 72h88a56 56 0 0 1 56 56v104H224v-104a56 56 0 0 1 56 -56h88c44 0 72 -28 72 -72c0 -68 -56 -88 -56 -160a128 128 0 0 1 128 -128Z"/><rect x="224" y="768" width="576" height="96" rx="24" fill="#191b20"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Rubber Stamp</title>
+<g transform="matrix(1.35 0 0 1.35 -179.2 -179.2)"><path fill="#ffffff" d="M512 184a128 128 0 0 1 128 128c0 72 -56 92 -56 160c0 44 28 72 72 72h88a56 56 0 0 1 56 56v104H224v-104a56 56 0 0 1 56 -56h88c44 0 72 -28 72 -72c0 -68 -56 -88 -56 -160a128 128 0 0 1 128 -128Z"/><rect x="224" y="768" width="576" height="96" rx="24" fill="#ffffff"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>08</b>Rubber Stamp</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 08 Rubber Stamp" data-number="08">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Data to Paper</title>
+<g transform="matrix(1.35 0 0 1.35 -179.2 -179.2)"><ellipse cx="512" cy="258" rx="240" ry="84" fill="#191b20"/><path fill="#191b20" d="M272 330A240 84 0 0 0 752 330V466A240 84 0 0 1 272 466Z"/><path fill="#191b20" d="M272 538A240 84 0 0 0 752 538V750L672 840L592 750L512 840L432 750L352 840L272 750Z"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Data to Paper</title>
+<g transform="matrix(1.35 0 0 1.35 -179.2 -179.2)"><ellipse cx="512" cy="258" rx="240" ry="84" fill="#ffffff"/><path fill="#ffffff" d="M272 330A240 84 0 0 0 752 330V466A240 84 0 0 1 272 466Z"/><path fill="#ffffff" d="M272 538A240 84 0 0 0 752 538V750L672 840L592 750L512 840L432 750L352 840L272 750Z"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>09</b>Data to Paper</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 09 Data to Paper" data-number="09">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Label Roll</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><circle cx="392" cy="496" r="76" fill="#191b20"/><path fill="#191b20" fill-rule="evenodd" d="M392 256a240 240 0 0 1 192 384H656a24 24 0 0 1 24 24V712a24 24 0 0 1 -24 24H392a240 240 0 0 1 0 -480ZM392 352a144 144 0 1 0 0 288a144 144 0 1 0 0 -288Z"/><rect x="736" y="640" width="144" height="96" rx="24" fill="#191b20"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Label Roll</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><circle cx="392" cy="496" r="76" fill="#ffffff"/><path fill="#ffffff" fill-rule="evenodd" d="M392 256a240 240 0 0 1 192 384H656a24 24 0 0 1 24 24V712a24 24 0 0 1 -24 24H392a240 240 0 0 1 0 -480ZM392 352a144 144 0 1 0 0 288a144 144 0 1 0 0 -288Z"/><rect x="736" y="640" width="144" height="96" rx="24" fill="#ffffff"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>10</b>Label Roll</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 10 Label Roll" data-number="10">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Set Square</title>
+<g transform="matrix(1.4 0 0 1.4 -204.8 -204.8)"><path fill="#191b20" stroke="#191b20" stroke-width="48" stroke-linejoin="round" fill-rule="evenodd" d="M224 256V800H768ZM320 460V704H564Z"/><path fill="#191b20" stroke="#191b20" stroke-width="32" stroke-linejoin="round" d="M388 224H800V304H468ZM556 392H800V472H636Z"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Set Square</title>
+<g transform="matrix(1.4 0 0 1.4 -204.8 -204.8)"><path fill="#ffffff" stroke="#ffffff" stroke-width="48" stroke-linejoin="round" fill-rule="evenodd" d="M224 256V800H768ZM320 460V704H564Z"/><path fill="#ffffff" stroke="#ffffff" stroke-width="32" stroke-linejoin="round" d="M388 224H800V304H468ZM556 392H800V472H636Z"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>11</b>Set Square</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 11 Set Square" data-number="11">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Held Field</title>
+<g transform="matrix(1.3 0 0 1.3 -153.6 -153.6)"><g fill="none" stroke="#191b20" stroke-width="92" stroke-linejoin="round"><path d="M408 232H384Q304 232 304 312V424Q304 512 216 512Q304 512 304 600V712Q304 792 384 792H408"/><path transform="matrix(-1 0 0 1 1024 0)" d="M408 232H384Q304 232 304 312V424Q304 512 216 512Q304 512 304 600V712Q304 792 384 792H408"/></g><rect x="416" y="416" width="192" height="192" rx="36" fill="#191b20"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Held Field</title>
+<g transform="matrix(1.3 0 0 1.3 -153.6 -153.6)"><g fill="none" stroke="#ffffff" stroke-width="92" stroke-linejoin="round"><path d="M408 232H384Q304 232 304 312V424Q304 512 216 512Q304 512 304 600V712Q304 792 384 792H408"/><path transform="matrix(-1 0 0 1 1024 0)" d="M408 232H384Q304 232 304 312V424Q304 512 216 512Q304 512 304 600V712Q304 792 384 792H408"/></g><rect x="416" y="416" width="192" height="192" rx="36" fill="#ffffff"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>12</b>Held Field</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 12 Held Field" data-number="12">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+</tr></tbody></table>
+</details>
+<details>
+<summary><span class="arrow" aria-hidden="true"></span>Row 3<span class="range">Icons 13 to 18</span><span class="action"><span class="show">Show</span><span class="hide">Hide</span></span></summary>
+<table aria-label="Icons 13 to 18"><tbody><tr>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Band Monogram</title>
+  <rect x="136" y="96" width="204" height="832" rx="40"/>
+  <path d="M 452 96 H 643 A 189 189 0 0 1 643 474 H 452 A 36 36 0 0 1 416 438 V 132 A 36 36 0 0 1 452 96 Z"/>
+  <path d="M 452 550 H 699 A 189 189 0 0 1 699 928 H 452 A 36 36 0 0 1 416 892 V 586 A 36 36 0 0 1 452 550 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Band Monogram</title>
+  <rect x="136" y="96" width="204" height="832" rx="40"/>
+  <path d="M 452 96 H 643 A 189 189 0 0 1 643 474 H 452 A 36 36 0 0 1 416 438 V 132 A 36 36 0 0 1 452 96 Z"/>
+  <path d="M 452 550 H 699 A 189 189 0 0 1 699 928 H 452 A 36 36 0 0 1 416 892 V 586 A 36 36 0 0 1 452 550 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>13</b>Band Monogram</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 13 Band Monogram" data-number="13">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Split Folio</title>
+  <path fill-rule="evenodd" d="M 220 80 H 448 A 36 36 0 0 1 484 116 V 908 A 36 36 0 0 1 448 944 H 220 A 148 148 0 0 1 72 796 V 228 A 148 148 0 0 1 220 80 Z M 156 232 H 400 A 26 26 0 0 1 426 258 V 326 A 26 26 0 0 1 400 352 H 156 A 26 26 0 0 1 130 326 V 258 A 26 26 0 0 1 156 232 Z M 156 408 H 228 A 26 26 0 0 1 254 434 V 546 A 26 26 0 0 1 228 572 H 156 A 26 26 0 0 1 130 546 V 434 A 26 26 0 0 1 156 408 Z M 328 408 H 400 A 26 26 0 0 1 426 434 V 546 A 26 26 0 0 1 400 572 H 328 A 26 26 0 0 1 302 546 V 434 A 26 26 0 0 1 328 408 Z M 156 624 H 228 A 26 26 0 0 1 254 650 V 766 A 26 26 0 0 1 228 792 H 156 A 26 26 0 0 1 130 766 V 650 A 26 26 0 0 1 156 624 Z M 328 624 H 400 A 26 26 0 0 1 426 650 V 766 A 26 26 0 0 1 400 792 H 328 A 26 26 0 0 1 302 766 V 650 A 26 26 0 0 1 328 624 Z"/>
+  <path fill-rule="evenodd" d="M 576 80 H 804 A 148 148 0 0 1 952 228 V 796 A 148 148 0 0 1 804 944 H 576 A 36 36 0 0 1 540 908 V 116 A 36 36 0 0 1 576 80 Z M 624 232 H 868 A 26 26 0 0 1 894 258 V 342 A 26 26 0 0 1 868 368 H 624 A 26 26 0 0 1 598 342 V 258 A 26 26 0 0 1 624 232 Z M 624 424 H 868 A 26 26 0 0 1 894 450 V 594 A 26 26 0 0 1 868 620 H 624 A 26 26 0 0 1 598 594 V 450 A 26 26 0 0 1 624 424 Z M 724 676 H 868 A 26 26 0 0 1 894 702 V 766 A 26 26 0 0 1 868 792 H 724 A 26 26 0 0 1 698 766 V 702 A 26 26 0 0 1 724 676 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Split Folio</title>
+  <path fill-rule="evenodd" d="M 220 80 H 448 A 36 36 0 0 1 484 116 V 908 A 36 36 0 0 1 448 944 H 220 A 148 148 0 0 1 72 796 V 228 A 148 148 0 0 1 220 80 Z M 156 232 H 400 A 26 26 0 0 1 426 258 V 326 A 26 26 0 0 1 400 352 H 156 A 26 26 0 0 1 130 326 V 258 A 26 26 0 0 1 156 232 Z M 156 408 H 228 A 26 26 0 0 1 254 434 V 546 A 26 26 0 0 1 228 572 H 156 A 26 26 0 0 1 130 546 V 434 A 26 26 0 0 1 156 408 Z M 328 408 H 400 A 26 26 0 0 1 426 434 V 546 A 26 26 0 0 1 400 572 H 328 A 26 26 0 0 1 302 546 V 434 A 26 26 0 0 1 328 408 Z M 156 624 H 228 A 26 26 0 0 1 254 650 V 766 A 26 26 0 0 1 228 792 H 156 A 26 26 0 0 1 130 766 V 650 A 26 26 0 0 1 156 624 Z M 328 624 H 400 A 26 26 0 0 1 426 650 V 766 A 26 26 0 0 1 400 792 H 328 A 26 26 0 0 1 302 766 V 650 A 26 26 0 0 1 328 624 Z"/>
+  <path fill-rule="evenodd" d="M 576 80 H 804 A 148 148 0 0 1 952 228 V 796 A 148 148 0 0 1 804 944 H 576 A 36 36 0 0 1 540 908 V 116 A 36 36 0 0 1 576 80 Z M 624 232 H 868 A 26 26 0 0 1 894 258 V 342 A 26 26 0 0 1 868 368 H 624 A 26 26 0 0 1 598 342 V 258 A 26 26 0 0 1 624 232 Z M 624 424 H 868 A 26 26 0 0 1 894 450 V 594 A 26 26 0 0 1 868 620 H 624 A 26 26 0 0 1 598 594 V 450 A 26 26 0 0 1 624 424 Z M 724 676 H 868 A 26 26 0 0 1 894 702 V 766 A 26 26 0 0 1 868 792 H 724 A 26 26 0 0 1 698 766 V 702 A 26 26 0 0 1 724 676 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>14</b>Split Folio</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 14 Split Folio" data-number="14">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Layout Chase</title>
+  <path fill-rule="evenodd" d="M 260 64 H 764 A 196 196 0 0 1 960 260 V 764 A 196 196 0 0 1 764 960 H 260 A 196 196 0 0 1 64 764 V 260 A 196 196 0 0 1 260 64 Z M 264 136 H 760 A 128 128 0 0 1 888 264 V 760 A 128 128 0 0 1 760 888 H 264 A 128 128 0 0 1 136 760 V 264 A 128 128 0 0 1 264 136 Z"/>
+  <rect x="200" y="200" width="624" height="160" rx="32"/>
+  <rect x="200" y="416" width="212" height="408" rx="30"/>
+  <rect x="468" y="416" width="356" height="220" rx="30"/>
+  <rect x="468" y="692" width="356" height="132" rx="30"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Layout Chase</title>
+  <path fill-rule="evenodd" d="M 260 64 H 764 A 196 196 0 0 1 960 260 V 764 A 196 196 0 0 1 764 960 H 260 A 196 196 0 0 1 64 764 V 260 A 196 196 0 0 1 260 64 Z M 264 136 H 760 A 128 128 0 0 1 888 264 V 760 A 128 128 0 0 1 760 888 H 264 A 128 128 0 0 1 136 760 V 264 A 128 128 0 0 1 264 136 Z"/>
+  <rect x="200" y="200" width="624" height="160" rx="32"/>
+  <rect x="200" y="416" width="212" height="408" rx="30"/>
+  <rect x="468" y="416" width="356" height="220" rx="30"/>
+  <rect x="468" y="692" width="356" height="132" rx="30"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>15</b>Layout Chase</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 15 Layout Chase" data-number="15">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Press Bridge</title>
+  <rect x="212" y="132" width="156" height="176" rx="28"/>
+  <rect x="434" y="72" width="156" height="236" rx="28"/>
+  <rect x="656" y="104" width="156" height="204" rx="28"/>
+  <path fill-rule="evenodd" d="M 124 352 H 900 A 52 52 0 0 1 952 404 V 500 A 52 52 0 0 1 900 552 H 124 A 52 52 0 0 1 72 500 V 404 A 52 52 0 0 1 124 352 Z M 172 428 H 264 A 24 24 0 0 1 288 452 A 24 24 0 0 1 264 476 H 172 A 24 24 0 0 1 148 452 A 24 24 0 0 1 172 428 Z"/>
+  <path fill-rule="evenodd" d="M 212 592 H 812 A 20 20 0 0 1 832 612 V 896 A 56 56 0 0 1 776 952 H 248 A 56 56 0 0 1 192 896 V 612 A 20 20 0 0 1 212 592 Z M 290 668 H 734 A 22 22 0 0 1 756 690 V 726 A 22 22 0 0 1 734 748 H 290 A 22 22 0 0 1 268 726 V 690 A 22 22 0 0 1 290 668 Z M 290 800 H 518 A 22 22 0 0 1 540 822 V 854 A 22 22 0 0 1 518 876 H 290 A 22 22 0 0 1 268 854 V 822 A 22 22 0 0 1 290 800 Z M 610 800 H 734 A 22 22 0 0 1 756 822 V 854 A 22 22 0 0 1 734 876 H 610 A 22 22 0 0 1 588 854 V 822 A 22 22 0 0 1 610 800 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Press Bridge</title>
+  <rect x="212" y="132" width="156" height="176" rx="28"/>
+  <rect x="434" y="72" width="156" height="236" rx="28"/>
+  <rect x="656" y="104" width="156" height="204" rx="28"/>
+  <path fill-rule="evenodd" d="M 124 352 H 900 A 52 52 0 0 1 952 404 V 500 A 52 52 0 0 1 900 552 H 124 A 52 52 0 0 1 72 500 V 404 A 52 52 0 0 1 124 352 Z M 172 428 H 264 A 24 24 0 0 1 288 452 A 24 24 0 0 1 264 476 H 172 A 24 24 0 0 1 148 452 A 24 24 0 0 1 172 428 Z"/>
+  <path fill-rule="evenodd" d="M 212 592 H 812 A 20 20 0 0 1 832 612 V 896 A 56 56 0 0 1 776 952 H 248 A 56 56 0 0 1 192 896 V 612 A 20 20 0 0 1 212 592 Z M 290 668 H 734 A 22 22 0 0 1 756 690 V 726 A 22 22 0 0 1 734 748 H 290 A 22 22 0 0 1 268 726 V 690 A 22 22 0 0 1 290 668 Z M 290 800 H 518 A 22 22 0 0 1 540 822 V 854 A 22 22 0 0 1 518 876 H 290 A 22 22 0 0 1 268 854 V 822 A 22 22 0 0 1 290 800 Z M 610 800 H 734 A 22 22 0 0 1 756 822 V 854 A 22 22 0 0 1 734 876 H 610 A 22 22 0 0 1 588 854 V 822 A 22 22 0 0 1 610 800 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>16</b>Press Bridge</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 16 Press Bridge" data-number="16">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Proof Frame</title>
+  <path d="M 446 96 A 52 52 0 0 1 446 200 H 216 A 16 16 0 0 0 200 216 V 808 A 16 16 0 0 0 216 824 H 808 A 16 16 0 0 0 824 808 V 578 A 52 52 0 0 1 928 578 V 876 A 52 52 0 0 1 876 928 H 148 A 52 52 0 0 1 96 876 V 148 A 52 52 0 0 1 148 96 H 446 Z"/>
+  <rect x="284" y="412" width="380" height="108" rx="30"/>
+  <rect x="284" y="604" width="272" height="108" rx="30"/>
+  <path d="M 752 96 C 752 212 812 272 928 272 C 812 272 752 332 752 448 C 752 332 692 272 576 272 C 692 272 752 212 752 96 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Proof Frame</title>
+  <path d="M 446 96 A 52 52 0 0 1 446 200 H 216 A 16 16 0 0 0 200 216 V 808 A 16 16 0 0 0 216 824 H 808 A 16 16 0 0 0 824 808 V 578 A 52 52 0 0 1 928 578 V 876 A 52 52 0 0 1 876 928 H 148 A 52 52 0 0 1 96 876 V 148 A 52 52 0 0 1 148 96 H 446 Z"/>
+  <rect x="284" y="412" width="380" height="108" rx="30"/>
+  <rect x="284" y="604" width="272" height="108" rx="30"/>
+  <path d="M 752 96 C 752 212 812 272 928 272 C 812 272 752 332 752 448 C 752 332 692 272 576 272 C 692 272 752 212 752 96 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>17</b>Proof Frame</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 17 Proof Frame" data-number="17">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Split Dial</title>
+  <path fill-rule="evenodd" d="M 802.51 176.23 A 444 444 0 0 0 176.23 802.51 Z M 262 236 H 322 A 26 26 0 0 1 348 262 V 322 A 26 26 0 0 1 322 348 H 262 A 26 26 0 0 1 236 322 V 262 A 26 26 0 0 1 262 236 Z M 418 236 H 478 A 26 26 0 0 1 504 262 V 322 A 26 26 0 0 1 478 348 H 418 A 26 26 0 0 1 392 322 V 262 A 26 26 0 0 1 418 236 Z M 262 392 H 322 A 26 26 0 0 1 348 418 V 478 A 26 26 0 0 1 322 504 H 262 A 26 26 0 0 1 236 478 V 418 A 26 26 0 0 1 262 392 Z"/>
+  <path fill-rule="evenodd" d="M 221.49 847.77 A 444 444 0 0 0 847.77 221.49 Z M 702 524 H 746 A 22 22 0 0 1 768 546 V 740 A 28 28 0 0 1 740 768 H 546 A 22 22 0 0 1 524 746 V 702 A 22 22 0 0 1 546 680 H 666 A 14 14 0 0 0 680 666 V 546 A 22 22 0 0 1 702 524 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Split Dial</title>
+  <path fill-rule="evenodd" d="M 802.51 176.23 A 444 444 0 0 0 176.23 802.51 Z M 262 236 H 322 A 26 26 0 0 1 348 262 V 322 A 26 26 0 0 1 322 348 H 262 A 26 26 0 0 1 236 322 V 262 A 26 26 0 0 1 262 236 Z M 418 236 H 478 A 26 26 0 0 1 504 262 V 322 A 26 26 0 0 1 478 348 H 418 A 26 26 0 0 1 392 322 V 262 A 26 26 0 0 1 418 236 Z M 262 392 H 322 A 26 26 0 0 1 348 418 V 478 A 26 26 0 0 1 322 504 H 262 A 26 26 0 0 1 236 478 V 418 A 26 26 0 0 1 262 392 Z"/>
+  <path fill-rule="evenodd" d="M 221.49 847.77 A 444 444 0 0 0 847.77 221.49 Z M 702 524 H 746 A 22 22 0 0 1 768 546 V 740 A 28 28 0 0 1 740 768 H 546 A 22 22 0 0 1 524 746 V 702 A 22 22 0 0 1 546 680 H 666 A 14 14 0 0 0 680 666 V 546 A 22 22 0 0 1 702 524 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>18</b>Split Dial</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 18 Split Dial" data-number="18">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+</tr></tbody></table>
+</details>
+<details>
+<summary><span class="arrow" aria-hidden="true"></span>Row 4<span class="range">Icons 19 to 24</span><span class="action"><span class="show">Show</span><span class="hide">Hide</span></span></summary>
+<table aria-label="Icons 19 to 24"><tbody><tr>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#191b20" aria-label="Torque"><title>Torque</title><path fill-rule="evenodd" d="M37 12H111C136 12 148 24 145 45C143 60 133 71 117 76C135 79 143 92 139 110C134 134 114 148 82 148H6L20 87L83 62C101 55 102 42 88 42H68L65 55L24 72ZM59 118H80C97 118 103 93 86 93H65Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#ffffff" aria-label="Torque"><title>Torque</title><path fill-rule="evenodd" d="M37 12H111C136 12 148 24 145 45C143 60 133 71 117 76C135 79 143 92 139 110C134 134 114 148 82 148H6L20 87L83 62C101 55 102 42 88 42H68L65 55L24 72ZM59 118H80C97 118 103 93 86 93H65Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>19</b>Torque</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 19 Torque" data-number="19">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#191b20" aria-label="Bram"><title>Bram</title><path fill-rule="evenodd" d="M9 142V89C9 71 16 54 28 43A23 23 0 1 1 68 23C99 20 119 35 126 60L152 70V86C152 111 135 120 111 120H90L103 142ZM87 53A9 9 0 1 0 87 71A9 9 0 1 0 87 53Z"/><path d="M106 20C116 1 144 11 141 31Q140 42 131 46Q123 29 106 20Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#ffffff" aria-label="Bram"><title>Bram</title><path fill-rule="evenodd" d="M9 142V89C9 71 16 54 28 43A23 23 0 1 1 68 23C99 20 119 35 126 60L152 70V86C152 111 135 120 111 120H90L103 142ZM87 53A9 9 0 1 0 87 71A9 9 0 1 0 87 53Z"/><path d="M106 20C116 1 144 11 141 31Q140 42 131 46Q123 29 106 20Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>20</b>Bram</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 20 Bram" data-number="20">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#191b20" aria-label="Undertow"><title>Undertow</title><path d="M5 97C46 97 25 8 96 8C119 8 142 23 151 45C129 29 106 39 106 60C106 76 129 83 136 62C148 77 137 101 114 101C90 101 79 82 82 61C66 110 111 139 155 105C147 131 120 152 85 152C46 152 18 134 5 97Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#ffffff" aria-label="Undertow"><title>Undertow</title><path d="M5 97C46 97 25 8 96 8C119 8 142 23 151 45C129 29 106 39 106 60C106 76 129 83 136 62C148 77 137 101 114 101C90 101 79 82 82 61C66 110 111 139 155 105C147 131 120 152 85 152C46 152 18 134 5 97Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>21</b>Undertow</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 21 Undertow" data-number="21">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#191b20" aria-label="Snap"><title>Snap</title><path d="M76 5L102 9L92 52L139 17L154 40L108 69L147 73L145 97L99 89L133 127L112 144L85 103L82 155L55 151L66 104L19 142L4 118L50 90L12 87L13 63L57 70L25 31L46 15L74 57Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#ffffff" aria-label="Snap"><title>Snap</title><path d="M76 5L102 9L92 52L139 17L154 40L108 69L147 73L145 97L99 89L133 127L112 144L85 103L82 155L55 151L66 104L19 142L4 118L50 90L12 87L13 63L57 70L25 31L46 15L74 57Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>22</b>Snap</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 22 Snap" data-number="22">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#191b20" aria-label="Vault"><title>Vault</title><path d="M8 46L80 5L152 46L126 61L80 35L34 61V85L8 70Z M152 114L80 155L8 114L34 99L80 125L126 99V75L152 90Z"/><path d="M51 64L80 47L109 64V96L80 113L51 96Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#ffffff" aria-label="Vault"><title>Vault</title><path d="M8 46L80 5L152 46L126 61L80 35L34 61V85L8 70Z M152 114L80 155L8 114L34 99L80 125L126 99V75L152 90Z"/><path d="M51 64L80 47L109 64V96L80 113L51 96Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>23</b>Vault</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 23 Vault" data-number="23">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#191b20" aria-label="Loop"><title>Loop</title><path fill-rule="evenodd" d="M21 86C22 49 45 4 80 4C115 4 114 42 67 83C101 55 132 51 142 78C157 118 105 153 67 153C35 153 14 135 20 105L6 111L4 94ZM56 119C73 134 119 99 104 86C95 78 66 96 56 119ZM53 67C76 46 86 25 76 25C67 25 56 43 53 67Z"/></svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 160 160" fill="#ffffff" aria-label="Loop"><title>Loop</title><path fill-rule="evenodd" d="M21 86C22 49 45 4 80 4C115 4 114 42 67 83C101 55 132 51 142 78C157 118 105 153 67 153C35 153 14 135 20 105L6 111L4 94ZM56 119C73 134 119 99 104 86C95 78 66 96 56 119ZM53 67C76 46 86 25 76 25C67 25 56 43 53 67Z"/></svg><span>BIRT Studio</span></div><div class="caption"><b>24</b>Loop</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 24 Loop" data-number="24">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+</tr></tbody></table>
+</details>
+<details>
+<summary><span class="arrow" aria-hidden="true"></span>Row 5<span class="range">Icons 25 to 30</span><span class="action"><span class="show">Show</span><span class="hide">Hide</span></span></summary>
+<table aria-label="Icons 25 to 30"><tbody><tr>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Peek</title>
+<g transform="matrix(1.3 0 0 1.3 -153.6 -153.6)"><path fill="#191b20" fill-rule="evenodd" d="M176 720C176 640 190 600 212 560A164 164 0 1 1 520 462A134 134 0 1 1 776 540C826 590 848 650 848 730V808a56 56 0 0 1 -56 56H232a56 56 0 0 1 -56 -56ZM248 484a108 108 0 1 0 216 0a108 108 0 1 0 -216 0ZM570 496a82 82 0 1 0 164 0a82 82 0 1 0 -164 0Z"/><path fill="#191b20" fill-rule="evenodd" d="M336 456a52 52 0 1 0 104 0a52 52 0 1 0 -104 0Z"/><path fill="#191b20" fill-rule="evenodd" d="M636 474a40 40 0 1 0 80 0a40 40 0 1 0 -80 0Z"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Peek</title>
+<g transform="matrix(1.3 0 0 1.3 -153.6 -153.6)"><path fill="#ffffff" fill-rule="evenodd" d="M176 720C176 640 190 600 212 560A164 164 0 1 1 520 462A134 134 0 1 1 776 540C826 590 848 650 848 730V808a56 56 0 0 1 -56 56H232a56 56 0 0 1 -56 -56ZM248 484a108 108 0 1 0 216 0a108 108 0 1 0 -216 0ZM570 496a82 82 0 1 0 164 0a82 82 0 1 0 -164 0Z"/><path fill="#ffffff" fill-rule="evenodd" d="M336 456a52 52 0 1 0 104 0a52 52 0 1 0 -104 0Z"/><path fill="#ffffff" fill-rule="evenodd" d="M636 474a40 40 0 1 0 80 0a40 40 0 1 0 -80 0Z"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>25</b>Peek</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 25 Peek" data-number="25">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Toucan B</title>
+<g transform="matrix(1.3 0 0 1.3 -153.6 -153.6)"><path fill="#191b20" fill-rule="evenodd" d="M520 208H384A160 160 0 0 0 224 368V776a40 40 0 0 0 40 40H552A164 164 0 0 0 552 488H520ZM328 368a60 60 0 1 0 120 0a60 60 0 1 0 -120 0Z"/><path fill="#191b20" fill-rule="evenodd" d="M376 360a28 28 0 1 0 56 0a28 28 0 1 0 -56 0Z"/><path fill="#191b20" fill-rule="evenodd" d="M584 208C760 208 856 300 856 468C856 484 840 490 828 480C776 436 700 424 584 424Z"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Toucan B</title>
+<g transform="matrix(1.3 0 0 1.3 -153.6 -153.6)"><path fill="#ffffff" fill-rule="evenodd" d="M520 208H384A160 160 0 0 0 224 368V776a40 40 0 0 0 40 40H552A164 164 0 0 0 552 488H520ZM328 368a60 60 0 1 0 120 0a60 60 0 1 0 -120 0Z"/><path fill="#ffffff" fill-rule="evenodd" d="M376 360a28 28 0 1 0 56 0a28 28 0 1 0 -56 0Z"/><path fill="#ffffff" fill-rule="evenodd" d="M584 208C760 208 856 300 856 468C856 484 840 490 828 480C776 436 700 424 584 424Z"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>26</b>Toucan B</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 26 Toucan B" data-number="26">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Balanced Stones</title>
+<g transform="matrix(1.35 0 0 1.35 -179.2 -179.2)"><path fill="#191b20" fill-rule="evenodd" d="M208 728C200 640 330 616 500 620C690 622 824 648 820 734C816 812 680 832 510 830C340 828 214 806 208 728Z"/><path fill="#191b20" fill-rule="evenodd" d="M372 500C368 430 470 402 590 396C700 392 772 428 770 488C768 552 680 574 572 578C462 580 376 562 372 500Z"/><path fill="#191b20" fill-rule="evenodd" d="M356 280C352 214 416 184 492 186C566 188 612 226 608 280C604 334 548 358 480 356C408 354 360 336 356 280Z"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Balanced Stones</title>
+<g transform="matrix(1.35 0 0 1.35 -179.2 -179.2)"><path fill="#ffffff" fill-rule="evenodd" d="M208 728C200 640 330 616 500 620C690 622 824 648 820 734C816 812 680 832 510 830C340 828 214 806 208 728Z"/><path fill="#ffffff" fill-rule="evenodd" d="M372 500C368 430 470 402 590 396C700 392 772 428 770 488C768 552 680 574 572 578C462 580 376 562 372 500Z"/><path fill="#ffffff" fill-rule="evenodd" d="M356 280C352 214 416 184 492 186C566 188 612 226 608 280C604 334 548 358 480 356C408 354 360 336 356 280Z"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>27</b>Balanced Stones</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 27 Balanced Stones" data-number="27">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Archway</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><path fill="#191b20" fill-rule="evenodd" d="M208 496A304 304 0 0 1 816 496V808a24 24 0 0 1 -24 24H752V544A192 192 0 0 0 368 544V832H232a24 24 0 0 1 -24 -24Z"/><path fill="#191b20" fill-rule="evenodd" d="M440 552A124 124 0 0 1 688 552V808a24 24 0 0 1 -24 24H464a24 24 0 0 1 -24 -24Z"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Archway</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><path fill="#ffffff" fill-rule="evenodd" d="M208 496A304 304 0 0 1 816 496V808a24 24 0 0 1 -24 24H752V544A192 192 0 0 0 368 544V832H232a24 24 0 0 1 -24 -24Z"/><path fill="#ffffff" fill-rule="evenodd" d="M440 552A124 124 0 0 1 688 552V808a24 24 0 0 1 -24 24H464a24 24 0 0 1 -24 -24Z"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>28</b>Archway</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 28 Archway" data-number="28">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Kite</title>
+<g transform="matrix(1.2 0 0 1.2 -102.4 -102.4)"><g transform="translate(584 424) rotate(35)"><path fill="#191b20" fill-rule="evenodd" d="M-48 -230V250L-226 -50Z" stroke="#191b20" stroke-width="32" stroke-linejoin="round"/><path fill="#191b20" fill-rule="evenodd" d="M48 -230V250L226 -50Z" stroke="#191b20" stroke-width="32" stroke-linejoin="round"/></g><path fill="none" stroke="#191b20" stroke-width="68" stroke-linecap="round" d="M372 744C372 850 270 860 256 780C244 712 176 716 168 780"/></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Kite</title>
+<g transform="matrix(1.2 0 0 1.2 -102.4 -102.4)"><g transform="translate(584 424) rotate(35)"><path fill="#ffffff" fill-rule="evenodd" d="M-48 -230V250L-226 -50Z" stroke="#ffffff" stroke-width="32" stroke-linejoin="round"/><path fill="#ffffff" fill-rule="evenodd" d="M48 -230V250L226 -50Z" stroke="#ffffff" stroke-width="32" stroke-linejoin="round"/></g><path fill="none" stroke="#ffffff" stroke-width="68" stroke-linecap="round" d="M372 744C372 850 270 860 256 780C244 712 176 716 168 780"/></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>29</b>Kite</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 29 Kite" data-number="29">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Spinning Top</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><g transform="translate(524 500) rotate(18)"><path fill="#191b20" fill-rule="evenodd" d="M-46 -290a46 46 0 0 1 92 0V-180H200C280 -180 340 -120 340 -50a30 30 0 0 1 -30 30H-310a30 30 0 0 1 -30 -30C-340 -120 -280 -180 -200 -180H-46Z"/><path fill="#191b20" fill-rule="evenodd" d="M-256 48H256a32 32 0 0 1 24 53L34 366a46 46 0 0 1 -68 0L-280 101a32 32 0 0 1 24 -53Z"/></g></g>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024">
+<title>Spinning Top</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><g transform="translate(524 500) rotate(18)"><path fill="#ffffff" fill-rule="evenodd" d="M-46 -290a46 46 0 0 1 92 0V-180H200C280 -180 340 -120 340 -50a30 30 0 0 1 -30 30H-310a30 30 0 0 1 -30 -30C-340 -120 -280 -180 -200 -180H-46Z"/><path fill="#ffffff" fill-rule="evenodd" d="M-256 48H256a32 32 0 0 1 24 53L34 366a46 46 0 0 1 -68 0L-280 101a32 32 0 0 1 24 -53Z"/></g></g>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>30</b>Spinning Top</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 30 Spinning Top" data-number="30">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+</tr></tbody></table>
+</details>
+<details>
+<summary><span class="arrow" aria-hidden="true"></span>Row 6<span class="range">Icons 31 to 36</span><span class="action"><span class="show">Show</span><span class="hide">Hide</span></span></summary>
+<table aria-label="Icons 31 to 36"><tbody><tr>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Tessera</title>
+  <path d="M 457.8 95.3 Q 482.0 81.3 482.0 109.3 L 482.0 914.7 Q 482.0 942.7 457.8 928.7 L 165.6 760.0 Q 124.0 736.0 124.0 688.0 L 124.0 336.0 Q 124.0 288.0 165.6 264.0 Z"/>
+  <path d="M 542.0 109.3 Q 542.0 81.3 566.2 95.3 L 858.4 264.0 Q 900.0 288.0 900.0 336.0 L 900.0 460.0 Q 900.0 488.0 875.8 474.0 L 566.2 295.3 Q 542.0 281.3 542.0 253.3 Z"/>
+  <path d="M 542.0 378.6 Q 542.0 350.6 566.2 364.6 L 875.8 543.3 Q 900.0 557.3 900.0 585.3 L 900.0 688.0 Q 900.0 736.0 858.4 760.0 L 566.2 928.7 Q 542.0 942.7 542.0 914.7 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Tessera</title>
+  <path d="M 457.8 95.3 Q 482.0 81.3 482.0 109.3 L 482.0 914.7 Q 482.0 942.7 457.8 928.7 L 165.6 760.0 Q 124.0 736.0 124.0 688.0 L 124.0 336.0 Q 124.0 288.0 165.6 264.0 Z"/>
+  <path d="M 542.0 109.3 Q 542.0 81.3 566.2 95.3 L 858.4 264.0 Q 900.0 288.0 900.0 336.0 L 900.0 460.0 Q 900.0 488.0 875.8 474.0 L 566.2 295.3 Q 542.0 281.3 542.0 253.3 Z"/>
+  <path d="M 542.0 378.6 Q 542.0 350.6 566.2 364.6 L 875.8 543.3 Q 900.0 557.3 900.0 585.3 L 900.0 688.0 Q 900.0 736.0 858.4 760.0 L 566.2 928.7 Q 542.0 942.7 542.0 914.7 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>31</b>Tessera</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 31 Tessera" data-number="31">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Cairn</title>
+  <circle cx="648" cy="230" r="116"/>
+  <rect x="104" y="394" width="576" height="232" rx="116"/>
+  <rect x="104" y="678" width="816" height="232" rx="116"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Cairn</title>
+  <circle cx="648" cy="230" r="116"/>
+  <rect x="104" y="394" width="576" height="232" rx="116"/>
+  <rect x="104" y="678" width="816" height="232" rx="116"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>32</b>Cairn</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 32 Cairn" data-number="32">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Atelier</title>
+  <path fill-rule="evenodd" d="M 140 460 A 372 372 0 0 1 884 460 V 896 A 40 40 0 0 1 844 936 H 180 A 40 40 0 0 1 140 896 Z M 292 472 A 220 220 0 0 1 732 472 V 820 H 292 Z"/>
+  <path d="M 672 528 V 760 H 440 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Atelier</title>
+  <path fill-rule="evenodd" d="M 140 460 A 372 372 0 0 1 884 460 V 896 A 40 40 0 0 1 844 936 H 180 A 40 40 0 0 1 140 896 Z M 292 472 A 220 220 0 0 1 732 472 V 820 H 292 Z"/>
+  <path d="M 672 528 V 760 H 440 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>33</b>Atelier</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 33 Atelier" data-number="33">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Shear</title>
+  <path d="M 476 72 A 340 340 0 0 0 476 752 Z"/>
+  <path d="M 548 272 A 340 340 0 0 1 548 952 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Shear</title>
+  <path d="M 476 72 A 340 340 0 0 0 476 752 Z"/>
+  <path d="M 548 272 A 340 340 0 0 1 548 952 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>34</b>Shear</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 34 Shear" data-number="34">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Bevel</title>
+  <path fill-rule="evenodd" d="M 196 218 L 372 88 V 336.70 A 316 316 0 1 1 196 620 Z M 652 620 A 140 140 0 1 0 372 620 A 140 140 0 1 0 652 620 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Bevel</title>
+  <path fill-rule="evenodd" d="M 196 218 L 372 88 V 336.70 A 316 316 0 1 1 196 620 Z M 652 620 A 140 140 0 1 0 372 620 A 140 140 0 1 0 652 620 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>35</b>Bevel</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 35 Bevel" data-number="35">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+<td><div class="logo"><svg class="day-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#191b20"><title>Crest</title>
+  <path d="M 486 102 Q 512 76 538 102 L 894 458 Q 914 478 886 478 H 726 Q 702 478 686 462 L 528 304 Q 512 288 496 304 L 338 462 Q 322 478 298 478 H 138 Q 110 478 130 458 Z"/>
+  <path d="M 486 922 Q 512 948 538 922 L 894 566 Q 914 546 886 546 H 726 Q 702 546 686 562 L 528 720 Q 512 736 496 720 L 338 562 Q 322 546 298 546 H 138 Q 110 546 130 566 Z"/>
+  <path d="M 494 382 Q 512 364 530 382 L 642 494 Q 660 512 642 530 L 530 642 Q 512 660 494 642 L 382 530 Q 364 512 382 494 Z"/>
+</svg><svg class="night-ink" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024" fill="#ffffff"><title>Crest</title>
+  <path d="M 486 102 Q 512 76 538 102 L 894 458 Q 914 478 886 478 H 726 Q 702 478 686 462 L 528 304 Q 512 288 496 304 L 338 462 Q 322 478 298 478 H 138 Q 110 478 130 458 Z"/>
+  <path d="M 486 922 Q 512 948 538 922 L 894 566 Q 914 546 886 546 H 726 Q 702 546 686 562 L 528 720 Q 512 736 496 720 L 338 562 Q 322 546 298 546 H 138 Q 110 546 130 566 Z"/>
+  <path d="M 494 382 Q 512 364 530 382 L 642 494 Q 660 512 642 530 L 530 642 Q 512 660 494 642 L 382 530 Q 364 512 382 494 Z"/>
+</svg><span>BIRT Studio</span></div><div class="caption"><b>36</b>Crest</div>
+<button class="vote" type="button" aria-pressed="false" aria-label="Vote for 36 Crest" data-number="36">
+<svg fill="none" stroke="#747e8d" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round"><path d="M12 21C9 18 2 14 2 8.5A5.5 5.5 0 0 1 12 5.3A5.5 5.5 0 0 1 22 8.5C22 14 15 18 12 21Z"/></svg>
+</button></td>
+</tr></tbody></table>
+</details>
+</main>
+<script>
+const buttons = Array.from(document.querySelectorAll('.vote'));
+const storageKey = 'birt-studio.one-colour.v1';
+const notice = document.getElementById('storage');
+const summary = document.getElementById('numbers');
+function tabOnly() {
+  notice.textContent = 'Votes last until you close or reload this page.';
+}
+function refresh() {
+  const selected = buttons.filter(button => button.getAttribute('aria-pressed') === 'true');
+  const numbers = selected.map(button => button.dataset.number);
+  summary.textContent = numbers.length ? numbers.join(', ') : 'Tap a heart to vote.';
+  return numbers;
+}
+function loadVotes() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    for (const button of buttons) {
+      const picked = Array.isArray(saved) && saved.includes(button.dataset.number);
+      button.setAttribute('aria-pressed', String(picked));
+    }
+  } catch {
+    tabOnly();
+  }
+  refresh();
+}
+for (const button of buttons) {
+  button.addEventListener('click', () => {
+    const picked = button.getAttribute('aria-pressed') === 'true';
+    button.setAttribute('aria-pressed', String(!picked));
+    const numbers = refresh();
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(numbers));
+      notice.textContent = 'Votes stay in this browser.';
+    } catch {
+      tabOnly();
+    }
+  });
+}
+window.addEventListener('storage', event => {
+  if (event.key === storageKey || event.key === null) loadVotes();
+});
+loadVotes();
+</script>
+</body></html>

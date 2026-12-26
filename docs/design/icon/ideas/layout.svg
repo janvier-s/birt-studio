@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 16 16">
+  <title>Layout</title>
+  <g fill="#195be3">
+    <path d="M 1 4 A 3 3 0 0 1 4 1 H 10 V 6 H 1 Z"/>
+    <path fill="#549aff" d="M 11 1 H 12 A 3 3 0 0 1 15 4 V 6 H 11 Z"/>
+    <path fill="#549aff" d="M 1 7 H 6 V 15 H 4 A 3 3 0 0 1 1 12 Z"/>
+    <path d="M 7 7 H 15 V 10 H 7 Z  M 7 11 H 15 V 12 A 3 3 0 0 1 12 15 H 7 Z"/>
+  </g>
+</svg>

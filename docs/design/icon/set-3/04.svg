@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="col04" x1="212" y1="72" x2="812" y2="308" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8d98ac"/>
+      <stop offset="100%" stop-color="#616b7e"/>
+    </linearGradient>
+    <linearGradient id="bridge04" x1="72" y1="352" x2="952" y2="552" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#313847"/>
+      <stop offset="100%" stop-color="#191d26"/>
+    </linearGradient>
+    <linearGradient id="sheet04" x1="192" y1="592" x2="832" y2="952" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#286cf2"/>
+      <stop offset="55%" stop-color="#195be3"/>
+      <stop offset="100%" stop-color="#1245b5"/>
+    </linearGradient>
+  </defs>
+  <rect x="212" y="132" width="156" height="176" rx="28" fill="url(#col04)"/>
+  <rect x="434" y="72" width="156" height="236" rx="28" fill="url(#col04)"/>
+  <rect x="656" y="104" width="156" height="204" rx="28" fill="url(#col04)"/>
+
+  <rect x="72" y="352" width="880" height="200" rx="52" fill="url(#bridge04)"/>
+  <rect x="76" y="356" width="872" height="192" rx="48" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="8"/>
+  <rect x="148" y="416" width="132" height="40" rx="20" fill="#4282ff"/>
+  <rect x="172" y="488" width="680" height="26" rx="13" fill="#0d1016"/>
+
+  <path d="M 212 592 H 812 A 20 20 0 0 1 832 612 V 896 A 56 56 0 0 1 776 952 H 248 A 56 56 0 0 1 192 896 V 612 A 20 20 0 0 1 212 592 Z" fill="url(#sheet04)"/>
+  <path d="M 212 596 H 812 A 16 16 0 0 1 828 612 V 896 A 52 52 0 0 1 776 948 H 248 A 52 52 0 0 1 196 896 V 612 A 16 16 0 0 1 212 596 Z" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="8"/>
+  <rect x="268" y="668" width="488" height="80" rx="22" fill="#ffffff"/>
+  <rect x="268" y="800" width="272" height="76" rx="22" fill="#d4e3ff"/>
+  <rect x="588" y="800" width="168" height="76" rx="22" fill="#ffffff"/>
+</svg>

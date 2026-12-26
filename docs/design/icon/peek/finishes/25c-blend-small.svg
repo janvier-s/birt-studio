@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16">
+  <title>Peek B blend</title>
+  <rect x=".5" y=".5" width="15" height="15" rx="3.5" fill="#14254f"/>
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#1552d6"/>
+      <stop offset=".52" stop-color="#2667f4"/>
+      <stop offset="1" stop-color="#508fff"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="1" y1="0" x2="0" y2="0">
+      <stop stop-color="#102862"/>
+      <stop offset=".5" stop-color="#123177"/>
+      <stop offset="1" stop-color="#1947b3"/>
+    </linearGradient>
+    <clipPath id="small-frame"><rect x=".5" y=".5" width="15" height="15" rx="3.5"/></clipPath></defs>
+  <g clip-path="url(#small-frame)"><path fill="url(#face)" d="M.5 3H8.5A2.8 2.8 0 0 1 10.3 7.97A3.1 3.1 0 0 1 9.5 14H.5Z"/>
+    <path d="M0 3H4.75Q3 3 3 4.75V12.25Q3 14 4.75 14H0Z" fill="url(#shade)"/>
+  <circle cx="8.5" cy="5.5" r="1.73" fill="white"/>
+  <circle cx="9" cy="5" r="0.96" fill="#0f1a3a"/>
+  <circle cx="9.5" cy="10.5" r="1.98" fill="white"/>
+  <circle cx="10" cy="10" r="1.08" fill="#0f1a3a"/></g>
+  <rect x=".5" y=".5" width="15" height="15" rx="3.5" fill="none" stroke="#51679e" stroke-width=".5"/>
+</svg>

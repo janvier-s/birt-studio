@@ -22,6 +22,8 @@ export const TOOL_CLASSES = {
   birt_duplicate_element: 'change',
   birt_table_op: 'change',
   birt_create_data_set: 'change',
+  birt_create_parameter: 'change',
+  birt_connect_query: 'change',
   birt_bind_column: 'change',
   birt_manage_table_group: 'change',
   birt_undo: 'change',
@@ -414,6 +416,17 @@ export async function describeAction(name, args, ctx) {
         out.reasons.push({ kind: 'sql', text: args.queryText, source: connectionOf(report, args.dataSource) });
       }
       for (const key of ['openScript', 'fetchScript']) if (args[key]) out.reasons.push({ kind: 'script', text: args[key], source: key });
+      return out;
+    }
+
+    case 'birt_create_parameter': {
+      for (const [key, value] of Object.entries(args)) change(key === 'name' ? 'Parameter' : key, '', value);
+      return out;
+    }
+
+    case 'birt_connect_query': {
+      await target(args.id);
+      for (const one of Array.isArray(args.inputs) ? args.inputs : []) change(`? ${one?.position}`, '', one?.parameter ?? one?.column);
       return out;
     }
 

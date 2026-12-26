@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Badge } from './badge';
 import { cn, FOCUS_RING } from '../../lib/cn';
 
-export const SECTION_TITLE_CLASS = 'text-[11.5px] font-semibold uppercase tracking-wider';
+export const SECTION_TITLE_CLASS = 'text-detail font-semibold uppercase tracking-wider';
 
 /** 36px title of a section. With `onToggle`, it folds the section. */
 export function SectionTitle({ children, icon, count, open, onToggle, actions, className }: {

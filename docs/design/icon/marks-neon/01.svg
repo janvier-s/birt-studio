@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="left01" x1="124" y1="81" x2="482" y2="943" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3e4658"/>
+      <stop offset="100%" stop-color="#1e232e"/>
+    </linearGradient>
+    <linearGradient id="silver01" x1="542" y1="81" x2="900" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#b6c0d2"/>
+      <stop offset="100%" stop-color="#7c879c"/>
+    </linearGradient>
+    <linearGradient id="blue01" x1="542" y1="351" x2="900" y2="943" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c71f6"/>
+      <stop offset="55%" stop-color="#195be3"/>
+      <stop offset="100%" stop-color="#1143b0"/>
+    </linearGradient>
+  </defs>
+  <path d="M 457.8 95.3 Q 482.0 81.3 482.0 109.3 L 482.0 914.7 Q 482.0 942.7 457.8 928.7 L 165.6 760.0 Q 124.0 736.0 124.0 688.0 L 124.0 336.0 Q 124.0 288.0 165.6 264.0 Z" fill="url(#left01)"/>
+  <path d="M 542.0 109.3 Q 542.0 81.3 566.2 95.3 L 858.4 264.0 Q 900.0 288.0 900.0 336.0 L 900.0 460.0 Q 900.0 488.0 875.8 474.0 L 566.2 295.3 Q 542.0 281.3 542.0 253.3 Z" fill="url(#silver01)"/>
+  <path d="M 542.0 378.6 Q 542.0 350.6 566.2 364.6 L 875.8 543.3 Q 900.0 557.3 900.0 585.3 L 900.0 688.0 Q 900.0 736.0 858.4 760.0 L 566.2 928.7 Q 542.0 942.7 542.0 914.7 Z" fill="url(#blue01)"/>
+</svg>

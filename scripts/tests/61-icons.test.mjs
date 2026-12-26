@@ -14,6 +14,15 @@ test('the page and the start window use the approved drawings', () => {
   assert.equal(text('desktop/start/icon.svg'), text('docs/design/icon/final/birt-studio.svg'));
 });
 
+test('the page and the start window show the same splash', () => {
+  const part = (file, start, end) => text(file).split(start)[1].split(end)[0];
+  for (const [start, end] of [['<svg class="splash-frog"', '</svg>'], ['/* Birtie watches', '@media (prefers-reduced-motion']]) {
+    assert.equal(part('web/index.html', start, end), part('desktop/start/index.html', start, end));
+  }
+  // The server only allows the page to run its own files
+  assert.doesNotMatch(text('web/index.html'), /<script(?![^>]* src=)/);
+});
+
 test('the Windows icon has every size, and the installer uses it', () => {
   const ico = read('desktop/src-tauri/icons/icon.ico');
   const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + 16 * i] || 256);
@@ -31,7 +40,7 @@ test('the Mac icon is whole', () => {
 
 test('the frog of the chat has the shapes of the approved drawing', () => {
   const drawn = text('docs/design/icon/peek/chat-frog.svg');
-  const frog = text('web/src/components/Mascot.tsx');
+  const frog = text('web/src/lib/mascot-draw.ts');
   const paths = [...drawn.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(paths.length, 2);
   for (const d of paths) assert.ok(frog.includes(d), d);

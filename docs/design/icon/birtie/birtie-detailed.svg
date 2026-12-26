@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Birtie, the BIRT Studio guide</title>
+  <defs>
+    <radialGradient id="skin" cx=".36" cy=".26" r=".85">
+      <stop stop-color="#7db2ff"/><stop offset=".4" stop-color="#3f82fb"/><stop offset=".78" stop-color="#2360e8"/><stop offset="1" stop-color="#1747bd"/>
+    </radialGradient>
+    <linearGradient id="belly" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#d9ebff"/><stop offset="1" stop-color="#a9ccff"/>
+    </linearGradient>
+    <radialGradient id="white" cx=".45" cy=".38" r=".65">
+      <stop offset=".7" stop-color="#fff"/><stop offset="1" stop-color="#dbe6fb"/>
+    </radialGradient>
+    <radialGradient id="iris" cx=".5" cy=".65" r=".6">
+      <stop stop-color="#2a4a8f"/><stop offset=".7" stop-color="#0f1a3a"/>
+    </radialGradient>
+    <radialGradient id="cheek">
+      <stop stop-color="#ff8fc0" stop-opacity=".85"/><stop offset="1" stop-color="#ff8fc0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="flag" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffd859"/><stop offset="1" stop-color="#ff9f1c"/>
+    </linearGradient>
+    <clipPath id="shape"><path d="M12 92C11 76 14 65 21 55C10 40 17 16 40 15C53 14 62 22 65 32C69 24 76 19 85 19C104 19 114 39 104 55C112 66 116 78 114 92C112 111 96 117 63 117C30 117 13 110 12 92Z"/></clipPath>
+  </defs>
+  <ellipse cx="63" cy="119" rx="50" ry="5" fill="#0f1a3a" opacity=".18"/>
+  <path d="M12 92C11 76 14 65 21 55C10 40 17 16 40 15C53 14 62 22 65 32C69 24 76 19 85 19C104 19 114 39 104 55C112 66 116 78 114 92C112 111 96 117 63 117C30 117 13 110 12 92Z" fill="url(#skin)"/>
+  <g clip-path="url(#shape)">
+    <ellipse cx="62" cy="114" rx="34" ry="25" fill="url(#belly)"/>
+  </g>
+  <path d="M22 30C26 22 33 19 41 19.500" fill="none" stroke="#fff" stroke-width="3.500" stroke-linecap="round" opacity=".55"/>
+  <path d="M81 23.500C87 22.500 94 25 98 30" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".4"/>
+  <circle cx="40" cy="39" r="19.500" fill="#1747bd" opacity=".45"/>
+  <circle cx="85" cy="41" r="16" fill="#1747bd" opacity=".45"/>
+  <circle cx="40" cy="38" r="18" fill="url(#white)"/>
+  <circle cx="85" cy="40" r="14.500" fill="url(#white)"/>
+  <circle cx="43" cy="39" r="11.500" fill="url(#iris)"/>
+  <circle cx="84" cy="41" r="9.500" fill="url(#iris)"/>
+  <g fill="#fff">
+    <circle cx="47.500" cy="34" r="4.200"/><circle cx="39" cy="44" r="1.900"/>
+    <circle cx="88" cy="37" r="3.500"/><circle cx="81" cy="45.500" r="1.600"/>
+  </g>
+  <ellipse cx="25" cy="66" rx="10" ry="7" fill="url(#cheek)"/>
+  <ellipse cx="99" cy="67" rx="9" ry="6.500" fill="url(#cheek)"/>
+  <g fill="#0f2f86"><ellipse cx="58" cy="59" rx="1.500" ry="1.900"/><ellipse cx="68" cy="59.500" rx="1.500" ry="1.900"/></g>
+  <path d="M48 68Q63 70 78 68Q75 83 63 83Q51 83 48 68Z" fill="#0f1a3a" stroke="#0f1a3a" stroke-width="2.500" stroke-linejoin="round"/>
+  <path d="M55 79Q63 72.500 71 79Q68 82 63 82Q58 82 55 79Z" fill="#ff7fab"/>
+  <g fill="#3579f6" stroke="#1747bd" stroke-width="2" stroke-linejoin="round">
+    <path d="M28 104C18 107 12 113 16 117C18 120 23 118 25 116C25 121 33 122 35 117C38 121 46 119 44 113C43 108 36 103 28 104Z"/>
+    <path d="M82 113C81 118 88 121 91 117C93 122 101 121 101 116C104 119 111 118 110 113C108 108 99 103 92 104C87 105 83 108 82 113Z"/>
+  </g>
+  <path d="M111 92L116.500 31" stroke="#8a5a2b" stroke-width="4" stroke-linecap="round"/>
+  <path d="M116.500 32Q123 33 127.500 41Q121 46 115 53Z" fill="url(#flag)" stroke="#e8870c" stroke-width="1.500" stroke-linejoin="round"/>
+  <ellipse cx="110.500" cy="88" rx="8" ry="7" fill="#3f82fb" stroke="#1747bd" stroke-width="2"/>
+</svg>

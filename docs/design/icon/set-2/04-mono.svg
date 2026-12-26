@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Label Roll</title>
+<g transform="matrix(1.25 0 0 1.25 -128.0 -128.0)"><circle cx="392" cy="496" r="76" fill="currentColor"/><path fill="currentColor" fill-rule="evenodd" d="M392 256a240 240 0 0 1 192 384H656a24 24 0 0 1 24 24V712a24 24 0 0 1 -24 24H392a240 240 0 0 1 0 -480ZM392 352a144 144 0 1 0 0 288a144 144 0 1 0 0 -288Z"/><rect x="736" y="640" width="144" height="96" rx="24" fill="currentColor"/></g>
+</svg>

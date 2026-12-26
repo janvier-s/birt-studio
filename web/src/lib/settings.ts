@@ -1,15 +1,21 @@
 // The settings of the app: one `localStorage` key each. No secret is ever stored here.
 import { useCallback, useSyncExternalStore } from 'react';
-import { DARK_THEMES, LIGHT_THEMES } from './themes.ts';
+import { COLOR_NAMES, parseColors } from './app-colors.ts';
+import { BIRTIE_NAMES } from './birtie-colors.ts';
+import { DARK_THEMES, LIGHT_THEMES, TERMINAL_THEMES } from './themes.ts';
 
 export const KEY_PREFIX = 'birt-studio-';
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 24;
 export const FONT_SIZE_DEFAULT = 13;
 
+export const APP_FONT_SIZE = { min: 12, max: 18, step: 0.5, normal: 14 } as const;
+/** In percent. The steps of Oleafly. */
+export const APP_ZOOMS = ['80', '90', '100', '110', '125', '150', '175', '200'] as const;
+
 export type LangSetting = 'fr' | 'en';
 export type ThemeSetting = 'system' | 'light' | 'dark';
-export type StartupSetting = 'last' | 'dialog';
+export type StartupSetting = 'last' | 'dialog' | 'empty';
 /** « Simulé » is `mock`, as in the preview request. */
 export type PreviewModeSetting = 'auto' | 'live' | 'mock';
 export type ModelSort = 'recommended' | 'name';
@@ -53,6 +59,12 @@ function font(name: string, fallback: string): Def<string> {
   return { key: KEY_PREFIX + name, fallback: () => fallback, parse: (raw) => (/^\p{L}[\p{L}\p{N} ._-]{0,80}$/u.test(raw) ? raw : undefined), format: String };
 }
 
+/** Colours by name, stored as JSON */
+function colors<N extends string>(name: string, names: readonly N[]): Def<Readonly<Partial<Record<N, string>>>> {
+  const none = Object.freeze({});
+  return { key: KEY_PREFIX + name, fallback: () => none, parse: (raw) => parseColors(raw, names), format: (value) => JSON.stringify(value) };
+}
+
 /** A list of distinct, non-empty texts, stored as JSON. */
 function list(name: string): Def<readonly string[]> {
   const empty: readonly string[] = Object.freeze([]);
@@ -89,20 +101,27 @@ const codeFontSize: Def<number> = {
 
 export const SETTINGS = {
   lang: choice<LangSetting>('lang', ['fr', 'en'], browserLang),
-  startup: choice<StartupSetting>('startup', ['last', 'dialog'], () => 'last'),
+  startup: choice<StartupSetting>('startup', ['last', 'dialog', 'empty'], () => 'last'),
   /** Empty means: only the daemon's folder (see `reportFolders`). */
   folders: list('folders'),
   dataPreviewMode: choice<PreviewModeSetting>('data-preview-mode', ['auto', 'live', 'mock'], () => 'auto'),
   theme: choice<ThemeSetting>('theme', ['system', 'light', 'dark'], () => 'system'),
   /** Two themes: the app changes between them with the light and dark modes */
-  themeLight: choice('theme-light', LIGHT_THEMES, () => 'birt'),
-  themeDark: choice('theme-dark', DARK_THEMES, () => 'birt'),
+  themeLight: choice('theme-light', LIGHT_THEMES, () => 'charcoal'),
+  themeDark: choice('theme-dark', DARK_THEMES, () => 'charcoal'),
+  /** Colours that replace those of the theme, for each mode */
+  colorsLight: colors('colors-light', COLOR_NAMES),
+  colorsDark: colors('colors-dark', COLOR_NAMES),
+  birtieColors: colors('birtie-colors', BIRTIE_NAMES),
   codeThemeLight: choice('code-theme-light', ['app', ...LIGHT_THEMES], () => 'app'),
   codeThemeDark: choice('code-theme-dark', ['app', ...DARK_THEMES], () => 'app'),
   codeFontSize,
   accent: color('accent'),
   contrast: choice('contrast', ['system', 'more'] as const, () => 'system'),
-  appFont: font('app-font', 'Geist'),
+  /** `system`: the font of the computer */
+  appFont: font('app-font', 'system'),
+  appFontSize: number('app-font-size', APP_FONT_SIZE.min, APP_FONT_SIZE.max, APP_FONT_SIZE.normal),
+  zoom: choice('zoom', APP_ZOOMS, () => '100'),
   radius: number('radius', 0, 16, 7),
   motion: choice('motion', ['system', 'reduced'] as const, () => 'system'),
   codeFont: font('code-font', 'Geist Mono'),
@@ -125,6 +144,7 @@ export const SETTINGS = {
   codeBracketColors: choice('code-bracket-colors', ['on', 'off'] as const, () => 'on'),
   codeCursorStyle: choice('code-cursor-style', ['line', 'block', 'underline'] as const, () => 'line'),
   codeCursorWidth: number('code-cursor-width', 1, 3, 2),
+  codeCursorColor: color('code-cursor-color'),
   codeCursorBlink: choice('code-cursor-blink', ['blink', 'smooth', 'solid'] as const, () => 'blink'),
   codeTabSize: number('code-tab-size', 1, 8, 4),
   codeAutocomplete: choice('code-autocomplete', ['on', 'off'] as const, () => 'on'),
@@ -144,6 +164,12 @@ export const SETTINGS = {
   paneLabels: choice('pane-labels', ['on', 'off'] as const, () => 'off'),
   terminalFont: font('terminal-font', 'Geist Mono'),
   terminalFontSize: number('terminal-font-size', 10, 24, FONT_SIZE_DEFAULT),
+  /** `app`: the theme of the code */
+  terminalTheme: choice('terminal-theme', TERMINAL_THEMES, () => 'app'),
+  terminalFontWeight: choice('terminal-font-weight', ['normal', '500', '600'] as const, () => 'normal'),
+  terminalBoldWeight: choice('terminal-bold-weight', ['600', 'bold', '900'] as const, () => 'bold'),
+  terminalCopy: choice('terminal-copy', ['on', 'off'] as const, () => 'off'),
+  terminalMeta: choice('terminal-meta', ['on', 'off'] as const, () => 'off'),
   terminalCursor: choice('terminal-cursor', ['block', 'bar', 'underline'] as const, () => 'block'),
   terminalBlink: choice('terminal-blink', ['on', 'off'] as const, () => 'on'),
   terminalLines: choice('terminal-lines', ['1000', '5000', '20000'] as const, () => '5000'),

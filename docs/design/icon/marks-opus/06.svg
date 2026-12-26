@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Spinning Top</title>
+<defs><linearGradient id="mo-06-t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f70f5"/><stop offset="1" stop-color="#195be3"/></linearGradient></defs>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="url(#mo-06-t)"/>
+<g transform="translate(524 500) rotate(18)"><path fill="#fff" fill-rule="evenodd" d="M-46 -290a46 46 0 0 1 92 0V-180H200C280 -180 340 -120 340 -50a30 30 0 0 1 -30 30H-310a30 30 0 0 1 -30 -30C-340 -120 -280 -180 -200 -180H-46Z"/><path fill="#bcd1ff" fill-rule="evenodd" d="M-256 48H256a32 32 0 0 1 24 53L34 366a46 46 0 0 1 -68 0L-280 101a32 32 0 0 1 24 -53Z"/></g>
+<rect x="52" y="52" width="920" height="920" rx="208" fill="none" stroke="#5a8ffa" stroke-width="8"/>
+</svg>

@@ -5,7 +5,7 @@ import { logEvent } from './lib/log';
 import { parseProblems } from './lib/render-problems';
 import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
-import type { VersionList, VersionSettings, VersionSummary } from './lib/versions';
+import type { ReportCommit, VersionList, VersionSettings, VersionSummary } from './lib/versions';
 import type { FontLibrary } from './lib/font-library';
 import type { TemplateCheck, TemplateList } from './lib/templates';
 import type { WebAnswer } from './lib/web-search';
@@ -36,7 +36,7 @@ import type {
 } from './types';
 
 /** `code` names the errors that the page explains itself, with `detail` in its message */
-export type ApiError = Error & { code?: string; detail?: string };
+export type ApiError = Error & { code?: string; detail?: string; /** Of a render: where it was */ phase?: string | null };
 
 /** Detail of PARAM_NAME, PARAM_LEFT and IN_USE errors: the element, and what uses it */
 export type InUse = { name: string; ids: number[] };
@@ -81,6 +81,30 @@ async function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T>
   return data as T;
 }
 
+export interface NewParameter {
+  name: string;
+  promptText?: string;
+  dataType: string;
+  /** Dates as 2026-12-31, decimals as 12.5 */
+  defaultValue?: string;
+  required?: boolean;
+  hidden?: boolean;
+}
+
+/** One "?" of a query, and where its value comes from */
+export interface QueryInput {
+  position: number;
+  parameter?: string;
+  column?: string;
+  formula?: string;
+}
+
+export interface QueryInputs {
+  inputs: QueryInput[];
+  /** The columns of the row around, when a table inside a table shows the query */
+  columns: { name: string; dataType: string }[];
+}
+
 export interface AiSetupState {
   /** The free installation exists for this computer */
   possible: boolean;
@@ -104,7 +128,7 @@ export interface FolderList { dir: string; parent: string | null; folders: { nam
 
 export const api = {
   health: () =>
-    jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null; defaultDir?: string }>('/api/health'),
+    jsonReq<{ ok: boolean; birtVersion: string; openPath: string | null; explicitlyClosed?: boolean; defaultDir?: string }>('/api/health'),
   /** The fonts the PDF can print. The first answer takes some seconds. */
   connections: () => jsonReq<SavedConnections>('/api/connections'),
   saveConnection: (draft: ConnectionDraft) => jsonReq<{ connection: SavedConnection }>('/api/connections', { method: 'POST', body: JSON.stringify(draft) }),
@@ -123,6 +147,8 @@ export const api = {
   templates: () => jsonReq<TemplateList>('/api/templates'),
   /** Writes a new file, never over another one */
   createFromTemplate: (id: string, file: string) => jsonReq<{ path: string }>('/api/templates/create', { method: 'POST', body: JSON.stringify({ id, file }) }),
+  /** Prepares the built-in demo report inside the app home folder */
+  openDemoTemplate: () => jsonReq<{ path: string }>('/api/templates/demo', { method: 'POST', body: '{}' }),
   checkTemplate: () => jsonReq<TemplateCheck>('/api/templates/check'),
   /** Makes one from the open report. `removed`: where a password was */
   saveTemplate: (template: { name: string; description: string; picture: string | null }) =>
@@ -142,6 +168,10 @@ export const api = {
     jsonReq<{ dir: string; files: DesignFileEntry[] }>(`/api/files?dir=${encodeURIComponent(dir)}`),
   openReport: (path: string) =>
     jsonReq<ReportSnapshot>('/api/open', { method: 'POST', body: JSON.stringify({ path }) }),
+  closeReport: async (path: string, discardXml?: string) => {
+    await lastEdit;
+    return jsonReq<{ ok: boolean }>('/api/close', { method: 'POST', body: JSON.stringify({ path, discardXml }) });
+  },
   getReport: () => jsonReq<ReportSnapshot>('/api/report'),
   getElement: (id: number) => jsonReq<ElementInspector>(`/api/element/${id}`),
   /** `agreed`: the user said yes to rename a parameter and its uses */
@@ -252,6 +282,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  createParameter: (payload: NewParameter) =>
+    jsonReq<{ ok: boolean; id: number; report: ReportSnapshot }>('/api/data/parameter', { method: 'POST', body: JSON.stringify(payload) }),
+  queryInputs: (id: number) => jsonReq<QueryInputs>(`/api/data/dataset/${id}/inputs`),
+  connectQuery: (id: number, inputs: { position: number; parameter?: string; column?: string }[]) =>
+    jsonReq<{ ok: boolean; report: ReportSnapshot; columnsError?: string }>(`/api/data/dataset/${id}/inputs`, { method: 'POST', body: JSON.stringify({ inputs }) }),
   previewDataSet: async (id: number, payload: PreviewDataSetPayload = {}): Promise<DataPreviewResult> => {
     const res = await apiFetch(`/api/data/dataset/${id}/preview`, {
       method: 'POST',
@@ -339,6 +374,9 @@ export const api = {
   saveNotes: (report: string, notes: Note[]) =>
     jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) }),
   versions: (report: string) => jsonReq<VersionList>(`/api/versions?${new URLSearchParams({ report })}`),
+  reportCommits: (report: string) => jsonReq<{ commits: ReportCommit[] }>(`/api/versions/git?${new URLSearchParams({ report })}`),
+  compareCommit: (report: string, id: string) =>
+    jsonReq<{ xml: string; current: string; summary: VersionSummary }>(`/api/versions/git/${id}?${new URLSearchParams({ report })}`),
   compareVersion: (report: string, id: string) =>
     jsonReq<{ xml: string; current: string; summary: VersionSummary }>(`/api/versions/${id}?${new URLSearchParams({ report })}`),
   saveVersion: (name: string) => jsonReq<{ id: string; isNew: boolean }>('/api/versions', { method: 'POST', body: JSON.stringify({ name }) }),
@@ -364,10 +402,10 @@ export const api = {
   /** What a first use of the AI needs. `install` starts it: ask again without anything to follow it */
   aiSetup: (action?: 'install' | 'stop') =>
     jsonReq<AiSetupState>('/api/ai-setup', action && { method: 'POST', body: JSON.stringify({ action }) }),
-  chatOpenTerminal: (provider: string, action: 'login' | 'install' = 'login') =>
+  chatOpenTerminal: (provider: string, action: 'login' | 'install' = 'login', dryRun = false) =>
     jsonReq<{ opened: boolean; command: string }>('/api/chat/open-terminal', {
       method: 'POST',
-      body: JSON.stringify({ provider, action }),
+      body: JSON.stringify({ provider, action, dryRun }),
     }),
   /** The question before the web. Without an answer: what this conversation already said about the open report */
   chatWeb: (chat: string, given?: WebAnswer) =>
@@ -400,6 +438,10 @@ export const api = {
   sweepChatFiles: (which: { browser: string; keep?: string[]; all?: boolean }) => jsonReq<{ ok: boolean }>('/api/chat/files', { method: 'DELETE', body: JSON.stringify(which) }),
   chatStop: (turnId: string) =>
     jsonReq<{ ok: boolean }>('/api/chat/stop', { method: 'POST', body: JSON.stringify({ turnId }) }),
+  /** The report before and after an answer: more than one part when the user worked meanwhile */
+  turnComparison: (turnId: string) => jsonReq<{ runs: { before: string; after: string }[] }>(`/api/chat/report-changes?turnId=${encodeURIComponent(turnId)}`),
+  /** Refused, with a code, when the report is not exactly as the answer left it */
+  revertTurn: (turnId: string) => jsonReq<ReportSnapshot>('/api/chat/report-changes', { method: 'POST', body: JSON.stringify({ turnId }) }),
   chatAppChanges: (turnId: string) =>
     jsonReq<AppChanges>(`/api/chat/app-changes?turnId=${encodeURIComponent(turnId)}`),
   chatAppRollback: (turnId: string) =>
@@ -418,7 +460,7 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      throw apiError(err.error || `Render failed (${res.status})`, err.code, err.detail);
+      throw Object.assign(apiError(err.error || `Render failed (${res.status})`, err.code, err.detail), { phase: res.headers.get('x-render-phase') });
     }
     const renderMs = Number(res.headers.get('x-render-ms') || 0);
     const errors = decodeURIComponent(res.headers.get('x-render-errors') || '');

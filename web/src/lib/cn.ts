@@ -3,7 +3,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 
 // The text sizes of index.css, so that they are not mistaken for text colours
-const merge = extendTailwindMerge({ extend: { theme: { text: ['ui', 'dense', 'detail'] } } });
+const merge = extendTailwindMerge({ extend: { theme: { text: ['ui', 'dense', 'detail', 'chat'] } } });
 
 export function cn(...classes: ClassValue[]): string {
   return merge(clsx(classes));

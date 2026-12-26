@@ -4,6 +4,7 @@ import http from 'node:http';
 import { test } from 'node:test';
 import { patientFetch } from '../../server/patient-fetch.mjs';
 import { byGroup } from '../../web/src/lib/preview.ts';
+import { renderStages, stageOf } from '../../web/src/lib/render-stages.ts';
 import { waitText } from '../../web/src/lib/render-wait.ts';
 
 test('parameters stay in order, those of a group together under its name', () => {
@@ -35,4 +36,13 @@ test('the patient connection keeps the status, the headers and the bytes, and fa
   assert.deepEqual([...Buffer.from(await res.arrayBuffer())], [0, 255, 0xc3, 0xa9]);
   await new Promise((done) => server.close(done));
   await assert.rejects(patientFetch(url));
+});
+
+test('the stages follow the engine, and an end marks the stage where it happened', () => {
+  const say = (at, end) => renderStages(at, end).map((stage) => stage.status).join(' ');
+  assert.deepEqual([null, 'waiting', 'open', 'run', 'data', 'layout', 'output'].map(stageOf), [0, 0, 0, 1, 1, 1, 2]);
+  assert.equal(say(0), 'running queued queued');
+  assert.equal(say(1), 'done running queued');
+  assert.equal(say(1, 'failed'), 'done failed skipped');
+  assert.equal(say(2, 'stopped'), 'done done stopped');
 });

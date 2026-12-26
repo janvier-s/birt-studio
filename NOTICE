@@ -5,7 +5,8 @@ Licensed under the GNU Affero General Public License, version 3 or later (see LI
 
 Parts of the interface are adapted from Oleafly (https://github.com/Oleafly/Oleafly,
 commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later.
-Each adapted file says so in its first lines, and was changed for BIRT Studio.
+Each adapted file says so in its first lines, and was changed for BIRT Studio. The app themes, the zoom steps and the
+replacement of theme colours come from commit fde5a8e.
 Oleafly's name, logo and drawings are not used.
 
 Parts that keep their own licence:
@@ -18,7 +19,7 @@ Parts that keep their own licence:
 - xterm.js (@xterm/xterm, @xterm/addon-fit) and node-pty (MIT)
 - Agent logos from Lobe Icons, Copyright (c) 2023 LobeHub (MIT). The logos belong to their owners.
 - Colour themes: GitHub Primer, Dracula, Sonokai, Everforest, Solarized, Nord, Gruvbox, Catppuccin, One, Rosé Pine,
-  Tokyo Night and Monokai (MIT)
+  Tokyo Night, Monokai and One Dark Pro (MIT); Islands, JetBrains Dark and Darcula (IntelliJ Platform, Apache-2.0)
 - Radix UI primitives (MIT)
 - The check for unknown names in scripts is adapted from BIRT Script Tools, Copyright (c) 2026 Long Phan (MIT, web/src/lib/BIRT-SCRIPT-TOOLS-LICENSE.txt).
   It reads the scripts with acorn and acorn-walk (MIT)

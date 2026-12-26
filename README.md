@@ -38,8 +38,10 @@ Optional environment variable: `BIRT_WORKSPACE_DIR=/path/to/reports` to configur
 Run the end-to-end TDD test suite (spins up isolated daemon + bridge test instances):
 
 ```bash
-node --test scripts/tests/*.test.mjs
+./scripts/test.sh
 ```
+
+The runner starts at most two test files at once. Use `BIRT_TEST_CONCURRENCY=1 ./scripts/test.sh` for a lighter run, or pass specific test files to the script.
 
 ## External MCP Usage
 

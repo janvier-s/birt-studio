@@ -41,8 +41,8 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 
 ## Now (recommended)
 - [ ] **New report** - Start from a blank page or a ready-made layout, including an Axelor starter. (M) [N1, O4, AX17]
-- [ ] **Create parameters** - Add the questions a report asks, such as a customer or a period. (M) [N2]
-- [ ] **Query parameters** - Feed report values, or the current row's values, into a query. (M) [E2, E3]
+- [x] **Create parameters** - Add the questions a report asks, such as a customer or a period. (M) [N2]
+- [x] **Query parameters** - Feed report values, or the current row's values, into a query. (M) [E2, E3]
 - [ ] **Pick from lists** - Choose columns, data sets and styles instead of typing their names. (M) [T1]
 - [ ] **Clear errors** - Each failure says why, jumps to the faulty item and can be sent to the AI. (M) [O1, E13]
 - [ ] **Preview language and time zone** - See dates, numbers and translations as a given reader will. (S) [E8, AX4]

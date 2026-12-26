@@ -122,13 +122,13 @@ function runGit(args, { cwd, home, input, env, slow = false }) {
 
 /**
  * The versions that automatic cleaning removes. `all`: the newest first. Never the newest, nor one the user named or
- * asked for. The others go after `days`; those of PDFs older than a day are thinned to the last one of each hour.
+ * asked for. The others go after `days`. Older automatic snapshots are thinned to the last one of each hour.
  */
 export function outdated(all, days, now = Date.now()) {
   const hours = new Set();
   return all.filter((v, i) => {
     const hour = Math.floor(v.at / HOUR);
-    const old = v.at < now - DAY && v.kind === 'auto';
+    const old = v.at < now - DAY && (v.kind === 'auto' || v.kind === 'save');
     const later = old && hours.has(hour);
     if (old) hours.add(hour);
     if (i === 0 || v.name || v.kind === 'manual') return false;
@@ -398,7 +398,7 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
   const summaryOf = (before, after) => summarize(before.toString('utf8'), after.toString('utf8'));
 
   /**
-   * Saves a text, unless it is the one of the last version. `kind`: auto (a PDF), manual (asked for), restore (just before
+   * Saves a text, unless it is the one of the last version. `kind`: auto (a PDF), save (file saved), manual (asked for), restore (just before
    * going back to an earlier version), copy (a BIRT saved under a new name).
    */
   function save({ report, xml, kind = 'auto', name = '', errors = false, from = '' }) {
@@ -584,6 +584,32 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
 
 // ---- The repository of the user ----
 
+function readGit(file) {
+  const cwd = path.dirname(file);
+  return (...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir() }).then((out) => out.toString('utf8'));
+}
+
+/** Only this report at its current path on the current branch. Read the log on demand. */
+export async function reportCommits(report, id) {
+  const file = await realPath(report);
+  const name = path.basename(file);
+  const git = readGit(file);
+  const log = await git('log', '-50', '--no-patch', '--no-show-signature', '--no-notes', '--no-decorate', '--no-color',
+    '--no-ext-diff', '--no-textconv', '--no-renames', '--diff-filter=AM', '--format=%H%x00%ct%x00%an%x00%s', 'HEAD', '--', name);
+  const commits = log.split('\n').filter(Boolean).map((line) => {
+    const [hash, date, author, subject] = line.split('\0');
+    return { id: hash, at: Number(date) * 1000, author, subject };
+  });
+  if (!id) return commits;
+  // Never pass a revision expression from the page to Git or read another file in the repository.
+  const commit = commits.find((c) => c.id === id);
+  if (!commit) throw problem('GONE', 'Commit unavailable for this report');
+  const blob = /^100[0-7]{3} blob ([0-9a-f]+)\t/.exec(await git('ls-tree', '-z', commit.id, '--', name))?.[1];
+  if (!blob) throw problem('GONE', 'Report unavailable at this commit');
+  if (Number(await git('cat-file', '-s', blob)) > MAX_BYTES) throw problem('TOO_LARGE', 'This BIRT is too large');
+  return git('cat-file', 'blob', blob);
+}
+
 /**
  * Whether this file is in a Git repository of the user: { branch, state }, or null. `state`: same, changed, or new (not in
  * the last commit). Reads only: no command here can write, and the file is compared by us, without the filters of Git.
@@ -591,8 +617,7 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
 export async function userRepository(report) {
   try {
     const file = await realPath(report);
-    const cwd = path.dirname(file);
-    const git = (...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir() }).then((out) => out.toString('utf8'));
+    const git = readGit(file);
     if ((await git('rev-parse', '--is-inside-work-tree')).trim() !== 'true') return null;
     const branch = (await git('symbolic-ref', '--short', '-q', 'HEAD').catch(() => '')).trim();
     const found = /^\d+ blob ([0-9a-f]+)\t/.exec(await git('ls-tree', '-z', 'HEAD', '--', path.basename(file)).catch(() => ''))?.[1];

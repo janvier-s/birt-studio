@@ -7,7 +7,7 @@ import { useCodeOptions } from '../../lib/code-options';
 import { useCodeTheme } from '../../lib/look';
 import { useFonts } from '../../lib/fonts';
 import { isDefault, resetSome, useSetting, type SettingName } from '../../lib/settings';
-import { LOOK_TABS, SETTING_ROWS, type LookTab, type RowName, type SettingControl, type SettingRowSpec } from '../../lib/settings-rows';
+import { LOOK_TABS, SHOWN_ROWS, type LookTab, type RowName, type SettingControl, type SettingRowSpec } from '../../lib/settings-rows';
 import { DARK_THEMES, LIGHT_THEMES, THEMES, themeNames, type Mode } from '../../lib/themes';
 import { EDITOR_OPTIONS } from '../../monacoSetup';
 import { Button } from '../ui/button';
@@ -16,12 +16,13 @@ import { SegmentedControl } from '../ui/segmented-control';
 import { Select } from '../ui/select';
 import { Tabs } from '../ui/tabs';
 import { SettingRow, Switch } from './SettingRow';
+import { BirtieColors, ThemeColors } from './ThemeColors';
 
 export function LookSection({ tab, onTab, t }: { tab: LookTab; onTab: (tab: LookTab) => void; t: Messages }) {
   const s = t.settings;
-  const rows: readonly (SettingRowSpec & { name: RowName })[] = SETTING_ROWS.filter((row) => row.tab === tab);
+  const rows: readonly (SettingRowSpec & { name: RowName })[] = SHOWN_ROWS.filter((row) => row.tab === tab);
   const groups = [...new Set(rows.map((row) => row.group))];
-  const names: SettingName[] = [...rows.map((row) => row.name), ...(tab === 'app' ? (['theme', 'themeLight', 'themeDark'] as const) : [])];
+  const names: SettingName[] = [...rows.map((row) => row.name), ...(tab === 'app' ? (['theme', 'themeLight', 'themeDark', 'colorsLight', 'colorsDark', 'birtieColors'] as const) : [])];
   return (
     <>
       <Tabs label={s.look} idBase="settings-look" value={tab} onValueChange={onTab} className="h-9 shrink-0 border-b border-border" tabs={LOOK_TABS.map((value) => ({ value, label: s.lookTabs[value] }))} />
@@ -32,6 +33,7 @@ export function LookSection({ tab, onTab, t }: { tab: LookTab; onTab: (tab: Look
             <h3 className="mt-2 text-detail font-semibold uppercase tracking-wide text-muted-foreground">{s.groups[group]}</h3>
             {tab === 'app' && group === 'theme' && <Theme t={t} />}
             {rows.filter((row) => row.group === group).map((row) => <Row key={row.name} row={row} t={t} />)}
+            {tab === 'app' && group === 'theme' && <><ThemeColors t={t} /><BirtieColors t={t} /></>}
           </section>
         ))}
         <ResetPage names={names} t={t} />
@@ -178,8 +180,8 @@ function Control({ label, options = [], control, value, onChange, t }: { label: 
       const list = [...new Set([...(value === control.own || value === 'system' ? [] : [String(value)]), ...installed.filter((f) => f !== control.own && !VARIANT.test(f) && (!code || MONOSPACE.test(f)))])].sort((a, b) => a.localeCompare(b));
       return (
         <Select aria-label={label} className="w-56" value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value={control.own}>{control.own}</option>
           {!code && <option value="system">{s.systemFont}</option>}
+          <option value={control.own}>{control.own}</option>
           {list.map((f) => <option key={f} value={f}>{f}</option>)}
         </Select>
       );
@@ -191,7 +193,7 @@ function Control({ label, options = [], control, value, onChange, t }: { label: 
         <div role="group" aria-label={label} className="flex items-center gap-2.5 p-1">
           {['', ...SWATCHES].map((c, i) => {
             const name = i ? s.swatches[i - 1] : s.accentOwn;
-            return <button key={c} type="button" aria-pressed={value === c} aria-label={name} title={name} onClick={() => onChange(c)} className={ring(value === c)} style={{ background: c || 'var(--own-accent, #195be3)' }} />;
+            return <button key={c} type="button" aria-pressed={value === c} aria-label={name} title={name} onClick={() => onChange(c)} className={ring(value === c)} style={{ background: c || control.own }} />;
           })}
           <label title={s.accentFree} className={cn(ring(free), 'relative overflow-hidden')} style={{ background: free ? String(value) : 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)' }}>
             <input type="color" aria-label={s.accentFree} value={String(value) || '#195be3'} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />

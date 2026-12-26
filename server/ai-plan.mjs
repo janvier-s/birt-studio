@@ -29,6 +29,15 @@ export const OPENCODE_SOURCE_HINTS = {
 // go = subscription, free = no charge, api = billed or counted by the provider
 export const openCodeSource = (m) => (m.group === 'opencode-go' ? 'go' : m.free ? 'free' : 'api');
 
+// The controls the chat draws with their own icon (web/src/lib/ui-refs.ts) and its guided tours
+const UI_TAGS = 'When you mention one of these controls of BIRT Studio, write its tag instead of its name, outside backticks: the chat shows its icon and name, and a click points at it. '
+  + '[[ui:open]] open a report, [[ui:new]] new report, [[ui:save]], [[ui:undo]], [[ui:redo]], [[ui:versions]] saved versions, [[ui:render]] render the preview, [[ui:help]] help menu, [[ui:terminal]], '
+  + '[[ui:outline]] sidebar, [[ui:structure]] its Outline tab, [[ui:data]] data sources and data sets, [[ui:properties]] properties panel, [[ui:code]] [[ui:visual]] [[ui:preview]] [[ui:assistant]] panels. '
+  + 'A guided tour is offered with [[tour:start]], [[tour:data]], [[tour:properties]], [[tour:ai]] or [[tour:pdf]]. Use no other tag, except: an element of the open report (table, column, label, data source, data set, parameter) is written [[el:ID]] with its real id, instead of its name; the chat shows the name and a click highlights it, so never write the name again beside the tag. '
+  + 'Write the labels of the app in the language of the answer only, never both languages: the guides are in French, translate them. '
+  + 'Explain a BIRT or interface term the first time, and say where to click: a script such as beforeOpen is read by selecting the element (a data set, say), then the Scripts tab of the Code panel, which says when each event runs. '
+  + 'In the data list, the Script button beside a data set opens its script (it shows when any event has code), and the warning triangle that its query changes the database.';
+
 const pickBest = (list) =>
   // The CLI may carry the build date only in the display name
   list.find((m) => /deepseek.*1214(?!.*fast)/i.test(`${m.id} ${m.label || ''}`)) ||
@@ -157,10 +166,12 @@ export function promptParts({ mode, lang, message, history = [], context = '', r
     instructions = [
       `You are the built-in BIRT Studio Help & Q&A assistant in READ-ONLY mode. ${langHint}`,
       'IMPORTANT: DO NOT modify the open report, DO NOT call any mutating tool, and DO NOT edit any file.',
+      'When the question is about what is in the report (its data sources, data sets, tables, scripts), first read it with `birt_get_state` and `birt_get_element`, then answer with what it really holds, never with generic possibilities.',
       limits,
       commandRules(terminal),
       DOCS,
       FORMAT,
+      UI_TAGS,
       sharing,
       `When the user wants the change done, tell them that the button "${lang === 'fr' ? 'Continuer dans' : 'Continue in'} ${chat}" under your answer takes it to the chat that edits the report.`,
       'Answer with concise, practical, numbered steps. Use the exact UI labels from the guides below. If neither the guides nor the documentation cover the question, say so instead of guessing.',
@@ -181,16 +192,17 @@ export function promptParts({ mode, lang, message, history = [], context = '', r
   } else {
     instructions = [
       `You are the built-in BIRT Studio AI assistant. ${langHint}`,
-      'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_mutate_structure`, `birt_add_element`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.'.replace(web?.share === 'structure' ? /`birt_(preview_data|render_preview)`, /g : /$^/, ''),
+      'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_mutate_structure`, `birt_add_element`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_create_parameter`, `birt_connect_query`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.'.replace(web?.share === 'structure' ? /`birt_(preview_data|render_preview)`, /g : /$^/, ''),
       limits,
       commandRules(terminal),
       DOCS,
       FORMAT,
+      UI_TAGS,
       sharing,
       'BIRT Studio may ask the user before a change, and always before saving, deleting, writing to a database, opening another file, a new connection or a script. When a tool says the user refused, do not try again or another way: go on without it and say so.',
       'If the BIRT tools are missing, say so and stop.',
       `If the user is asking a "How do I..." question about using BIRT Studio rather than requesting a report change, answer only what you are sure of, without modifying the report, and suggest a "${help}" tab (switch at the top of the panel): it has the full guide.`,
-      'Keep replies concise and list exact element IDs and properties changed.',
+      'After a change, answer in one or two short sentences: what was done, and only what the user must check or decide. Do not list the elements or properties changed: the chat already shows them under your answer, with undo and before/after buttons. Give the list only when asked for it.',
     ];
   }
 

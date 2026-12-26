@@ -1,6 +1,7 @@
+import { ProblemText } from './ProblemText';
 import { connectionText } from './Connections';
 import { getSetting } from '../lib/settings';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
   AlertTriangle,
   Database,
@@ -15,6 +16,7 @@ import { askTrust } from '../lib/trust';
 import { fill, queryReason } from '../lib/data-text';
 import { InlineAlert } from './ui/inline-alert';
 import { cleanNumber } from '../lib/numbers';
+import { valueTypeName } from '../lib/parameter-text';
 import type { Messages } from '../i18n';
 import type { DataPreviewResult, ElementNode } from '../types';
 import { Modal } from './Modal';
@@ -29,6 +31,8 @@ interface Props {
   dataSet: ElementNode;
   /** Its real rows are in a database: nothing connects to it until asked */
   database: boolean;
+  /** The values typed for the preview of the report */
+  params: Record<string, string>;
   t: Messages;
   onClose: () => void;
 }
@@ -58,14 +62,18 @@ function formatCellValue(val: unknown): string {
   return String(val);
 }
 
-export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
-  const [mode, setMode] = useState<PreviewMode>(() => (database ? 'mock' : getSetting('dataPreviewMode')));
+export function DataPreviewModal({ dataSet, database, params, t, onClose }: Props) {
+  const [mode, setMode] = useState<PreviewMode>(() => {
+    const chosen = getSetting('dataPreviewMode');
+    return database && chosen === 'auto' ? 'live' : chosen;
+  });
   const [maxRows, setMaxRows] = useState<number>(25);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<DataPreviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const typed = useRef(params);
   const runPreview = useCallback(
     async (reqMode: PreviewMode, reqMaxRows: number, allowDdl = false) => {
       setLoading(true);
@@ -75,6 +83,7 @@ export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
           mode: reqMode,
           maxRows: reqMaxRows,
           allowDdl,
+          params: typed.current,
         });
         setResult(res);
       } catch (e: unknown) {
@@ -141,7 +150,7 @@ export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
 
   return (
     <Modal label={t.previewTitle} onClose={onClose}>
-      <div className="flex max-h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float">
+      <div className="flex max-h-[calc(86*var(--vh))] w-full max-w-5xl flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float">
         {/* Header */}
         <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border pl-5 pr-3">
           <Database aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -223,7 +232,7 @@ export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
         {failed && (
           <InlineAlert
             className="m-4"
-            title={fill(t.data.previewFailed, { reason: queryReason(failed) })}
+            title={<>{fill(t.data.previewFailed, { reason: '' })}<ProblemText key={failed} message={queryReason(failed)} t={t} /></>}
             actions={<Button variant="outline" size="sm" onClick={() => setMode('mock')}>{t.data.showSample}</Button>}
           />
         )}
@@ -273,7 +282,7 @@ export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
         {/* Generic Error Banner */}
         {error && !isDdlBlocked && (
           <div role="alert" className="m-4 flex items-center justify-between gap-3 rounded-card border border-destructive/40 bg-destructive/10 p-3 text-dense text-destructive">
-            <span className="break-words">{error}</span>
+            <span className="break-words"><ProblemText key={error} message={error} t={t} /></span>
             <Button variant="outline" size="sm" onClick={() => runPreview(mode, maxRows, false)}>
               {t.previewRetry}
             </Button>
@@ -310,7 +319,7 @@ export function DataPreviewModal({ dataSet, database, t, onClose }: Props) {
                       <div className="flex items-center gap-1.5">
                         <span>{col.displayName || col.name}</span>
                         <span className="rounded bg-background px-1.5 font-mono text-detail font-normal text-muted-foreground">
-                          {col.dataType}
+                          {valueTypeName(col.dataType)}
                         </span>
                       </div>
                     </th>

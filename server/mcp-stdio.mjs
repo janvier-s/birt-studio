@@ -331,6 +331,46 @@ export const TOOLS = [
     },
   },
   {
+    name: 'birt_create_parameter',
+    description: 'Create a report parameter: a value the report asks for, such as a customer or a period (undoable).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Unique name, without / \\ . ! ; ,' },
+        dataType: { type: 'string', enum: ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'dateTime', 'time'] },
+        promptText: { type: 'string', description: 'The question shown to the person' },
+        defaultValue: { type: 'string', description: 'Used when no value is given. Dates: 2026-12-31, date and time: 2026-12-31 23:59:59, decimals: 12.5' },
+        required: { type: 'boolean' },
+        hidden: { type: 'boolean', description: 'The question is not asked: the program that runs the report gives the value' },
+      },
+      required: ['name', 'dataType'],
+    },
+  },
+  {
+    name: 'birt_connect_query',
+    description:
+      'Say where each "?" of a data set query takes its value (undoable). Give a report parameter, or a column of the surrounding row when a table inside a table shows this data set. Call it without inputs to read the "?" and the columns that can be used.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Id of the data set' },
+        inputs: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              position: { type: 'number', description: '1 for the first "?" of the query' },
+              parameter: { type: 'string', description: 'Name of a report parameter' },
+              column: { type: 'string', description: 'Name of a column of the surrounding table' },
+            },
+            required: ['position'],
+          },
+        },
+      },
+      required: ['id'],
+    },
+  },
+  {
     name: 'birt_preview_data',
     description:
       'Preview rows from a DataSet in live mode, offline mock mode, or auto (live with mock fallback). The user is asked first when the query may write.',
@@ -488,6 +528,7 @@ export async function runTool(name, args = {}) {
           dataSource: d.dataSource,
           ...(Array.isArray(d.columns) ? { columns: d.columns.map((c) => `${c.name}:${c.dataType}`) } : {}),
           ...(d.hasBeforeOpenScript ? { hasBeforeOpenScript: true } : {}),
+          ...(d.hasScript ? { hasScript: true } : {}),
           ...(d.hasDdlStatements ? { hasDdlStatements: true } : {}),
         })),
         styles: report.styles.map((s) => ({ id: s.id, name: s.name })),
@@ -638,6 +679,20 @@ export async function runTool(name, args = {}) {
         name: args.name,
         kind: args.kind,
       };
+    }
+    case 'birt_create_parameter': {
+      const body = {};
+      for (const key of ['name', 'dataType', 'promptText', 'defaultValue', 'required', 'hidden']) if (args[key] !== undefined) body[key] = args[key];
+      const res = await api(DAEMON, '/api/data/parameter', { method: 'POST', body });
+      await notifyUi(`parameter:${args.name}`);
+      return { ok: true, id: res.id, name: args.name };
+    }
+    case 'birt_connect_query': {
+      const url = `/api/data/dataset/${args.id}/inputs`;
+      if (!args.inputs?.length) return await api(DAEMON, url);
+      const res = await api(DAEMON, url, { method: 'POST', body: { inputs: args.inputs } });
+      await notifyUi(`connect-query:${args.id}`);
+      return { ok: true, ...(res.columnsError ? { columnsError: res.columnsError } : {}), ...(await api(DAEMON, url)) };
     }
     case 'birt_create_data_set': {
       const body = { kind: args.kind, name: args.name, dataSource: args.dataSource };

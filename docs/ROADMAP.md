@@ -68,7 +68,7 @@ BIRT Studio is a local-first, AI-native IDE for Eclipse BIRT (`.rptdesign`, `.rp
   - Unified Table **Bindings & Aggregations** (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `RUNNINGSUM`), **Groups** (`POST /api/table/{id}/group`: add/update/remove with key expression, sort direction, header/footer rows, page breaks), **Sorting**, and **Filtering**.
 - **MCP Parity & Automated TDD Suite**
   - 5 new MCP tools in `server/mcp-stdio.mjs`: `birt_create_data_source`, `birt_create_data_set`, `birt_preview_data`, `birt_bind_column`, and `birt_manage_table_group`.
-  - Automated end-to-end test suite (`node --test scripts/tests/*.test.mjs`) validating API contracts, undo atomicity, DDL guard, and warm PDF rendering.
+  - Automated end-to-end test suite (`./scripts/test.sh`) validating API contracts, undo atomicity, DDL guard, and warm PDF rendering.
 
 ### Milestone 2A.1 : Canvas Readability, Open Dialog & AI v2 *(Complete)*
 - **Canvas:** real column widths, true page size and margins, zoom, group rows in print order, short labels for expressions and translation keys, visibility markers.

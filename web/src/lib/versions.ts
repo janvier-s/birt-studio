@@ -8,7 +8,7 @@ export type VersionSummary = { sizes: [number, number] } | { sizes?: undefined; 
 export type SavedVersion = {
   id: string;
   at: number;
-  kind: 'auto' | 'manual' | 'restore' | 'copy';
+  kind: 'auto' | 'save' | 'manual' | 'restore' | 'copy';
   name: string;
   /** As Git names its text: two versions with the same one are identical */
   blob: string;
@@ -17,6 +17,7 @@ export type SavedVersion = {
   from: string;
   summary: VersionSummary | null;
 };
+export type ReportCommit = { id: string; at: number; subject: string; author: string };
 export type LostVersions = { id: string; name: string; path: string; count: number; latest: number };
 export type VersionList = {
   git: boolean;
@@ -68,8 +69,8 @@ export function dayText(at: number, now: number, lang: Lang, t: Messages): strin
 }
 
 /** The versions under the day they were saved, in their order */
-export function byDay(versions: SavedVersion[], now: number, lang: Lang, t: Messages): { day: string; versions: SavedVersion[] }[] {
-  const days: { day: string; versions: SavedVersion[] }[] = [];
+export function byDay<T extends { at: number }>(versions: T[], now: number, lang: Lang, t: Messages): { day: string; versions: T[] }[] {
+  const days: { day: string; versions: T[] }[] = [];
   for (const v of versions) {
     const day = dayText(v.at, now, lang, t);
     if (days.at(-1)?.day === day) days.at(-1)!.versions.push(v);
