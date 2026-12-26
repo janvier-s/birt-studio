@@ -1,6 +1,6 @@
 // Adapted from Oleafly (src/components/tour/TourGuide.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
-import { ArrowLeft, Building2, Check, CodeXml, Database, Dumbbell, FileDown, Footprints, History, LayoutTemplate, ListChecks, Play, SlidersHorizontal, Sparkles, SquareFunction, TableProperties, X } from 'lucide-react';
+import { ArrowLeft, Building2, Check, CodeXml, Database, Dumbbell, FileDown, Footprints, GraduationCap, History, LayoutTemplate, ListChecks, Play, SlidersHorizontal, Sparkles, SquareFunction, TableProperties, X } from 'lucide-react';
 import { TourText } from './TourText';
 import type { Messages } from '../i18n';
 import { cn } from '../lib/cn';
@@ -407,6 +407,12 @@ function Progress({ index, total, label }: { index: number; total: number; label
  * In a corner, and never in the way: a tour left in the middle can be taken up again, and a first
  * opening is offered one. The app can be used without answering.
  */
+/** Puts the drawing of the header button where the sentence says {icon} */
+function withHelpIcon(text: string, label: string) {
+  const [before, after] = text.split('{icon}');
+  return <>{before}<GraduationCap role="img" aria-label={label} className="inline size-4 align-text-bottom text-foreground" />{after}</>;
+}
+
 export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from: number) => void; still: boolean; t: Messages }) {
   const [paused, setPaused] = useState(pausedTour);
   const [open, setOpen] = useState(() => paused !== null || !toursSeen().offered);
@@ -429,7 +435,7 @@ export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from:
         <h2 className="flex-1 self-center text-ui font-semibold">{title}</h2>
         <IconButton label={t.closeDialog} className="-mr-1 -mt-1" onClick={answer}><X aria-hidden /></IconButton>
       </div>
-      <p className="mt-1 text-dense text-muted-foreground">{paused ? fill(t.tour.resumeText, { name: t.tour.list[paused.tour].title }) : t.tour.offerText}</p>
+      <p className="mt-1 text-dense text-muted-foreground">{paused ? fill(t.tour.resumeText, { name: t.tour.list[paused.tour].title }) : withHelpIcon(t.tour.offerText, t.tour.help)}</p>
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={answer}>{paused ? t.tour.dismiss : t.tour.later}</Button>
         {paused && <Button variant="outline" size="sm" onClick={() => start(paused.tour, 0)}>{t.tour.restart}</Button>}
