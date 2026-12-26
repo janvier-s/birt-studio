@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -187,7 +186,7 @@ final class ReportTrust {
         all.put(path, hash(Path.of(report)));
         while (all.size() > 500) all.remove(all.keySet().iterator().next());
         Files.createDirectories(file().getParent());
-        Path fresh = Files.createTempFile(file().getParent(), "trusted-", ".tmp", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        Path fresh = Files.createTempFile(file().getParent(), "trusted-", ".tmp", BirtDaemon.ownerOnly("rw-------"));
         Files.writeString(fresh, Json.stringify(all));
         Files.move(fresh, file(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }

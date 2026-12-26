@@ -6,6 +6,7 @@ BIRT_ENGINE="${BIRT_ENGINE:-/Users/Janvier/Work/50-59-tools/54-eclipse/.tools/bi
 ECLIPSE_PLUGINS="/Applications/Eclipse Java.app/Contents/Eclipse/plugins"
 ECLIPSE_JAVA=$(find "$ECLIPSE_PLUGINS" -maxdepth 4 -path "*justj*/jre/bin/java" -type f 2>/dev/null | head -n 1 || true)
 PORT="${BIRT_DAEMON_PORT:-4170}"
+export BIRT_WORKSPACE_DIR="${BIRT_WORKSPACE_DIR:-/Users/Janvier/Work/50-59-tools/54-eclipse}"
 
 BUILD_DIR="${BIRT_DAEMON_BUILD:-$ROOT/daemon/build}"
 if [[ ! -d "$BUILD_DIR/birtstudio" ]]; then

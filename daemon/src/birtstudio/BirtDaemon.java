@@ -63,7 +63,7 @@ public final class BirtDaemon {
         Pattern.compile(".*\\.(rptdesign|rpttemplate)", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final String DEFAULT_WORKSPACE_DIR = System.getProperty(
         "birt.workspace.dir",
-        System.getenv().getOrDefault("BIRT_WORKSPACE_DIR", "/Users/Janvier/Work/50-59-tools/54-eclipse")
+        System.getenv().getOrDefault("BIRT_WORKSPACE_DIR", Path.of(System.getProperty("user.home"), "Documents").toString())
     );
 
     /** Defaults that change nothing on screen: left out to keep large reports light. */
@@ -89,6 +89,7 @@ public final class BirtDaemon {
         int port = Integer.parseInt(System.getProperty("birt.daemon.port",
             System.getenv().getOrDefault("BIRT_DAEMON_PORT", "4170")));
         String birtHome = System.getProperty("BIRT_HOME", "");
+        if (Boolean.getBoolean("birt.end.with.parent")) endWithParent();
 
         long t0 = System.currentTimeMillis();
         System.out.println("[birt-daemon] Booting BIRT Platform + DesignEngine + ReportEngine...");
@@ -133,18 +134,37 @@ public final class BirtDaemon {
     /** Only the bridge may give orders: it reads this key, new at each start, from a file of the user. */
     private static String key;
 
+    /** Windows has no such permissions, and refuses them: there, the folder of the user is already private. */
+    static java.nio.file.attribute.FileAttribute<?>[] ownerOnly(String permissions) {
+        if (!java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) return new java.nio.file.attribute.FileAttribute<?>[0];
+        return new java.nio.file.attribute.FileAttribute<?>[] {
+            java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString(permissions)) };
+    }
+
+    /** Started by the app: ends with it, even when it crashed. The system closes this pipe in every case. */
+    private static void endWithParent() {
+        Thread watch = new Thread(() -> {
+            try {
+                while (System.in.read() >= 0) { /* Nothing is ever said here */ }
+            } catch (IOException gone) {
+                // Same as the end
+            }
+            System.exit(0);
+        }, "parent-watch");
+        watch.setDaemon(true);
+        watch.start();
+    }
+
     private static String writeKey(int port) throws IOException {
         byte[] random = new byte[32];
         new java.security.SecureRandom().nextBytes(random);
         String text = HexFormat.of().formatHex(random);
         String home = System.getenv("BIRT_STUDIO_HOME");
         Path run = (home == null || home.isBlank() ? Path.of(System.getProperty("user.home"), ".birt-studio") : Path.of(home)).resolve("run");
-        var ownerOnly = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
-        Files.createDirectories(run, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(ownerOnly));
+        Files.createDirectories(run, ownerOnly("rwx------"));
         Path file = run.resolve("daemon-" + port + ".key");
         Files.deleteIfExists(file);
-        Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+        Files.createFile(file, ownerOnly("rw-------"));
         Files.writeString(file, text);
         return text;
     }
