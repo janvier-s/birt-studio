@@ -1,6 +1,6 @@
 // On a test machine only: where the start time goes, the first time after the installation and the next ones.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 const results = path.resolve(process.argv[2]);
 const folder = path.join(process.env.LOCALAPPDATA, 'BIRT Studio');
@@ -12,8 +12,13 @@ const answers = async (port) => { while (!(await fetch(`http://127.0.0.1:${port}
 async function open(what) {
   const t = Date.now();
   spawn(path.join(folder, 'birt-studio.exe'), [], { detached: true, stdio: 'ignore' }).unref();
+  while (!(await fetch('http://127.0.0.1:41713/').then(() => true, () => false))) await wait(30);
+  const page = Date.now() - t;
   await answers(41713);
-  console.log(`ok  ${what}: ${((Date.now() - t) / 1000).toFixed(1)} s until the page is served`);
+  console.log(`ok  ${what}: page after ${(page / 1000).toFixed(1)} s, BIRT after ${((Date.now() - t) / 1000).toFixed(1)} s`);
+  await wait(500);
+  const logs = path.join(process.env.LOCALAPPDATA, 'io.github.janvier-s.birt-studio', 'logs', 'birt-studio.log');
+  console.log(`ok    of which, after our server started: ${readFileSync(logs, 'utf8').split(/\r?\n/).filter((l) => /after \d+ ms/.test(l)).join(' | ').slice(0, 400)}`);
   spawnSync('powershell', ['-NoProfile', '-Command', 'Get-Process birt-studio | % { $_.CloseMainWindow() }']);
   await wait(6000);
 }
@@ -23,10 +28,6 @@ await open('window, third start');
 const node = path.join(app, 'runtime', 'node.exe');
 for (const n of [1, 2]) await time(`node alone ${n}`, () => spawnSync(node, ['-e', '0']));
 for (const n of [1, 2]) await time(`java alone ${n}`, () => spawnSync(path.join(app, 'runtime', 'java', 'bin', 'java.exe'), ['-version']));
-for (const n of [1, 2]) await time(`java and BIRT ${n}`, async () => {
-  const java = spawn(path.join(app, 'runtime', 'java', 'bin', 'java.exe'), ['-Djava.awt.headless=true', '-Dbirt.daemon.port=4391', '-cp', [path.join(app, 'runtime', 'daemon'), path.join(app, 'drivers', '*'), path.join(app, 'runtime', 'birt', 'lib', '*')].join(';'), 'birtstudio.BirtDaemon'], { stdio: 'ignore' });
-  await answers(4391); java.kill();
-});
 await time('looking for 10 programs with "which"', () => { for (let i = 0; i < 10; i++) spawnSync('which', ['nothing']); });
 const t = Date.now();
 const server = spawn(node, [path.join(app, 'server', 'index.mjs')], { env: { ...process.env, BIRT_BRIDGE_PORT: '4392' } });

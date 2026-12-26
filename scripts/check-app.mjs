@@ -93,6 +93,15 @@ try {
   assert.deepEqual(readdirSync(work).filter((f) => f.endsWith('.tmp')), []);
   done('saved');
 
+  process.kill(one.java, 'SIGKILL');
+  assert.ok(await until(() => !alive(one.java), 8000));
+  assert.equal((await fetch(`${origin}/api/report`, { headers })).status, 502);
+  await ask('/api/health');
+  one.java = childrenOf(one.child.pid).find((c) => /java/i.test(c.name)).pid;
+  running.push(one.java);
+  await ask('/api/open', { path: file });
+  done('Java stopped: the page is still there and starts it again');
+
   one.child.stdin.end();
   assert.ok(await until(() => !alive(one.child.pid) && !alive(one.java), 8000), 'still running after the window closed');
   done('closing the window ends everything');

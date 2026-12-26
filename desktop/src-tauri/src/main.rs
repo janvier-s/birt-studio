@@ -57,9 +57,9 @@ fn read_address(child: &mut Child) -> Result<Url, String> {
     }
 }
 
-fn start(app: AppHandle, window: WebviewWindow) {
+fn start(app: AppHandle, window: WebviewWindow, service: Result<Child, String>) {
     std::thread::spawn(move || {
-        let address = start_service(&app).and_then(|mut child| {
+        let address = service.and_then(|mut child| {
             let address = read_address(&mut child);
             *app.state::<Service>().0.lock().unwrap() = Some(child);
             address
@@ -158,8 +158,10 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(Service(Mutex::new(None)))
         .setup(|app| {
+            // First, and the window opens meanwhile: on Windows it takes about a second
+            let service = start_service(app.handle());
             let window = open_window(app.handle())?;
-            start(app.handle().clone(), window);
+            start(app.handle().clone(), window, service);
             Ok(())
         })
         .build(tauri::generate_context!())

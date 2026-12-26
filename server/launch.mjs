@@ -1,4 +1,4 @@
-// Starts BIRT Studio as an app, on any system: the Java service, then this server.
+// Starts BIRT Studio as an app, on any system: the Java service and this server, together.
 // The window that starts it reads one line: {"url": "..."} or {"error": "..."}. When the window ends, even by a crash,
 // the pipe of its messages closes: this program ends too, and Java after it.
 //   node server/launch.mjs            what is next to it, made by scripts/package-runtime.mjs
@@ -8,6 +8,7 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForDaemon } from './daemon-ready.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNTIME = process.env.BIRT_RUNTIME || path.join(ROOT, 'runtime');
@@ -31,6 +32,8 @@ async function choosePorts() {
 
 const temp = mkdtempSync(path.join(os.tmpdir(), 'birt-studio-app-'));
 let java;
+/** What waits for BIRT waits for this */
+let birt;
 let ending = false;
 function end(code) {
   if (ending) return;
@@ -53,13 +56,18 @@ function fail(error) {
   end(1);
 }
 
+/** Windows computers lose a third of the start to Java improving its code too soon. Later, long PDFs still profit from it */
+const JAVA_LATER = ['-XX:Tier4InvocationThreshold=50000', '-XX:Tier4MinInvocationThreshold=6000', '-XX:Tier4CompileThreshold=150000', '-XX:Tier4BackEdgeThreshold=400000'];
+
+/** Java, then BIRT in it. The promise ends when BIRT answers, or fails with the reason */
 function startJava(port) {
   const bin = path.join(RUNTIME, 'java', 'bin', WINDOWS ? 'java.exe' : 'java');
   if (!existsSync(bin)) throw new Error(`Java is missing: ${bin}`);
   const data = path.join(temp, 'workspace_dtp');
-  mkdirSync(data);
+  mkdirSync(data, { recursive: true });
   const classes = [path.join(RUNTIME, 'daemon'), path.join(ROOT, 'drivers', '*'), path.join(RUNTIME, 'birt', 'lib', '*')].join(path.delimiter);
-  java = spawn(bin, [
+  const child = spawn(bin, [
+    ...(WINDOWS ? JAVA_LATER : []),
     '-Djava.awt.headless=true',
     `-Djava.io.tmpdir=${temp}`,
     `-Dderby.stream.error.file=${path.join(temp, 'derby.log')}`,
@@ -69,17 +77,29 @@ function startJava(port) {
     '-Dbirt.end.with.parent=true',
     '-cp', classes, 'birtstudio.BirtDaemon',
   ], { cwd: temp, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  java = child;
   let last = '';
-  for (const out of [java.stdout, java.stderr]) out.setEncoding('utf8').on('data', (text) => { last = (last + text).slice(-1500); process.stderr.write(text); });
-  java.on('error', (err) => fail(`Java: ${err.message}`));
-  java.on('exit', (code) => { if (!ending) fail(`Java stopped (${code}). ${last.trim()}`); });
+  for (const out of [child.stdout, child.stderr]) out.setEncoding('utf8').on('data', (text) => { last = (last + text).slice(-1500); process.stderr.write(text); });
+  const stopped = new Promise((_, reject) => {
+    child.on('error', (err) => reject(new Error(`Java: ${err.message}`)));
+    child.on('exit', (code) => reject(new Error(`Java stopped (${code}). ${last.trim()}`)));
+  });
+  stopped.catch((err) => {
+    if (ending) return;
+    console.error(`[birt-studio] ${err.message}`);
+    if (java === child) birt = stopped;
+  });
+  const ready = Promise.race([answers(`http://127.0.0.1:${port}/api/health`), stopped]);
+  // The page may not have asked anything yet
+  ready.catch(() => {});
+  return ready;
 }
 
-async function answers(url) {
+async function answers(url, good = (res) => res.ok) {
   const until = Date.now() + START_MS;
   while (Date.now() < until && !ending) {
-    if (await fetch(url).then((res) => res.ok, () => false)) return;
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    if (await fetch(url).then(good, () => false)) return;
+    await new Promise((resolve) => setTimeout(resolve, 40));
   }
   if (!ending) throw new Error(`No answer from ${url}`);
 }
@@ -90,12 +110,20 @@ try {
   // The messages of the server go to the journal of the window, not among the lines it reads
   console.log = console.info = console.error;
   Object.assign(process.env, { BIRT_BRIDGE_PORT: String(port), BIRT_DAEMON_PORT: String(javaPort), BIRT_DAEMON_URL: `http://127.0.0.1:${javaPort}`, BIRT_STUDIO_APP: '1' });
-  startJava(javaPort);
-  await answers(`http://127.0.0.1:${javaPort}/api/health`);
+  birt = startJava(javaPort);
+  waitForDaemon((retry) => {
+    // "Réessayer" in the page, after Java stopped
+    if (retry && !ending && (!java.pid || java.exitCode !== null || java.signalCode !== null)) birt = startJava(javaPort);
+    return birt;
+  });
   await import('./index.mjs');
-  await answers(`http://127.0.0.1:${port}/api/health`);
+  // The page shows now, and says that BIRT is starting
+  await answers(`http://127.0.0.1:${port}/`, () => true);
   const { createLink } = await import('./studio-home.mjs');
   if (!ending) say({ url: createLink(port) });
+  // For the journal: where the time of a slow start goes
+  console.error(`[birt-studio] Page after ${Math.round(performance.now())} ms`);
+  birt.then(() => console.error(`[birt-studio] BIRT after ${Math.round(performance.now())} ms`), () => {});
 } catch (err) {
   fail(err.message);
 }

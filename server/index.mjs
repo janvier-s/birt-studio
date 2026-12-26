@@ -43,6 +43,7 @@ import {
 import { sortOpenCodeModels } from './model-ranking.mjs';
 import { createVersions } from './versions.mjs';
 import { versionRoutes, watchDaemon } from './versions-routes.mjs';
+import { daemonReady } from './daemon-ready.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -60,7 +61,16 @@ const DAEMON_PORT = new URL(DAEMON_URL).port;
 const daemonHeaders = () => ({ 'X-Birt-Key': readDaemonKey(DAEMON_PORT) });
 const versions = createVersions({ changed: (what) => broadcast('versions', what) });
 const daemonFetch = watchDaemon(
-  (url, opts = {}, get = fetch) => get(`${DAEMON_URL}${url}`, { ...opts, headers: { ...daemonHeaders(), ...opts.headers } }),
+  async (url, opts = {}, get = fetch) => {
+    const health = url.startsWith('/api/health');
+    const ask = async () => {
+      await daemonReady(health);
+      return get(`${DAEMON_URL}${url}`, { ...opts, headers: { ...daemonHeaders(), ...opts.headers } });
+    };
+    if (!health) return ask();
+    // Java may have stopped an instant ago, before launch.mjs knows: the second time starts it again
+    return ask().catch(() => new Promise((resolve) => setTimeout(resolve, 500)).then(ask));
+  },
   versions,
   (report, err) => {
     console.warn(`[birt-bridge] Version not saved: ${err.message}`);
@@ -1124,7 +1134,7 @@ async function handleRequest(req, res) {
   // The page sends its key too. Only what the browser loads by itself goes without: pictures, and the list of events
   const plain = req.method === 'GET' && (/^\/api\/image\/\d+$/.test(pathname) || pathname === '/api/events' || pathname.startsWith('/api/fonts/file/') || pathname.startsWith('/api/templates/picture/'));
   const signedIn = pathname.startsWith('/api/') && !plain ? pages.owns(cookieOf(req), req.headers['x-birt-page']) : pages.has(cookieOf(req));
-  if (pathname === '/api/health' && !signedIn) return sendJson(res, 200, { ok: (await fetch(`${DAEMON_URL}/api/health`)).ok });
+  if (pathname === '/api/health' && !signedIn) return sendJson(res, 200, { ok: (await daemonReady().then(() => fetch(`${DAEMON_URL}/api/health`))).ok });
   if (pathname.startsWith('/api/') && (!signedIn || req.headers['x-birt-ai-key'])) {
     return sendJson(res, 401, { ok: false, code: 'SIGN_IN', error: SIGN_IN_TEXT });
   }
