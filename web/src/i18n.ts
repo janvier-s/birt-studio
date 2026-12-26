@@ -3,7 +3,7 @@ import { DATA_TEXT } from './lib/data-text';
 import { HIDE_TEXT } from './lib/hide-text';
 import { FONT_TEXT } from './lib/font-text';
 import { TEMPLATE_TEXT } from './lib/template-text';
-import { TOUR_TEXT } from './lib/tour-text';
+import { eclipseTour, TOUR_TEXT } from './lib/tour-text';
 import { FILES_TEXT } from './lib/files-text';
 import { VOICE_TEXT } from './lib/voice-text';
 import { CODE_HINT_TEXT } from './lib/code-hint-text';
@@ -670,6 +670,7 @@ Here I only explain: nothing changes in your report. To change it, open a **Chat
       swatches: ['Green', 'Purple', 'Pink', 'Orange', 'Teal'],
       openCode: 'Editor settings...', openVisual: 'Visual settings...', openPreview: 'Preview settings...', showNames: 'Show names', openPanels: 'Panel settings...', openSidebar: 'Sidebar settings',
       title: 'Settings', fonts: 'Fonts', templates: 'Templates', tours: 'Guided tours', versions: 'Versions', general: 'General', look: 'Appearance', ai: 'AI', shortcuts: 'Shortcuts', storage: 'Storage', journal: 'Log', about: 'About',
+      eclipseTerms: 'Eclipse BIRT terms in English', eclipseTermsHint: 'Keep names such as Body, Grid, Detail and Data Set in English in the French interface.',
       lang: 'Language', langHint: 'Language of the interface. The report does not change.',
       startup: 'At startup', startupHint: 'What opens when no report is open yet.', startupLast: 'Last report', startupDialog: 'Open window', startupEmpty: 'No report',
       folders: 'Report folders', foldersHint: 'Offered in the open window. The first one is shown first.',
@@ -1636,7 +1637,8 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       search: 'Chercher un réglage', searchNone: 'Aucun réglage trouvé.', resetOne: 'Remettre la valeur de départ', resetPage: 'Rétablir cette page', systemFont: 'Par défaut du système', accentOwn: 'Couleur du thème', accentFree: 'Autre couleur', sample: 'Exemple',
       swatches: ['Vert', 'Violet', 'Rose', 'Orange', 'Sarcelle'],
       openCode: 'Réglages de l’éditeur...', openVisual: 'Réglages du visuel...', openPreview: 'Réglages de l’aperçu...', showNames: 'Afficher les noms', openPanels: 'Réglages des panneaux...', openSidebar: 'Réglages de la barre latérale',
-      title: 'Réglages', fonts: 'Polices', templates: 'Modèles', tours: 'Guides interactifs', versions: 'Versions', general: 'Général', look: 'Apparence', ai: 'IA', shortcuts: 'Raccourcis', storage: 'Stockage', journal: 'Journal', about: 'À propos',
+      title: 'Réglages', fonts: 'Polices', templates: 'Modèles', tours: 'Tutos interactifs', versions: 'Versions', general: 'Général', look: 'Apparence', ai: 'IA', shortcuts: 'Raccourcis', storage: 'Stockage', journal: 'Journal', about: 'À propos',
+      eclipseTerms: 'Termes Eclipse BIRT en anglais', eclipseTermsHint: 'Gardez les noms comme Body, Grid, Detail et Data Set en anglais. Les commandes et les explications restent en français.',
       lang: 'Langue', langHint: 'Langue de l’interface. Le BIRT ne change pas.',
       startup: 'Au démarrage', startupHint: 'Ce qui s’ouvre quand aucun BIRT n’est déjà ouvert.', startupLast: 'Dernier BIRT', startupDialog: 'Fenêtre d’ouverture', startupEmpty: 'Aucun BIRT',
       folders: 'Dossiers de BIRT', foldersHint: 'Proposés dans la fenêtre d’ouverture. Le premier est affiché d’abord.',
@@ -1955,6 +1957,34 @@ export type Messages = typeof DICT.en;
 
 const FR = frenchTexts(DICT.fr);
 
-export function getMessages(lang: Lang): Messages {
-  return lang === 'fr' ? FR : DICT.en;
+// Only design labels change. Text inserted into the report (newHeaderText, etc.)
+// and the language used for commands, help, formatting and the assistant stay French.
+const eclipseLabels = { dataSources: 'Data Sources', dataSets: 'Data Sets', parameters: 'Report Parameters' };
+const FR_ECLIPSE: Messages = {
+  ...FR,
+  canvasTypes: {
+    ...DICT.en.canvasTypes,
+    SimpleMasterPage: 'Master Page', GraphicMasterPage: 'Master Page',
+    OdaDataSource: 'Data Source', ScriptDataSource: 'Data Source',
+    OdaDataSet: 'Data Set', ScriptDataSet: 'Data Set', DerivedDataSet: 'Data Set', JointDataSet: 'Joint Data Set',
+    ScalarParameter: 'Report Parameter', ParameterGroup: 'Parameter Group', CascadingParameterGroup: 'Cascading Parameter Group',
+  },
+  canvasBands: { ...DICT.en.canvasBands, body: 'Body', pageHeader: 'Page Header', pageFooter: 'Page Footer' },
+  pageHeader: DICT.en.pageHeader,
+  pageFooter: DICT.en.pageFooter,
+  emptyBody: 'La section Body est vide. Utilisez « Insérer » ci-dessus.',
+  treeColumns: DICT.en.treeColumns,
+  addHeaderRow: DICT.en.addHeaderRow,
+  addDetailRow: DICT.en.addDetailRow,
+  addFooterRow: DICT.en.addFooterRow,
+  masterPage: 'Master Page',
+  masterPages: 'Master Pages',
+  ...eclipseLabels,
+  tour: eclipseTour(FR.tour, eclipseLabels),
+  romLabels: { ...FR.romLabels, dataSet: 'Data Set', dataSetName: 'Data Set', dataSource: 'Data Source' },
+};
+
+export function getMessages(lang: Lang, eclipseTerms = false): Messages {
+  if (lang === 'en') return DICT.en;
+  return eclipseTerms ? FR_ECLIPSE : FR;
 }

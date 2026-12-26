@@ -49,11 +49,13 @@ interface Props {
 const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'");
 
 /** Every setting with its place, for the search */
-function settingIndex(t: Messages): { title: string; hint: string; place: SettingsPlace }[] {
+function settingIndex(t: Messages, lang: Lang): { title: string; hint: string; place: SettingsPlace }[] {
   const s = t.settings;
   const at = (place: SettingsPlace, ...rows: [string, string][]) => rows.map(([title, hint]) => ({ title, hint, place: { ...place, find: title } }));
   return [
-    ...at({ page: 'general' }, [s.lang, s.langHint], [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [t.terminal.title, t.terminal.hint], [s.reset, s.resetHint]),
+    ...at({ page: 'general' }, [s.lang, s.langHint]),
+    ...(lang === 'fr' ? at({ page: 'general' }, [s.eclipseTerms, s.eclipseTermsHint]) : []),
+    ...at({ page: 'general' }, [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [t.terminal.title, t.terminal.hint], [s.reset, s.resetHint]),
     ...at({ page: 'look', tab: 'app' }, [s.theme, `${s.themeHint} ${[...themeNames('light'), ...themeNames('dark')].join(' ')}`], [t.lookColors.title, `${t.lookColors.hint} ${Object.values(t.lookColors.names).join(' ')}`], [t.lookColors.birtie.title, t.lookColors.birtie.hint]),
     ...SHOWN_ROWS.flatMap((row) => at({ page: 'look', tab: row.tab }, [t.settingRows[row.name].title, t.settingRows[row.name].hint])),
     ...at({ page: 'ai', tab: 'assistant' }, [s.instructions, s.instructionsHint], [t.aiLevel, s.levelHint], [s.join, s.joinHint], [s.share, s.shareHint], [s.keep, s.keepHint], [s.clear, s.clearHint], [t.aiModeAppBadge, t.aiModeAppDesc]),
@@ -80,7 +82,7 @@ export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersio
   const [query, setQuery] = useState('');
   const body = useRef<HTMLDivElement>(null);
   const words = plain(query).split(/\s+/).filter(Boolean);
-  const found = words.length ? settingIndex(t).filter((x) => words.every((w) => plain(`${x.title} ${x.hint}`).includes(w))) : [];
+  const found = words.length ? settingIndex(t, lang).filter((x) => words.every((w) => plain(`${x.title} ${x.hint}`).includes(w))) : [];
 
   useEffect(() => {
     if (!place.find) return;
@@ -166,12 +168,20 @@ function TerminalRow({ t }: { t: Messages }) {
 function General({ lang, defaultDir, t }: { lang: Lang; defaultDir: string; t: Messages }) {
   const s = t.settings;
   const [, setLang] = useSetting('lang');
+  const [eclipseTerms, setEclipseTerms] = useSetting('eclipseTerms');
   const [startup, setStartup] = useSetting('startup');
   const [preview, setPreview] = useSetting('dataPreviewMode');
   const [resetting, setResetting] = useState(false);
   return (
     <>
       <SettingRow title={s.lang} hint={s.langHint} control={<SegmentedControl label={s.lang} value={lang} onValueChange={setLang} options={[{ value: 'fr', label: 'Français' }, { value: 'en', label: 'English' }]} />} />
+      {lang === 'fr' && (
+        <SettingRow
+          title={s.eclipseTerms}
+          hint={s.eclipseTermsHint}
+          control={<Switch label={s.eclipseTerms} checked={eclipseTerms === 'on'} onChange={(on) => setEclipseTerms(on ? 'on' : 'off')} />}
+        />
+      )}
       <SettingRow title={s.startup} hint={s.startupHint} control={<SegmentedControl label={s.startup} value={startup} onValueChange={setStartup} options={[{ value: 'last', label: s.startupLast }, { value: 'dialog', label: s.startupDialog }, { value: 'empty', label: s.startupEmpty }]} />} />
       <Folders defaultDir={defaultDir} t={t} />
       <SettingRow
@@ -276,7 +286,7 @@ function About({ birtVersion, t }: { birtVersion?: string; t: Messages }) {
         hint={s.sourceHint}
         control={<Button variant="outline" size="sm" asChild><a href={sourceUrl('')} target="_blank" rel="noreferrer"><ExternalLink aria-hidden />{s.sourceOpen}</a></Button>}
       />
-      {long(`${s.licence}${t === getMessages('fr') ? '\u00a0' : ''}: ${LICENSE_ID}`, LICENSE_TEXT)}
+      {long(`${s.licence}${t !== getMessages('en') ? '\u00a0' : ''}: ${LICENSE_ID}`, LICENSE_TEXT)}
       {long(s.credits, NOTICE_TEXT)}
     </>
   );

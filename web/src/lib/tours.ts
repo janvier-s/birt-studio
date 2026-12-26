@@ -132,6 +132,12 @@ export function rememberTour(done?: TourId): Seen {
   return seen;
 }
 
+/** Suggest the first remaining tour, including when tours are taken out of order. */
+export function finishTour(id: TourId) {
+  const { done } = rememberTour(id);
+  return { id, done, next: TOUR_IDS.find((other) => !done.includes(other)) };
+}
+
 const PAUSED_KEY = 'birt-studio-tour-paused';
 
 /** The tour left in the middle (the page was reloaded or closed), and the step it was at */

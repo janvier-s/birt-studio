@@ -29,6 +29,18 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 
 > **Windows et Linux :** dans ce guide, remplacez `Cmd` par `Ctrl`. L'application montre les raccourcis de votre ordinateur.
 
+### Retrouver les termes d’Eclipse BIRT
+
+Dans **Réglages > Général**, sous **Langue**, choisissez **Français**. L’option **Termes Eclipse BIRT en anglais** est activée par défaut. Vous retrouverez par exemple **Body**, **Grid** et **Data Sets** dans une interface en français. Les tutos et les consignes données à l’IA reprennent les libellés affichés. Les explications restent en français. Désactivez cette option pour afficher les termes en français. Ce choix ne modifie ni les noms ni les textes de votre rapport.
+
+### S’entraîner sans modifier son rapport
+
+Cliquez sur le chapeau de diplômé dans la barre d’outils, puis sur **Tuto Données** et **S’entraîner sur une facture**. Vous pouvez commencer même si aucun BIRT n’est ouvert. Si vous travaillez déjà sur un rapport, il reste ouvert avec vos modifications.
+
+Dans la facture d’exercice, sélectionnez **Exemple**, dépliez **Lignes**, puis faites glisser la colonne demandée sur le tableau. **Montre-moi** effectue le geste pour vous. **Passer** permet de poursuivre si vous bloquez. Chaque nouvel essai repart d’une facture vierge, sans connexion à votre base.
+
+Cliquez sur **Terminer** pour valider un tuto. Retrouvez les coches et votre progression dans le menu **Aide** ou dans **Réglages > Tutos interactifs**. Refaire le même tuto ne le compte qu’une fois.
+
 ### Fermer un BIRT
 
 Cliquez sur **×** à côté du nom du rapport. Un point orange sur **Enregistrer** signale les modifications en attente. Vous pouvez les enregistrer, les abandonner ou annuler la fermeture. Le moteur partage le rapport entre les fenêtres. La fermeture laisse le studio ouvert et le fichier sur le disque.

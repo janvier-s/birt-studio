@@ -101,6 +101,7 @@ const codeFontSize: Def<number> = {
 
 export const SETTINGS = {
   lang: choice<LangSetting>('lang', ['fr', 'en'], browserLang),
+  eclipseTerms: choice('eclipse-terms', ['on', 'off'] as const, () => 'on'),
   startup: choice<StartupSetting>('startup', ['last', 'dialog', 'empty'], () => 'last'),
   /** Empty means: only the daemon's folder (see `reportFolders`). */
   folders: list('folders'),

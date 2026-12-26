@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, RefreshCw } from 'lucide-react';
 import { api } from '../../api';
 import type { Lang, Messages } from '../../i18n';
+import { useSetting } from '../../lib/settings';
 import { useAiSettings } from '../../lib/ai-settings';
 import { FOCUS_RING, cn } from '../../lib/cn';
 import type { AiContext } from '../../types';
@@ -15,6 +16,7 @@ type PartName = keyof Messages['settings']['context']['parts'] | 'files';
 /** What the AI receives with a message, part by part */
 export function Context({ lang, t }: { lang: Lang; t: Messages }) {
   const s = t.settings.context;
+  const [eclipseTerms] = useSetting('eclipseTerms');
   const { appMode } = useAiSettings();
   const [mode, setMode] = useState<Mode>('report');
   const [asked, setAsked] = useState(0);
@@ -23,9 +25,9 @@ export function Context({ lang, t }: { lang: Lang; t: Messages }) {
   useEffect(() => {
     let live = true;
     setFailed('');
-    api.aiContext(mode, lang).then((res) => live && setContext(res), (e) => live && setFailed(e.message));
+    api.aiContext(mode, lang, eclipseTerms).then((res) => live && setContext(res), (e) => live && setFailed(e.message));
     return () => { live = false; };
-  }, [mode, lang, asked]);
+  }, [mode, lang, eclipseTerms, asked]);
 
   // About four characters each: enough to compare the parts
   const size = (chars: number) => s.size(Math.round(chars / 4).toLocaleString(lang));

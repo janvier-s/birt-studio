@@ -1,16 +1,19 @@
 // Adapted from Oleafly (src/components/tour/TourGuide.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, Database, FileDown, Map, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, Database, FileDown, Footprints, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { TourText } from './TourText';
 import type { Messages } from '../i18n';
 import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
 import { cardPlace, pauseTour, pausedTour, rememberTour, sidebar, stepAfter, TOUR_IDS, TOURS, toursSeen, type TourId } from '../lib/tours';
+import { DataPractice } from './DataPractice';
 import { Modal } from './Modal';
 import { SettingRow } from './settings/SettingRow';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { IconButton } from './ui/icon-button';
+import { TourProgress } from './TourReward';
 import { Mascot } from './Mascot';
 import type { UiRef } from '../lib/ui-refs';
 
@@ -99,6 +102,7 @@ export function TourGuide({
   tour,
   hasReport,
   onClose,
+  onFinish,
   onOpenDemo,
   onOpenReport,
   from = 0,
@@ -109,6 +113,7 @@ export function TourGuide({
   from?: number;
   hasReport: boolean;
   onClose: () => void;
+  onFinish: (tour: TourId) => void;
   onOpenDemo?: () => void;
   onOpenReport?: () => void;
   t: Messages;
@@ -125,12 +130,13 @@ export function TourGuide({
   const card = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLButtonElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [practicing, setPracticing] = useState(false);
   const closed = needsReport && !hasReport;
   const step = steps[index];
 
   // Finds the target, after showing the panel it is in. A step without a target is skipped
   useEffect(() => {
-    if (closed) return;
+    if (closed || practicing) return;
     let timer = 0;
     const start = Date.now();
     const pressed = new Set<string>();
@@ -165,11 +171,11 @@ export function TourGuide({
     };
     look();
     return () => clearTimeout(timer);
-  }, [index, closed]);
+  }, [index, closed, practicing]);
 
   // The page still moves under the tour: a preview arrives, the window changes size
   useEffect(() => {
-    if (!target) return;
+    if (!target || practicing) return;
     const follow = () => {
       const now = target.isConnected && target.getClientRects().length ? target : onScreen(step.target(t));
       if (!now) return;
@@ -182,7 +188,7 @@ export function TourGuide({
       clearInterval(timer);
       removeEventListener('resize', follow);
     };
-  }, [target]);
+  }, [target, practicing]);
 
   useLayoutEffect(() => {
     if (box && card.current) setPlace(cardPlace(box, { width: card.current.offsetWidth, height: card.current.offsetHeight }, { width: innerWidth, height: innerHeight }));
@@ -199,7 +205,10 @@ export function TourGuide({
   }
   function forward() {
     if (after !== null) return go(after, 1);
-    rememberTour(tour);
+    finish();
+  }
+  function finish() {
+    onFinish(tour);
     leave();
   }
   // Left on purpose: nothing to take up again
@@ -208,11 +217,18 @@ export function TourGuide({
     onClose();
   }
 
+  if (practicing) return <DataPractice t={t} onClose={leave} onFinish={finish} />;
+  const practice = tour === 'data' && (
+    <Button className="mt-3" size="sm" variant="outline" onClick={() => {
+      pauseTour(null);
+      setPracticing(true);
+    }}>{t.tour.practice.start}</Button>
+  );
   if (closed) {
     const canAct = Boolean(onOpenDemo || onOpenReport);
     return (
       <Dialog
-        title={t.tour.needsBirt}
+        title={practice ? texts.title : t.tour.needsBirt}
         closeLabel={t.closeDialog}
         onClose={leave}
         className="max-w-lg"
@@ -228,7 +244,8 @@ export function TourGuide({
           )
         }
       >
-        <p>{t.tour.needsBirtText}</p>
+        <p>{practice ? t.tour.practice.intro : t.tour.needsBirtText}</p>
+        {practice}
       </Dialog>
     );
   }
@@ -271,8 +288,9 @@ export function TourGuide({
               <h2 className="mt-0.5 text-ui font-semibold">{title}</h2>
             </div>
           </div>
-          <p className="mt-2 text-dense text-muted-foreground">{text}</p>
+          <p className="mt-2 text-dense text-muted-foreground"><TourText>{text}</TourText></p>
         </div>
+        {before === null && practice}
         <div className="mt-4 flex items-center gap-2">
           <Progress index={shown.indexOf(at)} total={shown.length} label={fill(t.tour.step, { n: String(shown.indexOf(at) + 1), total: String(shown.length) })} />
           <span className="flex-1" />
@@ -331,7 +349,7 @@ export function TourOffer({ onStart, still, t }: { onStart: (tour: TourId, from:
   );
 }
 
-export const TOUR_ICONS: Record<TourId, typeof Map> = { start: Map, data: Database, properties: SlidersHorizontal, ai: Sparkles, pdf: FileDown };
+export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, data: Database, properties: SlidersHorizontal, ai: Sparkles, pdf: FileDown };
 
 /** The page of the settings */
 export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: Messages }) {
@@ -339,6 +357,7 @@ export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: 
   return (
     <>
       <p className="text-dense text-muted-foreground">{t.tour.intro}</p>
+      <TourProgress count={done.length} t={t} />
       {TOUR_IDS.map((id) => {
         const Icon = TOUR_ICONS[id];
         return (
@@ -348,7 +367,7 @@ export function ToursPage({ onStart, t }: { onStart: (tour: TourId) => void; t: 
           hint={t.tour.list[id].about}
           control={
             <span className="flex items-center gap-2">
-              {done.includes(id) && <Badge tone="success">{t.tour.done}</Badge>}
+              {done.includes(id) && <Badge tone="success"><Check aria-hidden className="size-3" />{t.tour.done}</Badge>}
               <Button variant="outline" size="sm" aria-label={fill(t.tour.startOne, { name: t.tour.list[id].title })} onClick={() => onStart(id)}>
                 <Play aria-hidden />{done.includes(id) ? t.tour.again : t.tour.start}
               </Button>

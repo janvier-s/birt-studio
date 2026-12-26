@@ -7,7 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
-  CircleHelp,
+  GraduationCap,
   Download,
   FilePlus2,
   FolderOpen,
@@ -91,7 +91,8 @@ import { UiActions } from './components/UiChip';
 import { elementRef, UI_REFS, type UiRef } from './lib/ui-refs';
 import { RUN_EVENT } from './lib/run-in-terminal';
 import { BirtieIcon } from './components/BirtieIcon';
-import { TOUR_IDS, type TourId } from './lib/tours';
+import { TourProgress, TourReward } from './components/TourReward';
+import { finishTour, toursSeen, TOUR_IDS, type TourId } from './lib/tours';
 import { problemText, VERSIONS_CHANGED } from './lib/versions';
 import { getSetting, reportFolders, resolveTheme, useSetting } from './lib/settings';
 
@@ -177,6 +178,7 @@ type AfterSave = string | typeof CLOSE_REPORT;
 
 export default function App() {
   const [lang, setLang] = useSetting('lang');
+  const [eclipseTerms] = useSetting('eclipseTerms');
   const [paneLabels, setPaneLabels] = useSetting('paneLabels');
   const [barMenu, setBarMenu] = useState<{ x: number; y: number } | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(() => sessionStorage.getItem('birt-studio-terminal') === 'open');
@@ -217,7 +219,7 @@ export default function App() {
     setSettingsPlace(place);
     setSettingsOpen(true);
   };
-  const t = getMessages(lang);
+  const t = getMessages(lang, eclipseTerms === 'on');
 
   const [report, setReport] = useState<ReportSnapshot | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -285,7 +287,11 @@ export default function App() {
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [completedTours, setCompletedTours] = useState(() => toursSeen().done);
+  const [reward, setReward] = useState<ReturnType<typeof finishTour> | null>(null);
+  const dismissReward = useCallback(() => setReward(null), []);
   const [tour, setTour] = useState<TourId | null>(null);
+  useEffect(() => { if (tour) dismissReward(); }, [tour, dismissReward]);
   // Above 0 when a tour is taken up again
   const [tourFrom, setTourFrom] = useState(0);
   const [tourAfterOpen, setTourAfterOpen] = useState<TourId | null>(null);
@@ -1233,13 +1239,15 @@ export default function App() {
     else openSettings({ page: 'general', find: t.terminal.title });
   }
 
-  const activePanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
+  // Keep the other editors mounted so the tour preserves drafts and panel sizes.
+  const focusProperties = tour === 'properties' && !!report;
+  const activePanels: PanelKey[] = focusProperties ? ['visual'] : (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k]);
   // Shares of the width add up to 1 whatever is open: a lone panel fills it
   const totalWeight = activePanels.reduce((acc, k) => acc + panelWeights[k], 0);
   // Visual stays mounted when closed: it owns the sidebar, which is in every layout
   // Code stays as long as its XML is not applied: closing it loses nothing
   const mountedPanels = (['code', 'visual', 'preview', 'ai'] as PanelKey[]).filter((k) => visible[k] || k === 'visual' || (k === 'code' && codeDirty));
-  const closedClass = (key: PanelKey) => (key === 'code' ? 'hidden' : 'contents');
+  const closedClass = (key: PanelKey) => (key === 'visual' ? 'contents' : 'hidden');
 
   return (
     <ExpressionBuilder report={report?.path ?? ''} t={t}>
@@ -1317,7 +1325,7 @@ export default function App() {
             {trackName(t.sidebarOutline)}
           </IconButton>
           {panelItems.map(({ key, label, icon: Icon }) => (
-            <IconButton key={key} label={label} side="bottom" pressed={visible[key]} className={trackItem(visible[key])} onClick={() => togglePanel(key)}>
+            <IconButton key={key} label={label} side="bottom" pressed={activePanels.includes(key)} className={trackItem(activePanels.includes(key))} onClick={() => togglePanel(key)}>
               <Icon aria-hidden />
               {trackName(label)}
             </IconButton>
@@ -1377,13 +1385,20 @@ export default function App() {
           </IconButton>
           <Menu
             entries={[
-              ...TOUR_IDS.map((id, i) => ({ id, group: i === 0 ? t.tour.tours : undefined, label: t.tour.list[id].title, icon: createElement(TOUR_ICONS[id], { 'aria-hidden': true }), onSelect: () => setTour(id) })),
+              ...TOUR_IDS.map((id, i) => ({
+                id,
+                group: i === 0 ? <TourProgress count={completedTours.length} t={t} /> : undefined,
+                label: t.tour.list[id].title,
+                icon: createElement(TOUR_ICONS[id], { 'aria-hidden': true }),
+                status: completedTours.includes(id) && <CircleCheck aria-label={t.tour.done} className="text-success" />,
+                onSelect: () => setTour(id),
+              })),
               { id: 'shortcuts', label: t.tour.shortcuts, icon: <Keyboard aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'shortcuts' }) },
               { id: 'about', label: t.tour.about, icon: <Info aria-hidden />, onSelect: () => openSettings({ page: 'about' }) },
             ]}
             trigger={
               <IconButton label={t.tour.help} side="bottom" data-tour="help" className="under-820:hidden">
-                <CircleHelp aria-hidden />
+                <GraduationCap aria-hidden />
               </IconButton>
             }
           />
@@ -1520,7 +1535,8 @@ export default function App() {
                   <VisualBuilder
                     onSettings={(tab) => openSettings({ page: 'look', tab })}
                     shown={shown}
-                    showOutline={sidebarShown}
+                    focusProperties={focusProperties}
+                    showOutline={sidebarShown && !focusProperties}
                     setShowOutline={showSidebar}
                     narrowWindow={narrowWindow}
                     sidebarSlot={sidebarSlot}
@@ -1621,7 +1637,7 @@ export default function App() {
           <TerminalPanel onClose={() => setTerminalOpen(false)} onSettings={() => openSettings({ page: 'look', tab: 'terminal' })} t={t} />
         </Suspense>
       )}
-      {!visible.visual && !visible.code && statusBar}
+      {!focusProperties && !visible.visual && !visible.code && statusBar}
 
       {barMenu && (
         <ContextMenu
@@ -1673,11 +1689,17 @@ export default function App() {
 
       <TrustDialog t={t} />
 
+      {reward && <TourReward result={reward} t={t} onDismiss={dismissReward} onStart={setTour} />}
       {tour ? (
         <TourGuide
           key={tour}
           tour={tour}
           from={tourFrom}
+          onFinish={(id) => {
+            const result = finishTour(id);
+            setCompletedTours(result.done);
+            setReward(result);
+          }}
           hasReport={report !== null}
           onClose={() => {
             setTour(null);

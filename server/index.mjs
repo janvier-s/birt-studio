@@ -678,9 +678,10 @@ const terminalOnlyMessage = (prov, lang) =>
     : `${prov.label} only works in a terminal and cannot answer in this panel.`;
 
 /** Everything the prompt is made of */
-const promptRequest = async (mode, lang, { message, history, others, afterWeb }, { web = null, careful = false, globe = false, files = '' } = {}) => ({
+const promptRequest = async (mode, lang, { message, history, others, afterWeb, eclipseTerms }, { web = null, careful = false, globe = false, files = '' } = {}) => ({
   mode,
   lang,
+  eclipseTerms: eclipseTerms !== false,
   message,
   history: Array.isArray(history) ? history : [],
   others: (Array.isArray(others) ? others : []).filter((o) => Array.isArray(o?.messages)).slice(0, 5).map((o) => ({
@@ -697,8 +698,8 @@ const promptRequest = async (mode, lang, { message, history, others, afterWeb },
 });
 
 /** For the settings: the same parts as in a message, and the tools */
-async function describeContext(mode, lang) {
-  const parts = promptParts(await promptRequest(mode, lang, { message: '' })).filter((part) => !['request', 'files', 'history', 'others'].includes(part.id));
+async function describeContext(mode, lang, eclipseTerms) {
+  const parts = promptParts(await promptRequest(mode, lang, { message: '', eclipseTerms })).filter((part) => !['request', 'files', 'history', 'others'].includes(part.id));
   const read = mode === 'help' || aiSettings.reportLevel === 'read';
   const tools = mode === 'app' ? [] : TOOLS.filter((tool) => !read || READ_ONLY_TOOLS.includes(tool.name));
   return { parts, tools: tools.map(({ name, description }) => ({ name, description })), toolsSize: tools.length && JSON.stringify(tools).length };
@@ -755,7 +756,7 @@ async function planChat(body, { rawPrompt, emit } = {}) {
     const pictures = emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(online.body.pictures) : [];
     const prompt =
       rawPrompt ||
-      buildPrompt(await promptRequest(mode, lang, { ...online.body, message: `${online.body.message}${pictureNote(pictures)}` }, {
+      buildPrompt(await promptRequest(mode, lang, { ...online.body, eclipseTerms: body.eclipseTerms, message: `${online.body.message}${pictureNote(pictures)}` }, {
         web, careful: online.careful, globe: WEB_AGENTS.includes(prov.id) && mode !== 'app', files: joined.text,
       }));
     pictures.forEach((picture, i) => {
@@ -1224,7 +1225,7 @@ async function handleRequest(req, res) {
   if (req.method === 'GET' && pathname === '/api/settings/context') {
     const { searchParams } = new URL(req.url, 'http://localhost');
     const mode = ['help', 'app'].includes(searchParams.get('mode')) ? searchParams.get('mode') : 'report';
-    return sendJson(res, 200, { ok: true, ...(await describeContext(mode, searchParams.get('lang') === 'fr' ? 'fr' : 'en')) });
+    return sendJson(res, 200, { ok: true, ...(await describeContext(mode, searchParams.get('lang') === 'fr' ? 'fr' : 'en', searchParams.get('eclipseTerms') !== 'off')) });
   }
   if (pathname === '/api/settings/ai') {
     if (req.method === 'POST') {

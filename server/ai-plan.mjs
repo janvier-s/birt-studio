@@ -34,7 +34,7 @@ const UI_TAGS = 'When you mention one of these controls of BIRT Studio, write it
   + '[[ui:open]] open a report, [[ui:new]] new report, [[ui:save]], [[ui:undo]], [[ui:redo]], [[ui:versions]] saved versions, [[ui:render]] render the preview, [[ui:help]] help menu, [[ui:terminal]], '
   + '[[ui:outline]] sidebar, [[ui:structure]] its Outline tab, [[ui:data]] data sources and data sets, [[ui:properties]] properties panel, [[ui:code]] [[ui:visual]] [[ui:preview]] [[ui:assistant]] panels. '
   + 'A guided tour is offered with [[tour:start]], [[tour:data]], [[tour:properties]], [[tour:ai]] or [[tour:pdf]]. Use no other tag, except: an element of the open report (table, column, label, data source, data set, parameter) is written [[el:ID]] with its real id, instead of its name; the chat shows the name and a click highlights it, so never write the name again beside the tag. '
-  + 'Write the labels of the app in the language of the answer only, never both languages: the guides are in French, translate them. '
+  + 'Use the current interface labels, even if the guides use different terminology. Give each label only once. '
   + 'Explain a BIRT or interface term the first time, and say where to click: a script such as beforeOpen is read by selecting the element (a data set, say), then the Scripts tab of the Code panel, which says when each event runs. '
   + 'In the data list, the Script button beside a data set opens its script (it shows when any event has code), and the warning triangle that its query changes the database.';
 
@@ -143,8 +143,12 @@ const DOCS = 'For how BIRT or Axelor works (functions, properties, script events
 const FORMAT = 'The panel shows Markdown: short paragraphs, lists, **bold**, `code`, and fenced blocks with their language (```xml, ```sql, ```javascript, ```bash). No tables and no HTML.';
 
 /** What the AI receives, part by part and in order: { id, text }. The settings show the same parts. */
-export function promptParts({ mode, lang, message, history = [], context = '', root, wishes = '', terminal = false, others = [], web = null, globe = false, careful = false, afterWeb = false, files = '' }) {
-  const langHint = lang === 'fr' ? 'Reply in French. Call a report "un BIRT", as the users and the labels of the app do.' : 'Reply in English.';
+export function promptParts({ mode, lang, eclipseTerms = true, message, history = [], context = '', root, wishes = '', terminal = false, others = [], web = null, globe = false, careful = false, afterWeb = false, files = '' }) {
+  const langHint = lang === 'fr'
+    ? 'Reply in French. Call a report "un BIRT". Use French for explanations and commands. ' + (eclipseTerms
+      ? 'The French interface uses English Eclipse BIRT labels for design elements and sections. Use Body, Grid, Table, Row, Cell, Column, Header, Detail, Footer, Page Header, Page Footer, Master Pages, Data Sources, Data Sets and Report Parameters when referring to these labels. The tab is still Données.'
+      : 'Use the French design labels, including Grille, Tableau, Ligne, Cellule, Colonne, En-tête, Détail, Pied, Sources de données, Jeux de données and Paramètres.')
+    : 'Reply in English. Use English interface labels.';
   let instructions;
   let guides = [];
   const chat = 'Chat';

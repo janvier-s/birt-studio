@@ -6,7 +6,7 @@ import { beforeEach, describe, test } from 'node:test';
 import { ROOT_DIR } from './_harness.mjs';
 import { createTemplates } from '../../server/templates.mjs';
 import { TOUR_TEXT } from '../../web/src/lib/tour-text.ts';
-import { cardPlace, rememberTour, stepAfter, TOUR_IDS, TOURS, toursSeen } from '../../web/src/lib/tours.ts';
+import { cardPlace, finishTour, rememberTour, stepAfter, TOUR_IDS, TOURS, toursSeen } from '../../web/src/lib/tours.ts';
 
 test('each step has its words in both languages, and nothing more', () => {
   for (const lang of ['fr', 'en']) {
@@ -67,6 +67,14 @@ describe('What was seen', () => {
     rememberTour('pdf');
     rememberTour('pdf');
     assert.deepEqual(toursSeen(), { offered: true, done: ['pdf'] });
+  });
+  test('progress counts each tour once and suggests only unfinished tours', () => {
+    assert.equal(finishTour('data').next, 'start');
+    assert.deepEqual(finishTour('data').done, ['data']);
+    assert.equal(finishTour('start').next, 'properties');
+    for (const id of TOUR_IDS) finishTour(id);
+    assert.deepEqual(finishTour('ai'), { id: 'ai', done: TOUR_IDS, next: undefined });
+    assert.deepEqual(toursSeen().done, TOUR_IDS);
   });
   test('damaged or blocked storage does not matter', () => {
     localStorage.setItem('birt-studio-tours', '{"done":["other",3]');

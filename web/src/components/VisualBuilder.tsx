@@ -175,6 +175,7 @@ interface Props {
   onRenameTaken: () => void;
   /** False when the panel is closed: only the sidebar is shown, in its slot */
   shown: boolean;
+  focusProperties: boolean;
   showOutline: boolean;
   setShowOutline: (open: boolean) => void;
   narrowWindow: boolean;
@@ -340,6 +341,7 @@ export function VisualBuilder({
   renameAsked,
   onRenameTaken,
   shown,
+  focusProperties,
   showOutline,
   setShowOutline,
   narrowWindow,
@@ -1109,9 +1111,10 @@ export function VisualBuilder({
                   body: (
                     <>
                 <SidebarFilter value={outlineFilter} onChange={setOutlineFilter} placeholder={t.filterOutline} title={t.renameHint} />
+                {t.canvasBands.body && <h3 className="px-3 py-1 text-detail font-semibold text-muted-foreground">{t.canvasBands.body}</h3>}
                 <div
                   role="tree"
-                  aria-label={t.sidebarOutline}
+                  aria-label={t.canvasBands.body || t.sidebarOutline}
                   onKeyDown={onTreeArrows}
                   className="min-h-0 flex-1 space-y-px overflow-y-auto py-0.5"
                   onDragOver={(e) => {
@@ -1655,9 +1658,9 @@ export function VisualBuilder({
         className={cn('h-1 shrink-0 touch-none border-t border-border', propertiesOpen && 'cursor-row-resize transition-colors hover:bg-primary')}
       />
 
-      <div style={{ height: propertiesOpen ? inspectorHeight : undefined }} className="max-h-[70%] shrink-0 min-h-0">
+      <div style={{ height: focusProperties ? '55%' : propertiesOpen ? inspectorHeight : undefined }} className="max-h-[70%] shrink-0 min-h-0">
         <RomInspector
-          open={propertiesOpen}
+          open={focusProperties || propertiesOpen}
           onToggle={() => {
             setPropertiesOpen(!propertiesOpen);
             localStorage.setItem('birt-studio-properties-open', propertiesOpen ? 'off' : 'on');

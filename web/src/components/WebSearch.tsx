@@ -21,7 +21,7 @@ export function WebGlobe({ on, wanted, disabled, onClick, t }: { on: boolean; wa
       pressed={on}
       disabled={disabled}
       onClick={onClick}
-      className={cn('shrink-0', on && 'text-link', wanted && !on && 'bg-link/15 text-link ring-2 ring-link motion-safe:animate-pulse')}
+      className={cn('size-8 shrink-0', on && 'text-link', wanted && !on && 'bg-link/15 text-link ring-2 ring-link motion-safe:animate-pulse')}
     >
       <Globe aria-hidden />
     </IconButton>

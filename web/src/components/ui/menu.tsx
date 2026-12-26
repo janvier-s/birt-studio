@@ -21,7 +21,9 @@ export interface MenuEntry {
   /** One line of explanation under the label */
   hint?: string;
   /** Heading shown above this entry */
-  group?: string;
+  group?: ReactNode;
+  /** Status shown at the end of an action, without making it a checkbox */
+  status?: ReactNode;
   onSelect: () => void;
 }
 
@@ -47,6 +49,7 @@ export function Menu({ trigger, entries, align = 'end', side }: { trigger: React
                   <span className="block truncate">{entry.label}</span>
                   {entry.hint && <span className="block max-w-72 whitespace-normal text-detail text-muted-foreground">{entry.hint}</span>}
                 </span>
+                {entry.status}
                 {entry.shortcut && <MenuKeys keys={entry.shortcut} />}
               </>
             );

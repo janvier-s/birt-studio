@@ -1,6 +1,6 @@
 // The controls an answer of the AI can show, written [[ui:id]] in its text. The ids are also listed
 // in server/ai-plan.mjs, for the agents: scripts/tests/67-ui-refs.test.mjs keeps the two alike.
-import { Bot, CircleHelp, Code, Database, Eye, FilePlus, FolderOpen, Waypoints, LayoutTemplate, ListTree, Play, Redo2, Save, SlidersHorizontal, SquareTerminal, Undo2 } from 'lucide-react';
+import { Bot, GraduationCap, Code, Database, Eye, FilePlus, FolderOpen, Waypoints, LayoutTemplate, ListTree, Play, Redo2, Save, SlidersHorizontal, SquareTerminal, Undo2 } from 'lucide-react';
 import type { Messages } from '../i18n';
 
 export interface UiRef {
@@ -28,7 +28,7 @@ export const UI_REFS: Record<string, UiRef> = {
   redo: { icon: Redo2, label: (t) => t.redo, target: (t) => [`button${startsWith(t.redo)}`] },
   versions: button(Waypoints, (t) => t.versions.open),
   render: { icon: Play, label: (t) => t.render, target: () => ['[data-tour="render"]'] },
-  help: { icon: CircleHelp, label: (t) => t.tour.help, target: () => ['[data-tour="help"]'] },
+  help: { icon: GraduationCap, label: (t) => t.tour.help, target: () => ['[data-tour="help"]'] },
   terminal: button(SquareTerminal, (t) => t.terminal.open),
   outline: panel(ListTree, (t) => t.sidebarOutline),
   code: panel(Code, (t) => t.panelCode),

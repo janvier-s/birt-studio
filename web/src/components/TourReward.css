@@ -1,0 +1,41 @@
+.tour-confetti {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tour-hop {
+    transform-origin: center bottom;
+    animation: tour-hop 650ms ease-in-out;
+  }
+
+  .tour-confetti {
+    display: block;
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    width: 5px;
+    height: 9px;
+    border-radius: 2px;
+    pointer-events: none;
+    opacity: 0;
+    animation: tour-burst 900ms ease-out both;
+  }
+}
+
+@keyframes tour-hop {
+  15% { transform: scale(1.13, .78); }
+  45% { transform: translateY(-24px) rotate(-8deg); }
+  70% { transform: scale(1.08, .88); }
+  85% { transform: translateY(-5px) rotate(4deg); }
+}
+
+@keyframes tour-burst {
+  5% { opacity: 1; }
+  50% { opacity: 1; transform: translate(var(--x), var(--y)) rotate(240deg); }
+  100% { opacity: 0; transform: translate(calc(var(--x) * 1.3), calc(var(--y) + 60px)) rotate(460deg); }
+}
+
+.less-motion .tour-hop,
+.less-motion .tour-confetti {
+  animation: none;
+}

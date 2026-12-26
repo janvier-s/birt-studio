@@ -320,6 +320,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   const mode = tab.mode;
   const settings = useAiSettings();
   const [keepHistory] = useSetting('aiKeepHistory');
+  const [eclipseTerms] = useSetting('eclipseTerms');
   const sharing = useSetting('aiShareChats')[0] === 'on';
   const [typing, setTyping] = useState('');
   const joining = useSetting('aiJoinSelection')[0] === 'on';
@@ -792,6 +793,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
           model: model.trim() || undefined,
           effort: availableEfforts.length > 0 && effort ? effort : undefined,
           lang,
+          eclipseTerms: eclipseTerms === 'on',
           mode,
           chat: chatId,
           from: sentRefs.filter((r) => r.kind === 'chat').map((r) => r.chat ?? null),
@@ -1373,7 +1375,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
 
         <VoiceNotice voice={voice} onSettings={() => onSettings('voice')} t={t} />
         {voice.phase !== 'idle' && <VoiceBar voice={voice} t={t} />}
-        <div hidden={voice.phase !== 'idle'} className={cn('flex items-end gap-1', voice.phase !== 'idle' && 'hidden')}>
+        <div hidden={voice.phase !== 'idle'} className={cn('flex items-center', voice.phase !== 'idle' && 'hidden')}>
           <div className="flex min-w-0 flex-1 items-center">
             <AgentPicker
               open={picking}
@@ -1396,7 +1398,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             {canWeb && <WebGlobe on={webOn} wanted={Boolean(toRepeat)} disabled={!canSend} onClick={() => void clickGlobe()} t={t} />}
             {/* Always in sight, whatever the width */}
             {mode === 'report' && (
-              <PickMenu className="shrink-0 @max-[22rem]:[&>span]:hidden" icon={<LevelIcon aria-hidden className={cn(level === 'apply' && 'text-warning')} />} label={t.aiLevel} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />
+              <PickMenu className="h-8 shrink-0 px-2 [&_svg]:size-4 @max-[22rem]:[&>span]:hidden" icon={<LevelIcon aria-hidden className={cn(level === 'apply' && 'text-warning')} />} label={t.aiLevel} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />
             )}
           </div>
 

@@ -185,7 +185,7 @@ export function AttachButton({ onFiles, t }: { onFiles: (files: File[]) => void;
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <IconButton label={`${t.files.add}. ${t.files.addHint}`} className="shrink-0" onClick={() => input.current?.click()}>
+      <IconButton label={`${t.files.add}. ${t.files.addHint}`} className="size-8 shrink-0" onClick={() => input.current?.click()}>
         <Paperclip aria-hidden />
       </IconButton>
       <input
