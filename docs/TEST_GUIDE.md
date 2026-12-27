@@ -410,6 +410,7 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 | [ ] | **4.150** | **Idées de demandes** | Dans une conversation vide, cliquez sur **Idées de demandes**, puis sur deux idées l'une après l'autre. Recommencez dans **Comprendre**. Puis, dans une conversation commencée, tapez `/idées`. | L'idée se place dans la zone de message sans partir, et la seconde remplace la première. Dans **Comprendre**, les idées sont des questions. `/idées` ouvre la liste sous les messages, qui restent en place. |
 | [ ] | **4.151** | **Idées pour ce BIRT** | Ouvrez un BIRT avec un tableau de montants sans total, puis tapez `/idées`. | **Pour ce BIRT** propose d'ajouter le total, avec le nom du tableau et de la colonne. |
 | [ ] | **4.152** | **Tout corriger** | Ouvrez un BIRT avec au moins deux problèmes, puis cliquez sur **Vérifier** et **Tout corriger avec l'IA**. | L'IA reçoit tous les problèmes affichés en un seul message. |
+| [ ] | **4.153** | **Et ensuite ?** | Demandez une modification à l'IA, puis cliquez sur un bouton proposé sous sa réponse. Désactivez ensuite **Réglages > IA > Proposer la suite** et recommencez. | Un ou deux boutons peuvent suivre la réponse. Le clic écrit la demande dans la zone de message sans l'envoyer. Une fois l'option désactivée, aucun bouton ne paraît. |
 
 ---
 

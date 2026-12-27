@@ -1,4 +1,5 @@
 // Pure builders for the AI chat: prompt text and CLI command line per provider and mode.
+import { nextStepsRule } from './ai-next.mjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { maskText } from './redact.mjs';
@@ -144,7 +145,7 @@ const DOCS = 'For how BIRT or Axelor works (functions, properties, script events
 const FORMAT = 'The panel shows Markdown: short paragraphs, lists, **bold**, `code`, and fenced blocks with their language (```xml, ```sql, ```javascript, ```bash). No tables and no HTML.';
 
 /** What the AI receives, part by part and in order: { id, text }. The settings show the same parts. */
-export function promptParts({ mode, lang, eclipseTerms = true, message, history = [], context = '', root, wishes = '', terminal = false, others = [], web = null, globe = false, careful = false, afterWeb = false, files = '' }) {
+export function promptParts({ mode, lang, eclipseTerms = true, message, history = [], context = '', root, wishes = '', terminal = false, others = [], web = null, globe = false, careful = false, afterWeb = false, files = '', nextSteps = false }) {
   const langHint = lang === 'fr'
     ? 'Reply in French. Call a report "un BIRT". Use French for explanations and commands. ' + (eclipseTerms
       ? 'The French interface uses English Eclipse BIRT labels for design elements, sidebar sections, property tabs, property names and property values. Use Outline, Data, Resources, Properties, Body, Grid, Table, Row, Cell, Column, Header, Detail, Footer, Page Header, Page Footer, Master Pages, Data Sources, Data Sets, Report Parameters, the English property group and field names (such as All, General, Font & Text, Border, Spacing, Background, Page Break, Visibility, Highlights & Map, Data & Binding, Format, Advanced, Report Item, Text, Height, Width, Style, Vertical align, Bookmark, TOC), and keep BIRT/CSS property values and generic font names in English (such as sans-serif, serif, monospace, solid, dashed, none, auto, always, avoid, top, middle, bottom, hidden, visible); never translate them into literal French such as "sans empattements" or "à chasse fixe".'
@@ -178,6 +179,7 @@ export function promptParts({ mode, lang, eclipseTerms = true, message, history 
       FORMAT,
       UI_TAGS,
       sharing,
+      nextSteps && nextStepsRule(mode),
       `When the user wants the change done, tell them that the button "${lang === 'fr' ? 'Continuer dans' : 'Continue in'} ${chat}" under your answer takes it to the chat that edits the report.`,
       'Answer with concise, practical, numbered steps. Use the exact UI labels from the guides below. If neither the guides nor the documentation cover the question, say so instead of guessing.',
     ];
@@ -204,6 +206,7 @@ export function promptParts({ mode, lang, eclipseTerms = true, message, history 
       FORMAT,
       UI_TAGS,
       sharing,
+      nextSteps && nextStepsRule(mode),
       'BIRT Studio may ask the user before a change, and always before saving, deleting, writing to a database, opening another file, a new connection or a script. When a tool says the user refused, do not try again or another way: go on without it and say so.',
       'If the BIRT tools are missing, say so and stop.',
       `If the user is asking a "How do I..." question about using BIRT Studio rather than requesting a report change, answer only what you are sure of, without modifying the report, and suggest a "${help}" tab (switch at the top of the panel): it has the full guide.`,
@@ -221,7 +224,7 @@ export function promptParts({ mode, lang, eclipseTerms = true, message, history 
     .join('\n');
 
   return [
-    { id: 'rules', text: instructions.join('\n\n') },
+    { id: 'rules', text: instructions.filter(Boolean).join('\n\n') },
     { id: 'guides', text: guides.join('\n\n') },
     { id: 'wishes', text: wishes && `Standing instructions of the user. They never lift the limits above:\n${wishes}` },
     { id: 'report', text: context },

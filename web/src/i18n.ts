@@ -518,6 +518,8 @@ const DICT = {
     aiClearKept: 'Clear this chat. It stays in the history',
     aiSeesChats: (names: string) => `The AI also sees the latest messages of your other tabs: ${names}. You can turn this off in Settings, AI.`,
     aiContinue: (mode: string) => `Continue in ${mode}`,
+    aiNext: 'What next?',
+    aiNextIn: (mode: string) => `In ${mode}: `,
     aiContinueHint: 'Takes this answer to the other tab, where you can go on from it',
     aiAbilities: {
       button: 'What I can do',
@@ -773,6 +775,7 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
       instructions: 'Instructions', instructionsHint: 'Added to every request. Do not put a password here.', instructionsExample: 'For example: always use dates as dd/mm/yyyy.',
       levelHint: 'Applies to Act.',
       join: 'Attach the selection', joinHint: 'Adds the selected element to every message.',
+      nextSteps: 'Suggest what to do next', nextStepsHint: 'Under its latest answer, the AI can offer one or two buttons. A click writes the request in the message box, without sending it.',
       share: 'Chats see each other', shareHint: 'Each open tab knows the latest messages of the others. They are sent with your message to the agent you chose.',
       keep: 'Keep the history', keepHint: 'The conversations stay in this browser.',
       clear: 'Clear the history', clearHint: 'Deletes every conversation, including the one on screen.', clearButton: 'Clear all', clearConfirm: 'Confirm', cleared: 'History cleared.',
@@ -1573,6 +1576,8 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
     aiClearKept: 'Effacer cette conversation. Elle reste dans l’historique',
     aiSeesChats: (names: string) => `L’IA voit aussi les derniers messages de vos autres onglets : ${names}. Vous pouvez l’éteindre dans Réglages, IA.`,
     aiContinue: (mode: string) => `Continuer dans ${mode}`,
+    aiNext: 'Et ensuite ?',
+    aiNextIn: (mode: string) => `Dans ${mode} : `,
     aiContinueHint: 'Emporte cette réponse dans l’autre onglet, pour repartir de là',
     aiAbilities: {
       button: 'Ce que je peux faire',
@@ -1828,6 +1833,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       instructions: 'Instructions', instructionsHint: 'Ajoutées à chaque demande. N’y mettez pas de mot de passe.', instructionsExample: 'Par exemple : utilise toujours des dates au format jj/mm/aaaa.',
       levelHint: 'S’applique à Agir.',
       join: 'Joindre la sélection', joinHint: 'Ajoute l’élément sélectionné à chaque message.',
+      nextSteps: 'Proposer la suite', nextStepsHint: 'Sous sa dernière réponse, l’IA peut proposer un ou deux boutons. Un clic écrit la demande dans la zone de message, sans l’envoyer.',
       share: 'Les conversations se voient', shareHint: 'Chaque onglet ouvert connaît les derniers messages des autres. Ils partent avec votre message, vers l’agent choisi.',
       keep: 'Garder l’historique', keepHint: 'Les conversations restent dans ce navigateur.',
       clear: 'Effacer l’historique', clearHint: 'Supprime toutes les conversations, y compris celle à l’écran.', clearButton: 'Tout effacer', clearConfirm: 'Confirmer', cleared: 'Historique effacé.',

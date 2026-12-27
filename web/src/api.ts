@@ -468,7 +468,7 @@ export const api = {
   aiUsage: () => jsonReq<{ agents: UsageRow[] }>('/api/settings/usage'),
   aiQuota: ({ agent, fresh }: { agent?: string; fresh?: boolean }) =>
     jsonReq<{ agents: AgentQuota[] }>(`/api/settings/quota?${new URLSearchParams({ ...(agent && { agent }), ...(fresh && { fresh: '1' }) })}`),
-  aiContext: (mode: string, lang: string, eclipseTerms: 'on' | 'off') => jsonReq<AiContext>(`/api/settings/context?${new URLSearchParams({ mode, lang, eclipseTerms })}`),
+  aiContext: (mode: string, lang: string, eclipseTerms: 'on' | 'off', nextSteps: 'on' | 'off') => jsonReq<AiContext>(`/api/settings/context?${new URLSearchParams({ mode, lang, eclipseTerms, nextSteps })}`),
   notes: (report: string) => jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`),
   saveNotes: (report: string, notes: Note[]) =>
     jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) }),

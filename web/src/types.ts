@@ -639,6 +639,8 @@ export interface ChatMessage {
   web?: { words: string[]; pages: string[] };
   /** The AI asks for the globe, or for the report after its search */
   webMark?: 'wanted' | 'next';
+  /** What to ask next, offered under the latest answer. `act`: it changes the report, so it goes to an Act tab */
+  next?: { title: string; prompt: string; act?: boolean }[];
   /** Questions waiting for a click */
   approvals?: Approval[];
   permissions?: { applied: PermissionNote[]; refused: PermissionNote[] };

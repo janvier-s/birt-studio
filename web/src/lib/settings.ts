@@ -220,6 +220,8 @@ export const SETTINGS = {
   aiJoinSelection: choice<'on' | 'off'>('ai-join-selection', ['on', 'off'], () => 'off'),
   /** Each open chat sees the latest messages of the others */
   aiShareChats: choice<'on' | 'off'>('ai-share-chats', ['on', 'off'], () => 'on'),
+  /** An answer can end with one or two buttons for what to ask next */
+  aiNextSteps: choice<'on' | 'off'>('ai-next-steps', ['on', 'off'], () => 'on'),
   /** The keys the user changed, by action: see `shortcuts.ts`. Empty: no key. */
   shortcuts: texts('shortcuts'),
   /** Dictation. `app`: the language of the app */

@@ -18,6 +18,7 @@ type PartName = keyof Messages['settings']['context']['parts'] | 'files';
 export function Context({ lang, t }: { lang: Lang; t: Messages }) {
   const s = t.settings.context;
   const [eclipseTerms] = useSetting('eclipseTerms');
+  const [nextSteps] = useSetting('aiNextSteps');
   const { appMode } = useAiSettings();
   const [mode, setMode] = useState<Mode>('report');
   const [asked, setAsked] = useState(0);
@@ -26,9 +27,9 @@ export function Context({ lang, t }: { lang: Lang; t: Messages }) {
   useEffect(() => {
     let live = true;
     setFailed('');
-    api.aiContext(mode, lang, eclipseTerms).then((res) => live && setContext(res), (e) => live && setFailed(e.message));
+    api.aiContext(mode, lang, eclipseTerms, nextSteps).then((res) => live && setContext(res), (e) => live && setFailed(e.message));
     return () => { live = false; };
-  }, [mode, lang, eclipseTerms, asked]);
+  }, [mode, lang, eclipseTerms, nextSteps, asked]);
 
   // About four characters each: enough to compare the parts
   const size = (chars: number) => s.size(Math.round(chars / 4).toLocaleString(lang));

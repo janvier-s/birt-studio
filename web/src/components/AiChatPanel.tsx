@@ -100,7 +100,7 @@ interface Props {
 }
 
 /** `request`: sent at once with its `refs`, without touching what is being written */
-type Insert = { id: number; refs: ChatRef[]; request?: string };
+type Insert = { id: number; refs: ChatRef[]; request?: string; /** Written in the message box, not sent */ draft?: string };
 
 /** What the shell of the tabs gives to each conversation */
 interface ViewProps extends Omit<Props, 'reportXml'> {
@@ -120,7 +120,7 @@ interface ViewProps extends Omit<Props, 'reportXml'> {
   tabCount: number;
   /** An empty Chat: one that is open, or a new tab */
   onChat: () => void;
-  onContinue: (mode: ChatMode, ref: ChatRef) => void;
+  onContinue: (mode: ChatMode, ref: ChatRef, draft?: string) => void;
 }
 
 const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
@@ -273,11 +273,11 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
           const there = chatTab();
           if (there) setTabs((old) => ({ ...old, active: there }));
         }}
-        onContinue={(mode, ref) => {
+        onContinue={(mode, ref, draft) => {
           const there = tabs.find((x) => x.id !== tab.id && modeOf(x) === mode);
           if (!there && full) return;
           if (there) setTabs((old) => ({ ...old, active: there.id }));
-          setPassed({ id: Date.now(), refs: [ref], tab: there?.id ?? add(mode) });
+          setPassed({ id: Date.now(), refs: [ref], draft, tab: there?.id ?? add(mode) });
         }}
         lang={lang}
         t={t}
@@ -292,6 +292,7 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
   const [keepHistory] = useSetting('aiKeepHistory');
   const [eclipseTerms] = useSetting('eclipseTerms');
   const sharing = useSetting('aiShareChats')[0] === 'on';
+  const offersNext = useSetting('aiNextSteps')[0] === 'on';
   const [typing, setTyping] = useState('');
   /** The request being corrected, in its place in the conversation */
   const [editing, setEditing] = useState<string | null>(null);
@@ -529,6 +530,7 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
       return;
     }
     setRefs((prev) => insert.refs.reduce(addRef, prev));
+    if (insert.draft) setInput((old) => [old.trimEnd(), insert.draft].filter(Boolean).join('\n\n'));
     setShowHistory(false);
     onInserted();
     requestAnimationFrame(() => {
@@ -880,6 +882,7 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
           effort: availableEfforts.length > 0 && effort ? effort : undefined,
           lang,
           eclipseTerms: eclipseTerms === 'on',
+          nextSteps: offersNext,
           mode,
           chat: chatId,
           from: sentRefs.filter((r) => r.kind === 'chat').map((r) => r.chat ?? null),
@@ -925,6 +928,7 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
             if (evType === 'chunk') return { phase: 'working', content: m.content + payload.text };
             if (evType === 'error') return { status: undefined, error: payload.message, errorKind: payload.kind };
             if (evType === 'web') return { web: payload };
+            if (evType === 'next-steps') return { next: payload.steps };
             if (evType === 'web-mark') return { webMark: payload.mark };
             if (evType === 'app-changes') return { changes: payload, awaitingChanges: false };
             if (evType === 'approval') return { approvals: [...(m.approvals || []), payload] };
@@ -1056,9 +1060,9 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
 
   /** The last answer goes to the other kind of chat, as a starting point */
   const otherMode: ChatMode = mode === 'help' ? 'report' : 'help';
-  function continueThere(m: ChatMessage) {
+  function continueThere(m: ChatMessage, draft?: string) {
     const text = m.content.length > MAX_CODE ? `${m.content.slice(0, MAX_CODE)}\n[cut]` : m.content;
-    onContinue(otherMode, { kind: 'chat', chat: chatId, label: title || modeNames[mode], text: `[Answer from the other chat "${title || modeNames[mode]}"]\n${text}\n[End of that answer]` });
+    onContinue(otherMode, { kind: 'chat', chat: chatId, label: title || modeNames[mode], text: `[Answer from the other chat "${title || modeNames[mode]}"]\n${text}\n[End of that answer]` }, draft);
   }
 
   const modePlaceholder =
@@ -1289,6 +1293,27 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
                       {t.aiAbilities.openChat}
                     </Button>
                   )}
+                </div>
+              )}
+              {offersNext && m.next && mode !== 'app' && !streaming && !m.error && !m.stopped && messages.at(-1) === m && (!input.trim() || m.next.some((step) => step.prompt === input)) && (
+                <div role="group" aria-label={t.aiNext} className="flex flex-col items-start gap-1.5 pt-1">
+                  <span className="text-detail text-muted-foreground">{t.aiNext}</span>
+                  {m.next.map((step) => {
+                    const there = step.act && mode === 'help';
+                    return (
+                      <Button
+                        key={step.title}
+                        variant="outline"
+                        size="sm"
+                        className="h-auto min-h-7 max-w-full whitespace-normal rounded-full px-3 py-1 text-left"
+                        title={step.prompt}
+                        onClick={() => (there ? continueThere(m, step.prompt) : writeIdea(step.prompt))}
+                      >
+                        {there && <MessageSquareShare aria-hidden />}
+                        {there ? t.aiNextIn(modeNames.report) : ''}{step.title}
+                      </Button>
+                    );
+                  })}
                 </div>
               )}
               {mode !== 'app' && !m.suggestions && m.content && !streaming && messages.at(-1) === m && (
