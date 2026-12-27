@@ -58,6 +58,16 @@ export function withoutSecrets(source, each = () => {}) {
   return { xml: xml + clean(source.slice(at), ''), found: [...found] };
 }
 
+/** As `withoutSecrets`, for any text file that goes with a report. `name`: a file of messages or settings has lines "name=value" */
+export function secretsIn(text, name, each) {
+  withoutSecrets(text, each);
+  if (!/\.properties$/i.test(name)) return;
+  for (const [, key, value] of text.matchAll(/^[ \t]*([^\s=:#!][^\s=:]*)[ \t]*[=:][ \t]*(\S+)[ \t]*$/gm)) {
+    // "password=Password" is the text of a label
+    if (SECRET_NAME.test(key) && !SECRET_NAME.test(value)) each(value, '');
+  }
+}
+
 const PLACE = /^([a-z][\w+.-]+:|[\\/]|[a-z]:)/i;
 
 /** The files the report reads, as it names them: images, libraries, style sheets, scripts and messages. Not those of the web. */

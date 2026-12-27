@@ -467,6 +467,18 @@ export async function searchReports({ query, dirs, kind = 'all', caseSensitive =
 
 // ---- The routes
 
+/** { roots, scope, openFile } for the folders that come with a request */
+async function allowedFor(asked, state) {
+  const { openPath, defaultDir = process.env.BIRT_WORKSPACE_DIR } = (await Promise.resolve().then(state).catch(() => null)) ?? {};
+  const openFile = openPath ? await realpath(openPath).catch(() => null) : null;
+  const openDir = openFile && path.dirname(openFile);
+  // The folders of the settings take the place of the usual one, as in the window that opens a report
+  return { openFile, roots: allowedRoots([...asked, defaultDir, openDir]), scope: allowedRoots([...(asked.length ? asked : [defaultDir]), openDir]) };
+}
+
+/** The real place of a folder that the "Files" list may show. Any other is refused. */
+export const folderToShow = async (dir, asked, state) => resolveFolder(dir, (await allowedFor(asked, state)).roots);
+
 /**
  * Answers /api/workspace/*. The allowed folders: the one of the open report, the usual one (BIRT_WORKSPACE_DIR, which the
  * daemon knows: `state` gives { openPath, defaultDir }), and those of the settings, which live in the browser and come with each request as `folders` (repeated `folder=` in a GET).
@@ -498,12 +510,7 @@ export function workspaceFileRoutes({ sendJson, readJson, state, tools = {} }) {
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new FilesRefusal(400, 'QUERY', 'A JSON object is needed');
       }
       const asked = req.method === 'GET' ? url.searchParams.getAll('folder') : Array.isArray(body.folders) ? body.folders : [];
-      const { openPath, defaultDir = process.env.BIRT_WORKSPACE_DIR } = (await Promise.resolve().then(state).catch(() => null)) ?? {};
-      const openFile = openPath ? await realpath(openPath).catch(() => null) : null;
-      const openDir = openFile && path.dirname(openFile);
-      const roots = allowedRoots([...asked, defaultDir, openDir]);
-      // The folders of the settings take the place of the usual one, as in the window that opens a report
-      const scope = allowedRoots([...(asked.length ? asked : [defaultDir]), openDir]);
+      const { openFile, roots, scope } = await allowedFor(asked, state);
       const answer = await route({ query: url.searchParams, body, roots, scope, openFile, res });
       if (!res.destroyed) sendJson(res, 200, { ok: true, ...answer, ...(name === 'files' && { roots: scope }) });
     } catch (err) {

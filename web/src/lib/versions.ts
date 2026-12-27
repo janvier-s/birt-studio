@@ -26,6 +26,8 @@ export type GitState =
     /** 'unknown': Git stores another form of the file, through a filter */
     state: 'same' | 'changed' | 'new' | 'unknown';
     blocked: 'MERGING' | 'NO_BRANCH' | 'CASE_RENAMED' | 'IGNORED' | 'UNCHANGED' | 'NO_IDENTITY' | null;
+    /** Why nothing of this repository can be committed now */
+    repositoryBlocked: 'MERGING' | 'NO_BRANCH' | 'NO_IDENTITY' | null;
     /** What the repository runs at a commit */
     programs: string[];
     /** From the last commit to now. Null for a new file, or an unknown state */
@@ -33,6 +35,37 @@ export type GitState =
     /** The connections, data sets and parameters with a password that is not in Git yet. '' for the rest of the report */
     secrets: string[];
   };
+/** A line of the list of what can be committed. Paths are from the root of the repository, with "/". */
+export type GitChange = {
+  path: string;
+  /** The old path of a renamed file */
+  from?: string;
+  /** 'unknown': a filter such as Git LFS hides whether it changed */
+  state: 'changed' | 'new' | 'deleted' | 'renamed' | 'unknown';
+  kind: 'report' | 'used';
+  /** The files of the list, or the open report, that use it */
+  usedBy: string[];
+  /** The hash of what was seen. Null for a deleted file */
+  mark: string | null;
+  blocked: 'CASE_RENAMED' | null;
+  summary: VersionSummary | null;
+};
+export type GitChanges = {
+  root: string;
+  branch: string;
+  /** The folder of the open report. '' for the root */
+  folder: string;
+  /** The open report */
+  open: string;
+  files: GitChange[];
+  /** Lines that are not shown */
+  more: number;
+  /** Changed files that are neither reports nor used by one */
+  others: number;
+  /** Files used by a report, out of the repository */
+  outside: { path: string; usedBy: string }[];
+};
+export type ChosenFile = Pick<GitChange, 'path' | 'mark' | 'from'>;
 export type LostVersions = { id: string; name: string; path: string; count: number; latest: number };
 export type VersionList = {
   git: boolean;

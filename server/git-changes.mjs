@@ -48,7 +48,7 @@ const read = new Map(); // file -> { seen, content }: read again only when its s
  * { mark, ids, link, large }: the SHA-256 of what Git would take, and the names Git can give to it. Null when no file is
  * there, undefined for what is neither a file nor a link.
  */
-export async function contentOf(file, algorithm = 'sha1', { fresh = false } = {}) {
+export async function contentOnDisk(file, algorithm = 'sha1', { fresh = false } = {}) {
   let info;
   try {
     info = await lstat(file, { bigint: true });
@@ -159,7 +159,7 @@ function openDisk({ root, tree, index, algorithm }) {
     const place = [folder.place, actual].filter(Boolean).join('/');
     const file = path.join(root, place);
     try {
-      const content = await contentOf(file, algorithm);
+      const content = await contentOnDisk(file, algorithm);
       if (content === null) return gone;
       if (!content) return null;
       if (content.link && !isInside(root, await realpath(file))) return null;
@@ -366,6 +366,70 @@ export async function compareChange(report, name, { xml } = {}) {
     return { xml: withoutSecrets(text, (value) => values.push(value)).xml, values: JSON.stringify(values) };
   });
   return { xml: old.xml, current: current.xml, summary: summarize(before, now), hidden: old.values !== current.values };
+}
+
+const TOO_LONG = 8000;
+/** The text of a file, or null when it holds none: a picture, or a link */
+async function textOf(file, name) {
+  const info = await lstat(file);
+  if (!info.isFile()) return null;
+  const start = [];
+  for await (const part of createReadStream(file, { end: TOO_LONG - 1 })) start.push(part);
+  const first = Buffer.concat(start);
+  const wide = first[0] === 0xff && first[1] === 0xfe ? 'utf-16le' : first[0] === 0xfe && first[1] === 0xff ? 'utf-16be' : null;
+  if (!wide && first.includes(0) && !isReportName(name)) return null;
+  if (info.size > MAX_BYTES) throw problem('TOO_LARGE', 'This file is too large', { paths: [name] });
+  const data = await readFile(file);
+  return wide ? new TextDecoder(wide).decode(data) : data.toString('utf8');
+}
+
+/** The texts of these files, to look for passwords: { path, text }. Without pictures, links and files that are gone. */
+export const textsOf = async (root, files) => (await inTurn(files.filter((f) => f.mark), async ({ path: name }) => ({ path: name, text: await textOf(path.join(root, name), name) }))).filter((f) => f.text !== null);
+
+const isPlainName = (name) => typeof name === 'string' && name !== '' && name !== '.' && !path.isAbsolute(name) && path.posix.normalize(name) === name && !/^\.\.(\/|$)|(^|\/)\.git(\/|$)/i.test(name);
+
+/**
+ * The files that the page chose, { path, mark, from? }, once the list is read again: { repository, open, chosen }. Refused when
+ * one is not in the list (NOT_IN_LIST), or not as it was seen (FILE_CHANGED). A renamed file gives its old name too.
+ */
+export async function chosenFiles(report, files, { xml } = {}) {
+  if (!Array.isArray(files) || !files.length) throw problem('NOTHING_CHOSEN', 'No file is chosen');
+  const { repository, open, all, used } = await readChanges(report, { whole: true, xml });
+  const { root, tree, index } = repository;
+  const olds = new Map([...all.values()].filter((c) => c.old).map((c) => [c.old.key, c.old]));
+  const [absent, other, blocked] = [[], [], []];
+  const chosen = new Map();
+  for (const file of files) {
+    const name = file?.path;
+    const key = isPlainName(name) ? same(name) : null;
+    const change = key && (all.get(key) ?? olds.get(key));
+    if (!change) {
+      // One that the list had, and that is now as in the last commit, or gone
+      const wasThere = key && (isReportName(key) || used.has(key)) && (tree.has(key) || index.has(key) || !(await lstat(path.join(root, name)).catch(() => null)));
+      (wasThere ? other : absent).push(String(name));
+      continue;
+    }
+    if (change.blocked) blocked.push(name);
+    if ((file.mark ?? null) !== change.mark) other.push(name);
+    chosen.set(change.key, change);
+    // The page can see the folder only: there, another file may have been its old name
+    const old = file.from === undefined || file.from === change.old?.path ? change.old : all.get(same(String(file.from))) ?? olds.get(same(String(file.from)));
+    if (file.from !== undefined && !change.blocked && !(old?.state === 'deleted' && change.ids.includes(old.blob))) other.push(name);
+    else if (old) {
+      chosen.set(change.key, { ...change, old });
+      chosen.set(old.key, old);
+    }
+  }
+  if (absent.length) throw problem('NOT_IN_LIST', 'A file is not in the list', { paths: absent });
+  if (blocked.length) throw problem('CASE_RENAMED', 'Not possible now: CASE_RENAMED', { paths: blocked });
+  if (other.length) throw problem('FILE_CHANGED', 'A file is not as it was in the list', { paths: [...new Set(other)] });
+  return { repository, open, chosen: [...chosen.values()] };
+}
+
+/** The text of this chosen file in the last commit, or null */
+export async function lastOf(repository, change) {
+  const blob = change.blob ?? change.old?.blob;
+  return blob ? lastText(repository, blob) : null;
 }
 
 /** The reports of this folder that are not as in the last commit: { [absolute path]: 'changed' or 'new' }. Empty without Git. */

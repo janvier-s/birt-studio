@@ -12,8 +12,9 @@ const own = path.join(ALL, 'home');
 for (const name of Object.keys(process.env)) if (/^(GIT_|EMAIL$|XDG_CONFIG)/.test(name)) delete process.env[name];
 Object.assign(process.env, { HOME: own, USERPROFILE: own, GIT_CONFIG_NOSYSTEM: '1', BIRT_STUDIO_HOME: path.join(ALL, 'studio') });
 const { hashOf } = await import('../../server/studio-home.mjs');
-const { commitReport, gitState, startRepository } = await import('../../server/user-git.mjs');
+const { commitFiles, commitReport, gitState, startRepository } = await import('../../server/user-git.mjs');
 const { reportCommits } = await import('../../server/versions.mjs');
+const { listChanges } = await import('../../server/git-changes.mjs');
 
 const IDENTITY = '[user]\nname = Marie\nemail = marie@example.test\n';
 let count = 0;
@@ -224,6 +225,214 @@ describe('The commit of one report', () => {
     }
     assert.deepEqual(filesOf(), ['a.rptdesign']);
     assert.doesNotMatch(fs.readFileSync(path.join(ALL, 'env'), 'utf8'), /^(BIRT_|GIT_LITERAL_PATHSPECS)/m);
+  });
+});
+
+describe('The commit of several files', () => {
+  const image = (name) => `<image id="3"><property name="source">file</property><expression name="uri">"${name}"</expression></image>`;
+  const secret = (value) => `<property name="odaPassword">${value}</property>`;
+  /** As the page: the marks of the list */
+  const choose = async (report, ...names) => (await listChanges(report, { whole: true })).files.filter((f) => names.includes(f.path)).map(({ path: at, mark, from }) => ({ path: at, mark, ...(from && { from }) }));
+  const commit = (report, files, more) => commitFiles(report, { files, message: 'Several', ...more });
+  const start = () => {
+    git('init', '-q', '-b', 'main');
+    const report = write('a.rptdesign', 'a1');
+    for (const name of ['b.rptdesign', 'gone.rptdesign', 'was.rptdesign', 'x.java']) write(name, `${name} 1`);
+    git('add', '.');
+    git('commit', '-q', '-m', 'first');
+    return report;
+  };
+
+  test('changed, new, deleted and renamed together, and the rest stays as it was', async () => {
+    const report = start();
+    write('a.rptdesign', `a2 ${image('logo.png')}`);
+    write('b.rptdesign', 'b2');
+    write('logo.png', 'logo');
+    write('sub/new.rptdesign', 'new');
+    write('left.rptdesign', 'left');
+    fs.rmSync(path.join(work, 'gone.rptdesign'));
+    fs.renameSync(path.join(work, 'was.rptdesign'), path.join(work, 'sub', 'is.rptdesign'));
+    write('staged.txt', 'staged');
+    git('add', 'staged.txt');
+    write('staged.txt', 'and edited');
+    write('x.java', '2');
+    const files = await choose(report, 'a.rptdesign', 'logo.png', 'sub/new.rptdesign', 'gone.rptdesign', 'sub/is.rptdesign');
+    assert.equal(files.length, 5);
+    const made = await commit(report, files);
+    assert.deepEqual(made, { id: head(), subject: 'Several' });
+    assert.deepEqual(git('show', '--format=', '--name-status', '--no-renames', '-z').split('\0').filter(Boolean).join(' '),
+      'M a.rptdesign D gone.rptdesign A logo.png A sub/is.rptdesign A sub/new.rptdesign D was.rptdesign');
+    assert.equal(git('status', '--porcelain', '-uall'), ' M b.rptdesign\nAM staged.txt\n M x.java\n?? left.rptdesign\n');
+    assert.equal(git('show', ':staged.txt'), 'staged');
+  });
+
+  test('a rename already told to Git, and a deletion too', async () => {
+    const report = start();
+    git('mv', 'was.rptdesign', 'is.rptdesign');
+    git('rm', '-q', 'gone.rptdesign');
+    await commit(report, await choose(report, 'is.rptdesign', 'gone.rptdesign'));
+    assert.equal(status(), '');
+    assert.equal(git('rev-list', '--count', 'HEAD').trim(), '2');
+  });
+
+  test('a renamed file seen as such in its folder, though its content is also elsewhere', async () => {
+    start();
+    fs.mkdirSync(path.join(work, 'in'));
+    fs.renameSync(path.join(work, 'was.rptdesign'), path.join(work, 'in', 'is.rptdesign'));
+    write('twin.rptdesign', 'was.rptdesign 1');
+    const report = path.join(work, 'in', 'is.rptdesign');
+    const [seen] = (await listChanges(report)).files;
+    assert.deepEqual([seen.state, seen.from], ['renamed', 'was.rptdesign']);
+    await commit(report, [{ path: seen.path, mark: seen.mark, from: seen.from }]);
+    assert.equal(status(), '?? twin.rptdesign\n');
+    // A "from" that is not the old name of this file
+    write('n.rptdesign', 'n');
+    const [mine] = await choose(report, 'n.rptdesign');
+    await assert.rejects(commit(report, [{ ...mine, from: 'x.java' }]), { code: 'FILE_CHANGED' });
+  });
+
+  test('new files of a commit that fails, or is stopped, are not left half added', async () => {
+    git('init', '-q');
+    const report = write('n1.rptdesign', '1');
+    write('sub/n2.rptdesign', '2');
+    write('n3.rptdesign', '3');
+    const all = ['n1.rptdesign', 'sub/n2.rptdesign', 'n3.rptdesign'];
+    const refusals = async () => {
+      write('mine.txt', 'x');
+      git('add', 'mine.txt');
+      const before = git('status', '--porcelain', '-uall');
+      hook('pre-commit', 'exit 1');
+      await assert.rejects(commit(report, await choose(report, ...all), { allowPrograms: true }), { code: 'REFUSED' });
+      assert.equal(git('status', '--porcelain', '-uall'), before);
+      hook('pre-commit', 'sleep 30');
+      await assert.rejects(commit(report, await choose(report, ...all), { allowPrograms: true, limit: 1000 }), { code: 'TOO_SLOW' });
+      assert.equal(git('status', '--porcelain', '-uall'), before);
+      assert.deepEqual(fs.readdirSync(path.join(work, '.git')).filter((f) => f.endsWith('.lock')), []);
+      fs.rmSync(path.join(work, '.git', 'hooks', 'pre-commit'));
+    };
+    await refusals(); // Before the first commit
+    git('commit', '-q', '-m', 'mine');
+    fs.rmSync(path.join(work, 'mine.txt'));
+    git('commit', '-q', '-a', '-m', 'none');
+    await refusals();
+    await commit(report, await choose(report, ...all));
+    assert.deepEqual(filesOf().sort(), [...all].sort());
+  });
+
+  test('a name that is not in the list is refused, and named', async () => {
+    const report = start();
+    write('a.rptdesign', 'a2');
+    write('x.java', '2');
+    write('.gitignore', 'ignored.rptdesign\n');
+    write('ignored.rptdesign', 'x');
+    write('idle.png', 'x');
+    const before = [head(), status()];
+    const good = await choose(report, 'a.rptdesign');
+    for (const name of ['x.java', '../a.rptdesign', '.git/config', path.join(work, 'a.rptdesign'), 'ignored.rptdesign', 'idle.png', 'sub/../a.rptdesign', '', '.']) {
+      const mark = fs.existsSync(path.resolve(work, name)) && fs.statSync(path.resolve(work, name)).isFile() ? hashOf(fs.readFileSync(path.resolve(work, name), 'utf8')) : null;
+      await assert.rejects(commit(report, [...good, { path: name, mark }]), (err) => err.code === 'NOT_IN_LIST' && assert.deepEqual(err.paths, [name]) === undefined, name);
+    }
+    for (const files of [[], undefined, 'a']) await assert.rejects(commit(report, files), { code: 'NOTHING_CHOSEN' });
+    await assert.rejects(commit(report, [null]), { code: 'NOT_IN_LIST' });
+    assert.deepEqual([head(), status()], before);
+  });
+
+  test('a file changed, deleted or come back since the list: it is named, and nothing is committed', async () => {
+    const report = start();
+    write('a.rptdesign', 'a2');
+    write('b.rptdesign', `b2 ${image('logo.png')}`);
+    write('logo.png', '1');
+    write('new.rptdesign', 'new');
+    fs.rmSync(path.join(work, 'gone.rptdesign'));
+    const names = ['a.rptdesign', 'b.rptdesign', 'gone.rptdesign', 'new.rptdesign', 'logo.png'];
+    const files = await choose(report, ...names);
+    assert.equal(files.length, 5);
+    const before = head();
+    const moves = {
+      'b.rptdesign': [() => write('b.rptdesign', `b3 ${image('logo.png')}`), () => write('b.rptdesign', `b2 ${image('logo.png')}`)],
+      'a.rptdesign': [() => write('a.rptdesign', 'a1'), () => write('a.rptdesign', 'a2')], // As in the last commit again
+      'gone.rptdesign': [() => write('gone.rptdesign', 'gone.rptdesign 1'), () => fs.rmSync(path.join(work, 'gone.rptdesign'))],
+      'new.rptdesign': [() => fs.rmSync(path.join(work, 'new.rptdesign')), () => write('new.rptdesign', 'new')],
+      'logo.png': [() => fs.rmSync(path.join(work, 'logo.png')), () => write('logo.png', '1')],
+    };
+    for (const [name, [change, back]] of Object.entries(moves)) {
+      change();
+      await assert.rejects(commit(report, files), (err) => err.code === 'FILE_CHANGED' && assert.deepEqual(err.paths, [name]) === undefined, name);
+      back();
+    }
+    assert.equal(head(), before);
+    await commit(report, files);
+    assert.equal(status(), '');
+  });
+
+  test('a file changed while a filter runs, just before the commit', async () => {
+    const report = start();
+    write('b.rptdesign', 'b2');
+    write('was.rptdesign', 'was2');
+    // Runs when Git compares b, before the commit and after the list was read again
+    git('config', 'filter.x.clean', `cat; echo late > "${path.join(work, 'was.rptdesign')}"`);
+    write('.git/info/attributes', 'b.rptdesign filter=x\n');
+    const files = await choose(report, 'b.rptdesign', 'was.rptdesign');
+    const before = head();
+    await assert.rejects(commit(report, files, { allowPrograms: true }), (err) => err.code === 'FILE_CHANGED' && assert.deepEqual(err.paths, ['was.rptdesign']) === undefined);
+    assert.equal(head(), before);
+  });
+
+  test('the passwords of every chosen file are masked in a refusal', async () => {
+    const report = start();
+    write('a.rptdesign', secret('firstone'));
+    write('b.rptdesign', secret('secondone'));
+    write('sub/c.rptdesign', secret('notchosen'));
+    write('messages.properties', 'db.password=thirdone\n');
+    write('b.rptdesign', `${secret('secondone')}<simple-property-list name="includeResource"><value>messages</value></simple-property-list>`);
+    hook('pre-commit', 'echo "firstone secondone thirdone"; exit 1');
+    await assert.rejects(commit(report, await choose(report, 'a.rptdesign', 'b.rptdesign', 'messages.properties'), { allowPrograms: true }), (err) => {
+      assert.equal(err.said, '*** *** ***');
+      return true;
+    });
+  });
+
+  test('capital letters only: told, and never a message of Git', async (t) => {
+    const report = start();
+    if (!fs.existsSync(path.join(work, 'A.rptdesign'))) return t.skip('capital letters make another file here');
+    fs.renameSync(path.join(work, 'b.rptdesign'), path.join(work, 'B.rptdesign'));
+    const before = [head(), status()];
+    await assert.rejects(commit(report, await choose(report, 'B.rptdesign')), (err) => err.code === 'CASE_RENAMED' && assert.deepEqual(err.paths, ['B.rptdesign']) === undefined);
+    assert.deepEqual([head(), status()], before);
+  });
+
+  test('a merge under way, no branch, no name, a program not accepted', async () => {
+    const report = start();
+    write('b.rptdesign', 'b2'); // The open report has not changed
+    const files = await choose(report, 'b.rptdesign');
+    fs.writeFileSync(path.join(work, '.git', 'MERGE_HEAD'), `${head()}\n`);
+    await assert.rejects(commit(report, files), { code: 'MERGING' });
+    fs.rmSync(path.join(work, '.git', 'MERGE_HEAD'));
+    git('checkout', '-q', '--detach');
+    await assert.rejects(commit(report, files), { code: 'NO_BRANCH' });
+    git('checkout', '-q', 'main');
+    fs.writeFileSync(path.join(own, '.gitconfig'), '');
+    await assert.rejects(commit(report, files), { code: 'NO_IDENTITY' });
+    fs.writeFileSync(path.join(own, '.gitconfig'), IDENTITY);
+    const trap = path.join(ALL, `trap${count}`);
+    hook('pre-commit', `touch "${trap}"`);
+    await assert.rejects(commit(report, files), { code: 'ASK_PROGRAMS' });
+    assert.equal(fs.existsSync(trap), false);
+    assert.equal((await gitState(report)).repositoryBlocked, null);
+    await assert.rejects(commit(report, files, { message: ' ' }), { code: 'EMPTY_MESSAGE' });
+    await commit(report, files, { allowPrograms: true });
+    assert.deepEqual(filesOf(), ['b.rptdesign']);
+  });
+
+  test('odd names, together', async () => {
+    const report = start();
+    const names = ['-a.rptdesign', '*.rptdesign', 'été 1.rptdesign', ':(top)b.rptdesign', 'two\nlines.rptdesign'];
+    for (const name of names) write(`sub/${name}`, name);
+    write('sub/other.rptdesign', 'x');
+    const all = (await listChanges(report)).files.filter((f) => f.path !== 'sub/other.rptdesign');
+    await commit(report, all.map(({ path: at, mark }) => ({ path: at, mark })));
+    assert.deepEqual(filesOf().map((f) => f.normalize('NFC')).sort(), names.map((n) => `sub/${n}`).sort());
+    assert.equal(status(), '?? sub/other.rptdesign\n');
   });
 });
 

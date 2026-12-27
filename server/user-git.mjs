@@ -1,16 +1,15 @@
-// Commits one report in the repository of the user, with their own setup: name, signature, filters and the checks of the
+// Commits reports, and the files they use, in the repository of the user, with their own setup: name, signature, filters and the checks of the
 // team (hooks), as in a terminal. This is the only place that does: every other reading or writing of Git is isolated
 // (versions.mjs). Here too, reading runs nothing of the repository, and nothing of it runs before the user's yes.
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { chosenFiles, contentOnDisk, textsOf } from './git-changes.mjs';
 import { stopTree, usualFolders } from './programs.mjs';
 import { maskText } from './redact.mjs';
 import { hashOf, HOME, writePrivate } from './studio-home.mjs';
-import { withoutSecrets } from './template-secrets.mjs';
+import { secretsIn } from './template-secrets.mjs';
 import { findGit, isReport, MAX_BYTES, readGit, realPath, userRepository } from './versions.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -334,6 +333,25 @@ async function isGoodFolder(folder) {
   }
 }
 
+/** What counts for every file of the repository around this folder. `repositoryBlocked`: why no commit is possible, as a code. */
+async function lookAround(folder, git, branch) {
+  const root = await realPath((await git('rev-parse', '--show-toplevel')).replace(/\n$/, ''));
+  const settings = await readSettings(folder);
+  const marks = (await git('rev-parse', ...UNDER_WAY.flatMap((mark) => ['--git-path', mark]))).split('\n').filter(Boolean);
+  const repositoryBlocked = marks.some((mark) => exists(path.resolve(folder, mark))) ? 'MERGING' : !branch ? 'NO_BRANCH' : !hasIdentity(settings) ? 'NO_IDENTITY' : null;
+  return { root, settings, repositoryBlocked, ...(await repositoryPrograms(root, settings, folder)) };
+}
+
+/** The same, for the repository of this report, also when the report itself is gone */
+export async function repositoryOf(report) {
+  if (!findGit()) throw problem('NO_GIT', 'Git is not installed');
+  const file = await realPath(report);
+  const git = readGit(file);
+  if ((await git('rev-parse', '--is-inside-work-tree').catch(() => '')).trim() !== 'true') throw problem('NO_REPOSITORY', 'This report is not in a Git repository');
+  const branch = (await git('symbolic-ref', '--short', '-q', 'HEAD').catch(() => '')).trim();
+  return { file, ...(await lookAround(path.dirname(file), git, branch)) };
+}
+
 async function look(report) {
   if (!findGit()) throw problem('NO_GIT', 'Git is not installed');
   const file = await realPath(report);
@@ -342,32 +360,30 @@ async function look(report) {
   const git = readGit(file);
   const found = await userRepository(file);
   if (!found) return { file, folder, found };
-  const root = await realPath((await git('rev-parse', '--show-toplevel')).replace(/\n$/, ''));
-  const settings = await readSettings(folder);
-  const marks = (await git('rev-parse', ...UNDER_WAY.flatMap((mark) => ['--git-path', mark]))).split('\n').filter(Boolean);
+  const around = await lookAround(folder, git, found.branch);
+  const { root, settings, repositoryBlocked } = around;
   const known = (await git('ls-files', '--cached', '-z', '--', name)) !== '';
   const lastOne = await lastText(name, git);
   // Compared as it is on the disk: with a filter, a difference says nothing
   const state = found.state === 'changed' && ((lastOne !== null && !isReport(lastOne)) || (await filteredAmong([name], settings, git, folder)).size) ? 'unknown' : found.state;
-  const blocked = marks.some((mark) => exists(path.resolve(folder, mark))) ? 'MERGING'
-    : !found.branch ? 'NO_BRANCH'
+  const blocked = repositoryBlocked && repositoryBlocked !== 'NO_IDENTITY' ? repositoryBlocked
     : found.state === 'new' && await isCaseRenamed(file, root, known, git) ? 'CASE_RENAMED'
     : !known && await isIgnored(file, settings, git) ? 'IGNORED'
     : found.state === 'same' ? 'UNCHANGED'
-    : !hasIdentity(settings) ? 'NO_IDENTITY'
-    : null;
-  return { file, folder, name, git, found, state, last: lastOne, root, known, blocked, ...(await repositoryPrograms(root, settings, folder)) };
+    : repositoryBlocked;
+  return { ...around, file, folder, name, git, found, state, last: lastOne, known, blocked };
 }
 
 /**
  * { repository: null, folder, canStart }, or { repository: { root, branch }, state, blocked, programs, last }.
+ * `repositoryBlocked`: the part of `blocked` that also stops a commit of other files.
  * `state`: 'same', 'changed', 'new', or 'unknown' behind a filter such as Git LFS.
  * `programs`: what this repository, not the user's own settings, would run at a commit. `last`: the text in the last commit.
  */
 export async function gitState(report) {
-  const { folder, found, state, root, blocked, programs, last: lastOne } = await look(report);
+  const { folder, found, state, root, blocked, repositoryBlocked, programs, last: lastOne } = await look(report);
   if (!found) return { repository: null, folder, canStart: !hasGitAbove(folder) && await isGoodFolder(folder) };
-  return { repository: { root, branch: found.branch }, state, blocked, programs, last: lastOne };
+  return { repository: { root, branch: found.branch }, state, blocked, repositoryBlocked, programs, last: lastOne };
 }
 
 // ---- Writing ----
@@ -394,66 +410,110 @@ function printed(value) {
   return [value, plain, ...coded].map((one) => one.trim());
 }
 
-/** What Git or a check said, without the passwords: the usual ways to write them, and those of this report */
-function heard(said, xml = '') {
+/** What Git or a check said, without the passwords: the usual ways to write them, and those of these files */
+function heard(said, texts = []) {
   const values = new Set();
-  withoutSecrets(xml, (value) => printed(value).forEach((one) => values.add(one)));
+  for (const { path: name, text: content } of texts) secretsIn(content, name, (value) => printed(value).forEach((one) => values.add(one)));
   let text = said.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
   for (const value of [...values].filter((v) => v.length > 3).sort((a, b) => b.length - a.length)) text = text.replaceAll(value, '***');
   text = maskText(text).trim();
   return text.length > MAX_SAID ? `... ${text.slice(-MAX_SAID)}` : text;
 }
 
+const messageOf = (message) => {
+  const text = typeof message === 'string' ? message.trim() : '';
+  if (!text) throw problem('EMPTY_MESSAGE', 'The message is empty');
+  return text;
+};
+
+/**
+ * One commit of these files as they are on the disk, and nothing else: { path, known, mark }. `path`: from the root, as Git
+ * names it. `known`: in the index. `mark`: the hash that was checked, null for a file that is gone. Undefined: any content.
+ */
+async function commitNow(root, files, message, { limit = LIMIT, grace = GRACE } = {}) {
+  const git = readGit(path.join(root, 'x'));
+  const until = Date.now() + limit;
+  const run = (args, input) => userGit(args, { cwd: root, input, until, grace });
+  const names = files.map((f) => f.path);
+  // As names, never as patterns. Not by a variable: the checks of the team would inherit it
+  const only = names.map((name) => `:(literal)${name}`);
+  const added = files.filter((f) => !f.known && f.mark !== null).map((f) => f.path);
+  const headNow = () => git('rev-parse', '-q', '--verify', 'HEAD').then((id) => id.trim(), () => '');
+  const blobsNow = () => git('ls-tree', '-z', 'HEAD', '--', ...names).catch(() => '');
+  const [head, blobs] = [await headNow(), await blobsNow()];
+  const isNew = blobs.split('\0').filter(Boolean).length < files.length;
+  // A check can also print the text of the last commit, in a comparison
+  const refused = async ({ said }) => {
+    const now = files.filter((f) => f.mark !== null).map(({ path: name }) => textsOf(root, [{ path: name, mark: true }]));
+    const before = blobs.split('\0').filter(Boolean).map(async (line) => {
+      const [, blob, name] = /^\d+ blob ([0-9a-f]+)\t([\s\S]*)$/.exec(line);
+      return Number(await git('cat-file', '-s', blob)) > MAX_BYTES ? [] : [{ path: name, text: await git('cat-file', 'blob', blob) }];
+    });
+    const texts = (await Promise.allSettled([...now, ...before])).flatMap((r) => r.value ?? []);
+    return problem('REFUSED', 'Git refused', { said: heard(said, texts) });
+  };
+  let isAdded = false;
+  try {
+    // A filter can make the files as they were: Git would refuse, and look into the other files to say so
+    if (!isNew && !added.length && (await run(['--no-optional-locks', 'diff', '--quiet', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', 'HEAD', '--', ...only])).code === 0) {
+      throw problem('UNCHANGED', 'Nothing has changed');
+    }
+    if (added.length) {
+      isAdded = true;
+      const add = await run(['add', '--intent-to-add', '--', ...added.map((name) => `:(literal)${name}`)]);
+      if (add.code !== 0) throw await refused(add);
+    }
+    // As late as possible: the wait, the checks and the filters before can take long
+    const other = [];
+    for (const { path: name, mark } of files) {
+      if (mark !== undefined && ((await contentOnDisk(path.join(root, name), 'sha1', { fresh: true }))?.mark ?? null) !== mark) other.push(name);
+    }
+    if (other.length) throw problem('FILE_CHANGED', 'A file is not the one that was checked', { paths: other });
+    const made = await run(['commit', '--quiet', '--only', '-F', '-', '--', ...only], message);
+    if (made.code !== 0) throw await refused(made);
+  } catch (err) {
+    // The last checks run when the commit is already made
+    const isMade = await headNow() !== head && await blobsNow() !== blobs;
+    if (!isMade) {
+      if (isAdded) await git('update-index', '--force-remove', '--', ...added).catch(() => {});
+      throw err;
+    }
+  }
+  const [id, subject] = (await git('log', '-1', '--no-show-signature', '--no-patch', '--format=%H%x00%s', 'HEAD')).replace(/\n$/, '').split('\0');
+  return { id, subject };
+}
+
 /**
  * Commits this report as it is on the disk, and nothing else. `content`: the hash of the bytes that were checked, for
  * passwords for example. Others are refused. `limit` and `grace`: for the tests.
  */
-export async function commitReport(report, { message, allowPrograms, content, limit = LIMIT, grace = GRACE } = {}) {
-  const text = typeof message === 'string' ? message.trim() : '';
-  if (!text) throw problem('EMPTY_MESSAGE', 'The message is empty');
+export async function commitReport(report, { message, allowPrograms, content, ...times } = {}) {
+  const text = messageOf(message);
   const first = await look(report);
   if (!first.found) throw problem('NO_REPOSITORY', 'This report is not in a Git repository');
   return oneAtATime(first.root, async () => {
     // Again: another commit may just have ended
     const now = await look(report);
     if (!now.found) throw problem('NO_REPOSITORY', 'This report is not in a Git repository');
-    const { folder, name, root, git, known, blocked } = now;
-    if (blocked) throw problem(blocked, `Not possible now: ${blocked}`);
-    checkPrograms(root, now, allowPrograms);
+    if (now.blocked) throw problem(now.blocked, `Not possible now: ${now.blocked}`);
+    checkPrograms(now.root, now, allowPrograms);
+    return commitNow(now.root, [{ path: path.relative(now.root, now.file).split(path.sep).join('/'), known: now.known, mark: content }], text, times);
+  });
+}
 
-    const run = (args, input) => userGit(args, { cwd: folder, input, until, grace });
-    const until = Date.now() + limit;
-    // As a name, never as a pattern. Not by a variable: the checks of the team would inherit it
-    const only = `:(literal)${name}`;
-    const headNow = () => git('rev-parse', '-q', '--verify', 'HEAD').then((id) => id.trim(), () => '');
-    const blobNow = () => git('ls-tree', '-z', 'HEAD', '--', name).catch(() => '');
-    const [head, blob] = [await headNow(), await blobNow()];
-    let added = false;
-    const refused = async ({ said }) => problem('REFUSED', 'Git refused', { said: heard(said, await readFile(now.file, 'utf8').catch(() => '')) });
-    try {
-      // A filter can make the file as it was: Git would refuse, and look into the other files to say so
-      if (blob && known && (await run(['--no-optional-locks', 'diff', '--quiet', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', 'HEAD', '--', only])).code === 0) {
-        throw problem('UNCHANGED', 'Nothing has changed');
-      }
-      if (!known) {
-        added = true;
-        const add = await run(['add', '--intent-to-add', '--', only]);
-        if (add.code !== 0) throw await refused(add);
-      }
-      // As late as possible: the wait, the checks and the filters before can take long
-      if (content !== undefined && createHash('sha256').update(await readFile(now.file)).digest('hex') !== content) throw problem('FILE_CHANGED', 'The file is not the one that was checked');
-      const made = await run(['commit', '--quiet', '--only', '-F', '-', '--', only], text);
-      if (made.code !== 0) throw await refused(made);
-    } catch (err) {
-      // The last checks run when the commit is already made
-      const isMade = await headNow() !== head && await blobNow() !== blob;
-      if (!isMade) {
-        if (added) await git('update-index', '--force-remove', '--', name).catch(() => {});
-        throw err;
-      }
-    }
-    const [id, subject] = (await git('log', '-1', '--no-show-signature', '--no-patch', '--format=%H%x00%s', 'HEAD')).replace(/\n$/, '').split('\0');
-    return { id, subject };
+/**
+ * Commits these files of the list, together: { path, mark, from? } as `listChanges` gives them. All of them or none. `xml`: the
+ * open report in the editor, when it is not saved: the list was read with it.
+ */
+export async function commitFiles(report, { files, message, allowPrograms, xml, ...times } = {}) {
+  const text = messageOf(message);
+  const { root } = await repositoryOf(report);
+  return oneAtATime(root, async () => {
+    const now = await repositoryOf(report);
+    if (now.repositoryBlocked) throw problem(now.repositoryBlocked, `Not possible now: ${now.repositoryBlocked}`);
+    const { chosen } = await chosenFiles(report, files, { xml });
+    checkPrograms(root, now, allowPrograms);
+    return commitNow(root, chosen, text, times);
   });
 }
 

@@ -134,7 +134,7 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
       onNotice(fill(own.committed, { id: id.slice(0, 8) }));
     } catch (e) {
       const { code = '', said, secrets = [], programs = [] } = e as ApiError;
-      if (code === 'ASK_SECRETS') setDraft({ ...kept, question: { what: 'allowSecrets', names: secrets.map((name) => name || own.secretsRest), allowed } });
+      if (code === 'ASK_SECRETS') setDraft({ ...kept, question: { what: 'allowSecrets', names: secrets.flatMap((s) => s.names).map((name) => name || own.secretsRest), allowed } });
       else if (code === 'ASK_PROGRAMS') setDraft({ ...kept, question: { what: 'allowPrograms', names: programs, allowed } });
       // The state, read again, says it with its commands
       else if (code !== 'NO_IDENTITY') setDraft({ ...kept, refusal: { code, said } });

@@ -2,9 +2,11 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { withoutSecrets } from './template-secrets.mjs';
-import { commitReport, gitState, startRepository } from './user-git.mjs';
-import { findGit, reportCommits, userRepository } from './versions.mjs';
+import { chosenFiles, compareChange, folderMarks, lastOf, listChanges, textsOf } from './git-changes.mjs';
+import { folderToShow } from './report-files.mjs';
+import { secretsIn } from './template-secrets.mjs';
+import { commitFiles, commitReport, gitState, repositoryOf, startRepository } from './user-git.mjs';
+import { findGit, realPath, reportCommits, userRepository } from './versions.mjs';
 import { summarize } from './version-summary.mjs';
 
 const refuse = (code, message, status = 409) => Object.assign(new Error(message), { code, status });
@@ -60,11 +62,11 @@ export function watchDaemon(get, versions, failed) {
 }
 
 /** What holds a password that the last commit does not have: names only, '' for the rest of the report */
-function newSecrets(texts, last) {
+function newSecrets(texts, last, file = '') {
   const known = new Set();
-  withoutSecrets(last ?? '', (value) => known.add(value.trim()));
+  secretsIn(last ?? '', file, (value) => known.add(value.trim()));
   const names = new Set();
-  for (const text of texts) withoutSecrets(text, (value, owner) => known.has(value.trim()) || names.add(owner));
+  for (const text of texts) secretsIn(text, file, (value, owner) => known.has(value.trim()) || names.add(owner));
   return [...names];
 }
 
@@ -78,22 +80,53 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
     return { report: current.path, xml: Buffer.from(current.xml), unsaved: current.needsSave };
   }
 
+  /** The commit takes the file of the disk: it must be what the page shows, and still be it when its turn comes */
+  async function checkOpen(report, unsaved, paths) {
+    const bytes = await readFile(report).catch(() => null);
+    const file = await daemonJson('/api/file-state');
+    if (file.path !== report) throw refuse('REPORT_CHANGED', 'Another report is open now.');
+    if (file.changed || file.missing || !bytes) throw Object.assign(refuse('FILE_CHANGED', 'Another program changed this file.'), { paths });
+    if (unsaved) throw refuse('UNSAVED', 'This report has changes that are not saved.');
+    return bytes;
+  }
+
+  const askSecrets = (secrets) => Object.assign(refuse('ASK_SECRETS', 'A file holds a password'), { secrets });
+
+  /** Several files of the list, in one commit */
+  async function commitChosen(req, { files, message, allowSecrets, allowPrograms }) {
+    const { report, xml, unsaved } = await openReport(req);
+    const { root, repositoryBlocked } = await repositoryOf(report);
+    if (repositoryBlocked) throw refuse(repositoryBlocked, `Not possible now: ${repositoryBlocked}`);
+    const open = path.relative(root, await realPath(report)).split(path.sep).join('/').normalize('NFC');
+    const own = Array.isArray(files) ? files.filter((f) => typeof f?.path === 'string' && f.path.normalize('NFC') === open).map((f) => f.path) : [];
+    // Not chosen: what is not saved in it is left alone
+    if (own.length) await checkOpen(report, unsaved, own);
+    const text = xml.toString('utf8');
+    const { repository, chosen } = await chosenFiles(report, files, { xml: text });
+    const secrets = [];
+    for (const { path: name, text: now } of await textsOf(root, chosen)) {
+      const names = newSecrets([now], await lastOf(repository, chosen.find((c) => c.path === name)), name);
+      if (names.length) secrets.push({ path: name, names });
+    }
+    if (secrets.length && allowSecrets !== true) throw askSecrets(secrets);
+    const made = await commitFiles(report, { files, message, allowPrograms, xml: text });
+    changed(report);
+    return made;
+  }
+
   /** The history of the user's own repository. Only a click in the page leads here: the AI has no route and no tool for it. */
   async function changeGit(req, [action, step]) {
     if (action === 'commit' && !step) {
-      const { message, allowSecrets, allowPrograms } = await readJson(req);
+      const asked = await readJson(req);
+      if (asked.files !== undefined) return commitChosen(req, asked);
+      const { message, allowSecrets, allowPrograms } = asked;
       const { report, xml, unsaved } = await openReport(req);
-      // The commit takes the file of the disk: it must be what the page shows, and still be it when its turn comes
-      const bytes = await readFile(report).catch(() => null);
-      const file = await daemonJson('/api/file-state');
-      if (file.path !== report) throw refuse('REPORT_CHANGED', 'Another report is open now.');
-      if (file.changed || file.missing || !bytes) throw refuse('FILE_CHANGED', 'Another program changed this file.');
-      if (unsaved) throw refuse('UNSAVED', 'This report has changes that are not saved.');
+      const bytes = await checkOpen(report, unsaved);
       const state = await gitState(report);
       if (!state.repository) throw refuse('NO_REPOSITORY', 'This report is not in a Git repository');
       if (state.blocked) throw refuse(state.blocked, `Not possible now: ${state.blocked}`);
       const secrets = newSecrets([xml.toString('utf8'), bytes.toString('utf8')], state.last);
-      if (secrets.length && allowSecrets !== true) throw Object.assign(refuse('ASK_SECRETS', 'This report holds a password'), { secrets });
+      if (secrets.length && allowSecrets !== true) throw askSecrets([{ path: path.basename(report), names: secrets }]);
       const made = await commitReport(report, { message, allowPrograms, content: createHash('sha256').update(bytes).digest('hex') });
       changed(report);
       return made;
@@ -148,6 +181,10 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
       return {};
     }
 
+    // Before the open report is asked for: the "Files" list can show the folder of another one
+    if (method === 'GET' && id === 'git' && action === 'marks') {
+      return { marks: await folderMarks(await folderToShow(searchParams.get('dir'), searchParams.getAll('folder'), () => daemonJson('/api/health'))) };
+    }
     const report = searchParams.get('report') ?? '';
     if (!path.isAbsolute(report)) throw refuse('BAD_REQUEST', 'Report missing', 400);
     if (method === 'GET' && id === 'git') {
@@ -158,6 +195,10 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
         const { last, ...state } = await gitState(report);
         if (!state.repository) return state;
         return { ...state, summary: last === null || state.state === 'unknown' ? null : summarize(last, current.xml), secrets: newSecrets([current.xml], last) };
+      }
+      if (action === 'changes') {
+        if (rest[0] === 'compare') return compareChange(report, searchParams.get('path'), { xml: current.xml });
+        return listChanges(report, { whole: searchParams.get('whole') === '1', xml: current.xml });
       }
       const xml = await reportCommits(report, action);
       return { xml, current: current.xml, summary: summarize(current.xml, xml) };
@@ -187,7 +228,7 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
     try {
       sendJson(res, 200, { ok: true, ...(await answer(req, url)) });
     } catch (err) {
-      sendJson(res, err.status ?? (err.code ? 409 : 400), { ok: false, error: err.message, code: err.code, said: err.said, programs: err.programs, secrets: err.secrets });
+      sendJson(res, err.status ?? (err.code ? 409 : 400), { ok: false, error: err.message, code: err.code, said: err.said, programs: err.programs, secrets: err.secrets, paths: err.paths });
     }
     return true;
   };
