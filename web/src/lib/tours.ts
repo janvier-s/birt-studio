@@ -140,6 +140,7 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
     needsReport: true,
     steps: [
       { id: 'panel', target: () => [AI], show: (t) => [assistant(t)] },
+      { id: 'paste', target: () => [`${AI} textarea`, AI], show: (t) => [assistant(t)] },
       { id: 'mode', target: (t) => [`${AI} ${named(t.aiMode)}`], show: (t) => [assistant(t)] },
       { id: 'agent', target: (t) => [`${AI} button[title^="${t.aiAgent} : "]`], show: (t) => [assistant(t)] },
       { id: 'level', target: (t) => [`${AI} button[title^="${t.aiLevel} : "]`], show: (t) => [assistant(t)] },

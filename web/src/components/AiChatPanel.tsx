@@ -17,6 +17,7 @@ import {
   Eraser,
   FileText,
   History,
+  Lightbulb,
   MessageSquareShare,
   MessagesSquare, MessageSquareText,
   MoreHorizontal,
@@ -351,6 +352,14 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   const [input, setInput] = useState(() => sessionStorage.getItem(tabKey('input', tab.id)) || '');
   const [refs, setRefs] = useState<ChatRef[]>(() => readRefs(sessionStorage.getItem(tabKey('refs', tab.id))));
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Below the messages, and not one of them: the agent never reads the ideas
+  const [ideasOpen, setIdeasOpen] = useState(false);
+  const ideasRef = useRef<HTMLElement>(null);
+  const showsIdeas = ideasOpen && mode !== 'app';
+  const ideaList = mode === 'help' ? t.aiAbilities.ideas.helpList : t.aiAbilities.ideas.reportList;
+  useEffect(() => {
+    if (showsIdeas) ideasRef.current?.scrollIntoView({ block: 'start' });
+  }, [showsIdeas]);
   const [picked, setPicked] = useState(0);
   const [listClosed, setListClosed] = useState(false);
   const commands = listClosed ? [] : matchCommands(input, lang, mode, axelor);
@@ -688,6 +697,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   function chatCommand(id: ChatCommandId) {
     setInput('');
     const run: Record<ChatCommandId, () => void> = {
+      ideas: showIdeas,
       new: onNewTab,
       clear: clearChat,
       history: () => setShowHistory(true),
@@ -883,6 +893,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     };
 
     const nextHistory = again && !base ? messages : [...before, userMsg];
+    setIdeasOpen(false);
     setMessages([...nextHistory, assistantMsg]);
     setStreaming(true);
     onStart?.();
@@ -1015,6 +1026,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   /** The conversation stays in the history */
   function clearChat() {
     leaveChat();
+    setIdeasOpen(false);
     setChatId(crypto.randomUUID());
     setMessages([]);
     inputRef.current?.focus();
@@ -1024,6 +1036,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     setShowHistory(false);
     if (c.id === chatId || onOpen(c)) return;
     leaveChat();
+    setIdeasOpen(false);
     if (c.mode) onMode(c.mode);
     setChatId(c.id);
     setMessages(c.messages);
@@ -1048,6 +1061,22 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     const id = crypto.randomUUID();
     setTyping(id);
     setMessages([{ id, role: 'assistant', author: 'BIRT Studio', content: text.text.replace('{level}', levelHints[level]).replace('{tabs}', sharing ? `\n\n${t.aiAbilities.tabs}` : ''), suggestions: [...text.next] }]);
+  }
+
+  function showIdeas() {
+    setShowHistory(false);
+    setIdeasOpen(true);
+    ideasRef.current?.scrollIntoView({ block: 'start' });
+  }
+
+  /** Not sent: the idea is an example to adapt. It replaces another idea, never what the user wrote. */
+  function writeIdea(prompt: string) {
+    setInput((old) => (!old.trim() || ideaList.some((i) => i.prompt === old) ? prompt : `${old.trimEnd()}\n\n${prompt}`));
+    requestAnimationFrame(() => {
+      const box = inputRef.current;
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    });
   }
 
   /** The last answer goes to the other kind of chat, as a starting point */
@@ -1191,7 +1220,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             onReady={async (search) => (!search || (await fetchProviders(true))) && fetchProviders()}
           />
         )}
-        {!needsSetup && messages.length === 0 && (
+        {!needsSetup && messages.length === 0 && !showsIdeas && (
           // Centred in the empty conversation, and scrollable when the panel is short
           <div className="flex min-h-full flex-col justify-center gap-3">
             <div className="space-y-1.5 text-center">
@@ -1212,10 +1241,16 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
               </div>
             )}
             {mode !== 'app' && (
-              <Button variant="outline" size="sm" className="mx-auto rounded-full px-3" onClick={showAbilities}>
-                <Sparkles aria-hidden className="text-link" />
-                {t.aiAbilities.button}
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="outline" size="sm" className="rounded-full px-3" onClick={showAbilities}>
+                  <Sparkles aria-hidden className="text-link" />
+                  {t.aiAbilities.button}
+                </Button>
+                <Button variant="outline" size="sm" className="rounded-full px-3" onClick={showIdeas}>
+                  <Lightbulb aria-hidden className="text-link" />
+                  {t.aiAbilities.ideas.button}
+                </Button>
+              </div>
             )}
             {mode !== 'app' ? (
               <div className="space-y-2.5" data-tour="ai-welcome">
@@ -1381,6 +1416,12 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
                   {m.suggestions.map((q) => (
                     <Button key={q} variant="outline" size="sm" className="h-auto min-h-7 whitespace-normal rounded-full px-3 py-1 text-left" disabled={!canSend} onClick={() => send(q)}>{q}</Button>
                   ))}
+                  {!showsIdeas && (
+                    <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={showIdeas}>
+                      <Lightbulb aria-hidden />
+                      {t.aiAbilities.ideas.button}
+                    </Button>
+                  )}
                   {mode === 'help' && (
                     <Button variant="primary" size="sm" className="mt-1.5" onClick={onChat}>
                       <Sparkles aria-hidden />
@@ -1398,6 +1439,29 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             </div>
           );
         })}
+        {!needsSetup && showsIdeas && (
+          <section ref={ideasRef} aria-label={t.aiAbilities.ideas.button} className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Lightbulb aria-hidden className="size-4 shrink-0 text-link" />
+              <h3 className="flex-1 font-medium text-foreground">{t.aiAbilities.ideas.button}</h3>
+              <IconButton label={t.aiAbilities.ideas.close} onClick={() => { setIdeasOpen(false); inputRef.current?.focus(); }}>
+                <X aria-hidden />
+              </IconButton>
+            </div>
+            <ChatText text={mode === 'help' ? t.aiAbilities.ideas.help : t.aiAbilities.ideas.report} t={t} />
+            {ideaList.map(({ title: name, prompt }) => (
+              <button
+                key={name}
+                type="button"
+                className={cn('w-full cursor-pointer rounded-card border border-border bg-surface/60 px-3 py-2 text-left hover:bg-fill', FOCUS_RING)}
+                onClick={() => writeIdea(prompt)}
+              >
+                <span className="block text-dense font-medium text-foreground">{name}</span>
+                <span className="block text-detail text-muted-foreground">{prompt}</span>
+              </button>
+            ))}
+          </section>
+        )}
         <div ref={endRef} />
       </div>
 

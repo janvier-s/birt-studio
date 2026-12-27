@@ -398,6 +398,7 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 | [ ] | **4.147** | **PDF accessible, toujours** | Activez **Réglages > Apparence > Aperçu > PDF accessible (PDF/UA)**, puis téléchargez le PDF ordinaire. | Il est balisé lui aussi. |
 | [ ] | **4.148** | **Messages en attente** | Pendant que l'IA répond, envoyez deux autres messages avec `Entrée`. Changez leur ordre, puis modifiez-en un. | Ils attendent sous **En attente** et partent un par un, après chaque réponse. |
 | [ ] | **4.149** | **Arrêter la réponse** | Avec un message en attente, arrêtez la réponse de l'IA. | La liste passe **En pause** et rien ne part. **Envoyer** la relance. |
+| [ ] | **4.150** | **Idées de demandes** | Dans une conversation vide, cliquez sur **Idées de demandes**, puis sur deux idées l'une après l'autre. Recommencez dans **Comprendre**. Puis, dans une conversation commencée, tapez `/idées`. | L'idée se place dans la zone de message sans partir, et la seconde remplace la première. Dans **Comprendre**, les idées sont des questions. `/idées` ouvre la liste sous les messages, qui restent en place. |
 
 ---
 
