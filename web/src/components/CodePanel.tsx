@@ -67,6 +67,9 @@ interface Props {
   /** The script to show, and its line. Without it, the first one */
   scriptPlace?: { name: string; line: number } | null;
   onScriptShown: () => void;
+  /** The line of the XML the user asked to see, until it is on screen */
+  xmlLineAsked?: number | null;
+  onXmlLineShown?: () => void;
   onSettings: () => void;
   /** Points the AI chat at the selected text */
   onAskAi: (selection: CodeSelection) => void;
@@ -103,7 +106,7 @@ const TextSizeIcon = ({ sign }: { sign: string }) => (
 );
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, onSettings, onAskAi, element, nameOf },
+  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, xmlLineAsked, onXmlLineShown, onSettings, onAskAi, element, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -277,7 +280,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
       } else if (key !== 'Tab' && key !== 'Shift') leaveWithTab(false);
       // `CodeMenu` has the other ones
       const action = actionFor(e.browserEvent, 'code');
-      if (action !== 'codeApply' && action !== 'save' && action !== 'render') return;
+      if (action !== 'codeApply' && action !== 'save' && action !== 'render' && action !== 'searchAll') return;
       e.preventDefault();
       e.stopPropagation();
       if (action === 'codeApply') applyRef.current();
@@ -356,6 +359,15 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     setLineAsked(null);
     showPlace({ line: lineAsked, column: 1 });
   }, [lineAsked, tab, editor, codeKey]);
+  // Last: the element selected at the same time scrolls the XML too
+  useEffect(() => {
+    if (xmlLineAsked == null) return;
+    if (tab !== 'xml') return setTab('xml');
+    // The editor of a script may still be there
+    if (editor?.getModel()?.getLanguageId() !== 'xml') return;
+    showPlace({ line: xmlLineAsked, column: 1 });
+    onXmlLineShown?.();
+  }, [xmlLineAsked, tab, editor]);
 
   function handleApplyXml(auto = false): Promise<boolean> {
     const sent = textRef.current;

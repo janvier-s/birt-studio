@@ -2,6 +2,7 @@ import type { Messages } from '../i18n';
 import { extraText } from './extra-text.ts';
 import { chordOf, IS_MAC, keysText } from './keys.ts';
 import { getSetting, useSetting } from './settings.ts';
+import { workspaceFilesText } from './workspace-files-text.ts';
 
 export type ShortcutPlace = 'everywhere' | 'visual' | 'code' | 'preview' | 'chat';
 export const SHORTCUT_PLACES: ShortcutPlace[] = ['everywhere', 'visual', 'code', 'preview', 'chat'];
@@ -12,6 +13,7 @@ export const DEFAULT_KEYS = {
   render: ['everywhere', 'Cmd+Enter'],
   undo: ['everywhere', 'Cmd+Z'],
   redo: ['everywhere', 'Cmd+Shift+Z'],
+  searchAll: ['everywhere', 'Cmd+Shift+F'],
   copy: ['visual', 'Cmd+C'],
   cut: ['visual', 'Cmd+X'],
   paste: ['visual', 'Cmd+V'],
@@ -120,7 +122,7 @@ export interface ShortcutRow {
 export function shortcutLabels(t: Messages): Record<ShortcutId, string> {
   const own = t.shortcuts;
   return {
-    save: t.save, render: t.render, undo: t.undo, redo: t.redo,
+    save: t.save, render: t.render, undo: t.undo, redo: t.redo, searchAll: workspaceFilesText().searchAll,
     copy: t.copy, cut: extraText().cut, paste: t.paste, duplicate: t.duplicate, rename: t.rename, remove: own.remove, bold: t.fmt.bold, italic: t.fmt.italic, underline: t.fmt.underline,
     codeApply: t.codeApply, codeFind: t.codeFind, codeReplace: t.replace, codeChangeAll: t.codeChangeAll, codeRename: t.codeRename, codeDefinition: t.codeDefinition, codeUses: t.codeUses,
     codeShowPreview: t.codeShowPreview, codeComment: t.codeComment, codeUnfoldAll: t.codeUnfoldAll, sendToAi: t.sendToAi,

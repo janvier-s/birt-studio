@@ -34,6 +34,7 @@ import { createFontLibrary } from './font-library.mjs';
 import { createTemplates } from './templates.mjs';
 import { connectionRoutes, createConnections } from './connections.mjs';
 import { folderRoutes } from './folders.mjs';
+import { workspaceFileRoutes } from './report-files.mjs';
 import { templateRoutes } from './template-routes.mjs';
 import { createTerminal, loadPty } from './terminal.mjs';
 import { createVoice, handleVoice } from './voice.mjs';
@@ -309,6 +310,7 @@ const handleTemplates = templateRoutes({ templates: createTemplates({ home: HOME
 const handleFolders = folderRoutes({ sendJson });
 const connections = createConnections(path.join(HOME, 'connections.json'));
 const openReport = async () => (await daemonJson('/api/health')).openPath;
+const handleWorkspaceFiles = workspaceFileRoutes({ sendJson, readJson, state: () => daemonJson('/api/health') });
 const handleConnections = connectionRoutes({
   connections, openReport, readJson, sendJson,
   test: async (login) => (await daemonFetch('/api/data/connection-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(login) })).json(),
@@ -1089,6 +1091,7 @@ async function handleRequest(req, res) {
   }
 
   if (await handleFolders(req, res, url)) return;
+  if (pathname.startsWith('/api/workspace/')) return handleWorkspaceFiles(req, res, url);
   if (await handleConnections(req, res, pathname)) return;
   if (await handleTemplates(req, res, pathname)) return;
   if (pathname === '/api/fonts/library') {

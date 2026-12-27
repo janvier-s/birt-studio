@@ -154,6 +154,16 @@ export interface SavedConnection { id: string; name: string; driver: string; url
 export interface SavedConnections { connections: SavedConnection[]; chosen: string | null }
 type ConnectionDraft = Partial<SavedConnection> & { password?: string };
 
+/** The BIRT files of the report folders. `open`: the open report */
+export interface WorkspaceEntry { name: string; path: string; kind: 'dir' | 'file'; ext?: string; size?: number; mtimeMs?: number; reportCount?: number; open?: boolean }
+export interface WorkspaceFolder { dir: string; parentDir: string | null; entries: WorkspaceEntry[]; roots: string[] }
+export type WorkspaceSearchKind = 'all' | 'sql' | 'scripts' | 'labels' | 'fields';
+/** `start` and `length`: where the found text is in the snippet */
+export interface WorkspaceMatch { line: number; column: number; snippet: string; start: number; length: number; kind: Exclude<WorkspaceSearchKind, 'all'> | 'other'; elementId?: number }
+export interface WorkspaceSearchFile { path: string; name: string; dir: string; open?: boolean; matches: WorkspaceMatch[] }
+export interface WorkspaceSearch { query: string; scannedFiles: number; totalMatches: number; truncated: boolean; files: WorkspaceSearchFile[] }
+const workspacePost = <T>(action: string, body: object, signal?: AbortSignal) => jsonReq<T>(`/api/workspace/${action}`, { method: 'POST', body: JSON.stringify(body), signal });
+
 export interface FolderList { dir: string; parent: string | null; folders: { name: string; path: string }[]; drives: string[] }
 
 export const api = {
@@ -168,6 +178,15 @@ export const api = {
   testSavedConnection: (draft: ConnectionDraft) => jsonReq<{ connected: boolean; code: string; detail?: string }>('/api/connections/test', { method: 'POST', body: JSON.stringify(draft) }),
   /** The folders inside `dir`, for "Parcourir" */
   folders: (dir: string) => jsonReq<FolderList>(`/api/folders?dir=${encodeURIComponent(dir)}`),
+  /** `folders`: the report folders of the settings, which the server cannot read. Nothing outside them is touched */
+  workspaceFiles: (dir: string | undefined, folders: readonly string[]) =>
+    jsonReq<WorkspaceFolder>(`/api/workspace/files?${new URLSearchParams([...(dir ? [['dir', dir]] : []), ...folders.map((f) => ['folder', f])])}`),
+  copyWorkspaceFile: (path: string, folders: readonly string[], lang: string) => workspacePost<{ path: string }>('files/copy', { path, folders, lang }),
+  renameWorkspaceFile: (path: string, newName: string, folders: readonly string[]) => workspacePost<{ path: string }>('files/rename', { path, newName, folders }),
+  trashWorkspaceFile: (path: string, folders: readonly string[]) => workspacePost('files/trash', { path, folders }),
+  revealWorkspaceFile: (path: string, folders: readonly string[]) => workspacePost('files/reveal', { path, folders }),
+  searchWorkspace: (what: { query: string; dirs: string[]; folders: readonly string[]; kind: WorkspaceSearchKind; caseSensitive: boolean }, signal?: AbortSignal) =>
+    workspacePost<WorkspaceSearch>('search', what, signal),
   fonts: () => jsonReq<{ families: string[] }>('/api/fonts'),
   /** The short list of fonts to download */
   fontLibrary: () => jsonReq<FontLibrary>('/api/fonts/library'),
