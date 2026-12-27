@@ -112,7 +112,7 @@ describe('Git from the page', () => {
     fs.writeFileSync(path.join(work, '.git', 'hooks', 'pre-commit'), `#!/bin/sh\nsed 's/<[^>]*>/ /g' facture.rptdesign\nexit 1\n`, { mode: 0o755 });
     assert.deepEqual((await state()).secrets, ['Main']);
     const asked = await commit();
-    assert.deepEqual([...code(asked), asked.secrets], [409, 'ASK_SECRETS', ['Main']]);
+    assert.deepEqual([...code(asked), asked.secrets], [409, 'ASK_SECRETS', [{ path: 'facture.rptdesign', names: ['Main'] }]]);
     // The other question comes after, and one yes is not the other
     const programs = await commit({ allowSecrets: true });
     assert.deepEqual([...code(programs), programs.programs], [409, 'ASK_PROGRAMS', ['pre-commit']]);
@@ -156,6 +156,121 @@ describe('Git from the page', () => {
     assert.ok(!git('log', '-p', '--all').includes('bGF0ZXNlY3JldA'));
     fs.rmSync(file);
     assert.equal((await commit({ allowSecrets: true })).status, 200);
+  });
+
+  const list = async (whole = '') => call(`/api/versions/git/changes?${new URLSearchParams({ report, whole })}`, { method: 'GET' });
+  const put = (name, text) => {
+    fs.mkdirSync(path.dirname(path.join(work, name)), { recursive: true });
+    fs.writeFileSync(path.join(work, name), text);
+  };
+  const ticked = async (...names) => (await list('1')).files.filter((f) => names.includes(f.path)).map(({ path: at, mark, from }) => ({ path: at, mark, ...(from && { from }) }));
+  const inHead = () => git('show', '--format=', '--name-only', 'HEAD').trim().split('\n');
+  const other = (text, value = '') => `<report id="1"><data-sources><oda-data-source name="Base" id="7">${value && `<property name="odaPassword">${value}</property>`}</oda-data-source></data-sources><body><label id="9"><text-property name="text">${text}</text-property></label></body></report>`;
+
+  test('the open report is not saved and not chosen: the others are committed, and it is left alone', async () => {
+    put('b.rptdesign', other('b1'));
+    put('sub/c.rptdesign', other('c1'));
+    await setText('Fifth');
+    await save();
+    await setText('Not saved');
+    const onDisk = fs.readFileSync(report);
+    const seen = await list();
+    assert.deepEqual([seen.open, seen.folder, seen.files.map((f) => f.path)], ['facture.rptdesign', '', ['facture.rptdesign', 'b.rptdesign', 'sub/c.rptdesign']]);
+    assert.deepEqual(code(await commit({ files: await ticked('facture.rptdesign', 'b.rptdesign') })), [409, 'UNSAVED']);
+    const made = await commit({ message: 'Two others', files: await ticked('b.rptdesign', 'sub/c.rptdesign') });
+    assert.deepEqual([made.status, made.subject], [200, 'Two others']);
+    assert.deepEqual(inHead(), ['b.rptdesign', 'sub/c.rptdesign']);
+    assert.deepEqual(fs.readFileSync(report), onDisk);
+    assert.equal((await call('/api/report', { method: 'GET' })).needsSave, true);
+    answers.pop();
+    await save();
+    // Another program changed the open report: named, and only when it is chosen
+    const mine = fs.readFileSync(report);
+    const files = await ticked('facture.rptdesign');
+    fs.appendFileSync(report, '\n<!-- another program -->');
+    const refused = await commit({ files });
+    assert.deepEqual([...code(refused), refused.paths], [409, 'FILE_CHANGED', ['facture.rptdesign']]);
+    put('b.rptdesign', other('b2'));
+    assert.equal((await commit({ files: await ticked('b.rptdesign') })).status, 200);
+    fs.writeFileSync(report, mine);
+    assert.equal((await commit({ files: await ticked('facture.rptdesign') })).status, 200);
+  });
+
+  test('passwords in two files: one question with both names, and no value', async () => {
+    const from = answers.length;
+    put('b.rptdesign', other('b3', 'hunterone'));
+    put('sub/c.rptdesign', other('c2', 'huntertwo'));
+    put('d.rptdesign', other('d'));
+    const files = await ticked('b.rptdesign', 'sub/c.rptdesign', 'd.rptdesign');
+    const before = commits();
+    const asked = await commit({ files });
+    assert.deepEqual([...code(asked), asked.secrets], [409, 'ASK_SECRETS', [{ path: 'b.rptdesign', names: ['Base'] }, { path: 'sub/c.rptdesign', names: ['Base'] }]]);
+    const hook = path.join(work, '.git', 'hooks', 'pre-commit');
+    fs.writeFileSync(hook, '#!/bin/sh\ncat b.rptdesign sub/c.rptdesign\nexit 1\n', { mode: 0o755 });
+    assert.deepEqual(code(await commit({ files, allowSecrets: true })), [409, 'ASK_PROGRAMS']);
+    const refused = await commit({ files, allowSecrets: true, allowPrograms: true });
+    assert.deepEqual(code(refused), [409, 'REFUSED']);
+    assert.match(refused.said, /\*\*\*[\s\S]*\*\*\*/);
+    fs.rmSync(hook);
+    assert.equal(commits(), before);
+    assert.equal((await commit({ files, allowSecrets: true })).status, 200);
+    // Compared from the last commit to the disk: the password is not in it either
+    put('b.rptdesign', other('b4', 'hunterthree'));
+    const seen = await call(`/api/versions/git/changes/compare?${new URLSearchParams({ report, path: 'b.rptdesign' })}`, { method: 'GET' });
+    assert.deepEqual([seen.status, seen.hidden, seen.xml.includes('b3'), seen.current.includes('b4')], [200, true, true, true]);
+    assert.doesNotMatch(answers.slice(from).join('\n'), /hunter(one|two|three)/);
+    fs.rmSync(path.join(work, 'd.rptdesign'));
+    assert.equal((await commit({ files: await ticked('d.rptdesign', 'b.rptdesign'), allowSecrets: true })).status, 200);
+  });
+
+  test('the passwords of a .properties file that goes with a report ask too, and not its labels', async () => {
+    const from = answers.length;
+    put('p.rptdesign', '<report><simple-property-list name="includeResource"><value>db</value><value>labels</value></simple-property-list></report>');
+    put('db.properties', 'db.password=MySecret99\nsmtp.password=correct horse staple\n');
+    put('labels.properties', 'password=Mot de passe :\n');
+    const files = await ticked('p.rptdesign', 'db.properties', 'labels.properties');
+    const asked = await commit({ files });
+    assert.deepEqual([...code(asked), asked.secrets], [409, 'ASK_SECRETS', [{ path: 'db.properties', names: [''] }]]);
+    assert.equal((await commit({ files, allowSecrets: true })).status, 200);
+    // Known to the last commit: not asked again
+    put('db.properties', 'db.password=MySecret99\nsmtp.password=correct horse staple\na=1\n');
+    fs.appendFileSync(path.join(work, 'p.rptdesign'), '\n');
+    assert.equal((await commit({ files: await ticked('p.rptdesign', 'db.properties') })).status, 200);
+    assert.doesNotMatch(answers.slice(from).join('\n'), /MySecret|horse/);
+  });
+
+  test('only names of the list, from this page and for this report', async () => {
+    put('b.rptdesign', other('b5'));
+    put('x.java', '1');
+    const files = await ticked('b.rptdesign');
+    const before = commits();
+    const refused = await commit({ files: [...files, { path: 'other.txt', mark: null }, { path: '../b.rptdesign', mark: null }] });
+    assert.deepEqual([...code(refused), refused.paths], [409, 'NOT_IN_LIST', ['other.txt', '../b.rptdesign']]);
+    assert.deepEqual(code(await commit({ files: [] })), [409, 'NOTHING_CHOSEN']);
+    assert.deepEqual(code(await commit({ files }, { meant: path.join(work, 'b.rptdesign') })), [409, 'REPORT_CHANGED']);
+    assert.equal((await commit({ files }, { headers: { 'x-birt-ai-key': 'x' } })).status, 401);
+    const outside = await fetch(`${stack.bridgeUrl}/api/versions/git/commit`, { method: 'POST', headers: { ...stack.bridgeAuth(), Origin: 'https://evil.example' }, body: JSON.stringify({ message: 'x', files }) });
+    assert.equal(outside.status, 403);
+    for (const address of ['changes', 'changes/compare', 'marks']) {
+      const res = await stack.bridgeFetch(`/api/versions/git/${address}?${new URLSearchParams({ report, path: 'b.rptdesign', dir: work })}`, { headers: { 'x-birt-ai-key': 'x' } });
+      assert.equal(res.status, 401, address);
+    }
+    const compare = (name, meant = report) => call(`/api/versions/git/changes/compare?${new URLSearchParams({ report: meant, path: name })}`, { method: 'GET' });
+    for (const name of ['x.java', 'other.txt', '../b.rptdesign', '.git/config', 'facture.rptdesign', path.join(work, 'b.rptdesign')]) assert.deepEqual(code(await compare(name)), [409, 'NOT_IN_LIST'], name);
+    assert.deepEqual(code(await compare('b.rptdesign', path.join(work, 'b.rptdesign'))), [409, 'REPORT_CHANGED']);
+    assert.equal(commits(), before);
+    assert.equal((await commit({ files })).status, 200);
+  });
+
+  test('the marks of a folder of the Files list, and of no other', async () => {
+    put('b.rptdesign', other('b6'));
+    put('sub/new.rptdesign', other('new'));
+    const marks = (dir, more = []) => call(`/api/versions/git/marks?${new URLSearchParams([['report', report], ['dir', dir], ...more])}`, { method: 'GET' });
+    assert.deepEqual((await marks(work)).marks, { [path.join(work, 'b.rptdesign')]: 'changed' });
+    assert.deepEqual((await marks(path.join(work, 'sub'))).marks, { [path.join(work, 'sub', 'new.rptdesign')]: 'new' });
+    assert.deepEqual(code(await marks(base)), [403, 'OUTSIDE']);
+    assert.deepEqual((await marks(base, [['folder', base]])).marks, {});
+    assert.equal((await commit({ files: await ticked('b.rptdesign', 'sub/new.rptdesign') })).status, 200);
   });
 
   test('going back to a commit keeps the state of now, and can be undone', async () => {

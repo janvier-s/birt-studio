@@ -275,6 +275,7 @@ export default function App() {
                       <ReportFilesSidebar
                         folders={savedFolders}
                         openPath={report.path}
+                        dirty={isDirty}
                         hasUnsaved={async () => isDirty || !!(await api.getReport().catch(() => null))?.needsSave}
                         onOpen={(path) => void requestOpen(path)}
                         onNew={() => setNewBirt({})}

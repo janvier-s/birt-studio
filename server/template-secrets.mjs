@@ -58,15 +58,63 @@ export function withoutSecrets(source, each = () => {}) {
   return { xml: xml + clean(source.slice(at), ''), found: [...found] };
 }
 
-/** The files the report reads from beside it: a copy in another folder does not find them */
-export function filesBeside(xml) {
+// Wider than in a report: "db.pass", "api.key"
+const SECRET_KEY = /password|passwd|pwd|passphrase|secret|token|mot.?de.?passe|(^|[^a-z])(pass|mdp)($|[^a-z])|api.?key/i;
+/** "password=Password" is the text of a label, not a password. Only words that go with it, and a capital first: asking once too often is safer */
+const LABEL = /^(?:(?:an?|the|your|new|old|current|user|database|enter|type|repeat|confirm|le|la|un|votre|vos|nouveau|ancien|saisir|saisissez|entrer|entrez|confirmer|confirmez|répéter|répétez)\s+)*(?:password|passphrase|secret|token|jeton|mot de passe)(?:\s+(?:actuel|utilisateur))?[\s:*]*$/i;
+const isLabel = (value) => /^\p{Lu}/u.test(value) && LABEL.test(value.replace(/\s+/g, ' '));
+
+/** The lines of a .properties file as Java reads them: { key, value, written }. `written`: the value as it is in the file, whole and by line */
+function* properties(text) {
+  const plain = (part) => part.replace(/\\(?:u([0-9a-f]{4})|([\s\S]))/gi, (_, code, one) => (code ? String.fromCharCode(parseInt(code, 16)) : { t: '\t', n: '\n', r: '\r', f: '\f' }[one] ?? one));
+  const rows = text.split(/\r\n|\n|\r/);
+  for (let i = 0; i < rows.length; i++) {
+    let line = rows[i].replace(/^[ \t\f]+/, '');
+    if (!line || /^[#!]/.test(line)) continue;
+    const ends = []; // Where each row ends in the line
+    while (/(?:^|[^\\])(?:\\\\)*\\$/.test(line) && i + 1 < rows.length) {
+      line = line.slice(0, -1);
+      ends.push(line.length);
+      line += rows[++i].replace(/^[ \t\f]+/, '');
+    }
+    const key = /^(?:\\[\s\S]|[^\\=: \t\f])*/.exec(line)[0];
+    const start = key.length + /^[ \t\f]*[=:]?[ \t\f]*/.exec(line.slice(key.length))[0].length;
+    const cuts = [start, ...ends.filter((end) => end > start), line.length];
+    yield { key: plain(key), value: plain(line.slice(start)).trim(), written: [line.slice(start), ...cuts.slice(1).map((end, n) => line.slice(cuts[n], end))].map((one) => one.trim()) };
+  }
+}
+
+/** As `withoutSecrets`, for any text file that goes with a report. `name`: a file of messages or settings has lines "name=value" */
+export function secretsIn(text, name, each) {
+  withoutSecrets(text, each);
+  if (!/\.properties$/i.test(name)) return;
+  for (const { key, value, written } of properties(text)) {
+    // An address can be written with escapes: jdbc\:mysql\://
+    if (value !== written[0]) withoutSecrets(value, (one) => each(one, ''));
+    if (!SECRET_KEY.test(key) || !value || isLabel(value) || /^(true|false|null|\$\{[^:}]*\})$/.test(value)) continue;
+    // Each form, for what a check of the team can print
+    for (const one of new Set([value, ...written])) if (one) each(one, '');
+  }
+}
+
+const PLACE = /^([a-z][\w+.-]+:|[\\/]|[a-z]:)/i;
+
+/** The files the report reads, as it names them: images, libraries, style sheets, scripts and messages. Not those of the web. */
+export function filesUsed(xml) {
   const names = [
     ...xml.matchAll(/<list-property name="(?:libraries|cssStyleSheets|includeScripts)">([\s\S]*?)<\/list-property>/g),
   ].flatMap((m) => [...m[1].matchAll(/<property name="fileName">([^<]*)</g)].map((f) => f[1]));
   for (const m of xml.matchAll(/<image\b[\s\S]*?<\/image>/g)) {
     if (!/<property name="source">file</.test(m[0])) continue;
-    const literal = /<expression name="uri"[^>]*>\s*(?:"|&quot;)([^"&]+)/.exec(m[0]);
-    if (literal) names.push(literal[1]);
+    const [, attributes, uri] = /<expression name="uri"([^>]*)>\s*([^<]*)/.exec(m[0]) ?? [];
+    if (/type="constant"/.test(attributes ?? '')) names.push(uri.trim());
+    else if (uri) names.push(/^("|'|&quot;|&apos;)([\s\S]+?)\1/.exec(uri)?.[2] ?? '');
   }
-  return [...new Set(names.map(decode))].filter((name) => name && !/^([a-z][\w+.-]+:|[\\/]|[a-z]:)/i.test(name));
+  for (const m of xml.matchAll(/<simple-property-list name="includeResource">([\s\S]*?)<\/simple-property-list>/g)) {
+    for (const [, name] of m[1].matchAll(/<value\b[^>]*>([^<]*)</g)) if (name.trim()) names.push(`${name.trim().replace(/\.properties$/i, '')}.properties`);
+  }
+  return [...new Set(names.map(decode))].filter((name) => name && (!/^[a-z][\w+.-]+:/i.test(name) || /^file:/i.test(name)));
 }
+
+/** Those the report reads from beside it: a copy in another folder does not find them */
+export const filesBeside = (xml) => filesUsed(xml).filter((name) => !PLACE.test(name));

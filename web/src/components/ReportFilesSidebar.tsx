@@ -14,6 +14,7 @@ import { Select } from './ui/select';
 import { TreeRow } from './ui/tree-row';
 import { onTreeArrows, SidebarFilter } from './visual/OutlineTree';
 import { cn, FOCUS_RING } from '../lib/cn';
+import { VERSIONS_CHANGED } from '../lib/versions';
 import { IS_MAC } from '../lib/keys';
 import { getSetting } from '../lib/settings';
 import { useKeys } from '../lib/shortcuts';
@@ -25,6 +26,8 @@ interface Props {
   folders: readonly string[];
   /** Path of the open report: the list follows it */
   openPath: string;
+  /** Not saved: the marks of Git are read again once it is */
+  dirty: boolean;
   /** Does the open report have changes that are not in its file? */
   hasUnsaved: () => Promise<boolean>;
   /** Asks first when the open report has unsaved changes */
@@ -41,7 +44,7 @@ const IS_WINDOWS = /^Win/.test(navigator.platform);
 const lastName = (dir: string) => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
 
 /** The BIRT files of the user's folders, in the side bar */
-export function ReportFilesSidebar({ folders, openPath, hasUnsaved, onOpen, onNew, onSearch, onOpenRenamed, onOpenTrashed }: Props) {
+export function ReportFilesSidebar({ folders, openPath, dirty, hasUnsaved, onOpen, onNew, onSearch, onOpenRenamed, onOpenTrashed }: Props) {
   const text = workspaceFilesText();
   const keys = useKeys();
   const [list, setList] = useState<WorkspaceFolder | null>(null);
@@ -76,6 +79,21 @@ export function ReportFilesSidebar({ folders, openPath, hasUnsaved, onOpen, onNe
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   }, [load]);
+
+  const [marks, setMarks] = useState<Record<string, 'changed' | 'new'>>({});
+  const [commits, setCommits] = useState(0);
+  useEffect(() => {
+    const again = () => setCommits((n) => n + 1);
+    addEventListener(VERSIONS_CHANGED, again);
+    return () => removeEventListener(VERSIONS_CHANGED, again);
+  }, []);
+  // Once the list is shown: it never waits for Git. An answer for another folder is dropped, and an error shows nothing
+  useEffect(() => {
+    if (!list) return;
+    let active = true;
+    api.gitMarks(openPath, list.dir, JSON.parse(foldersKey)).then((found) => found.marks, () => ({})).then((found) => active && setMarks(found));
+    return () => { active = false; };
+  }, [list, dirty, commits, openPath, foldersKey]);
 
   const enter = (dir: string) => {
     setFilter('');
@@ -146,10 +164,11 @@ export function ReportFilesSidebar({ folders, openPath, hasUnsaved, onOpen, onNe
       depth={0}
       selected={!!entry.open}
       {...(firstRow && i === 0 && { tabIndex: 0 })}
-      title={entry.path}
+      title={marks[entry.path] ? `${entry.path}\n${text.marks[marks[entry.path]]}` : entry.path}
       icon={entry.kind === 'dir' ? <Folder className="text-muted-foreground" /> : <FileText className="text-link" />}
       label={entry.name}
-      meta={entry.kind === 'dir' && entry.reportCount ? <span aria-label={counted(text.reportCount, entry.reportCount)}>{entry.reportCount}</span> : undefined}
+      meta={entry.kind === 'dir' && entry.reportCount ? <span aria-label={counted(text.reportCount, entry.reportCount)}>{entry.reportCount}</span>
+        : marks[entry.path] ? <span role="img" aria-label={text.marks[marks[entry.path]]} data-mark={marks[entry.path]} className={cn('block size-2 rounded-full', marks[entry.path] === 'new' ? 'bg-success' : 'bg-warning')} /> : undefined}
       onClick={() => (entry.kind === 'dir' ? enter(entry.path) : !entry.open && onOpen(entry.path))}
       onContextMenu={(e) => (entry.kind === 'file' ? openMenu(e, entry) : e.preventDefault())}
       onKeyDown={(e) => {

@@ -8,7 +8,7 @@ import { parseProblems } from './lib/render-problems';
 import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
 import type { Finding, ReviewPage } from './lib/pdf-review';
-import type { GitState, ReportCommit, VersionList, VersionSettings, VersionSummary } from './lib/versions';
+import type { ChosenFile, GitChanges, GitState, ReportCommit, VersionList, VersionSettings, VersionSummary } from './lib/versions';
 import type { FontLibrary } from './lib/font-library';
 import type { TemplateCheck, TemplateList } from './lib/templates';
 import type { WebAnswer } from './lib/web-search';
@@ -47,8 +47,8 @@ import type {
 /** `code` names the errors that the page explains itself, with `detail` in its message */
 export type ApiError = Error & { code?: string; detail?: string; /** Of a render: where it was */ phase?: string | null } & GitRefusal;
 
-/** Of a commit: what Git or a check answered, the programs or the passwords to ask about */
-type GitRefusal = { said?: string; programs?: string[]; secrets?: string[] };
+/** Of a commit: what Git or a check answered, the programs or the passwords to ask about, the files it is about */
+type GitRefusal = { said?: string; programs?: string[]; secrets?: { path: string; names: string[] }[]; paths?: string[] };
 
 /** Detail of PARAM_NAME, PARAM_LEFT and IN_USE errors: the element, and what uses it */
 export type InUse = { name: string; ids: number[] };
@@ -61,11 +61,11 @@ export type WritingQueries = { mark: string; queries: { name: string; source: st
 export type VersionNeed = { from: string; to: string; birt: string; features: string[]; keepable: boolean };
 export type VersionChoice = 'keep' | 'raise';
 
-const apiError = (message: string, code?: string, detail?: string, { said, programs, secrets }: GitRefusal = {}): ApiError => {
+const apiError = (message: string, code?: string, detail?: string, { said, programs, secrets, paths }: GitRefusal = {}): ApiError => {
   // With a code the page asks a question: not a failure
   // An empty window asks too: nothing is wrong
   if (!message.startsWith('No report open')) logEvent(code ? 'warning' : 'error', message);
-  return Object.assign(new Error(styleError(code, detail, document.documentElement.lang) ?? message), { code, detail, said, programs, secrets });
+  return Object.assign(new Error(styleError(code, detail, document.documentElement.lang) ?? message), { code, detail, said, programs, secrets, paths });
 };
 
 /** The latest edit of an element: reading an expression waits for it */
@@ -483,7 +483,16 @@ export const api = {
   compareCommit: (report: string, id: string) =>
     jsonReq<{ xml: string; current: string; summary: VersionSummary }>(`/api/versions/git/${id}?${new URLSearchParams({ report })}`),
   gitState: (report: string) => jsonReq<GitState>(`/api/versions/git/state?${new URLSearchParams({ report })}`),
-  gitCommit: (commit: { message: string; allowSecrets?: boolean; allowPrograms?: boolean }) =>
+  /** What the user can commit: the changed reports, and the files they use */
+  gitChanges: (report: string, whole: boolean) => jsonReq<GitChanges>(`/api/versions/git/changes?${new URLSearchParams({ report, ...(whole && { whole: '1' }) })}`),
+  /** From the last commit (`xml`) to the disk (`current`), without the passwords: `hidden` says that one of them changed */
+  compareChange: (report: string, path: string) =>
+    jsonReq<{ xml: string; current: string; summary: VersionSummary; hidden: boolean }>(`/api/versions/git/changes/compare?${new URLSearchParams({ report, path })}`),
+  /** For the "Files" list: the reports of `dir` that are not as in the last commit, by path */
+  gitMarks: (report: string, dir: string, folders: readonly string[]) =>
+    jsonReq<{ marks: Record<string, 'changed' | 'new'> }>(`/api/versions/git/marks?${new URLSearchParams([['report', report], ['dir', dir], ...folders.map((f) => ['folder', f])])}`),
+  /** Without `files`: the open report only */
+  gitCommit: (commit: { message: string; files?: ChosenFile[]; allowSecrets?: boolean; allowPrograms?: boolean }) =>
     jsonReq<{ id: string; subject: string }>('/api/versions/git/commit', { method: 'POST', body: JSON.stringify(commit) }),
   gitStart: () => jsonReq<{ root: string }>('/api/versions/git/start', { method: 'POST', body: '{}' }),
   /** As restoreVersion, from a commit */

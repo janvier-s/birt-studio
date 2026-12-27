@@ -423,13 +423,24 @@ Les versions locales sont pour vous. Git garde l'historique d'un dossier, que vo
 2. Lisez le message proposé d'après vos changements, et modifiez-le si besoin.
 3. Cliquez sur **Commit**, ou sur **Enregistrer et commit** si le BIRT n'est pas encore enregistré.
 
-- Le commit ne contient que ce BIRT. Vos autres fichiers, même déjà préparés (staged), restent comme ils sont. Seul un contrôle du dépôt pourrait en ajouter.
+Si d'autres BIRT du dossier ont changé, une liste s'affiche au-dessus du message :
+
+- Cochez ce que doit contenir le commit. Au départ, seuls le BIRT ouvert et les fichiers modifiés qu'il utilise sont cochés.
+- Chaque ligne dit si le fichier est modifié, nouveau, supprimé ou renommé. **Comparer** montre les changements d'un BIRT sans l'ouvrir. Un mot de passe n'y est jamais affiché.
+- Les images, bibliothèques, feuilles de style, scripts et messages qu'un BIRT utilise sont sous lui et suivent sa case. Vous pouvez décocher chacun d'eux.
+- **Ce dossier** montre le dossier du BIRT ouvert et ses sous-dossiers. **Tout le dépôt** montre le reste. Ce choix est gardé.
+- Les autres fichiers modifiés (du code Java, par exemple) sont seulement comptés. Un fichier utilisé mais rangé hors du dépôt, écarté par une règle de Git (`.gitignore`) ou rangé dans un autre dépôt est signalé : l'équipe ne le recevra pas.
+- Au plus 200 lignes sont affichées. Seul ce qui est affiché peut être coché. Les fichiers dont BIRT Studio ne peut pas savoir s'ils ont changé viennent en dernier.
+- Si un fichier coché change après la lecture de la liste, rien n'est fait et son nom est donné.
+
+- Le commit ne contient que ce qui est coché, ou ce BIRT seul s'il n'y a pas de liste. Un BIRT ouvert, non enregistré et non coché, n'est ni enregistré ni mis dans le commit. Vos autres fichiers, même déjà préparés (staged), restent comme ils sont. Seul un contrôle du dépôt pourrait en ajouter.
 - Votre nom, votre signature et les contrôles de l'équipe (hooks) s'appliquent, comme dans un terminal. Si le dépôt lance ses propres programmes, BIRT Studio donne leurs noms et demande votre accord une fois, puis de nouveau si l'un d'eux est modifié. Un autre fichier appelé par ces programmes peut changer sans que la question revienne.
-- Si le BIRT contient un mot de passe qui n'est pas encore dans Git, vous êtes prévenu avant : Git le garderait pour toujours. Seul l'endroit est dit, jamais la valeur.
+- Si un fichier du commit contient un mot de passe qui n'est pas encore dans Git, vous êtes prévenu avant : Git le garderait pour toujours. Seul l'endroit est dit, jamais la valeur.
 - Si Git ou un contrôle refuse, sa réponse s'affiche et votre message reste. Après 60 secondes, le contrôle est arrêté. Il a encore jusqu'à 15 secondes pour remettre en place les fichiers qu'il avait mis de côté. S'il faut l'arrêter de force (toujours le cas sous Windows), un message vous demande de vérifier vos autres fichiers avec `git status`.
 - Si Git ne connaît pas votre nom, deux commandes sont proposées, avec **Lancer dans le terminal**.
 - Votre message reste jusqu'au commit, même si vous fermez la fenêtre, tant que BIRT Studio est ouvert.
-- Si Git garde le BIRT sous une autre forme (Git LFS, par exemple), BIRT Studio ne peut pas savoir s'il a changé. Un commit qui ne contient pas le BIRT lui-même ne peut être ni comparé ni restauré.
+- Avec Git LFS, BIRT Studio sait si un fichier a changé. Si Git garde le fichier sous une autre forme encore (par un filtre), il ne peut pas le savoir. Un commit qui ne contient pas le BIRT lui-même ne peut être ni comparé ni restauré.
+- Si un dossier a pris le nom d'un fichier que Git connaît, ou l'inverse, ce fichier ne peut pas être coché : renommez l'un des deux.
 - Si seules les majuscules du nom ont changé, faites d'abord ce changement dans le terminal avec `git mv`.
 - Rien n'est envoyé ni reçu (ni push, ni pull). Les branches et les fusions se font dans le terminal. L'IA ne peut pas faire de commit.
 
@@ -459,7 +470,7 @@ L'éditeur explique une erreur au bout de sa ligne, signale les noms inconnus da
 - **Enregistrement sécurisé :** un point orange sur le bouton **Enregistrer** signale des modifications non sauvegardées (avec alerte avant fermeture de l'onglet). Utilisez l'icône **Enregistrer sous** juste à côté pour dupliquer un rapport sans écraser l'original.
 
 ### Fichiers et recherche dans tous les BIRT
-- La section **Fichiers** de la barre latérale montre vos dossiers de rapports. Un clic droit sur un BIRT permet de l'ouvrir, le dupliquer, le renommer, l'afficher dans le Finder ou l'Explorateur, ou le mettre à la corbeille.
+- La section **Fichiers** de la barre latérale montre vos dossiers de rapports. Un clic droit sur un BIRT permet de l'ouvrir, le dupliquer, le renommer, l'afficher dans le Finder ou l'Explorateur, ou le mettre à la corbeille. Dans un dépôt Git, un point marque les BIRT modifiés ou nouveaux depuis le dernier commit : passez la souris dessus pour lire lequel.
 - **Chercher dans tous les BIRT** (`Cmd+Shift+F`, ou `Ctrl+Shift+F` sous Windows et Linux) cherche dans le SQL, les scripts, les textes, les champs ou tout le XML. Cliquez sur un résultat pour ouvrir le BIRT au bon endroit. La recherche lit les fichiers enregistrés.
 
 ---

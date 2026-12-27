@@ -608,10 +608,39 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
 
 // ---- The repository of the user ----
 
-/** Runs Git beside this file, with nothing of the settings of the user. Gives a text. */
+/** Runs Git beside this file, with nothing of the settings of the user. Gives a text. `feed(input, ...args)`: the same with something to read, and gives bytes. */
 export function readGit(file) {
   const cwd = path.dirname(file);
-  return (...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir() }).then((out) => out.toString('utf8'));
+  const feed = (input, ...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir(), input });
+  return Object.assign((...args) => feed(undefined, ...args).then((out) => out.toString('utf8')), { feed });
+}
+
+// On a Mac, Git can rewrite the accents of the names it is given, and then not find those it stores in another form
+export const EXACT = ['-c', 'core.precomposeunicode=false'];
+
+/**
+ * The name, from the root, that Git has for this file of the folder of `git`: its accents can be in another form than on the
+ * disk. `place`: a commit, or 'index'. Null when it is not there.
+ */
+export async function nameInGit(git, name, place = 'HEAD') {
+  const full = ((await git('rev-parse', '--show-prefix')).replace(/\n$/, '') + name).normalize('NFC');
+  const isPlain = /^[\x00-\x7f]*$/.test(full);
+  const names = (await (place === 'index'
+    ? git(...EXACT, '--no-literal-pathspecs', 'ls-files', '-z', '--cached', '--full-name', '--', `:(top${isPlain ? ',literal' : ''})${isPlain ? full : ''}`)
+    : git(...EXACT, 'ls-tree', '-r', '-z', '--name-only', '--full-tree', place, ...(isPlain ? ['--', full] : [])).catch(() => ''))).split('\0');
+  return names.find((one) => one === full) ?? names.find((one) => one.normalize('NFC') === full) ?? null;
+}
+
+/** The name Git gives to this content of this file at a commit, or null */
+export async function blobOf(git, name, place = 'HEAD') {
+  const stored = await nameInGit(git, name, place);
+  return stored && (/^100[0-7]{3} blob ([0-9a-f]+)\t/.exec(await git(...EXACT, 'ls-tree', '-z', '--full-tree', place, '--', stored))?.[1] ?? null);
+}
+
+/** What Git LFS stores in the place of a file, { oid, size }: its SHA-256 and its size. Null for anything else, or more */
+export function pointerIn(text) {
+  const [, oid, size] = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\noid sha256:([0-9a-f]{64})\nsize (0|[1-9]\d{0,14})\n$/.exec(text) ?? [];
+  return oid ? { oid, size: Number(size) } : null;
 }
 
 /** A filter such as Git LFS stores a short note in the place of the report */
@@ -622,8 +651,9 @@ export async function reportCommits(report, id) {
   const file = await realPath(report);
   const name = path.basename(file);
   const git = readGit(file);
-  const log = await git('log', '-50', '--no-patch', '--no-show-signature', '--no-notes', '--no-decorate', '--no-color',
-    '--no-ext-diff', '--no-textconv', '--no-renames', '--diff-filter=AM', '--format=%H%x00%ct%x00%an%x00%s', 'HEAD', '--', name);
+  const stored = await nameInGit(git, name);
+  const log = await git(...EXACT, '--no-literal-pathspecs', 'log', '-50', '--no-patch', '--no-show-signature', '--no-notes', '--no-decorate', '--no-color',
+    '--no-ext-diff', '--no-textconv', '--no-renames', '--diff-filter=AM', '--format=%H%x00%ct%x00%an%x00%s', 'HEAD', '--', stored ? `:(top,literal)${stored}` : `:(literal)${name}`);
   const commits = log.split('\n').filter(Boolean).map((line) => {
     const [hash, date, author, subject] = line.split('\0');
     return { id: hash, at: Number(date) * 1000, author, subject };
@@ -632,7 +662,7 @@ export async function reportCommits(report, id) {
   // Never pass a revision expression from the page to Git or read another file in the repository.
   const commit = commits.find((c) => c.id === id);
   if (!commit) throw problem('GONE', 'Commit unavailable for this report');
-  const blob = /^100[0-7]{3} blob ([0-9a-f]+)\t/.exec(await git('ls-tree', '-z', commit.id, '--', name))?.[1];
+  const blob = await blobOf(git, name, commit.id);
   if (!blob) throw problem('GONE', 'Report unavailable at this commit');
   if (Number(await git('cat-file', '-s', blob)) > MAX_BYTES) throw problem('TOO_LARGE', 'This BIRT is too large');
   const text = await git('cat-file', 'blob', blob);
@@ -650,7 +680,7 @@ export async function userRepository(report) {
     const git = readGit(file);
     if ((await git('rev-parse', '--is-inside-work-tree')).trim() !== 'true') return null;
     const branch = (await git('symbolic-ref', '--short', '-q', 'HEAD').catch(() => '')).trim();
-    const found = /^\d+ blob ([0-9a-f]+)\t/.exec(await git('ls-tree', '-z', 'HEAD', '--', path.basename(file)).catch(() => ''))?.[1];
+    const found = await blobOf(git, path.basename(file));
     if (!found) return { branch, state: 'new' };
     const data = await readFile(file);
     // Git may keep the lines without the carriage returns of Windows
