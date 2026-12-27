@@ -19,6 +19,15 @@ Le script lance au maximum deux fichiers de tests en parallèle. Pour les exécu
 
 Résultat attendu : tous les tests passent, sauf 8 échecs connus, dus à un rapport d'exemple modifié hors du projet. Ils couvrent l'ouverture, la création de Data Sources/Data Sets, la Garde DDL, l'aperçu Mock/Auto, le binding avec `Cmd+Z` atomique, les groupes de tableau et le rendu PDF préchauffé.
 
+**Tests de l'interface dans un vrai navigateur** (dix parcours : ouvrir, modifier, enregistrer, aperçu, export, XML, vérification, deux onglets, chat avec une fausse IA, versions) :
+
+```bash
+./scripts/test-e2e.sh
+./scripts/test-e2e.sh --test-name-pattern='^4'   # un seul parcours
+```
+
+Le script installe Playwright dans `scripts/tests-e2e` la première fois et compile l'application à part, dans `scripts/tests-e2e/.cache`, seulement quand le code a changé. S'il manque Chromium, les tests sont ignorés et la commande à lancer s'affiche. Lancez-le avant et après tout changement important de l'interface.
+
 ### 2. Lancer BIRT Studio en local
 - **Mode développement (recommandé pour le rechargement à chaud de l'interface et le mode IA *Développeur*) :**
   ```bash
