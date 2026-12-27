@@ -483,7 +483,7 @@ export function ToursPage({ onStart, t }: { onStart: (tour: TourId, from?: numbe
       )}
       {TOUR_TOPICS.map((topic) => (
         <section key={topic.id} aria-label={t.tour.topics[topic.id]} className="mt-2 flex flex-col gap-2">
-          <h3><TopicHeading topic={topic} done={done} t={t} /></h3>
+          <h3 data-setting={t.tour.topics[topic.id]} className="scroll-mt-4"><TopicHeading topic={topic} done={done} t={t} /></h3>
           {topic.tours.map((id) => {
             const Icon = TOUR_ICONS[id];
             return (

@@ -89,7 +89,8 @@ export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersio
   useEffect(() => {
     if (!place.find) return;
     const row = [...body.current!.querySelectorAll<HTMLElement>('[data-setting]')].find((el) => el.dataset.setting === place.find);
-    row?.scrollIntoView({ block: 'center' });
+    // A heading goes to the top, with its rows below it
+    row?.scrollIntoView({ block: row.tagName === 'H3' ? 'start' : 'center' });
     row?.animate([{ outline: '2px solid var(--ring)' }, { outline: '2px solid transparent' }], 1800);
   }, [place]);
 

@@ -100,8 +100,8 @@ import { UiActions } from './components/UiChip';
 import { elementRef, UI_REFS, type UiRef } from './lib/ui-refs';
 import { RUN_EVENT } from './lib/run-in-terminal';
 import { BirtieIcon } from './components/BirtieIcon';
-import { TourProgress, TourReward } from './components/TourReward';
-import { finishTour, nextTour, pausedTour, toursSeen, type TourId } from './lib/tours';
+import { TopicCount, TourProgress, TourReward } from './components/TourReward';
+import { finishTour, nextTour, pausedTour, toursSeen, TOUR_TOPICS, type TourId } from './lib/tours';
 import { problemText, VERSIONS_CHANGED } from './lib/versions';
 import { getSetting, reportFolders, resolveTheme, useSetting } from './lib/settings';
 
@@ -1522,7 +1522,16 @@ export default function App() {
                 status: <StepCount id={upNext.tour} t={t} />,
                 onSelect: () => openTour(upNext.tour, upNext.step),
               }] : []),
-              { id: 'all', group: upNext ? undefined : <TourProgress count={completedTours.length} t={t} />, label: t.tour.all, icon: <ListTree aria-hidden />, onSelect: () => openSettings({ page: 'tours' }) },
+              // Each topic opens the full list at its place
+              ...TOUR_TOPICS.map((topic, i) => ({
+                id: topic.id,
+                dividerBefore: i === 0 && upNext !== null,
+                group: i === 0 && !upNext ? <TourProgress count={completedTours.length} t={t} /> : undefined,
+                label: t.tour.topics[topic.id],
+                icon: createElement(TOUR_ICONS[topic.tours[0]], { 'aria-hidden': true }),
+                status: <TopicCount topic={topic} done={completedTours} t={t} />,
+                onSelect: () => openSettings({ page: 'tours', find: t.tour.topics[topic.id] }),
+              })),
               { id: 'shortcuts', label: t.tour.shortcuts, icon: <Keyboard aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'shortcuts' }) },
               { id: 'about', label: t.tour.about, icon: <Info aria-hidden />, onSelect: () => openSettings({ page: 'about' }) },
             ]}

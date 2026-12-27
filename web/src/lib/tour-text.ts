@@ -252,7 +252,7 @@ const en = {
     retryCmd: '`/explain` describes the report. Choose the highlighted command for this step.',
   },
   completed: '{n}/{total} completed', congratulations: 'Well done!', graduated: 'All tours complete!', upNext: 'Next tour: {name}',
-  topics: { basics: 'First steps', data: 'Data and calculations', ai: 'AI', expert: 'Expert' }, topicDone: '“{name}” complete!', nextOne: 'Next: {name}', resumeOne: 'Resume: {name}', stepCount: '{n} steps', all: 'All tours…', topicCount: '{n} of {total} tours completed', exercise: 'Practice',
+  topics: { basics: 'First steps', data: 'Data and calculations', ai: 'AI', expert: 'Expert' }, topicDone: '“{name}” complete!', nextOne: 'Next: {name}', resumeOne: 'Resume: {name}', stepCount: '{n} steps', topicCount: '{n} of {total} tours completed', exercise: 'Practice',
   takeaway: 'Key takeaway',
   tips: {
     start: 'The `{keys}` shortcut saves your report.',
@@ -290,7 +290,7 @@ const en = {
         preview: ['Preview', 'The `Preview` panel shows the rendered `PDF` of your report.'],
         render: ['Render', 'The `Render` button refreshes the preview. The arrow beside it gives you access to `Auto`, which refreshes it after each edit.'],
         panels: ['Show or hide panels', 'Each icon shows or hides a panel. For example, `Code` reveals the XML of your report.'],
-        help: ['More tours in Help', 'The `Help` menu suggests your next tour and opens the full list by topic. A check mark identifies completed tours.'],
+        help: ['More tours in Help', 'The `Help` menu suggests your next tour. Choose a topic to see all its tours. A check mark identifies completed tours.'],
       },
     },
     layout: {
@@ -683,7 +683,7 @@ const fr: typeof en = {
     retryCmd: '`/expliquer` décrit le BIRT. Choisissez la commande mise en évidence pour cette étape.',
   },
   completed: '{n}/{total} terminés', congratulations: 'Bravo !', graduated: 'Tous les tutos terminés !', upNext: 'Continuer avec « {name} »',
-  topics: { basics: 'Les bases', data: 'Données et calculs', ai: 'IA', expert: 'Expert' }, topicDone: '« {name} » : tout est terminé !', nextOne: 'À suivre : {name}', resumeOne: 'Reprendre : {name}', stepCount: '{n} étapes', all: 'Tous les tutos…', topicCount: '{n} tutos terminés sur {total}', exercise: 'Exercice',
+  topics: { basics: 'Les bases', data: 'Données et calculs', ai: 'IA', expert: 'Expert' }, topicDone: '« {name} » : tout est terminé !', nextOne: 'À suivre : {name}', resumeOne: 'Reprendre : {name}', stepCount: '{n} étapes', topicCount: '{n} tutos terminés sur {total}', exercise: 'Exercice',
   takeaway: 'À retenir',
   tips: {
     start: 'Le raccourci `{keys}` enregistre votre BIRT.',
@@ -721,7 +721,7 @@ const fr: typeof en = {
         preview: ['Aperçu', 'Le panneau `Aperçu` montre le `PDF` généré de votre BIRT.'],
         render: ['Générer', 'Le bouton `Générer` actualise l’aperçu. La flèche à côté donne accès au mode `Auto`, qui le met à jour après chaque modification.'],
         panels: ['Afficher ou masquer les panneaux', 'Chaque icône affiche ou masque un panneau. Par exemple, cliquer sur `Code` affiche le XML du BIRT.'],
-        help: ['Autres tutos dans l’Aide', 'Le menu `Aide` propose le tuto suivant et ouvre la liste complète par thème. Une coche indique les tutos terminés.'],
+        help: ['Autres tutos dans l’Aide', 'Le menu `Aide` propose le tuto suivant. Choisissez un thème pour voir tous ses tutos. Une coche indique les tutos terminés.'],
       },
     },
     layout: {

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { blobId, createVersions, outdated, reportCommits, userRepository } from '../../server/versions.mjs';
+import { blobId, createVersions, findGit, outdated, reportCommits, userRepository } from '../../server/versions.mjs';
 import { summarize } from '../../server/version-summary.mjs';
 
 // The sources of the window import each other without an extension
@@ -257,6 +257,35 @@ describe('When something goes wrong', { concurrency: true }, () => {
       assert.ok(all.length > before, `${all.length} after ${before}`);
       for (const v of all.slice(0, 3)) assert.equal(blobId((await versions.content(report, v.id)).xml), v.blob);
     }
+  });
+
+  test('the next program waits for the Git that a killed one left at work', { skip: process.platform === 'win32' }, async () => {
+    const { base, home, versions } = place();
+    const report = write(base, 'a.rptdesign', 'x');
+    await keep(versions, report, design('first')); // Old: the next save cleans it away
+    await versions.idle();
+    // A Git whose cleaning is slow, and that says when it starts and ends
+    const slow = path.join(base, 'slow-git');
+    const [started, ended] = [path.join(base, 'started'), path.join(base, 'ended')];
+    fs.writeFileSync(slow, `#!/bin/sh
+case " $* " in *" gc "*) ;; *) exec '${findGit()}' "$@" ;; esac
+touch '${started}'
+sleep 1
+'${findGit()}' "$@"
+touch '${ended}'
+`, { mode: 0o755 });
+    const code = `const { createVersions } = await import(process.argv[1]);
+      const versions = createVersions({ home: process.argv[2] });
+      await versions.save({ report: process.argv[3], xml: Buffer.from('second') });
+      setInterval(() => {}, 1000);`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code, MODULE, home, report], { stdio: 'ignore', env: { ...process.env, BIRT_GIT: slow } });
+    while (!fs.existsSync(started)) await new Promise((resolve) => setTimeout(resolve, 10));
+    child.kill('SIGKILL');
+    await new Promise((resolve) => child.once('close', resolve));
+    assert.equal(fs.existsSync(ended), false);
+    await keep(versions, report, design('after'));
+    assert.equal(fs.existsSync(ended), true, 'saved while the cleaning of the killed program was still erasing');
+    for (const v of await versions.list(report)) assert.equal(blobId((await versions.content(report, v.id)).xml), v.blob);
   });
 
   test('locks and a missing part left by a stopped Git are repaired by the next start', async () => {

@@ -35,11 +35,11 @@ Dans **Réglages > Général**, sous **Langue**, choisissez **Français**. L’o
 
 ### S’entraîner sans modifier son rapport
 
-Cliquez sur le chapeau de diplômé dans la barre d’outils, puis sur **Tous les tutos…**. Démarrez **Données** et cliquez sur **S’entraîner sur une facture**. Vous pouvez commencer même si aucun BIRT n’est ouvert. Si vous travaillez déjà sur un rapport, il reste ouvert avec vos modifications.
+Cliquez sur le chapeau de diplômé dans la barre d’outils, puis sur **Données et calculs**. Démarrez **Tuto Données** et cliquez sur **S’entraîner sur une facture**. Vous pouvez commencer même si aucun BIRT n’est ouvert. Si vous travaillez déjà sur un rapport, il reste ouvert avec vos modifications.
 
 Dans la facture d’exercice, sélectionnez **Exemple**, dépliez **Lignes**, puis faites glisser la colonne demandée sur le tableau. **Montre-moi** effectue le geste pour vous. **Passer** permet de poursuivre si vous bloquez. Chaque nouvel essai repart d’une facture vierge, sans connexion à votre base.
 
-Cliquez sur **Terminer** pour valider un tuto. Le menu **Aide** affiche votre progression et propose le tuto suivant, ou celui que vous aviez laissé en cours. **Tous les tutos…** ouvre la liste complète, rangée par thème, avec une coche sur les tutos terminés. Refaire le même tuto ne le compte qu’une fois.
+Cliquez sur **Terminer** pour valider un tuto. Le menu **Aide** affiche votre progression et propose le tuto suivant, ou celui que vous aviez laissé en cours. Il montre aussi les thèmes : cliquez sur l’un d’eux pour ouvrir la liste complète à cet endroit, avec une coche sur les tutos terminés. Refaire le même tuto ne le compte qu’une fois.
 
 ### Fermer un BIRT
 

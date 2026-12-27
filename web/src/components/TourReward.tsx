@@ -31,18 +31,26 @@ export function TourProgress({ count, t }: { count: number; t: Messages }) {
   );
 }
 
-/** The name of a topic, and how many of its tours are done */
-export function TopicHeading({ topic, done, t }: { topic: (typeof TOUR_TOPICS)[number]; done: readonly TourId[]; t: Messages }) {
+type TopicProps = { topic: (typeof TOUR_TOPICS)[number]; done: readonly TourId[]; t: Messages };
+
+/** How many tours of a topic are done */
+export function TopicCount({ topic, done, t }: TopicProps) {
   const n = topicProgress(done)[topic.id];
   const total = topic.tours.length;
   return (
+    <span className={cn('flex items-center gap-1 text-detail tabular-nums text-muted-foreground', n === total && 'text-success')}>
+      {n === total && <Award aria-hidden className="size-4" />}
+      <span aria-hidden>{n}/{total}</span>
+      <span className="sr-only">{fill(t.tour.topicCount, { n: String(n), total: String(total) })}</span>
+    </span>
+  );
+}
+
+export function TopicHeading({ topic, done, t }: TopicProps) {
+  return (
     <span className={cn(SECTION_TITLE_CLASS, 'flex items-center justify-between gap-3 text-muted-foreground')}>
       {t.tour.topics[topic.id]}
-      <span className={cn('flex items-center gap-1 tabular-nums', n === total && 'text-success')}>
-        {n === total && <Award aria-hidden className="size-4" />}
-        <span aria-hidden>{n}/{total}</span>
-        <span className="sr-only">{fill(t.tour.topicCount, { n: String(n), total: String(total) })}</span>
-      </span>
+      <TopicCount topic={topic} done={done} t={t} />
     </span>
   );
 }

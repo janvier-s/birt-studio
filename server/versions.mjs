@@ -9,7 +9,7 @@
 // Every command names its repository: the repositories of the user are only read (userRepository), never written.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { accessSync, constants, existsSync } from 'node:fs';
+import { accessSync, appendFileSync, constants, existsSync } from 'node:fs';
 import { chmod, cp, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -92,11 +92,12 @@ function gitEnvironment(home) {
 }
 
 /** Runs Git and gives what it writes, as a Buffer. */
-function runGit(args, { cwd, home, input, env, slow = false }) {
+function runGit(args, { cwd, home, input, env, slow = false, started = () => {} }) {
   const git = findGit();
   if (!git) return Promise.reject(problem('NO_GIT', 'Git is not installed'));
   return new Promise((resolve, reject) => {
     const child = spawn(git, [...OPTIONS, ...args], { cwd, env: { ...gitEnvironment(home), ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: slow ? 10 * 60_000 : 60_000 });
+    if (child.pid) started(child.pid);
     const [out, err] = [[], []];
     child.stdout.on('data', (chunk) => out.push(chunk));
     child.stderr.on('data', (chunk) => err.push(chunk));
@@ -185,6 +186,18 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
 
   // ---- One change at a time, also with another BIRT Studio on the same folder ----
 
+  // The lock names this program, then each Git it starts, one number on each line. When the program is killed its Git
+  // goes on alone, and a cleaning (gc) would erase what the next program is saving: the lock is free once all have ended.
+  let holding = false;
+  function nameInLock(pid) {
+    if (!holding) return;
+    try {
+      appendFileSync(lockFile, `\n${pid}`, { flag: constants.O_WRONLY | constants.O_APPEND }); // Never makes the file
+    } catch {
+      // The folder was removed: the work itself says so
+    }
+  }
+
   let last = Promise.resolve();
   function alone(work) {
     const done = last.then(async () => {
@@ -194,6 +207,7 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
       try {
         return await work();
       } finally {
+        holding = false;
         await unlink(lockFile).catch(() => {});
       }
     });
@@ -207,6 +221,7 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
         const lock = await open(lockFile, 'wx', 0o600);
         await lock.writeFile(String(process.pid));
         await lock.close();
+        holding = true;
         return;
       } catch (err) {
         if (err.code !== 'EEXIST') throw err;
@@ -222,9 +237,13 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
     const info = await stat(lockFile).catch(() => null);
     if (!info) return false;
     if (Date.now() - info.mtimeMs > 15 * 60_000) return true;
-    const pid = Number(await readFile(lockFile, 'utf8').catch(() => ''));
+    const [pid, ...gits] = (await readFile(lockFile, 'utf8').catch(() => '')).split('\n').map(Number);
     if (!pid) return Date.now() - info.mtimeMs > 2000;
-    if (pid === process.pid) return true; // Ours are released before the next one: an older program had this number
+    // Ours are released before the next one: an older program had this number
+    return (pid === process.pid || hasEnded(pid)) && gits.filter(Boolean).every(hasEnded);
+  }
+
+  function hasEnded(pid) {
     try {
       process.kill(pid, 0);
       return false;
@@ -262,7 +281,7 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
 
   // ---- The store of a BIRT ----
 
-  const gitIn = (dir, args, options) => runGit([`--git-dir=${path.join(dir, 'git')}`, ...args], { cwd: dir, home: root, ...options });
+  const gitIn = (dir, args, options) => runGit([`--git-dir=${path.join(dir, 'git')}`, ...args], { cwd: dir, home: root, started: nameInLock, ...options });
   const recordOf = (dir) => readJsonFile(path.join(dir, 'birt.json'));
   const stores = async () => (await readdir(root).catch(() => [])).filter((name) => STORE_ID.test(name)).map((name) => path.join(root, name));
 
@@ -326,7 +345,7 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
     return dir;
   }
 
-  const initialise = (dir) => runGit(['init', '--quiet', '--bare', '--template=', path.join(dir, 'git')], { cwd: dir, home: root });
+  const initialise = (dir) => runGit(['init', '--quiet', '--bare', '--template=', path.join(dir, 'git')], { cwd: dir, home: root, started: nameInLock });
 
   /** Once for each store: the locks that a stopped Git left. We hold the lock of the folder, so nobody uses them. */
   async function removeOldLocks(dir) {
