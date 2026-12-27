@@ -71,8 +71,8 @@ function newSecrets(texts, last, file = '') {
   return [...names];
 }
 
-/** Answers /api/versions and /api/settings/versions. False for any other address. `changed(report)`: its Git history has. */
-export function versionRoutes({ versions, daemonJson, readJson, sendJson, changed = () => {}, now = Date.now }) {
+/** Answers /api/versions and /api/settings/versions. False for any other address. `changed(report)`: its Git history has. `placing(report)`: files are being put in place, and nothing stops it. */
+export function versionRoutes({ versions, daemonJson, readJson, sendJson, changed = () => {}, placing = () => {}, now = Date.now }) {
   /** The report open in the daemon, when it is the one the page means */
   async function openReport(req) {
     const current = await daemonJson('/api/report');
@@ -120,12 +120,13 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
     const { head, theirs, place, choices, lang, allowPrograms } = await readJson(req);
     const { report } = await openReport(req);
     const beforeMove = async ({ isOpenChanged }) => {
-      if (!isOpenChanged) return;
+      if (!isOpenChanged) return placing(report);
       // Again: it may have been edited while Git was working
       const now = await openReport(req);
       if (now.report !== report) throw refuse('REPORT_CHANGED', 'Another report is open now.');
       if (now.unsaved) throw refuse('UNSAVED', 'This report has changes that are not saved.');
       await versions.save({ report, xml: now.xml, kind: 'restore' });
+      return placing(report);
     };
     const done = await receive(report, { head, theirs, place, choices, lang, allowPrograms, beforeMove, whenOver: () => changed(report) });
     if (done.isOpenChanged) await versions.fileSaved(report).catch(() => {});

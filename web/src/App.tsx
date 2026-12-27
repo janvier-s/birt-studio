@@ -424,6 +424,7 @@ export default function App() {
             onReady={applyTyped}
             onRestore={restoreVersion}
             onSave={() => handleSave()}
+            onReload={() => openPath(report.path)}
             onCommand={(command) => {
               setVersionsOpen(false);
               void typeCommand(command);

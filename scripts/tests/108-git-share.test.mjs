@@ -943,6 +943,11 @@ describe('Send', () => {
       isCut = false;
       isAway = false;
       assert.equal((await check(report)).send.length, 0);
+      // Never reached at all: nothing can have arrived
+      commit('mine', 'Offline', { 'a.txt': '3' });
+      const seen = order(await check(report));
+      await server.stop();
+      await refused(send(report, seen), 'OFFLINE');
     } finally {
       await server.stop();
     }

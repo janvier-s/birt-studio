@@ -9,8 +9,10 @@ import { suggestForMany, suggestMessage } from '../lib/commit-message';
 import { fill } from '../lib/data-text';
 import { firstChoice, keepChoice, withOpen, type Choice } from '../lib/git-choice';
 import { prepare, wanted, type Order } from '../lib/git-commit';
-import { byDay, clock, problemText, type GitChange, type GitChanges as Changes, type GitState, type ReportCommit, type VersionList } from '../lib/versions';
+import type { ShareView } from '../lib/git-share';
+import { byDay, clock, problemText, type BothSides, type GitChange, type GitChanges as Changes, type GitState, type ReportCommit, type VersionList } from '../lib/versions';
 import { GitChanges } from './GitChanges';
+import { GitShare } from './GitShare';
 import { Button } from './ui/button';
 import { EmptyState, LoadingState } from './ui/empty';
 import { Input } from './ui/field';
@@ -70,6 +72,12 @@ interface Props {
   onNotice: (text: string) => void;
   onChanged: () => Promise<void>;
   onSave: () => Promise<boolean>;
+  /** What is asked and shown about the server of the team */
+  shared: ShareView;
+  setShared: (next: (now: ShareView) => ShareView) => void;
+  /** Reads the open report again */
+  onReload: () => Promise<void>;
+  onCompareSides: (side: BothSides) => void;
   onCommand: (command: string) => void;
   onCompare: (commit: ReportCommit) => void;
   onCompareChange: (change: GitChange) => void;
@@ -79,7 +87,7 @@ interface Props {
   question: (commit: ReportCommit) => ReactNode;
 }
 
-export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraft, picked, setPicked, matches, noMatches, run, whenReady, onFailed, onNotice, onChanged, onSave, onCommand, onCompare, onCompareChange, asked, onAsk, question }: Props) {
+export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraft, picked, setPicked, matches, noMatches, run, whenReady, onFailed, onNotice, onChanged, onSave, shared, setShared, onReload, onCompareSides, onCommand, onCompare, onCompareChange, asked, onAsk, question }: Props) {
   const own = t.versions;
   const { path } = report;
   const [state, setState] = useState<GitState | null>(null);
@@ -221,6 +229,7 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
             }} />
           )}
         </div>
+        <GitShare path={path} list={list} lang={lang} t={t} now={now} busy={busy} view={shared} setView={setShared} run={run} whenReady={whenReady} onNotice={onNotice} onChanged={onChanged} onReload={onReload} onCommand={onCommand} onCompare={onCompareSides} />
         {isList && changes && seen && (
           <div className="mt-2">
             <GitChanges report={path} changes={changes} choice={seen.choice} lang={lang} t={t} disabled={!!busy || !!ask} onChoice={(choice) => setPicked((now) => now && { ...now, choice })} onCompare={onCompareChange} />

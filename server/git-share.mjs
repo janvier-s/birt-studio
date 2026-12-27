@@ -246,6 +246,8 @@ const REASONS = [
   ['OFFLINE', /Could not resolve|Network is (unreachable|down)|Connection (refused|timed out|reset)|Failed to connect|Couldn't connect|Operation timed out|No route to host|Temporary failure in name resolution|nodename nor servname|unable to look up/i],
   ['NOT_FOUND', /Repository not found|does not appear to be a git repository|repository '[^\n]*' (not found|does not exist)|returned error: 404\b|not a git repository/i],
 ];
+/** Git never spoke to the server: nothing can have arrived there */
+const NEVER_REACHED = /Could not resolve|Failed to connect|Couldn't connect|connect to host [^\n]* port|No route to host|Network is (unreachable|down)/i;
 /** Why the server gave nothing, as a code. The words of the server itself ("remote:") are not those of Git */
 const reasonOf = (said) => REASONS.find(([, words]) => words.test(said.replace(/^remote:.*$/gm, '')))?.[0] ?? 'REFUSED';
 
@@ -663,7 +665,7 @@ export async function send(report, { head, theirs, place, publish, allowSecrets,
         if (isNew) throw problem('RECEIVE_FIRST', 'The team has sent something');
       }
       if (line) throw refusal(said, share, 'REFUSED', values);
-      if (['SIGN_IN', 'UNKNOWN_HOST', 'NOT_FOUND', 'OLD_GIT'].includes(failed.code)) throw failed;
+      if (['SIGN_IN', 'UNKNOWN_HOST', 'NOT_FOUND', 'OLD_GIT'].includes(failed.code) || NEVER_REACHED.test(said)) throw failed;
       task.again();
       const isThere = await hasArrived(share, head, task).catch(() => {
         throw problem('SEND_UNKNOWN', 'The server cannot be asked', { said: failed.said });

@@ -206,7 +206,7 @@ const handleConnections = connectionRoutes({
   connections, openReport, readJson, sendJson,
   test: async (login) => (await daemonFetch('/api/data/connection-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(login) })).json(),
 });
-const handleVersions = versionRoutes({ versions, daemonJson, readJson, sendJson, changed: (report) => broadcast('versions', { report }) });
+const handleVersions = versionRoutes({ versions, daemonJson, readJson, sendJson, changed: (report) => broadcast('versions', { report }), placing: (report) => broadcast('git-placing', { report }) });
 
 async function reportFolder() {
   try {

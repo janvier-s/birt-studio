@@ -119,6 +119,9 @@ export type VersionSettings = {
 /** A window event with { report, problem? }: the versions changed, or one could not be saved */
 export const VERSIONS_CHANGED = 'birt-versions';
 
+/** A window event with { report }: received files are being put in place, and nothing stops it */
+export const GIT_PLACING = 'birt-git-placing';
+
 export const problemText = (t: Messages, code?: string) => (code && t.versions.problems[code]) || t.versions.problemOther;
 
 /** The name Git gives to a text, to see which version is on screen */
