@@ -1,5 +1,5 @@
 import { useReducer } from 'react';
-import { AlertTriangle, Building2, Check, Sparkles, Wrench } from 'lucide-react';
+import { AlertTriangle, Check, ClipboardCheck, Sparkles, Wrench } from 'lucide-react';
 import { TourText } from './TourText';
 import type { Messages } from '../i18n';
 import { cn } from '../lib/cn';
@@ -143,15 +143,15 @@ export function AiProPractice({ t, onClose, onFinish }: { t: Messages; onClose: 
                   className={cn('font-mono', !state.done && active)}
                   onClick={() => act('cmdAxelor')}
                 >
-                  <Building2 aria-hidden />
-                  /axelor
+                  <ClipboardCheck aria-hidden />
+                  {copy.auditCmd}
                 </Button>
               </div>
             </div>
             {state.audited && (
               <div className="space-y-1 rounded-control border border-border-soft bg-raised p-2.5 text-detail">
-                <div className="flex items-center gap-2"><Badge tone="warning">DB</Badge><span>{copy.auditItem1}</span></div>
-                <div className="flex items-center gap-2"><Badge tone="warning">I18n</Badge><span>{copy.auditItem2}</span></div>
+                <div className="flex items-center gap-2"><Badge tone="warning">{copy.auditBadge1}</Badge><span>{copy.auditItem1}</span></div>
+                <div className="flex items-center gap-2"><Badge tone="warning">{copy.auditBadge2}</Badge><span>{copy.auditItem2}</span></div>
               </div>
             )}
           </>

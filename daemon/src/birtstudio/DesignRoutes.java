@@ -9,7 +9,7 @@ import org.eclipse.birt.report.model.api.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Calls about styles, tables, master pages and Axelor logins. */
+/** Calls about styles, tables, master pages, the check before delivery and Axelor logins. */
 final class DesignRoutes {
     /** False when the address is not one of these. */
     static boolean handle(HttpExchange ex, String method, String path) throws Exception {
@@ -105,6 +105,21 @@ final class DesignRoutes {
                 out.put("newId", newId);
                 out.put("report", ReportSnapshot.buildReportSnapshot());
                 sendJson(ex, 200, out);
+            }
+            return true;
+        }
+        if ("GET".equals(method) && "/api/diagnostics".equals(path)) {
+            String axelor = parseQuery(ex.getRequestURI().getRawQuery()).get("axelor");
+            byte[] fontsOf;
+            synchronized (LOCK) {
+                requireOpen();
+                fontsOf = serializeDesignBytes();
+            }
+            // Reading the fonts takes seconds after a start: the other calls go on meanwhile
+            FontService.waitFor(fontsOf);
+            synchronized (LOCK) {
+                requireOpen();
+                sendJson(ex, 200, DiagnosticsService.run(currentDesign, currentPath, serializeDesignBytes(), axelor == null || axelor.isEmpty() ? null : "1".equals(axelor)));
             }
             return true;
         }

@@ -662,6 +662,16 @@ export const TOOLS = [
     },
   },
   {
+    name: 'birt_check_report',
+    description: 'Check the open report before it is delivered, without rendering it or running a query: errors found by the engine, broken column bindings, missing images and fonts, tables wider than the page, unused data sets and, for an Axelor report, database logins written in it. Each finding has a severity (error, warning, info), a category, the element ID when known, and what to correct. Changes nothing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        axelor: { type: 'boolean', description: 'Apply the rules of Axelor or not. Default: only when the report is made for Axelor' },
+      },
+    },
+  },
+  {
     name: 'birt_clean_axelor_logins',
     description: 'Remove the database address, user and password written in an Axelor report (axelorLogins of the report): the build of Axelor refuses them. One step to undo.',
     inputSchema: { type: 'object', properties: {} },
@@ -1068,6 +1078,14 @@ export async function runTool(name, args = {}) {
         problems: JSON.parse(decodeURIComponent(res.headers.get('x-render-problems') || '[]')),
         missingFonts: JSON.parse(decodeURIComponent(res.headers.get('x-render-missing-fonts') || '[]')),
         savedTo: outFile,
+      };
+    }
+    case 'birt_check_report': {
+      const { isAxelor, counts, findings } = await api(DAEMON, `/api/diagnostics${args.axelor === undefined ? '' : `?axelor=${args.axelor ? 1 : 0}`}`);
+      return {
+        isAxelor,
+        counts,
+        findings: findings.map(({ severity, category, elementId, elementName, messageEn, fixPromptEn }) => ({ severity, category, elementId, elementName, message: messageEn, fix: fixPromptEn })),
       };
     }
     case 'birt_clean_axelor_logins': {

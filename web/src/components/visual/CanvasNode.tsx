@@ -23,6 +23,7 @@ import { IconButton } from '../ui/icon-button';
 import { Menu, type MenuEntry } from '../ui/menu';
 import { cn } from '../../lib/cn';
 import { bandName, kindOf } from './OutlineTree';
+import { WidthWarning } from './WidthWarning';
 
 export interface DropIndicator {
   targetId: number;
@@ -625,6 +626,7 @@ export function CanvasNode({
         }`}
       >
         {visibilityMark}
+        <WidthWarning id={node.id} zoom={zoom} />
         {/* Nested grids stay bare, like on paper; tables keep a one-line bar */}
         {(node.type === 'Table' || !isNested) && (
           // The name of the block sits on its top border

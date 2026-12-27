@@ -1,8 +1,10 @@
 import { Check, Dumbbell, GraduationCap, Play, RotateCcw } from 'lucide-react';
 import type { Messages } from '../../i18n';
+import { axelorText } from '../../lib/axelor-mode';
 import { cn, FOCUS_RING } from '../../lib/cn';
 import { fill } from '../../lib/data-text';
-import { hasPractice, nextTour, TOUR_IDS, TOUR_TOPICS, TOURS, toursSeen, type TourId } from '../../lib/tours';
+import { useSetting } from '../../lib/settings';
+import { hasPractice, nextTour, pausedTour, tourIds, TOUR_TOPICS, TOURS, toursSeen, type TourId } from '../../lib/tours';
 import { Mascot } from '../Mascot';
 import { TOPIC_COLOR, TourPicture } from '../TourPicture';
 import { countText, TopicCount } from '../TourReward';
@@ -25,9 +27,10 @@ function Marks({ ids, done, className }: { ids: readonly TourId[]; done: readonl
 }
 
 /** What to do now: the tour left in the middle, or the next one */
-function Hero({ done, onStart, t }: { done: readonly TourId[]; onStart: Start; t: Messages }) {
+function Hero({ done, axelor, onStart, t }: { done: readonly TourId[]; axelor: boolean; onStart: Start; t: Messages }) {
   const own = t.tour;
-  const next = nextTour(done);
+  const ids = tourIds(axelor);
+  const next = nextTour(done, pausedTour(), axelor);
   const steps = next && TOURS[next.tour].steps;
   return (
     <section aria-label={next ? own.list[next.tour].title : own.graduated} className="shrink-0 overflow-hidden rounded-dialog border border-primary/25 bg-primary/8">
@@ -71,8 +74,8 @@ function Hero({ done, onStart, t }: { done: readonly TourId[]; onStart: Start; t
         </div>
       </div>
       <div className="flex items-center gap-4 border-t border-primary/20 px-6 py-3">
-        <Marks ids={TOUR_IDS} done={done} className="flex-1" />
-        <span className="shrink-0 text-dense font-medium tabular-nums">{countText(done.length, TOUR_IDS.length, t)}</span>
+        <Marks ids={ids} done={done} className="flex-1" />
+        <span className="shrink-0 text-dense font-medium tabular-nums">{countText(ids.filter((id) => done.includes(id)).length, ids.length, t)}</span>
       </div>
     </section>
   );
@@ -109,27 +112,40 @@ function TourTile({ id, done, calm, next, onStart, t }: { id: TourId; done: bool
   );
 }
 
-/** The page of the settings */
-export function ToursPage({ onStart, t }: { onStart: Start; t: Messages }) {
+/** The page of the settings. `axelor`: the tour about Axelor is one of the tours, not an optional one. */
+export function ToursPage({ onStart, axelor, t }: { onStart: Start; axelor: boolean; t: Messages }) {
+  const [lang] = useSetting('lang');
   const { done } = toursSeen();
-  const next = nextTour(done)?.tour;
+  const next = nextTour(done, pausedTour(), axelor)?.tour;
+  const tiles = (ids: readonly TourId[], color: string) => (
+    <ul className={cn('grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3', color)}>
+      {ids.map((id) => <li key={id}><TourTile id={id} done={done.includes(id)} calm={Boolean(next) && done.includes(id)} next={id === next} onStart={onStart} t={t} /></li>)}
+    </ul>
+  );
   return (
     <>
-      <Hero done={done} onStart={onStart} t={t} />
-      {TOUR_TOPICS.map((topic) => (
-        <section key={topic.id} aria-label={t.tour.topics[topic.id]} className="flex shrink-0 flex-col gap-3">
-          <div className="flex items-center justify-between gap-4">
-            <h3 data-setting={t.tour.topics[topic.id]} className="scroll-mt-4 text-ui font-semibold">{t.tour.topics[topic.id]}</h3>
-            <span className="flex items-center gap-2.5">
-              <Marks ids={topic.tours} done={done} className="w-24" />
-              <TopicCount topic={topic} done={done} t={t} />
-            </span>
-          </div>
-          <ul className={cn('grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3', TOPIC_COLOR[topic.id])}>
-            {topic.tours.map((id) => <li key={id}><TourTile id={id} done={done.includes(id)} calm={Boolean(next) && done.includes(id)} next={id === next} onStart={onStart} t={t} /></li>)}
-          </ul>
-        </section>
-      ))}
+      <Hero done={done} axelor={axelor} onStart={onStart} t={t} />
+      {TOUR_TOPICS.map((topic) => {
+        const ids = topic.tours.filter((id) => tourIds(axelor).includes(id));
+        return (
+          <section key={topic.id} aria-label={t.tour.topics[topic.id]} className="flex shrink-0 flex-col gap-3">
+            <div className="flex items-center justify-between gap-4">
+              <h3 data-setting={t.tour.topics[topic.id]} className="scroll-mt-4 text-ui font-semibold">{t.tour.topics[topic.id]}</h3>
+              <span className="flex items-center gap-2.5">
+                <Marks ids={ids} done={done} className="w-24" />
+                <TopicCount topic={topic} done={done} axelor={axelor} t={t} />
+              </span>
+            </div>
+            {tiles(ids, TOPIC_COLOR[topic.id])}
+          </section>
+        );
+      })}
+      {!axelor && (
+        <details className="shrink-0">
+          <summary className={cn('w-fit cursor-pointer rounded-control text-dense text-muted-foreground', FOCUS_RING)}>{axelorText(lang).optionalTour}</summary>
+          <div className="mt-3">{tiles(['axelor'], TOPIC_COLOR.expert)}</div>
+        </details>
+      )}
     </>
   );
 }

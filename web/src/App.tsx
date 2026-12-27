@@ -3,6 +3,12 @@ import { FILE_CHANGED, FileChangedBar } from './components/FileChangedBar';
 import { NewPageDialog, type NewPage } from './components/NewPageDialog';
 import { extraText } from './lib/extra-text';
 import { AxelorLogins } from './components/AxelorLogins';
+import { CheckButton, DiagnosticsDrawer } from './components/DiagnosticsDrawer';
+import { TooWide } from './components/visual/WidthWarning';
+import { noteAxelorReport, useAxelorVisibility } from './lib/axelor-mode';
+import { withoutAxelor } from './lib/no-axelor-text';
+import { diagnosticsText, overflowIds } from './lib/diagnostics-text';
+import { useDiagnostics } from './lib/use-diagnostics';
 import { isAxelorReport } from './lib/form-text';
 import { undeclaredParameters } from './lib/preview';
 import { renderText } from './lib/render-text';
@@ -34,6 +40,7 @@ import {
   Save,
   SaveAll,
   Settings,
+  ShieldCheck,
   Sparkles,
   SquareTerminal,
   Sun,
@@ -234,9 +241,11 @@ export default function App() {
     setSettingsPlace(place);
     setSettingsOpen(true);
   };
-  const t = getMessages(lang, eclipseTerms === 'on');
-
   const [report, setReport] = useState<ReportSnapshot | null>(null);
+  const axelor = useAxelorVisibility(report?.isAxelor);
+  const allWords = getMessages(lang, eclipseTerms === 'on');
+  const t = axelor.forWorkspaceUi ? allWords : withoutAxelor(allWords, lang);
+
   const [selectedId, setSelectedId] = useState<number | null>(null);
   // An answer can arrive after another element was selected: it must not show under that one
   const selectedRef = useRef<number | null>(null);
@@ -302,13 +311,17 @@ export default function App() {
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  useEffect(() => noteAxelorReport(report?.isAxelor), [report?.path, report?.isAxelor, axelor.mode]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const diagnostics = useDiagnostics(report?.path, report?.xml, axelor.forCurrentReport);
+  const tooWide = useMemo(() => ({ ids: overflowIds(diagnostics.result?.findings), label: diagnosticsText(lang).tooWide }), [diagnostics.result, lang]);
   const [completedTours, setCompletedTours] = useState(() => toursSeen().done);
   const [reward, setReward] = useState<ReturnType<typeof finishTour> | null>(null);
   const dismissReward = useCallback(() => setReward(null), []);
   const [tour, setTour] = useState<TourId | null>(null);
   // The offer to resume was answered: the Help menu reads the paused tour again
   const [, refreshTours] = useReducer((n: number) => n + 1, 0);
-  const upNext = nextTour(completedTours, tour ? null : pausedTour());
+  const upNext = nextTour(completedTours, tour ? null : pausedTour(), axelor.forWorkspaceUi);
   useEffect(() => { if (tour) dismissReward(); }, [tour, dismissReward]);
   // Above 0 when a tour is taken up again
   const [tourFrom, setTourFrom] = useState(0);
@@ -1325,6 +1338,12 @@ export default function App() {
     });
   }
 
+  /** What is typed in the code belongs to the report that is checked */
+  async function openCheck() {
+    if (drawerOpen) return setDrawerOpen(false);
+    if (await applyTyped().catch(() => false)) setDrawerOpen(true);
+  }
+
   function askRender() {
     if (!visible.preview) togglePanel('preview');
     setRenderAsked(true);
@@ -1361,6 +1380,7 @@ export default function App() {
     { id: 'searchAll', label: workspaceFilesText().searchAll, icon: <FolderSearch aria-hidden />, onSelect: () => searchAll() },
     { id: 'saveAs', label: t.saveAs, icon: <SaveAll aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
     { id: 'versions', label: t.versions.open, icon: <Waypoints aria-hidden />, disabled: !report, onSelect: () => setVersionsOpen(true) },
+    { id: 'check', label: diagnosticsText(lang).check, icon: <ShieldCheck aria-hidden />, disabled: !report, onSelect: openCheck },
     { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
     ...officeEntries,
     { id: 'tours', label: t.tour.tours, icon: <BirtieIcon />, dividerBefore: true, onSelect: () => openSettings({ page: 'tours' }) },
@@ -1535,6 +1555,7 @@ export default function App() {
         </nav>
 
         <div className="flex min-w-0 items-center justify-end gap-0.5">
+          <CheckButton result={diagnostics.result} open={drawerOpen && !!report} disabled={!report} onClick={() => void openCheck()} lang={lang} />
           <div data-tour="render" className="flex shrink-0">
             <Button variant="primary" size="sm" className="rounded-r-none disabled:bg-primary disabled:text-primary-foreground under-1100:px-2" aria-label={t.render} title={withKeys({ label: t.render, shortcut: keys('render') })} aria-busy={preview?.busy} disabled={!report || preview?.busy} onClick={askRender}>
               {preview?.busy ? <Spinner /> : <RefreshCw aria-hidden />}
@@ -1576,7 +1597,7 @@ export default function App() {
             entries={[
               ...(upNext ? [{
                 id: 'next',
-                group: <TourProgress count={completedTours.length} t={t} />,
+                group: <TourProgress done={completedTours} axelor={axelor.forWorkspaceUi} t={t} />,
                 label: fill(upNext.resume ? t.tour.resumeOne : t.tour.nextOne, { name: t.tour.list[upNext.tour].title }),
                 icon: createElement(TOUR_ICONS[upNext.tour], { 'aria-hidden': true }),
                 status: <StepCount id={upNext.tour} t={t} />,
@@ -1586,10 +1607,10 @@ export default function App() {
               ...TOUR_TOPICS.map((topic, i) => ({
                 id: topic.id,
                 dividerBefore: i === 0 && upNext !== null,
-                group: i === 0 && !upNext ? <TourProgress count={completedTours.length} t={t} /> : undefined,
+                group: i === 0 && !upNext ? <TourProgress done={completedTours} axelor={axelor.forWorkspaceUi} t={t} /> : undefined,
                 label: t.tour.topics[topic.id],
                 icon: createElement(TOUR_ICONS[topic.tours[0]], { 'aria-hidden': true }),
-                status: <TopicCount topic={topic} done={completedTours} t={t} />,
+                status: <TopicCount topic={topic} done={completedTours} axelor={axelor.forWorkspaceUi} t={t} />,
                 onSelect: () => openSettings({ page: 'tours', find: t.tour.topics[topic.id] }),
               })),
               { id: 'shortcuts', label: t.tour.shortcuts, icon: <Keyboard aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'shortcuts' }) },
@@ -1618,7 +1639,7 @@ export default function App() {
       )}
 
       {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void openPath(report.path)} />}
-      {report && <AxelorLogins key={report.path} report={report} onClean={cleanAxelorLogins} t={t} />}
+      {report && axelor.mode !== 'off' && <AxelorLogins key={report.path} report={report} onClean={cleanAxelorLogins} t={t} />}
 
       {report && openError && !pickerOpen && (
         <InlineAlert
@@ -1738,6 +1759,7 @@ export default function App() {
 
               {key === 'visual' &&
                 (report ? (
+                  <TooWide.Provider value={tooWide}>
                   <VisualBuilder
                     appDark={theme === 'dark'}
                     onSettings={(tab) => openSettings({ page: 'look', tab })}
@@ -1789,6 +1811,7 @@ export default function App() {
                     onBindTableColumn={handleBindTableColumn}
                     onManageTableGroup={handleManageTableGroup}
                   />
+                  </TooWide.Provider>
                 ) : null)}
 
               {key === 'preview' && (
@@ -1835,7 +1858,7 @@ export default function App() {
                 />
               )}
 
-              {key === 'ai' && <UiActions.Provider value={{ t, point: (id) => pointAt(UI_REFS[id]), startTour: setTour, elementName: chipName, elementType: (id) => (report && findNodeInReport(report, id)?.type) || '', showElement }}><AiChatPanel onSettings={(tab = 'assistant') => openSettings({ page: 'ai', tab })} reportName={report?.fileName ?? ''} reportPath={report?.path ?? ''} reportXml={report?.xml ?? ''} onRevertTurn={revertTurn} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} /></UiActions.Provider>}
+              {key === 'ai' && <UiActions.Provider value={{ t, point: (id) => pointAt(UI_REFS[id]), startTour: setTour, elementName: chipName, elementType: (id) => (report && findNodeInReport(report, id)?.type) || '', showElement }}><AiChatPanel onSettings={(tab = 'assistant') => openSettings({ page: 'ai', tab })} reportName={report?.fileName ?? ''} reportPath={report?.path ?? ''} reportXml={report?.xml ?? ''} onRevertTurn={revertTurn} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} axelor={axelor.forCurrentReport} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} /></UiActions.Provider>}
               </div>
               {key === 'visual' && shown && statusBar}
             </div>
@@ -1871,6 +1894,22 @@ export default function App() {
         />
       )}
 
+      {drawerOpen && report && (
+        <DiagnosticsDrawer
+          key={`check:${report.path}`}
+          state={diagnostics}
+          onClose={() => setDrawerOpen(false)}
+          onSelect={showElement}
+          nameOf={chipName}
+          referenceOf={(id) => elementReference(report, id)}
+          onFix={(refs, request) => {
+            setDrawerOpen(false);
+            askFix(refs, request);
+          }}
+          lang={lang}
+          t={t}
+        />
+      )}
       {versionsOpen && report && (
         <Suspense fallback={null}>
           <VersionsDialog
@@ -1900,6 +1939,7 @@ export default function App() {
             setSettingsOpen(false);
             setNewBirt({ template });
           }}
+          axelorTour={axelor.forWorkspaceUi}
           onTour={(id, from) => {
             setSettingsOpen(false);
             openTour(id, from);
@@ -1910,14 +1950,14 @@ export default function App() {
 
       <TrustDialog t={t} />
 
-      {reward && <TourReward result={reward} t={t} onDismiss={dismissReward} onStart={setTour} />}
+      {reward && <TourReward result={reward} axelor={axelor.forWorkspaceUi} t={t} onDismiss={dismissReward} onStart={setTour} />}
       {tour ? (
         <TourGuide
           key={tour}
           tour={tour}
           from={tourFrom}
           onFinish={(id) => {
-            const result = finishTour(id);
+            const result = finishTour(id, axelor.forWorkspaceUi);
             setCompletedTours(result.done);
             setReward(result);
           }}
@@ -1941,7 +1981,7 @@ export default function App() {
           t={t}
         />
       ) : (
-        (report || start !== 'loading') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={openTour} onAnswer={refreshTours} still={visible.ai} t={t} />
+        (report || start !== 'loading') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={openTour} onAnswer={refreshTours} still={visible.ai} axelor={axelor.forWorkspaceUi} t={t} />
       )}
 
       {searchFrom && <GlobalSearchDialog folders={savedFolders} dir={searchFrom.dir} onClose={() => setSearchFrom(null)} onPick={pickMatch} />}

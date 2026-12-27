@@ -3,9 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from
 import { ArrowLeft, Building2, CodeXml, Database, FileDown, Footprints, GraduationCap, History, LayoutTemplate, ListChecks, SlidersHorizontal, Sparkles, SquareFunction, TableProperties, Wand2, Wrench, X } from 'lucide-react';
 import { TourText } from './TourText';
 import type { Messages } from '../i18n';
+import { axelorText } from '../lib/axelor-mode';
 import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
-import { cardPlace, hasPractice, pauseTour, pausedTour, rememberTour, sidebar, stepAfter, TOURS, toursSeen, type PracticeId, type TourId } from '../lib/tours';
+import { useSetting } from '../lib/settings';
+import { cardPlace, hasPractice, pauseTour, pausedTour, rememberTour, sidebar, stepAfter, tourIds, TOURS, toursSeen, type PracticeId, type TourId } from '../lib/tours';
 import { DataPractice } from './DataPractice';
 import { LayoutPractice } from './LayoutPractice';
 import { Modal } from './Modal';
@@ -416,8 +418,28 @@ function withHelpIcon(text: string, label: string) {
   return <>{before}<GraduationCap role="img" aria-label={label} className="inline size-4 align-text-bottom text-foreground" />{after}</>;
 }
 
-export function TourOffer({ onStart, onAnswer, still, t }: { onStart: (tour: TourId, from: number) => void; onAnswer: () => void; still: boolean; t: Messages }) {
-  const [paused, setPaused] = useState(pausedTour);
+/** Changes what the app shows, never whether the tour goes on: the card can be answered without it */
+function AxelorQuestion() {
+  const [lang] = useSetting('lang');
+  const [mode, setMode] = useSetting('axelorMode');
+  const text = axelorText(lang);
+  return (
+    <div role="group" aria-label={text.ask} className="mt-2 flex items-center gap-1.5 text-detail text-muted-foreground">
+      <span className="flex-1">{text.ask}</span>
+      {(['on', 'off'] as const).map((value) => (
+        <Button key={value} variant={mode === value ? 'outline' : 'ghost'} size="sm" className="h-6 px-2 text-detail" aria-pressed={mode === value} onClick={() => setMode(value)}>
+          {text.options[value]}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+export function TourOffer({ onStart, onAnswer, still, axelor, t }: { onStart: (tour: TourId, from: number) => void; onAnswer: () => void; still: boolean; axelor: boolean; t: Messages }) {
+  const [paused, setPaused] = useState(() => {
+    const left = pausedTour();
+    return left && tourIds(axelor).includes(left.tour) ? left : null;
+  });
   const [open, setOpen] = useState(() => paused !== null || !toursSeen().offered);
   if (!open) return null;
   const answer = () => {
@@ -440,6 +462,7 @@ export function TourOffer({ onStart, onAnswer, still, t }: { onStart: (tour: Tou
         <IconButton label={t.closeDialog} className="-mr-1 -mt-1" onClick={answer}><X aria-hidden /></IconButton>
       </div>
       <p className="mt-1 text-dense text-muted-foreground">{paused ? fill(t.tour.resumeText, { name: t.tour.list[paused.tour].title }) : withHelpIcon(t.tour.offerText, t.tour.help)}</p>
+      {!paused && <AxelorQuestion />}
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={answer}>{paused ? t.tour.dismiss : t.tour.later}</Button>
         {paused && <Button variant="outline" size="sm" onClick={() => start(paused.tour, 0)}>{t.tour.restart}</Button>}

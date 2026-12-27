@@ -75,7 +75,7 @@ describe('Answers while they are written', () => {
       assert.ok(report.tools.length > 10 && report.toolsSize > 1000);
       const help = await get('help');
       assert.match(help.parts.find((p) => p.id === 'guides').text, /USER GUIDE/);
-      assert.deepEqual(help.tools.map((x) => x.name).sort(), ['birt_get_element', 'birt_get_state', 'birt_search_docs']);
+      assert.deepEqual(help.tools.map((x) => x.name).sort(), ['birt_check_report', 'birt_get_element', 'birt_get_state', 'birt_search_docs']);
       assert.deepEqual((await get('app')).tools, []);
       assert.doesNotMatch(JSON.stringify(report), /[0-9a-f]{48}/, 'no key');
     });

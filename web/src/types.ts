@@ -303,9 +303,32 @@ export interface ReportSnapshot {
   /** The styles of the linked CSS files: they apply, but are changed in their file */
   cssStyles?: { name: string; file: string }[];
   cubes: ElementNode[];
+  /** Made for Axelor, as far as its XML says */
+  isAxelor?: boolean;
   /** The logins an Axelor report must not contain: their place, never their value */
   axelorLogins?: { place: string; elementId: number }[];
   xml: string;
+}
+
+export type Severity = 'error' | 'warning' | 'info';
+
+/** One thing to correct before delivery, found by the daemon */
+export interface DiagnosticFinding {
+  id: string;
+  severity: Severity;
+  category: string;
+  elementId?: number;
+  elementName?: string;
+  messageFr: string;
+  messageEn: string;
+  fixPromptFr: string;
+  fixPromptEn: string;
+}
+
+export interface Diagnostics {
+  isAxelor: boolean;
+  counts: Record<Severity, number>;
+  findings: DiagnosticFinding[];
 }
 
 export interface RomChoice {
