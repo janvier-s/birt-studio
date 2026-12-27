@@ -56,6 +56,7 @@ final class ReportSnapshot {
         out.put("styles", serializeSlot(currentDesign.getStyles()));
         out.put("cssStyles", StyleService.linked(currentDesign));
         String text = new String(xml, StandardCharsets.UTF_8);
+        out.put("isAxelor", AxelorRender.isAxelor(text));
         out.put("axelorLogins", AxelorCredentials.find(currentDesign, text));
         out.put("xml", text);
         return out;

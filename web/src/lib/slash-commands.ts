@@ -34,24 +34,27 @@ export type ChatMode = 'report' | 'help' | 'app';
 
 const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
-/** Requests are about the report: not in Developer mode, and in Help mode only those that change nothing. */
-export const commandsFor = (mode: ChatMode) =>
-  COMMANDS.filter((c) => c.group === 'chat' || mode === 'report' || (mode === 'help' && c.group === 'read'));
+/**
+ * Requests are about the report: not in Developer mode, and in Help mode only those that change nothing.
+ * `axelor`: off for a report that is not made for it.
+ */
+export const commandsFor = (mode: ChatMode, axelor = true) =>
+  COMMANDS.filter((c) => (axelor || c.id !== 'axelor') && (c.group === 'chat' || mode === 'report' || (mode === 'help' && c.group === 'read')));
 
 /** The command a message starts with and the text after it, or null for a normal message. */
-export function parseCommand(text: string, mode: ChatMode = 'report'): { id: CommandId; rest: string } | null {
+export function parseCommand(text: string, mode: ChatMode = 'report', axelor = true): { id: CommandId; rest: string } | null {
   const [, typed, rest] = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim()) ?? [];
   if (!typed) return null;
   const name = plain(typed);
-  const command = commandsFor(mode).find((c) => plain(c.fr) === name || c.en === name);
+  const command = commandsFor(mode, axelor).find((c) => plain(c.fr) === name || c.en === name);
   // A chat command stands alone: "/new table" is a sentence for the agent
   return command && (command.group !== 'chat' || !rest) ? { id: command.id, rest: rest.trim() } : null;
 }
 
 /** The commands to list while a name is being typed at the start of the message. */
-export function matchCommands(text: string, lang: 'fr' | 'en', mode: ChatMode = 'report') {
+export function matchCommands(text: string, lang: 'fr' | 'en', mode: ChatMode = 'report', axelor = true) {
   const typed = /^\/(\S*)$/.exec(text)?.[1];
   if (typed === undefined) return [];
   const name = plain(typed);
-  return commandsFor(mode).filter((c) => plain(c[lang]).startsWith(name));
+  return commandsFor(mode, axelor).filter((c) => plain(c[lang]).startsWith(name));
 }

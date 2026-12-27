@@ -14,6 +14,9 @@ export const TOUR_TOPICS = [
 ] as const satisfies readonly { id: string; tours: readonly TourId[] }[];
 export type TourTopic = (typeof TOUR_TOPICS)[number]['id'];
 
+/** The tours that count. That of Axelor only does for who works with it: see `axelor-mode.ts`. */
+export const tourIds = (axelor: boolean): readonly TourId[] => TOUR_IDS.filter((id) => axelor || id !== 'axelor');
+
 /** The tours that also have an exercise, done on an example kept in memory */
 export const PRACTICE_IDS = ['layout', 'data', 'ai', 'tables', 'rules', 'aiBulk', 'scripts', 'axelor', 'code', 'versions', 'aiPro'] as const satisfies readonly TourId[];
 export type PracticeId = (typeof PRACTICE_IDS)[number];
@@ -260,19 +263,21 @@ export const topicProgress = (done: readonly TourId[]) =>
   Object.fromEntries(TOUR_TOPICS.map((topic) => [topic.id, topic.tours.filter((id) => done.includes(id)).length])) as Record<TourTopic, number>;
 
 /** What to offer first: the tour left in the middle, else the first one not done. Null when all are done. */
-export function nextTour(done: readonly TourId[], paused = pausedTour()): { tour: TourId; step: number; resume: boolean } | null {
-  if (paused) return { ...paused, resume: true };
-  const tour = TOUR_IDS.find((id) => !done.includes(id));
+export function nextTour(done: readonly TourId[], paused = pausedTour(), axelor = true): { tour: TourId; step: number; resume: boolean } | null {
+  const ids = tourIds(axelor);
+  if (paused && ids.includes(paused.tour)) return { ...paused, resume: true };
+  const tour = ids.find((id) => !done.includes(id));
   return tour ? { tour, step: 0, resume: false } : null;
 }
 
 /** Suggest the first remaining tour, including when tours are taken out of order. `topic`: the one this tour has just completed. */
-export function finishTour(id: TourId) {
+export function finishTour(id: TourId, axelor = true) {
+  const ids = tourIds(axelor);
   const before = toursSeen().done;
   const { done } = rememberTour(id);
-  const complete = (tours: readonly TourId[], among: readonly TourId[]) => tours.every((other) => among.includes(other));
+  const complete = (tours: readonly TourId[], among: readonly TourId[]) => tours.every((other) => among.includes(other) || !ids.includes(other));
   const topic = TOUR_TOPICS.find(({ tours }) => complete(tours, done) && !complete(tours, before))?.id;
-  return { id, done, next: TOUR_IDS.find((other) => !done.includes(other)), topic };
+  return { id, done, next: ids.find((other) => !done.includes(other)), topic };
 }
 
 const PAUSED_KEY = 'birt-studio-tour-paused';

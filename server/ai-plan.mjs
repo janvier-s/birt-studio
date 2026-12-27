@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AFTER_WEB_RULE, CAREFUL_RULE, WEB_AGENTS, claudeWebArguments, codexWebArguments, globeRule, questionOnlyRules, webLimits } from './ai-web.mjs';
 
-export const READ_ONLY_TOOLS = ['birt_get_state', 'birt_get_element', 'birt_search_docs'];
+export const READ_ONLY_TOOLS = ['birt_get_state', 'birt_get_element', 'birt_search_docs', 'birt_check_report'];
 
 export const OPENCODE_SETUP_HINT = {
   fr: 'OpenCode ne propose aucun modèle. Pour les modèles gratuits : retirez la règle "provider.use" / "opencode" / "deny" de ~/.config/opencode/opencode.jsonc. Pour OpenCode Go : lancez "opencode auth login" dans un terminal. Cliquez ensuite sur Actualiser les modèles.',
@@ -196,7 +196,7 @@ export function promptParts({ mode, lang, eclipseTerms = true, message, history 
   } else {
     instructions = [
       `You are the built-in BIRT Studio AI assistant. ${langHint}`,
-      'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_rename_binding`, `birt_save_style`, `birt_import_css`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_mutate_structure`, `birt_add_element`, `birt_add_master_page`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_create_parameter`, `birt_change_parameter`, `birt_connect_query`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.'.replace(web?.share === 'structure' ? /`birt_(preview_data|render_preview)`, /g : /$^/, ''),
+      'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_rename_binding`, `birt_save_style`, `birt_import_css`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_check_report`, `birt_mutate_structure`, `birt_add_element`, `birt_add_master_page`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_create_parameter`, `birt_change_parameter`, `birt_connect_query`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.'.replace(web?.share === 'structure' ? /`birt_(preview_data|render_preview)`, /g : /$^/, ''),
       limits,
       commandRules(terminal),
       DOCS,

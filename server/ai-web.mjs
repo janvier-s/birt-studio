@@ -189,6 +189,10 @@ export function structureOnly(tool, result) {
     const { path: _, fileName: __, parameters = [], ...rest } = result;
     return { ...rest, parameters: parameters.map(({ defaultValue: _d, defaultValues: _ds, choices: _c, ...p }) => p) };
   }
+  // These name files of the disk
+  if (tool === 'birt_check_report') {
+    return { ...result, findings: (result.findings || []).map((f) => (['image', 'engine'].includes(f.category) ? { ...f, message: 'Its text is hidden while the web is on.', fix: undefined } : f)) };
+  }
   if (tool === 'birt_get_element' && /data-?source|parameter/i.test(result.type || '')) {
     return { id: result.id, type: result.type, name: result.name, note: 'Its values are hidden while the web is on.' };
   }

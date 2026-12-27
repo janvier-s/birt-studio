@@ -23,8 +23,12 @@ final class AxelorCredentials {
 
     /** What the build refuses: {place, elementId}. The values stay here: one of them is a password. */
     static List<Map<String, Object>> find(ReportDesignHandle design, String xml) {
+        return AxelorRender.isAxelor(xml) ? scan(design) : List.of();
+    }
+
+    /** The same, for a report that the user says is made for Axelor */
+    static List<Map<String, Object>> scan(ReportDesignHandle design) {
         List<Map<String, Object>> found = new ArrayList<>();
-        if (!AxelorRender.isAxelor(xml)) return found;
         for (Object o : design.getAllParameters()) {
             if (!(o instanceof ScalarParameterHandle p)) continue;
             List<?> values = p.getDefaultValueList();

@@ -7,6 +7,7 @@ import { fill } from '../../lib/data-text';
 import { clearLog, logText, useLog, type LogLevel } from '../../lib/log';
 import { chordOf, keysText } from '../../lib/keys';
 import { useSetting } from '../../lib/settings';
+import { axelorText } from '../../lib/axelor-mode';
 import {
   DEFAULT_KEYS, defaultKeys, giveKeys, keyProblem, keysOf, SHORTCUT_IDS, SHORTCUT_PLACES, searchShortcuts, shortcutLabels, shortcutList,
   type KeyProblem, type ShortcutId, type ShortcutRow,
@@ -129,6 +130,18 @@ export function Shortcuts({ t }: { t: Messages }) {
         );
       })}
     </>
+  );
+}
+
+export function AxelorRow({ lang }: { lang: Lang }) {
+  const [mode, setMode] = useSetting('axelorMode');
+  const text = axelorText(lang);
+  return (
+    <SettingRow
+      title={text.title}
+      hint={text.hint}
+      control={<SegmentedControl label={text.title} value={mode} onValueChange={setMode} options={(['auto', 'on', 'off'] as const).map((value) => ({ value, label: text.options[value] }))} />}
+    />
   );
 }
 

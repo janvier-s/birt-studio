@@ -10,6 +10,7 @@ export const TOOL_CLASSES = {
   birt_get_element: 'read',
   birt_get_expression_context: 'read',
   birt_check_expression: 'read',
+  birt_check_report: 'read',
   // They run the queries of the report
   birt_preview_data: 'run',
   birt_render_preview: 'run',

@@ -16,9 +16,10 @@ import { themeNames } from '../../lib/themes';
 import { SHOWN_ROWS, type LookTab } from '../../lib/settings-rows';
 import { AiSection, type AiTab } from './AiSection';
 import { LookSection } from './LookSection';
-import { Journal, Shortcuts, Storage } from './Pages';
+import { AxelorRow, Journal, Shortcuts, Storage } from './Pages';
 import { NotifyRow, SettingsFileRow } from './Extras';
 import { extraText } from '../../lib/extra-text';
+import { axelorText } from '../../lib/axelor-mode';
 import { SettingRow, Switch } from './SettingRow';
 import { TemplatesPage } from '../Templates';
 import { ToursPage } from '../TourGuide';
@@ -45,6 +46,8 @@ interface Props {
   reportName?: string;
   onNewBirt: (template: string) => void;
   onTour: (tour: TourId, from?: number) => void;
+  /** The tour about Axelor is one of the tours, not an optional one */
+  axelorTour: boolean;
   t: Messages;
 }
 
@@ -57,7 +60,7 @@ function settingIndex(t: Messages, lang: Lang): { title: string; hint: string; p
   return [
     ...at({ page: 'general' }, [s.lang, s.langHint]),
     ...(lang === 'fr' ? at({ page: 'general' }, [s.eclipseTerms, s.eclipseTermsHint]) : []),
-    ...at({ page: 'general' }, [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [t.terminal.title, t.terminal.hint], [extraText().settings.notify, extraText().settings.notifyHint], [extraText().settings.file, extraText().settings.fileHint], [s.reset, s.resetHint]),
+    ...at({ page: 'general' }, [s.startup, s.startupHint], [s.folders, s.foldersHint], [s.preview, s.previewHint], [axelorText(lang).title, axelorText(lang).hint], [t.terminal.title, t.terminal.hint], [extraText().settings.notify, extraText().settings.notifyHint], [extraText().settings.file, extraText().settings.fileHint], [s.reset, s.resetHint]),
     ...at({ page: 'look', tab: 'app' }, [s.theme, `${s.themeHint} ${[...themeNames('light'), ...themeNames('dark')].join(' ')}`], [t.lookColors.title, `${t.lookColors.hint} ${Object.values(t.lookColors.names).join(' ')}`], [t.lookColors.birtie.title, t.lookColors.birtie.hint]),
     ...SHOWN_ROWS.flatMap((row) => at({ page: 'look', tab: row.tab }, [t.settingRows[row.name].title, t.settingRows[row.name].hint])),
     ...at({ page: 'ai', tab: 'assistant' }, [s.instructions, s.instructionsHint], [t.aiLevel, s.levelHint], [s.join, s.joinHint], [s.share, s.shareHint], [s.keep, s.keepHint], [s.clear, s.clearHint], [t.aiModeAppBadge, t.aiModeAppDesc]),
@@ -77,7 +80,7 @@ function settingIndex(t: Messages, lang: Lang): { title: string; hint: string; p
   ];
 }
 
-export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersion, reportName, onNewBirt, onTour, t }: Props) {
+export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersion, reportName, onNewBirt, onTour, axelorTour, t }: Props) {
   const s = t.settings;
   const { page } = place;
   const [lang] = useSetting('lang');
@@ -143,7 +146,7 @@ export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersio
               {page === 'templates' && <TemplatesPage reportName={reportName} onNewBirt={onNewBirt} t={t} />}
               {page === 'fonts' && <FontsPage lang={lang} t={t} />}
             </Suspense>
-            {page === 'tours' && <ToursPage onStart={onTour} t={t} />}
+            {page === 'tours' && <ToursPage onStart={onTour} axelor={axelorTour} t={t} />}
             {page === 'shortcuts' && <Shortcuts t={t} />}
             {page === 'versions' && <Versions lang={lang} t={t} />}
             {page === 'storage' && <Storage lang={lang} t={t} />}
@@ -192,6 +195,7 @@ function General({ lang, defaultDir, t }: { lang: Lang; defaultDir: string; t: M
         hint={s.previewHint}
         control={<SegmentedControl label={s.preview} value={preview} onValueChange={setPreview} options={[{ value: 'auto', label: t.previewModeAuto }, { value: 'live', label: t.previewModeLive }, { value: 'mock', label: t.previewModeMock }]} />}
       />
+      <AxelorRow lang={lang} />
       <TerminalRow t={t} />
       <NotifyRow />
       <SettingsFileRow />

@@ -125,6 +125,8 @@ export const SETTINGS = {
   lang: choice<LangSetting>('lang', ['fr', 'en'], browserLang),
   eclipseTerms: choice('eclipse-terms', ['on', 'off'] as const, () => 'on'),
   startup: choice<StartupSetting>('startup', ['last', 'dialog', 'empty'], () => 'last'),
+  /** What is only for Axelor: shown for its reports, always, or never. See `axelor-mode.ts` */
+  axelorMode: choice('axelor-mode', ['auto', 'on', 'off'] as const, () => 'auto'),
   /** Empty means: only the daemon's folder (see `reportFolders`). */
   folders: list('folders'),
   dataPreviewMode: choice<PreviewModeSetting>('data-preview-mode', ['auto', 'live', 'mock'], () => 'auto'),

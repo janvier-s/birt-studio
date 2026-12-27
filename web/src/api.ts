@@ -29,6 +29,7 @@ import type {
   CreateDataSourcePayload,
   DataPreviewResult,
   DesignFileEntry,
+  Diagnostics,
   ElementInspector,
   ExpressionCheck,
   ExpressionContext,
@@ -387,6 +388,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  /** `axelor`: whether the rules of Axelor apply; by default the report says it */
+  getDiagnostics: (axelor?: boolean) => jsonReq<Diagnostics>(`/api/diagnostics${axelor === undefined ? '' : `?axelor=${axelor ? 1 : 0}`}`),
   cleanAxelorLogins: () => jsonReq<{ removed: number; report: ReportSnapshot }>('/api/axelor/clean-logins', { method: 'POST', body: '{}' }),
   undo: () => jsonReq<ReportSnapshot>('/api/undo', { method: 'POST', body: '{}' }),
   redo: () => jsonReq<ReportSnapshot>('/api/redo', { method: 'POST', body: '{}' }),

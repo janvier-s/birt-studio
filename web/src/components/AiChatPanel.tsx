@@ -9,6 +9,7 @@ import {
   ArrowUp,
   Bot,
   Building2,
+  ClipboardCheck,
   Check,
   CheckCircle2,
   CircleHelp,
@@ -64,6 +65,7 @@ import type {
 } from '../types';
 import type { Lang, Messages } from '../i18n';
 import { addRef, keepRefs, MAX_CODE, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
+import { axelorText } from '../lib/axelor-mode';
 import { COMMANDS, matchCommands, parseCommand, type ChatCommandId, type ChatMode, type CommandId, type RequestId } from '../lib/slash-commands';
 import { saveAiSettings, useAiSettings } from '../lib/ai-settings';
 import { useSetting } from '../lib/settings';
@@ -91,6 +93,8 @@ interface Props {
   onRevertTurn: (turnId: string) => Promise<void>;
   /** The selected element: its name, and the text that points the agent at it */
   selection: ChatRef | null;
+  /** What is only for Axelor is shown: its command and its audit */
+  axelor: boolean;
   lang: Lang;
   t: Messages;
   /** What to point the next message at; `id` tells two identical requests apart */
@@ -321,7 +325,7 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
   ));
 }
 
-function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn, selection, lang, t, insert, onInserted, tab, active, bar, others, onMode, onNews, onNewTab, onOpen, onChat, onContinue, tabCount }: ViewProps) {
+function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn, selection, axelor, lang, t, insert, onInserted, tab, active, bar, others, onMode, onNews, onNewTab, onOpen, onChat, onContinue, tabCount }: ViewProps) {
   const mode = tab.mode;
   const settings = useAiSettings();
   const [keepHistory] = useSetting('aiKeepHistory');
@@ -345,7 +349,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [picked, setPicked] = useState(0);
   const [listClosed, setListClosed] = useState(false);
-  const commands = listClosed ? [] : matchCommands(input, lang, mode);
+  const commands = listClosed ? [] : matchCommands(input, lang, mode, axelor);
   const [chatId, setChatId] = useState(() => sessionStorage.getItem(tabKey('conversation', tab.id)) || crypto.randomUUID());
   const [history, setHistory] = useState(loadHistory);
   const [showHistory, setShowHistory] = useState(false);
@@ -753,7 +757,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     const at = messages.indexOf(old);
     const text = typed.trim();
     if (at < 0 || !text || streaming || !canSend) return;
-    const command = parseCommand(text, mode);
+    const command = parseCommand(text, mode, axelor);
     // A command of the chat itself, such as /clear, is not a request
     if (command && !(command.id in t.aiRequests)) return void send(text);
     const { request: _, ...kept } = old;
@@ -768,7 +772,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     const before = base ?? messages;
     // Annotations say it all: the message can stay empty
     const prompt = again ? again.content : (textOverride ?? input).trim() || (refs.some((r) => r.note) ? t.notes.request : '');
-    const command = again ? null : parseCommand(prompt, mode);
+    const command = again ? null : parseCommand(prompt, mode, axelor);
     // A chat command is done here, also while an answer is coming: nothing goes to the agent
     if (command && !(command.id in t.aiRequests)) return chatCommand(command.id as ChatCommandId);
     if (!prompt || streaming || !canSend) return;
@@ -1012,7 +1016,8 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     { id: 'settings', label: t.settings.openAi, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: () => onSettings() },
   ];
   const statusOk = testResult?.ok && !testing;
-  const typedCommand = parseCommand(input, mode);
+  const { audit } = axelorText(lang);
+  const typedCommand = parseCommand(input, mode, axelor);
   const matchesChatCommand = typedCommand !== null && !(typedCommand.id in t.aiRequests);
 
   // The choice made with the arrows stays in view
@@ -1141,7 +1146,9 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
                       ] as const)
                     : ([
                         ['explain', refs.length ? t.aiWelcomeCards.helpExplainThisTitle : t.aiWelcomeCards.helpExplainTitle, t.aiWelcomeCards.helpExplainHint, Search, () => send(`/${COMMANDS.find((c) => c.id === 'explain')![lang]}`), t.aiRequests.explain],
-                        ['axelor', t.aiWelcomeCards.helpAxelorTitle, t.aiWelcomeCards.helpAxelorHint, Building2, () => send(`/${COMMANDS.find((c) => c.id === 'axelor')![lang]}`), t.aiRequests.axelor],
+                        axelor
+                          ? ['axelor', t.aiWelcomeCards.helpAxelorTitle, t.aiWelcomeCards.helpAxelorHint, Building2, () => send(`/${COMMANDS.find((c) => c.id === 'axelor')![lang]}`), t.aiRequests.axelor] as const
+                          : ['audit', audit.title, audit.hint, ClipboardCheck, () => send(audit.request), audit.request] as const,
                         ['how', t.aiWelcomeCards.helpHowTitle, t.aiWelcomeCards.helpHowHint, CircleHelp, () => send(t.aiHelpQuick4), t.aiHelpQuick4],
                       ] as const)
                   ).map(([id, label, hint, Icon, run, tooltip]) => (
@@ -1170,7 +1177,9 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
                     ? ([
                         ['total', t.aiWelcomeCards.chipTotal, () => send(`/${COMMANDS.find((c) => c.id === 'total')![lang]}`), t.aiRequests.total],
                         ['formats', t.aiWelcomeCards.chipFormats, () => send(`/${COMMANDS.find((c) => c.id === 'formats')![lang]}`), t.aiRequests.formats],
-                        ['axelor', t.aiWelcomeCards.chipAxelor, () => send(`/${COMMANDS.find((c) => c.id === 'axelor')![lang]}`), t.aiRequests.axelor],
+                        axelor
+                          ? ['axelor', t.aiWelcomeCards.chipAxelor, () => send(`/${COMMANDS.find((c) => c.id === 'axelor')![lang]}`), t.aiRequests.axelor] as const
+                          : ['audit', audit.chip, () => send(audit.request), audit.request] as const,
                       ] as const)
                     : ([
                         ['check', t.aiWelcomeCards.helpChipCheck, () => send(`/${COMMANDS.find((c) => c.id === 'check')![lang]}`), t.aiRequests.check],

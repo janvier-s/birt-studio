@@ -6,15 +6,18 @@ import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
 import { keysText } from '../lib/keys';
 import { keysOf } from '../lib/shortcuts';
-import { topicProgress, TOUR_IDS, type finishTour, type TOUR_TOPICS, type TourId } from '../lib/tours';
+import { tourIds, type finishTour, type TOUR_TOPICS, type TourId } from '../lib/tours';
 import { Mascot } from './Mascot';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { SECTION_TITLE_CLASS } from './ui/section-title';
 import './TourReward.css';
 
-export function TourProgress({ count, t }: { count: number; t: Messages }) {
-  const total = TOUR_IDS.length;
+/** `axelor`: the tour about Axelor counts too */
+export function TourProgress({ done, axelor, t }: { done: readonly TourId[]; axelor: boolean; t: Messages }) {
+  const ids = tourIds(axelor);
+  const total = ids.length;
+  const count = ids.filter((id) => done.includes(id)).length;
   return (
     <span className="block min-w-48 py-1 text-detail font-semibold text-muted-foreground">
       <span className="flex items-center justify-between gap-3">
@@ -25,18 +28,19 @@ export function TourProgress({ count, t }: { count: number; t: Messages }) {
         </span>
       </span>
       <span aria-hidden className="mt-1.5 flex h-1 gap-1">
-        {TOUR_IDS.map((id, i) => <span key={id} className={i < count ? 'flex-1 rounded-full bg-success' : 'flex-1 rounded-full bg-muted-foreground/25'} />)}
+        {ids.map((id, i) => <span key={id} className={i < count ? 'flex-1 rounded-full bg-success' : 'flex-1 rounded-full bg-muted-foreground/25'} />)}
       </span>
     </span>
   );
 }
 
-type TopicProps = { topic: (typeof TOUR_TOPICS)[number]; done: readonly TourId[]; t: Messages };
+type TopicProps = { topic: (typeof TOUR_TOPICS)[number]; done: readonly TourId[]; axelor: boolean; t: Messages };
 
 /** How many tours of a topic are done */
-export function TopicCount({ topic, done, t }: TopicProps) {
-  const n = topicProgress(done)[topic.id];
-  const total = topic.tours.length;
+export function TopicCount({ topic, done, axelor, t }: TopicProps) {
+  const ids = tourIds(axelor).filter((id) => (topic.tours as readonly TourId[]).includes(id));
+  const n = ids.filter((id) => done.includes(id)).length;
+  const total = ids.length;
   return (
     <span className={cn('flex items-center gap-1 text-detail tabular-nums text-muted-foreground', n === total && 'text-success')}>
       {n === total && <Award aria-hidden className="size-4" />}
@@ -46,11 +50,11 @@ export function TopicCount({ topic, done, t }: TopicProps) {
   );
 }
 
-export function TopicHeading({ topic, done, t }: TopicProps) {
+export function TopicHeading({ topic, done, axelor, t }: TopicProps) {
   return (
     <span className={cn(SECTION_TITLE_CLASS, 'flex items-center justify-between gap-3 text-muted-foreground')}>
       {t.tour.topics[topic.id]}
-      <TopicCount topic={topic} done={done} t={t} />
+      <TopicCount topic={topic} done={done} axelor={axelor} t={t} />
     </span>
   );
 }
@@ -70,8 +74,9 @@ function Confetti({ pieces }: { pieces: number }) {
   });
 }
 
-export function TourReward({ result, t, onDismiss, onStart }: {
+export function TourReward({ result, axelor, t, onDismiss, onStart }: {
   result: ReturnType<typeof finishTour>;
+  axelor: boolean;
   t: Messages;
   onDismiss: () => void;
   onStart: (tour: TourId) => void;
@@ -108,7 +113,7 @@ export function TourReward({ result, t, onDismiss, onStart }: {
             {(tipKeys || !t.tour.tips[id].includes('{keys}')) && <p className="text-dense text-muted-foreground"><strong className="block text-foreground">{t.tour.takeaway}</strong><TourText>{fill(t.tour.tips[id], { keys: keysText(tipKeys) })}</TourText></p>}
           </div>
         </div>
-        <TourProgress count={done.length} t={t} />
+        <TourProgress done={done} axelor={axelor} t={t} />
       </div>
       <IconButton label={t.closeDialog} className="absolute top-2 right-2" onClick={onDismiss}><X aria-hidden /></IconButton>
       {next && (

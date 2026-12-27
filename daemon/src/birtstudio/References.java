@@ -160,7 +160,7 @@ final class References {
             + String.join(", ", users.stream().map(id -> "#" + id).toList()) + ". Change them first.", detail(name, users));
     }
 
-    private static Set<Long> users(DesignElementHandle h) throws Exception {
+    static Set<Long> users(DesignElementHandle h) throws Exception {
         ReportDesignHandle design = (ReportDesignHandle) h.getModuleHandle();
         Set<Long> out = new LinkedHashSet<>();
         if (h instanceof ParameterHandle) {
