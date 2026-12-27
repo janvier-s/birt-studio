@@ -11,7 +11,7 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 3. **Agents**: installed version, and a sign when an update exists.
 4. **Fonts and report templates**: a short list to download on demand, with licences.
 5. **Logs**: renders, errors and AI actions, with a button to copy them.
-6. **Git**: ~~step 1, commit this report, go back to a commit, start a repository~~ built, see `specs/GIT_COMMIT.md`. ~~Step 2, several reports and the files they use in one commit~~ built, see `specs/GIT_COMMIT_FILES.md`. Next: push and pull. No automatic push.
+6. **Git**: ~~step 1, commit this report, go back to a commit, start a repository~~ built, see `specs/GIT_COMMIT.md`. ~~Step 2, several reports and the files they use in one commit~~ built, see `specs/GIT_COMMIT_FILES.md`. ~~Step 3, receive and send (pull and push)~~ built, see `specs/GIT_SHARE.md`. No automatic push.
 7. **Notes in the sidebar**: join them to the work on `specs/ANNOTATIONS.md`.
 8. **Integrations**, proposed: web search for the chat (off by default, asks first), BIRT and Axelor documentation, a running Axelor (read only), database structure (read only), GitHub or GitLab.
 9. **Later: AI providers with API keys**, kept in the macOS keychain, never in the browser.

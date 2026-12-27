@@ -225,6 +225,7 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'why', target: versions },
       { id: 'start', target: versions },
       { id: 'commit', target: versions },
+      { id: 'share', target: versions },
       { id: 'restore', target: versions },
     ],
   },

@@ -1,6 +1,6 @@
 # Spec: Git, step 3: receive and send (pull and push)
 
-Status: **approved on 2026-12-27**, not built yet. Plan: [GIT_SHARE_PLAN.md](GIT_SHARE_PLAN.md). Follows [GIT_COMMIT.md](GIT_COMMIT.md) and [GIT_COMMIT_FILES.md](GIT_COMMIT_FILES.md), whose rules all stay, except "no push, no pull, no network".
+Status: **approved and built on 2026-12-27**, to be tested by the user, above all with a real server (SSH or HTTPS). Plan: [GIT_SHARE_PLAN.md](GIT_SHARE_PLAN.md). Follows [GIT_COMMIT.md](GIT_COMMIT.md) and [GIT_COMMIT_FILES.md](GIT_COMMIT_FILES.md), whose rules all stay, except "no push, no pull, no network".
 
 ## Why
 
@@ -72,14 +72,14 @@ In French: **Vérifier**, **Recevoir**, **Envoyer**, with "pull" and "push" in t
 
 ## Done when
 
-- [ ] Receive and send work with a second copy of the repository, over a local server and over SSH or HTTPS with a sign-in (tests, and one real try).
-- [ ] The same report changed on both sides: each choice gives exactly the chosen file, and the other stays in the history (test).
-- [ ] Stopped, refused or offline at any moment: files, staged work and branch are as before (tests).
-- [ ] Changes not committed or not saved that would be replaced: nothing is received, and they are named (tests).
-- [ ] The team sends between the check and the click: nothing is forced, and the app says to receive first (test).
-- [ ] A password in a commit made from the terminal asks first, and no value or address password is ever shown (tests).
-- [ ] Nothing of the repository runs before its question, and opening the tab uses no network (tests).
-- [ ] The open report shows the received content, and its old content is in the versions (real browser, French and English).
+- [ ] Receive and send work with a second copy of the repository, over a local server and over SSH or HTTPS with a sign-in (tests, and one real try). Done: a local folder and HTTP on this computer, with a sign-in refused and accepted. Left for the user: a real server.
+- [x] The same report changed on both sides: each choice gives exactly the chosen file, and the other stays in the history (test).
+- [x] Stopped, refused or offline at any moment: files, staged work and branch are as before (tests).
+- [x] Changes not committed or not saved that would be replaced: nothing is received, and they are named (tests).
+- [x] The team sends between the check and the click: nothing is forced, and the app says to receive first (test).
+- [x] A password in a commit made from the terminal asks first, and no value or address password is ever shown (tests).
+- [x] Nothing of the repository runs before its question, and opening the tab uses no network (tests).
+- [x] The open report shows the received content, and its old content is in the versions (real browser, French and English).
 
 ## Not included
 

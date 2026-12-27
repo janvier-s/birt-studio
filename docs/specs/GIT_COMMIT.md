@@ -30,7 +30,7 @@ In **Versions et Git**, tab **Git**:
 
 - Only a click on **Commit** or **Start using Git** uses that setup. The status and the history keep the isolated reading of today, which runs nothing from the repository.
 - A check can run a program of the repository. If this repository would run some, the user is asked first, once for each repository, with their names. If one of these programs, or a script of Husky (`.husky/*`), is changed, it asks again. What they call in turn (another script, a package, a settings file) cannot all be followed, and the question says so. (Changed while planning: the existing trust question is about the Java code of a report, and would not show for a harmless report in a harmful repository.)
-- No push, no pull, no network. No amend, no forced action, no change to the settings of Git.
+- No push, no pull, no network at a commit (step 3 adds them as separate buttons, see [GIT_SHARE.md](GIT_SHARE.md)). No amend, no forced action, no change to the settings of Git.
 - Other files are never committed, and what the user has already prepared (staged) stays as it is.
 - The AI cannot commit: no tool and no route for it.
 
@@ -89,6 +89,6 @@ Changed while building:
 ## Not included
 
 - The other files of the folder: step 2, built, see [GIT_COMMIT_FILES.md](GIT_COMMIT_FILES.md).
-- Push and pull: step 3, with the sign-in already on the computer.
+- Push and pull: step 3, built, see [GIT_SHARE.md](GIT_SHARE.md).
 - Branches, merges and conflicts: in the terminal. Merging the XML of a report can break it.
 - GitHub and GitLab accounts ([SETTINGS.md](SETTINGS.md) leaves them out).

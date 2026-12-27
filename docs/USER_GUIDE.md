@@ -442,7 +442,27 @@ Si d'autres BIRT du dossier ont changé, une liste s'affiche au-dessus du messag
 - Avec Git LFS, BIRT Studio sait si un fichier a changé. Si Git garde le fichier sous une autre forme encore (par un filtre), il ne peut pas le savoir. Un commit qui ne contient pas le BIRT lui-même ne peut être ni comparé ni restauré.
 - Si un dossier a pris le nom d'un fichier que Git connaît, ou l'inverse, ce fichier ne peut pas être coché : renommez l'un des deux.
 - Si seules les majuscules du nom ont changé, faites d'abord ce changement dans le terminal avec `git mv`.
-- Rien n'est envoyé ni reçu (ni push, ni pull). Les branches et les fusions se font dans le terminal. L'IA ne peut pas faire de commit.
+- Un commit reste sur votre ordinateur tant que vous ne cliquez pas sur **Envoyer** : voir [Recevoir et envoyer](#recevoir-et-envoyer). Les branches se gèrent dans le terminal. L'IA ne peut ni faire de commit, ni recevoir, ni envoyer.
+
+#### Recevoir et envoyer
+
+Dans l'onglet **Git**, une ligne sous la branche dit ce qu'il y a à recevoir de l'équipe et à lui envoyer.
+
+- **Vérifier** interroge le serveur (`git fetch`). Rien ne change dans vos fichiers. BIRT Studio n'interroge jamais le serveur sans un clic.
+- **Recevoir** (`git pull`) montre les commits qui arrivent, puis met leurs fichiers en place.
+- **Envoyer** (`git push`) montre l'adresse et les commits qui partent. Si l'équipe a envoyé quelque chose entre-temps, rien n'est forcé : recevez d'abord.
+
+Si vous et l'équipe avez changé le même BIRT, BIRT Studio ne mélange jamais les deux versions. Pour chaque BIRT, cliquez sur **Comparer**, puis choisissez **Garder la mienne** ou **Prendre celle** de l'équipe. L'autre version reste dans l'historique Git.
+
+- Si le BIRT ouvert change, son état actuel est d'abord gardé dans les **Versions locales**, puis le BIRT est relu. S'il a des modifications non enregistrées, rien n'est reçu.
+- Si un fichier qui arrive remplacerait un travail sans commit, ou un fichier que Git ne connaît pas, rien n'est reçu et ce fichier est nommé.
+- Si un autre fichier (texte, `.properties`) a changé des deux côtés au même endroit, rien n'est reçu : la fusion se fait dans le terminal.
+- Avant un envoi, BIRT Studio cherche les mots de passe dans les BIRT et les fichiers `.properties` de tous les commits qui partent, même ceux faits dans le terminal. Il demande avant de les envoyer et dit seulement où ils sont.
+- Au premier envoi d'une branche, l'adresse est montrée et une question est posée.
+- BIRT Studio ne demande et ne garde aucun mot de passe du serveur : Git utilise la connexion de votre ordinateur. Si elle est refusée, lancez `git fetch` dans le terminal, puis revenez vérifier.
+- **Arrêter** arrête l'échange avec le serveur, qui s'arrête aussi seul après 2 minutes. Pendant la mise en place des fichiers, ce bouton disparaît.
+- Si le dépôt a ses propres programmes (hooks, par exemple), ils sont nommés et rien n'est lancé avant votre accord.
+- Pour obtenir un dépôt la première fois (`git clone`) ou créer un dépôt sur un serveur, utilisez le terminal ou le site du serveur.
 
 Dans **Réglages > Versions**, vous pouvez désactiver les versions automatiques et choisir leur durée de conservation (90 jours par défaut). Après 24 heures, seule la dernière version automatique de chaque heure est conservée. Les versions manuelles, les versions nommées et la plus récente échappent au nettoyage. Chaque version locale contient le BIRT entier, y compris les mots de passe des bases de données.
 
