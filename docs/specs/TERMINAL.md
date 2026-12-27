@@ -21,7 +21,7 @@ A shell reachable from a web page can do anything the user can. All of these are
 - Every terminal request and the WebSocket connection check: the `Origin` is exactly BIRT Studio's own address (a missing `Origin` is refused), the `Host` is `127.0.0.1` or `localhost` with the right port (blocks DNS rebinding), and a random token.
 - The token is new at each server start, never in an address, a log or a file, and never readable by another origin (no `Access-Control-Allow-Origin` on the route that gives it).
 - When the setting is off, the routes do not exist.
-- The AI cannot type in the terminal: no MCP tool and no button that runs a command from an answer.
+- The AI cannot use the terminal: no MCP tool and no route. Changed on 2026-12-27 ([TERMINAL_CHAT.md](TERMINAL_CHAT.md)): a button may type a command from an answer when the user clicks it, and never sends Enter.
 
 **Before the terminal:** today only `/api/chat` checks the origin, and the other routes answer any website. This must be closed first, otherwise another site could turn the setting on.
 
@@ -50,7 +50,7 @@ A shell reachable from a web page can do anything the user can. All of these are
 
 ## Not included
 
-"Add to chat", running a command from an AI answer, Windows.
+Running a command from an AI answer without the user pressing Enter. "Add to chat" and "Run in terminal" came later: [TERMINAL_CHAT.md](TERMINAL_CHAT.md).
 
 ## How it is built
 

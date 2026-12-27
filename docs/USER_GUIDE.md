@@ -222,7 +222,7 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
   - **Aide** (violet) : l'IA répond, sans rien changer.
   - **Développeur** : l'IA modifie BIRT Studio lui-même. Ce mode est caché. Pour l'activer : **Réglages**, **IA**, **Assistant**, puis **Mode Développeur**. L'IA pourra modifier les fichiers de BIRT Studio et lancer des commandes sur votre ordinateur.
 - Les réponses montrent le code dans une boîte, avec un bouton **Copier** qui reste visible et un bouton pour couper ou non les longues lignes.
-- L'IA n'a pas de terminal. Si une commande peut aider, elle vous la donne à coller vous-même.
+- L'IA n'a pas de terminal. Si une commande peut aider, elle vous la donne, et vous la lancez vous-même : voir [Le terminal, avec l'IA](#le-terminal-avec-lia).
 - En mode **Chat**, le bouton **Permissions**, sous le message, règle ce que l'IA a le droit de faire :
   - **Lecture seule** : elle lit le rapport et répond.
   - **Demander avant chaque changement** (par défaut) : une carte montre l'ancienne et la nouvelle valeur. Cliquez sur **Refuser**, **Autoriser** ou **Tout autoriser pour cette réponse**.
@@ -248,7 +248,7 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
   - **Utilisation** : ce qu'il reste de vos abonnements (Claude Code, Codex, Antigravity, Copilot), avec l'heure de remise à zéro. Les lire ne consomme rien. En dessous : messages et modifications des 7 derniers jours, comptés par BIRT Studio seulement. Le petit anneau sous le message montre la limite la plus utilisée de l'agent choisi. Il passe du vert au rouge. Cliquez dessus pour voir tous vos abonnements.
 - Les autres pages des **Réglages** : **Général** (langue, démarrage, dossiers de BIRT, aperçu des données), **Apparence** et **À propos**. Un champ de recherche trouve un réglage par son nom, et une petite flèche remet sa valeur de départ.
 - **Apparence** a six onglets : **Application** (thèmes comme BIRT Studio, celui de départ, GitHub, Charcoal, Dracula, Islands ou Nord, un pour le mode clair et un pour le mode sombre, couleur d'accent, couleurs du thème à remplacer une par une, couleurs de la grenouille Birtie, police, taille du texte, zoom de toute l'application, angles), **Éditeur de code** (thème du code s'il doit être différent, police, taille, affichage, curseur, saisie, avec un exemple en direct), **Visuel**, **Aperçu**, **Panneaux** et **Terminal**.
-- **Général**, **Terminal** : ajoute un vrai terminal à l'application. Il est éteint au départ, car ses commandes peuvent changer ou supprimer vos fichiers. Le bouton en haut l'ouvre et le ferme, et il commence dans le dossier du rapport. Avec plusieurs terminaux, une liste à droite montre s'ils sont côte à côte ou empilés : cliquez sur un nom pour y aller, ou sur son icône, qui devient une croix, pour le fermer. Les boutons à droite : diviser côte à côte, diviser l'un sous l'autre, nouveau terminal, fermer ce terminal, réglages, réduire. **Réduire** laisse tout tourner ; **Fermer ce terminal** arrête ce qu'il fait. Huit terminaux au plus. L'IA ne peut pas y écrire.
+- **Général**, **Terminal** : ajoute un vrai terminal à l'application. Il est éteint au départ, car ses commandes peuvent changer ou supprimer vos fichiers. Le bouton en haut l'ouvre et le ferme, et il commence dans le dossier du rapport. Avec plusieurs terminaux, une liste à droite montre s'ils sont côte à côte ou empilés : cliquez sur un nom pour y aller, ou sur son icône, qui devient une croix, pour le fermer. Les boutons à droite : diviser côte à côte, diviser l'un sous l'autre, nouveau terminal, fermer ce terminal, réglages, réduire. **Réduire** laisse tout tourner ; **Fermer ce terminal** arrête ce qu'il fait. Huit terminaux au plus. L'IA ne peut pas l'utiliser : une commande n'y est écrite que si vous cliquez, et c'est vous qui appuyez sur Entrée. Voir [Le terminal, avec l'IA](#le-terminal-avec-lia).
 - **Noms des panneaux** : clic droit sur les icônes des panneaux, en haut, puis **Afficher les noms**.
 - Le menu **...** du code, du visuel et de l'aperçu ouvre directement les réglages de ce panneau. La barre latérale a son engrenage.
 
@@ -258,6 +258,20 @@ Sous votre dernier message, le crayon permet de le corriger et de le renvoyer, e
 #### Envoyer un message pendant une réponse
 
 Continuez à écrire pendant que l'IA répond : vos messages attendent sous **En attente**, puis partent un par un après chaque réponse. Vous pouvez les modifier, les retirer ou changer leur ordre. Si vous arrêtez la réponse, la liste passe **En pause** et rien ne part sans votre accord.
+
+#### Le terminal, avec l'IA
+
+L'IA s'occupe du rapport ouvert. Le terminal sert pour ce qui est autour : chercher dans tous les rapports d'un dossier, voir l'historique Git, tester une connexion à une base, copier un dossier. Pour modifier un seul rapport, vous n'en avez pas besoin.
+
+1. Demandez par exemple : *« Quels rapports utilisent la table sale_order ? »*
+2. Sous la commande, cliquez sur **Lancer dans le terminal**. Elle est écrite dans un nouveau terminal, mais ne part pas.
+3. Lisez-la, puis appuyez sur Entrée. Une commande peut changer ou supprimer vos fichiers.
+4. Pour comprendre le résultat, sélectionnez-le, puis cliquez sur **Ajouter au chat**. Rien n'est envoyé avant votre message.
+
+- Les mots de passe et les clés aux formes habituelles sont remplacés par `***`. Une forme inhabituelle peut passer : pointez l'étiquette dans le message pour relire le texte avant de l'envoyer.
+- Une commande de plusieurs lignes n'a que **Copier**, comme toutes les commandes sous Windows.
+- **Exemples**, en haut du terminal, propose quatre commandes qui ne changent rien.
+- Si le terminal est éteint, le bouton mène à son réglage.
 
 #### Fichiers et dictée
 

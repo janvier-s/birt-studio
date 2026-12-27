@@ -45,7 +45,7 @@ import { logEvent } from '../lib/log';
 import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from '../lib/report-path';
 import { type SettingsPlace } from '../components/settings/SettingsDialog';
 import { elementRef, type UiRef } from '../lib/ui-refs';
-import { RUN_EVENT } from '../lib/run-in-terminal';
+import { RUN_EVENT, typeInTerminal } from '../lib/run-in-terminal';
 import { finishTour, nextTour, pausedTour, toursSeen, type TourId } from '../lib/tours';
 import { problemText, VERSIONS_CHANGED } from '../lib/versions';
 import { getSetting, reportFolders, resolveTheme, useSetting } from '../lib/settings';
@@ -1234,6 +1234,13 @@ export function useStudio() {
     else openSettings({ page: 'general', find: t.terminal.title });
   }
 
+  /** A command of the AI: typed in a new terminal, and the user presses Enter */
+  async function typeCommand(command: string) {
+    const { on } = await api.terminal();
+    if (on) typeInTerminal(command);
+    else openSettings({ page: 'general', find: t.terminal.title });
+  }
+
   return {
     keys, lang, setLang, paneLabels, setPaneLabels, barMenu, setBarMenu, terminalOpen, setTerminalOpen,
     setTheme, theme, savedFolders, settingsPlace, setSettingsPlace, settingsOpen, setSettingsOpen, pointed,
@@ -1261,7 +1268,7 @@ export function useStudio() {
     restoreVersion, revertTurn, handleUndo, handleRedo, aiInsert, setAiInsert, renameAsked, setRenameAsked,
     revealAsked, setRevealAsked, scriptAsked, setScriptAsked, xmlLineAsked, setXmlLineAsked, scriptPlace,
     askAi, askFix, openScript, pickMatch, cleanAxelorLogins, elementRefOf, handleSendReference, nameOfElement,
-    showNote, handleSave, openSaveAs, openCheck, askRender, toggleTerminal,
+    showNote, handleSave, openSaveAs, openCheck, askRender, toggleTerminal, typeCommand,
   } as const;
 }
 

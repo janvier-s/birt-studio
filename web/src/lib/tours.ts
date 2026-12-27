@@ -2,7 +2,7 @@
 import type { Messages } from '../i18n';
 
 /** The recommended order, from the first steps to the finer tools: the next tour is suggested from it. */
-export const TOUR_IDS = ['start', 'layout', 'data', 'pdf', 'ai', 'properties', 'tables', 'rules', 'aiBulk', 'scripts', 'axelor', 'code', 'versions', 'aiPro'] as const;
+export const TOUR_IDS = ['start', 'layout', 'data', 'pdf', 'ai', 'properties', 'tables', 'rules', 'aiBulk', 'scripts', 'axelor', 'code', 'versions', 'aiPro', 'terminal'] as const;
 export type TourId = (typeof TOUR_IDS)[number];
 
 /** How the full list is arranged, to find a subject */
@@ -10,7 +10,7 @@ export const TOUR_TOPICS = [
   { id: 'basics', tours: ['start', 'layout', 'properties', 'pdf', 'versions'] },
   { id: 'data', tours: ['data', 'tables', 'rules', 'scripts'] },
   { id: 'ai', tours: ['ai', 'aiBulk', 'aiPro'] },
-  { id: 'expert', tours: ['code', 'axelor'] },
+  { id: 'expert', tours: ['code', 'axelor', 'terminal'] },
 ] as const satisfies readonly { id: string; tours: readonly TourId[] }[];
 export type TourTopic = (typeof TOUR_TOPICS)[number]['id'];
 
@@ -56,6 +56,7 @@ const dataOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${na
 /** In a narrow window, these buttons are in the menu of the bar */
 const inTopBar = (label: (t: Messages) => string) => (t: Messages) => [`[data-tour="open"] button${named(label(t))}`, `[data-tour="open"] button${named(t.moreActions)}`];
 const versions = inTopBar((t) => t.versions.open);
+const terminal = inTopBar((t) => t.terminal.open);
 const resourcesOpen = (t: Messages) => [sidebar(t), `[data-tour="sidebar"] button${named(t.reportResources)}`];
 
 export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourStep[] }> = {
@@ -207,6 +208,15 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'newBirt', target: inTopBar((t) => t.templates.newBirtTip) },
       { id: 'templates', target: (t) => [`button${named(t.settings.title)}`] },
       { id: 'export', target: (t) => ['[data-tour="export"]', `[data-tour="open"] button${named(t.moreActions)}`] },
+    ],
+  },
+  terminal: {
+    needsReport: true,
+    steps: [
+      { id: 'what', target: terminal },
+      { id: 'turnOn', target: terminal },
+      { id: 'ask', target: () => [`${AI} textarea`, AI], show: (t) => [assistant(t)] },
+      { id: 'sendBack', target: terminal },
     ],
   },
 };

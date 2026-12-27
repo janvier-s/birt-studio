@@ -49,8 +49,12 @@ export function shellOf(env, windows = WINDOWS) {
   return [path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo']];
 }
 
+/** These turn on "bracketed paste" when they wait for a command. The others do not all do it. */
+export const saysWhenReady = (program) => ['zsh', 'fish'].includes(path.basename(program));
+
 export function createTerminal({ isOn, folder, load = loadPty, env = process.env }) {
   const shells = new Map(); // id -> shell
+  const pages = new Map(); // page name -> its one long answer, shared by its shells: a browser only allows six connections
   const starting = new Map(); // id -> promise: two requests at once must not start two shells
 
   /** A shell can ignore the polite signal. `now`: the server leaves and cannot come back to it */
@@ -72,7 +76,11 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
     if (now) force();
     else setTimeout(force, 1500);
   }
-  const stop = (now) => [...shells.values()].forEach((own) => stopOne(own, now));
+  const stop = (now) => {
+    [...shells.values()].forEach((own) => stopOne(own, now));
+    for (const page of pages.values()) page.end();
+    pages.clear();
+  };
 
   async function start(id, { cols, rows }) {
     const lib = load();
@@ -82,17 +90,30 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
     if (!isOn()) throw new TerminalError(404, 'Not found');
     const [program, args] = shellOf(env);
     const pty = lib.spawn(program, args, { name: 'xterm-256color', cols: size(cols, 80, 500), rows: size(rows, 24, 300), cwd: cwd && existsSync(cwd) ? cwd : os.homedir(), env: shellEnvironment(env) });
-    const own = { id, pty, key: randomBytes(32).toString('hex'), kept: '', ended: false, page: null, send: null, end: null };
+    const own = { id, pty, signals: saysWhenReady(program), key: randomBytes(32).toString('hex'), kept: '', ended: false, page: null, send: null, end: null, leave: null };
+    let paused = null;
     own.send = (message) => {
-      if (own.page && !own.page.write(`${JSON.stringify(message)}\n`)) {
-        // The page reads slowly: the program waits, instead of filling the memory
-        pty.pause();
-        own.page.once('drain', () => pty.resume());
-      }
+      const { page } = own;
+      if (!page || page.write(`${JSON.stringify({ id, ...message })}\n`) || paused === page) return;
+      // The page reads slowly: the program waits, instead of filling the memory
+      paused = page;
+      pty.pause();
+      page.once('drain', () => {
+        if (paused !== page) return;
+        paused = null;
+        pty.resume();
+      });
     };
+    /** Its last message to this page: the other shells of the page go on */
     own.end = (message) => {
-      own.page?.end(`${JSON.stringify(message)}\n`);
+      own.page?.write(`${JSON.stringify({ id, ...message })}\n`);
+      own.leave();
+    };
+    own.leave = () => {
       own.page = null;
+      // The page may have read too slowly: its pause goes with it
+      paused = null;
+      if (!own.ended) pty.resume();
     };
     pty.onData((data) => {
       own.kept = (own.kept + data).slice(-KEPT);
@@ -109,12 +130,13 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
 
   async function open(id, body) {
     if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) throw new TerminalError(400, 'Bad id');
-    if (shells.has(id)) return { key: shells.get(id).key, isNew: false };
+    if (shells.has(id)) return { key: shells.get(id).key, signals: shells.get(id).signals, isNew: false };
     if (!starting.has(id)) {
       if (shells.size + starting.size >= MAX_SHELLS) throw new TerminalError(409, 'Too many terminals');
       starting.set(id, start(id, body).finally(() => starting.delete(id)));
     }
-    return { key: (await starting.get(id)).key, isNew: true };
+    const { key, signals } = await starting.get(id);
+    return { key, signals, isNew: true };
   }
 
   /** The shell of this key, or an error */
@@ -132,21 +154,31 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
     if (!origin) throw new TerminalError(403, 'Origin not allowed');
     if (action === 'list') return { ids: [...shells.keys()] };
     if (action === 'open') return open(body.id, body);
-    const own = owned(body.key);
     if (action === 'stream') {
-      // One page at a time: the last one that asks
-      own.end({ moved: true });
-      // The page before may have read too slowly: its pause goes with it
-      own.pty.resume();
+      // Shows nothing by itself: each shell is attached with its own key
+      const name = randomBytes(16).toString('hex');
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
-      own.page = res;
+      pages.set(name, res);
       res.on('close', () => {
-        if (own.page !== res) return;
-        own.page = null;
-        own.pty.resume();
+        pages.delete(name);
+        for (const own of shells.values()) if (own.page === res) own.leave();
       });
-      own.send({ data: own.kept });
+      res.write(`${JSON.stringify({ page: name })}\n`);
       return undefined;
+    }
+    const own = owned(body.key);
+    if (action === 'attach' || action === 'detach') {
+      const page = pages.get(body.page);
+      if (!page) throw new TerminalError(403, 'Unknown page');
+      if (action === 'detach') {
+        if (own.page === page) own.leave();
+        return {};
+      }
+      // One page at a time: the last one that asks
+      if (own.page !== page) own.end({ moved: true });
+      own.page = page;
+      own.send({ data: own.kept });
+      return {};
     }
     if (action === 'input') {
       if (typeof body.data !== 'string' || body.data.length > MAX_INPUT) throw new TerminalError(400, 'Bad input');

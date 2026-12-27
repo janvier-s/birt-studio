@@ -301,10 +301,12 @@ const DICT = {
       title: 'Terminal', open: 'Terminal', splitRight: 'Split side by side', splitDown: 'Split stacked', add: 'New terminal', close: 'Close this terminal', settings: 'Terminal settings', minimize: 'Minimize (the terminals keep running)',
       name: (n: number) => `Terminal ${n}`, sideBySide: 'Side by side', stacked: 'Stacked', mixed: 'Split', list: 'Open terminals', closeOne: (name: string) => `Close ${name}`, resize: 'Drag to resize', full: 'Eight terminals are open. Close one first.',
       ended: 'Ended. Press Enter for a new one.', moved: 'Open in another window. Press Enter to bring it back here.',
+      examples: { title: 'Examples', list: 'List the reports', search: 'Find the reports that contain a text', status: 'Files changed (Git)', history: 'Latest commits (Git)' },
+      addToChat: 'Add to chat', notAdded: 'Not added to the chat.',
       missing: 'One package is missing. Stop the app, then start it again.',
-      hint: 'A real terminal in the app. Its commands can change or delete any of your files. The AI cannot type in it.',
+      hint: 'A real terminal in the app. Its commands can change or delete any of your files. The AI cannot use it: a command is only typed when you click, and you press Enter.',
     },
-    codeBox: { code: 'Code', copy: 'Copy', copied: 'Copied', wrap: 'Wrap long lines' },
+    codeBox: { code: 'Code', copy: 'Copy', copied: 'Copied', wrap: 'Wrap long lines', run: 'Run in terminal (you press Enter)' },
     panelAi: 'AI',
     connecting: 'Starting BIRT…',
     opening: 'Opening',
@@ -557,7 +559,7 @@ const DICT = {
 
 I work directly in the report: you see each change at once, and you can always undo it. My permissions now: {level}
 
-I cannot run commands, open your other files or go on the web. When a command would help, I write it for you to paste in the terminal.{tabs}
+I cannot run commands, open your other files or go on the web. When a command would help, I write it and you run it yourself in the terminal.{tabs}
 
 **Shall we start?** Ask me anything about what I can do, or tell me what you would like to change.`,
         next: ['What would you improve in this report?', 'How would you add a total to a table?', 'Explain this report to me simply'],
@@ -1359,10 +1361,12 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
       title: 'Terminal', open: 'Terminal', splitRight: 'Diviser côte à côte', splitDown: 'Diviser l’un sous l’autre', add: 'Nouveau terminal', close: 'Fermer ce terminal', settings: 'Réglages du terminal', minimize: 'Réduire (les terminaux continuent)',
       name: (n: number) => `Terminal ${n}`, sideBySide: 'Côte à côte', stacked: 'Empilés', mixed: 'Divisés', list: 'Terminaux ouverts', closeOne: (name: string) => `Fermer ${name}`, resize: 'Glisser pour redimensionner', full: 'Huit terminaux sont ouverts. Fermez-en un d’abord.',
       ended: 'Terminé. Appuyez sur Entrée pour en ouvrir un autre.', moved: 'Ouvert dans une autre fenêtre. Appuyez sur Entrée pour le reprendre ici.',
+      examples: { title: 'Exemples', list: 'Lister les rapports', search: 'Trouver les rapports qui contiennent un texte', status: 'Fichiers modifiés (Git)', history: 'Derniers commits (Git)' },
+      addToChat: 'Ajouter au chat', notAdded: 'Pas ajouté au chat.',
       missing: 'Il manque un paquet. Arrêtez l’application, puis relancez-la.',
-      hint: 'Un vrai terminal dans l’application. Ses commandes peuvent changer ou supprimer tous vos fichiers. L’IA ne peut pas y écrire.',
+      hint: 'Un vrai terminal dans l’application. Ses commandes peuvent changer ou supprimer tous vos fichiers. L’IA ne peut pas l’utiliser : une commande n’y est écrite que si vous cliquez, et c’est vous qui appuyez sur Entrée.',
     },
-    codeBox: { code: 'Code', copy: 'Copier', copied: 'Copié', wrap: 'Couper les longues lignes' },
+    codeBox: { code: 'Code', copy: 'Copier', copied: 'Copié', wrap: 'Couper les longues lignes', run: 'Lancer dans le terminal (vous appuyez sur Entrée)' },
     panelAi: 'IA',
     connecting: 'Démarrage de BIRT…',
     opening: 'Ouverture de',
@@ -1615,7 +1619,7 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
 
 Je travaille directement dans le BIRT : vous voyez chaque changement aussitôt, et vous pouvez toujours l’annuler. Mes permissions actuelles : {level}
 
-Je ne peux pas lancer de commandes, ouvrir vos autres fichiers ni aller sur le Web. Si une commande peut aider, je l’écris et vous la collez dans le terminal.{tabs}
+Je ne peux pas lancer de commandes, ouvrir vos autres fichiers ni aller sur le Web. Si une commande peut aider, je l’écris et vous la lancez vous-même dans le terminal.{tabs}
 
 **On commence ?** Posez-moi vos questions sur ce que je peux faire, ou dites-moi ce que vous voulez changer.`,
         next: ['Qu’est-ce que tu améliorerais dans ce BIRT ?', 'Comment ajouterais-tu un total à un tableau ?', 'Explique-moi ce BIRT simplement'],

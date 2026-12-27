@@ -6,7 +6,7 @@ import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 // First: it gives the tests a settings folder of their own
 import { CLASSIC_MODELS_REPORT, startTestStack } from './_harness.mjs';
-import { createTerminal, shellEnvironment } from '../../server/terminal.mjs';
+import { createTerminal, saysWhenReady, shellEnvironment } from '../../server/terminal.mjs';
 
 const { readAiSettings, readTerminalOn, saveAiSettings, saveTerminalOn } = await import('../../server/studio-home.mjs');
 
@@ -31,22 +31,29 @@ describe('Terminal', () => {
     fetch(`${stack.bridgeUrl}${base}${action}`, { method: 'POST', headers: { ...stack.bridgeAuth(), 'Content-Type': 'application/json', Origin: origin, ...headers }, body: JSON.stringify(body) });
   const turn = (on, headers) => post('terminal', { on }, headers, '/api/settings/');
 
-  /** Reads what the shell prints until `wanted` */
+  /** Reads what the shells of one page print until `wanted`. Null when the shell attached last has ended or moved */
   async function reader(key) {
-    const res = await post('stream', { key });
+    const res = await post('stream');
     assert.equal(res.status, 200);
     const stream = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let text = '';
     let rest = '';
     let pending = null;
     const last = {};
+    const first = (await stream.read()).value;
+    const page = JSON.parse(first).page;
+    const attach = (one) => post('attach', { key: one, page });
+    assert.equal((await attach(key)).status, 200);
     return {
       last,
+      page,
+      attach,
       async until(wanted) {
         const limit = sleep(8000, 'late', { ref: false });
         for (;;) {
           const found = wanted.exec(text);
           if (found) return found;
+          if ('exit' in last || 'moved' in last) return null;
           pending ??= stream.read();
           const got = await Promise.race([pending, limit]);
           assert.notEqual(got, 'late', `${wanted} not in ${JSON.stringify(text.slice(-400))}`);
@@ -57,7 +64,7 @@ describe('Terminal', () => {
           rest = lines.pop();
           for (const line of lines) {
             const message = JSON.parse(line);
-            if ('data' in message) text += message.data;
+            if ('data' in message) text += `${message.data}`.replaceAll('echo-id', message.id);
             else Object.assign(last, message);
           }
         }
@@ -84,7 +91,7 @@ describe('Terminal', () => {
 
   test('off by default: no route answers', async () => {
     assert.equal((await (await fetch(`${stack.bridgeUrl}/api/settings/terminal`, { headers: stack.bridgeAuth() })).json()).on, false);
-    for (const action of ['open', 'list', 'stream', 'input', 'resize', 'close']) assert.equal((await post(action)).status, 404, action);
+    for (const action of ['open', 'list', 'stream', 'attach', 'detach', 'input', 'resize', 'close']) assert.equal((await post(action)).status, 404, action);
   });
 
   test('another site, no origin or no session can neither turn it on nor use it', async () => {
@@ -118,7 +125,7 @@ describe('Terminal', () => {
   test('a wrong key is refused', async () => {
     const { key } = await (await post('open', { id: 'one' })).json();
     for (const bad of [undefined, '', 'x', `${key.slice(0, -1)}${key.endsWith('0') ? '1' : '0'}`]) {
-      for (const action of ['stream', 'input', 'resize', 'close']) assert.equal((await post(action, { key: bad, data: 'x' })).status, 403);
+      for (const action of ['attach', 'detach', 'input', 'resize', 'close']) assert.equal((await post(action, { key: bad, data: 'x' })).status, 403);
     }
   });
 
@@ -161,6 +168,28 @@ describe('Terminal', () => {
     assert.equal((await list()).length, 7);
   });
 
+  test('all the terminals of a page share one connection: a browser only allows six', async () => {
+    const [a, b] = await Promise.all(['one', 'three'].map(async (id) => (await (await post('open', { id })).json()).key));
+    const out = await reader(a);
+    assert.equal((await out.attach(b)).status, 200);
+    await post('input', { key: a, data: 'echo "from=echo""-id"\r' });
+    await post('input', { key: b, data: 'echo "from=echo""-id"\r' });
+    // The reader puts the id of the message in place of "echo-id"
+    await out.until(/from=one[^]*from=three|from=three[^]*from=one/);
+    // One that is closed says so, and the other goes on
+    await post('close', { key: b });
+    await post('input', { key: a, data: 'echo still=$((40+2))\r' });
+    assert.equal(await out.until(/never/), null);
+    assert.deepEqual([out.last.id, out.last.exit], ['three', null]);
+    delete out.last.exit;
+    assert.ok(await out.until(/still=42/));
+  });
+
+  test('a shell only goes to a page that is open', async () => {
+    const { key } = await (await post('open', { id: 'one' })).json();
+    for (const page of [undefined, '', 'x']) assert.equal((await post('attach', { key, page })).status, 403);
+  });
+
   test('turned off, the shell ends; a stopped server leaves none behind', async () => {
     const pidOf = async () => {
       const { key, out } = await shell();
@@ -188,6 +217,28 @@ describe('Terminal', () => {
     assert.equal(readTerminalOn(file), true);
     saveTerminalOn('yes', file);
     assert.equal(readTerminalOn(file), false);
+  });
+
+  test('zsh and fish say when they wait for a command; the old bash of the Mac does not', () => {
+    for (const shell of ['/bin/zsh', '/opt/homebrew/bin/fish']) assert.equal(saysWhenReady(shell), true, shell);
+    for (const shell of ['/bin/bash', '/bin/sh', '/opt/not-zsh/nu']) assert.equal(saysWhenReady(shell), false, shell);
+  });
+
+  test('turned off, then on: a page that has ended takes no shell', async () => {
+    const written = [];
+    const page = { writeHead() {}, on() {}, write: (line) => written.push(JSON.parse(line)), end() { page.ended = true; } };
+    // It leaves at once: the server never has to force a process out
+    const spawn = () => {
+      let exit;
+      return { onData() {}, onExit: (done) => { exit = done; }, kill: () => exit({ exitCode: 0 }), resume() {} };
+    };
+    const terminal = createTerminal({ isOn: () => true, folder: async () => null, load: () => ({ spawn }) });
+    const ask = (action, body = {}) => terminal.handle(action, { origin: 'x', body, res: page });
+    await ask('stream');
+    terminal.stop();
+    const { key } = await ask('open', { id: 'a' });
+    await assert.rejects(ask('attach', { key, page: written[0].page }), { status: 403 });
+    terminal.stop();
   });
 
   test('without its package, the app says so and goes on', async () => {

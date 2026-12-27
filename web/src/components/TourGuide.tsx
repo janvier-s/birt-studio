@@ -1,6 +1,6 @@
 // Adapted from Oleafly (src/components/tour/TourGuide.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
-import { ArrowLeft, Building2, CodeXml, Database, FileDown, Footprints, GraduationCap, History, LayoutTemplate, ListChecks, SlidersHorizontal, Sparkles, SquareFunction, TableProperties, Wand2, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Building2, CodeXml, Database, FileDown, Footprints, GraduationCap, History, LayoutTemplate, ListChecks, SlidersHorizontal, Sparkles, SquareFunction, SquareTerminal, TableProperties, Wand2, Wrench, X } from 'lucide-react';
 import { TourText } from './TourText';
 import type { Messages } from '../i18n';
 import { axelorText } from '../lib/axelor-mode';
@@ -472,7 +472,7 @@ export function TourOffer({ onStart, onAnswer, still, axelor, t }: { onStart: (t
   );
 }
 
-export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, layout: LayoutTemplate, data: Database, tables: TableProperties, properties: SlidersHorizontal, rules: ListChecks, scripts: SquareFunction, ai: Sparkles, aiBulk: Wand2, aiPro: Wrench, pdf: FileDown, axelor: Building2, code: CodeXml, versions: History };
+export const TOUR_ICONS: Record<TourId, typeof Footprints> = { start: Footprints, layout: LayoutTemplate, data: Database, tables: TableProperties, properties: SlidersHorizontal, rules: ListChecks, scripts: SquareFunction, ai: Sparkles, aiBulk: Wand2, aiPro: Wrench, pdf: FileDown, axelor: Building2, code: CodeXml, versions: History, terminal: SquareTerminal };
 
 export function StepCount({ id, t }: { id: TourId; t: Messages }) {
   return <span className="shrink-0 text-detail font-normal text-muted-foreground">{fill(t.tour.stepCount, { n: String(TOURS[id].steps.length) })}</span>;

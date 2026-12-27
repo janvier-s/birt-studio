@@ -411,6 +411,11 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 | [ ] | **4.151** | **Idées pour ce BIRT** | Ouvrez un BIRT avec un tableau de montants sans total, puis tapez `/idées`. | **Pour ce BIRT** propose d'ajouter le total, avec le nom du tableau et de la colonne. |
 | [ ] | **4.152** | **Tout corriger** | Ouvrez un BIRT avec au moins deux problèmes, puis cliquez sur **Vérifier** et **Tout corriger avec l'IA**. | L'IA reçoit tous les problèmes affichés en un seul message. |
 | [ ] | **4.153** | **Et ensuite ?** | Demandez une modification à l'IA, puis cliquez sur un bouton proposé sous sa réponse. Désactivez ensuite **Réglages > IA > Proposer la suite** et recommencez. | Un ou deux boutons peuvent suivre la réponse. Le clic écrit la demande dans la zone de message sans l'envoyer. Une fois l'option désactivée, aucun bouton ne paraît. |
+| [ ] | **4.154** | **Lancer dans le terminal** | Terminal allumé, demandez à l'IA : *« Quelle commande liste les rapports de ce dossier ? »* Cliquez sur **Lancer dans le terminal**. | Un nouveau terminal s'ouvre avec la commande écrite. Elle ne part que quand vous appuyez sur Entrée. |
+| [ ] | **4.155** | **Terminal éteint** | Éteignez le terminal, puis cliquez de nouveau sur **Lancer dans le terminal**. | Le réglage du terminal s'ouvre. Rien n'est lancé. |
+| [ ] | **4.156** | **Ajouter au chat** | Dans le terminal, tapez `echo password=secret123`, sélectionnez le résultat, puis cliquez sur **Ajouter au chat**. | Une étiquette arrive dans le message, sans rien envoyer. En la pointant, on lit `password=***`. |
+| [ ] | **4.157** | **Exemples du terminal** | Cliquez sur **Exemples** en haut du terminal, puis sur **Lister les rapports**. | La commande est écrite dans un nouveau terminal, sans partir. |
+| [ ] | **4.158** | **Tuto Terminal** | Menu **Aide**, thème **Expert**, puis **Tuto Terminal**. | Quatre étapes, chacune montre le bon bouton. |
 
 ---
 

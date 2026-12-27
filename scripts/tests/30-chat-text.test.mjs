@@ -12,8 +12,8 @@ describe('Answers of the AI', () => {
       { type: 'text', text: 'Fin' },
     ]);
   });
-  test('a code block that is still arriving is already a code block', () => {
-    assert.deepEqual(parseBlocks('```xml\n<a>'), [{ type: 'code', lang: 'xml', text: '<a>' }]);
+  test('a code block without its end is a code block, marked as cut: its command may be too', () => {
+    assert.deepEqual(parseBlocks('```bash\nrm -rf "/a/b'), [{ type: 'code', lang: 'bash', text: 'rm -rf "/a/b', cut: true }]);
   });
   test('a code block inside a list loses its indent only', () => {
     assert.deepEqual(parseBlocks('- a\n  ```sql\n  SELECT 1\n    FROM t\n  ```')[1], { type: 'code', lang: 'sql', text: 'SELECT 1\n  FROM t' });
@@ -28,6 +28,9 @@ describe('Answers of the AI', () => {
     for (const mode of ['report', 'help']) {
       assert.match(buildPrompt({ ...args, mode }), /You cannot run commands[^]*can turn on a Terminal/);
       assert.match(buildPrompt({ ...args, mode, terminal: true }), /has a Terminal panel/);
+      assert.match(buildPrompt({ ...args, mode, terminal: true }), /one command on one line per block[^]*Lancer dans le terminal/);
+      assert.match(buildPrompt({ ...args, lang: 'en', mode, terminal: true }), /Run in terminal/);
+      assert.doesNotMatch(buildPrompt({ ...args, mode }), /Lancer dans le terminal/);
     }
     assert.doesNotMatch(buildPrompt({ ...args, mode: 'app' }), /You cannot run commands/);
   });
