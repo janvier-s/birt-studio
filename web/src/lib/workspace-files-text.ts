@@ -16,6 +16,8 @@ const en = {
   noMatch: 'No file with this name',
   retry: 'Try again',
   reportCount: ['1 BIRT file', '{n} BIRT files'],
+  /** For Git */
+  marks: { changed: 'changed since the last commit', new: 'new, in no commit yet' },
   open: 'Open',
   duplicate: 'Duplicate',
   rename: 'Rename',
@@ -76,6 +78,7 @@ const fr: typeof en = {
   noMatch: 'Aucun fichier avec ce nom',
   retry: 'Réessayer',
   reportCount: ['1 fichier BIRT', '{n} fichiers BIRT'],
+  marks: { changed: 'modifié depuis le dernier commit', new: 'nouveau, dans aucun commit' },
   open: 'Ouvrir',
   duplicate: 'Dupliquer',
   rename: 'Renommer',

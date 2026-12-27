@@ -8,6 +8,7 @@ import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
 // First: it gives the tests a settings folder of their own
 import { ROOT_DIR, startTestStack } from './_harness.mjs';
 import { allowedRoots, checkedName, isInside, revealReport, searchXml, trashReport, workspaceFileRoutes } from '../../server/report-files.mjs';
+import { folderMarks } from '../../server/git-changes.mjs';
 import { crumbsOf, lineOfMatch, matchesName, rootOf, splitName } from '../../web/src/lib/workspace-files.ts';
 import { WORKSPACE_FILES_TEXTS } from '../../web/src/lib/workspace-files-text.ts';
 
@@ -341,6 +342,21 @@ describe('In the page', () => {
   });
 });
 
+test('the marks of Git have their words, and are none without Git or a repository', async () => {
+  const { en, fr } = WORKSPACE_FILES_TEXTS;
+  assert.match(en.marks.changed, /^changed/);
+  assert.match(en.marks.new, /^new/);
+  assert.match(fr.marks.changed, /^modifié/);
+  assert.match(fr.marks.new, /^nouveau/);
+  assert.deepEqual(await folderMarks(work), {});
+  process.env.BIRT_GIT = '';
+  try {
+    assert.deepEqual(await folderMarks(work), {});
+  } finally {
+    delete process.env.BIRT_GIT;
+  }
+});
+
 test('the bridge serves it to a signed-in page only', async () => {
   const stack = await startTestStack({ daemonPort: 4296, bridgePort: 4297, bridgeEnv: { BIRT_TRASH_DIR: trashDir } });
   try {
@@ -354,6 +370,11 @@ test('the bridge serves it to a signed-in page only', async () => {
     const { dir, entries } = await list.json();
     assert.equal(dir, work);
     assert.equal(entries.find((e) => e.open)?.name, 'Invoice.rptdesign');
+    const marks = async (folder) => {
+      const res = await stack.bridgeFetch(`/api/versions/git/marks?${new URLSearchParams({ report: at('Invoice.rptdesign'), dir: folder })}`);
+      return [res.status, (await res.json()).marks];
+    };
+    assert.deepEqual([await marks(work), await marks(path.join(base, 'other')), await marks('/')], [[200, {}], [403, undefined], [403, undefined]]);
     assert.equal((await stack.bridgeFetch('/api/workspace/files/trash', { method: 'POST', json: { path: report } })).status, 200);
     assert.deepEqual([existsSync(report), readdirSync(trashDir)], [false, ['Order.rptdesign']]);
     assert.equal((await stack.bridgeFetch('/api/workspace/files/trash', { method: 'POST', json: { path: path.join(base, 'other', 'Secret.rptdesign') } })).status, 403);
