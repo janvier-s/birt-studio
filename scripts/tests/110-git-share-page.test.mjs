@@ -12,7 +12,7 @@ const NOW = new Date(2026, 11, 27, 15, 0).getTime();
 const commit = (id) => ({ id, subject: id, author: 'Marie', at: NOW, reports: [], others: 0 });
 const share = (more) => ({
   server: { name: 'origin', address: '/srv/a.git' }, branch: 'main', to: 'main', place: 'p', isPublished: true, checkedAt: new Date(2026, 11, 27, 14, 2).getTime(), head: 'h', theirs: 't',
-  receive: [], send: [], moreReceive: 0, moreSend: 0, both: [], open: 'a.rptdesign', blocked: null, ...more,
+  receive: [], send: [], moreReceive: 0, moreSend: 0, both: [], open: 'a.rptdesign', blocked: null, sendBlocked: null, ...more,
 });
 const both = [{ path: 'a.rptdesign', mine: 'changed', theirs: 'changed', authors: ['Marie'] }, { path: '__proto__', mine: 'deleted', theirs: 'changed', authors: [] }];
 const lines = (one, now = NOW) => ['en', 'fr'].map((lang) => shareLine(one, now, lang, getMessages(lang)));
@@ -84,11 +84,26 @@ describe('A yes is about what was asked', () => {
   });
 });
 
+test('sending that is not possible closes its panel, and receiving stays', () => {
+  const [mine, theirs] = [[commit('a')], [commit('b')]];
+  const now = share({ receive: theirs, send: mine, sendBlocked: 'OTHER_ADDRESS' });
+  assert.equal(withShare({ ...NO_VIEW, panel: 'send' }, now).panel, null);
+  assert.equal(withShare({ ...NO_VIEW, panel: 'receive' }, now).panel, 'receive');
+});
+
+test('nothing says that the server does not have the commits when it can still take them', () => {
+  for (const lang of ['en', 'fr']) {
+    const t = getMessages(lang);
+    assert.match(shareProblem(t, 'send', 'MAY_ARRIVE'), lang === 'en' ? /may still arrive/ : /peuvent encore arriver/);
+    for (const code of ['STOPPED', 'TOO_SLOW', 'OFFLINE', 'MAY_ARRIVE', 'SEND_UNKNOWN']) assert.doesNotMatch(shareProblem(t, 'send', code), /does not have your commits\.|n’a pas vos commits/);
+  }
+});
+
 test('each code has its sentence for each action, in both languages', () => {
   const codes = {
     check: ['MERGING', 'NO_BRANCH', 'NO_IDENTITY', 'NO_SERVER', 'NO_COMMIT', 'MANY_SERVERS', 'OTHER_ADDRESS', 'UPSTREAM_GONE', 'STOPPED', 'TOO_SLOW', 'SIGN_IN', 'UNKNOWN_HOST', 'OFFLINE', 'NOT_FOUND', 'REFUSED', 'OLD_GIT', 'ASK_PROGRAMS', 'STILL_WORKING', 'NO_GIT', 'NO_REPOSITORY', 'REPORT_CHANGED', 'GIT_FAILED'],
-    receive: ['MOVED', 'ASK_SIDES', 'WOULD_REPLACE', 'UNSAVED', 'OPEN_DELETED', 'LEFT_CHANGED', 'OTHER_CONFLICTS', 'NOT_COMPLETE', 'OLD_GIT', 'NOTHING_TO_RECEIVE', 'STOPPED', 'TOO_SLOW', 'REFUSED', 'STILL_WORKING', 'ASK_PROGRAMS', 'DISK_FULL', 'TOO_LARGE', 'BUSY'],
-    send: ['MOVED', 'RECEIVE_FIRST', 'ASK_PUBLISH', 'ASK_SECRETS', 'NOTHING_TO_SEND', 'SEND_UNKNOWN', 'STOPPED', 'TOO_SLOW', 'SIGN_IN', 'UNKNOWN_HOST', 'OFFLINE', 'NOT_FOUND', 'REFUSED', 'ASK_PROGRAMS'],
+    receive: ['MOVED', 'ASK_SIDES', 'WOULD_REPLACE', 'UNSAVED', 'OPEN_DELETED', 'LEFT_CHANGED', 'CANNOT_WRITE', 'NOT_AS_MEANT', 'OTHER_CONFLICTS', 'NOT_COMPLETE', 'OLD_GIT', 'NOTHING_TO_RECEIVE', 'STOPPED', 'TOO_SLOW', 'REFUSED', 'STILL_WORKING', 'ASK_PROGRAMS', 'DISK_FULL', 'TOO_LARGE', 'BUSY'],
+    send: ['MOVED', 'RECEIVE_FIRST', 'ASK_PUBLISH', 'ASK_SECRETS', 'NOTHING_TO_SEND', 'SEND_UNKNOWN', 'MAY_ARRIVE', 'NOT_FOLLOWED', 'OTHER_ADDRESS', 'STOPPED', 'TOO_SLOW', 'SIGN_IN', 'UNKNOWN_HOST', 'OFFLINE', 'NOT_FOUND', 'REFUSED', 'ASK_PROGRAMS'],
   };
   const [en, fr] = ['en', 'fr'].map(getMessages);
   for (const [action, all] of Object.entries(codes)) {

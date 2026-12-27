@@ -46,7 +46,7 @@ export const saidYes = ({ what, order }: ShareQuestion): ShareOrder => ({ ...ord
 export function withShare(view: ShareView, share: Share): ShareView {
   const { share: old, panel } = view;
   const isSame = old?.head === share.head && old.theirs === share.theirs && old.place === share.place;
-  const isEmpty = share.blocked !== null || (panel === 'receive' ? !share.receive.length : panel === 'send' && share.isPublished && !share.send.length);
+  const isEmpty = share.blocked !== null || (panel === 'receive' ? !share.receive.length : panel === 'send' && (share.sendBlocked !== null || (share.isPublished && !share.send.length)));
   return { ...view, share, panel: isEmpty ? null : panel, choices: isSame ? view.choices : {} };
 }
 

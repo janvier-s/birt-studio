@@ -89,7 +89,7 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
   }, [question, panel, busy]);
 
   if (!share) return unread ? <p role="status" className="mt-2 text-detail text-muted-foreground">{shareProblem(t, 'check', unread)}</p> : null;
-  const { server, receive, send, both, blocked, open, isPublished } = share;
+  const { server, receive, send, both, blocked, sendBlocked, open, isPublished } = share;
   const [arriving, leaving] = [receive.length + share.moreReceive, send.length + share.moreSend];
 
   /** Exactly this order, whatever the state is now */
@@ -212,12 +212,13 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
             <div className="flex flex-wrap gap-1.5">
               {action('check', <RefreshCw aria-hidden />, !blocked || blocked === 'UPSTREAM_GONE', () => void start('check'))}
               {action('receive', <ArrowDownToLine aria-hidden />, !blocked && arriving > 0, () => show('receive'))}
-              {action('send', <ArrowUpFromLine aria-hidden />, !blocked && (leaving > 0 || !isPublished), () => show('send'))}
+              {action('send', <ArrowUpFromLine aria-hidden />, !blocked && !sendBlocked && (leaving > 0 || !isPublished), () => show('send'))}
             </div>
           </div>
         </>
       )}
       {blocked && blocked !== 'NO_SERVER' && !SAID_BELOW.includes(blocked) && <p role="status" className="mt-1.5 text-detail text-muted-foreground">{shareProblem(t, 'check', blocked)}</p>}
+      {!blocked && sendBlocked && (leaving > 0 || !isPublished) && <p role="status" className="mt-1.5 text-detail text-muted-foreground">{shareProblem(t, 'send', sendBlocked)}</p>}
 
       {working && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -232,7 +233,7 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
       {panel && !working && (
         <div ref={look} tabIndex={-1} role="group" aria-labelledby={`${id} title`} data-share-panel={panel} className="mt-2.5 rounded-control border border-border px-3 py-2 outline-none">
           <h3 id={`${id} title`} className="font-semibold">{panel === 'receive' ? own.receiveTitle(arriving) : leaving ? own.sendTitle(leaving) : own.sendNone}</h3>
-          {panel === 'send' && <p className="select-text break-all text-detail text-muted-foreground">{fill(own.sendTo, { address: server?.address ?? '', branch: share.to })}</p>}
+          {panel === 'send' && <p className="select-text break-all text-detail text-muted-foreground">{fill(own.sendTo, { address: server?.sendAddress ?? server?.address ?? '', branch: share.to })}</p>}
           {panel === 'receive' ? commits(receive, share.moreReceive) : leaving > 0 && commits(send, share.moreSend)}
           {panel === 'receive' && both.length > 0 && (
             <div className="mt-2">
@@ -277,7 +278,7 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
       {refusal && !working && refusal.code !== blocked && (
         <InlineAlert className="mt-2.5" title={shareProblem(t, refusal.action, refusal.code)}>
           {!!refusal.paths?.length && <p className="mt-1 max-h-40 overflow-y-auto break-words font-medium">{refusal.paths.join(', ')}</p>}
-          {['REFUSED', 'SIGN_IN', 'UNKNOWN_HOST', 'OFFLINE', 'NOT_FOUND', 'SEND_UNKNOWN', 'LEFT_CHANGED'].includes(refusal.code) && (refusal.said || refusal.code === 'REFUSED') && (
+          {['REFUSED', 'SIGN_IN', 'UNKNOWN_HOST', 'OFFLINE', 'NOT_FOUND', 'SEND_UNKNOWN', 'MAY_ARRIVE', 'NOT_FOLLOWED', 'LEFT_CHANGED'].includes(refusal.code) && (refusal.said || refusal.code === 'REFUSED') && (
             <pre tabIndex={0} className="mt-1 max-h-40 select-text overflow-auto whitespace-pre-wrap break-words font-mono text-detail">{refusal.said || t.versions.saidNothing}</pre>
           )}
           {['SIGN_IN', 'UNKNOWN_HOST'].includes(refusal.code) && command('git fetch', own.signInHint)}

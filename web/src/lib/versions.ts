@@ -72,7 +72,8 @@ export type ShareCommit = { id: string; subject: string; author: string; at: num
 export type BothSides = { path: string; mine: 'changed' | 'deleted'; theirs: 'changed' | 'deleted'; authors: string[] };
 /** Where the branch stands with the server of the team. Nothing here asks the server but a Check. */
 export type Share = {
-  server: { name: string; address: string } | null;
+  /** `sendAddress`: only when the user's own settings send to another address */
+  server: { name: string; address: string; sendAddress?: string } | null;
   branch: string;
   /** The branch of the server */
   to: string;
@@ -93,6 +94,8 @@ export type Share = {
   open: string;
   /** Why nothing is possible, as a code */
   blocked: string | null;
+  /** Why only sending is not possible */
+  sendBlocked: string | null;
 };
 /** Where a file holds passwords, never their values. `unread`: it could not be searched */
 export type SecretFile = { path: string; names: string[]; unread?: boolean };
