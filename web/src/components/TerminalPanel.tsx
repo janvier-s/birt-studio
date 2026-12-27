@@ -3,7 +3,7 @@ import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal, type ITheme } from '@xterm/xterm';
-import { Columns2, LayoutDashboard, MessageSquarePlus, Minus, Plus, Rows2, Settings2, SquareTerminal, Trash2, X } from 'lucide-react';
+import { Columns2, LayoutDashboard, Lightbulb, MessageSquarePlus, Minus, Plus, Rows2, Settings2, SquareTerminal, Trash2, X } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { useCodeTheme } from '../lib/look';
 import { getSetting, useSetting } from '../lib/settings';
@@ -15,7 +15,9 @@ import { api } from '../api';
 import { terminalRef, type ChatRef } from '../lib/chat-refs';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
-import { hasCommand, RUN_EVENT, takeCommand } from '../lib/run-in-terminal';
+import { hasCommand, onWindows, RUN_EVENT, takeCommand, typeInTerminal } from '../lib/run-in-terminal';
+import { TERMINAL_EXAMPLES } from '../lib/terminal-examples';
+import { Menu } from './ui/menu';
 import { keysOf, type PendingCommand } from '../lib/terminal-command';
 
 /** The colours of the code theme; those of GitHub stand in for BIRT Studio, which is close */
@@ -316,6 +318,14 @@ export default function TerminalPanel({ onClose, onSettings, onAskAi, t }: { onC
   // The buttons and the list follow Oleafly (terminal panel), AGPL-3.0-or-later
   const buttons = (
     <>
+      {!onWindows() && (
+        <Menu
+          trigger={<IconButton label={s.examples.title} disabled={full}><Lightbulb aria-hidden /></IconButton>}
+          entries={TERMINAL_EXAMPLES.map(({ id, command }) => ({ id, label: s.examples[id], hint: command, onSelect: () => typeInTerminal(command) }))}
+          // The new terminal keeps it
+          focusAfter={() => {}}
+        />
+      )}
       <IconButton label={full && layout ? s.full : s.splitRight} disabled={full} onClick={() => setLayout(split(layout!, 'row', nextId(layout!)))}><Columns2 aria-hidden /></IconButton>
       <IconButton label={full && layout ? s.full : s.splitDown} disabled={full} onClick={() => setLayout(split(layout!, 'column', nextId(layout!)))}><Rows2 aria-hidden /></IconButton>
       <IconButton label={full && layout ? s.full : s.add} disabled={full} onClick={() => setLayout(addTab(layout!, nextId(layout!)))}><Plus aria-hidden /></IconButton>
