@@ -554,7 +554,7 @@ export const api = {
   renderStatus: (id: string) => jsonReq<RenderStatus>(`/api/render/status?id=${encodeURIComponent(id)}`),
   stopRender: (id: string) => jsonReq<{ stopped: boolean }>('/api/render/stop', { method: 'POST', body: JSON.stringify({ id }) }),
   /** `acceptWrites`: the mark of the queries the user agreed to run (see WritingQueries) */
-  render: async (format: 'PDF' | 'HTML' | 'DOCX' | 'XLSX', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string, place: { locale?: string; timeZone?: string; singleSheet?: boolean } = {}) => {
+  render: async (format: 'PDF' | 'HTML' | 'DOCX' | 'XLSX' | 'PPTX', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string, place: { locale?: string; timeZone?: string; singleSheet?: boolean; pdfUa?: boolean } = {}) => {
     const res = await apiFetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -570,14 +570,14 @@ export const api = {
     const missingFonts: string[] = JSON.parse(decodeURIComponent(res.headers.get('x-render-missing-fonts') || '[]'));
     if (format === 'HTML') {
       const html = await res.text();
-      return { format, html, pdfUrl: null, file: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
+      return { format, html, pdf: null, pdfUrl: null, file: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     }
     const blob = await res.blob();
-    if (format !== 'PDF') return { format, html: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
+    if (format !== 'PDF') return { format, html: null, pdf: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     const pdfUrl = URL.createObjectURL(blob);
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
     const map = key ? await apiFetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-    return { format, html: null, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
+    return { format, html: null, pdf: blob, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
   },
 };

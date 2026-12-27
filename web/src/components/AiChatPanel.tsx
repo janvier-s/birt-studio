@@ -80,6 +80,9 @@ import { WebGlobe, WebQuestion, WebStatus, WebTrace } from './WebSearch';
 import { browserId, pastedFiles, type ChatFile } from '../lib/chat-files';
 import { insertText } from '../lib/voice';
 import { useVoice, VoiceBar, VoiceButton, VoiceNotice } from './Voice';
+import { cancel, chatQueues, clearQueue, dequeue, enqueue, move, pause, putBack, resume, setQueues, take, useChatQueue, type QueuedMessage } from '../lib/chat-queue';
+import { previewExtrasText } from '../lib/preview-extras-text';
+import { ChatQueue } from './ChatQueue';
 import { AttachButton, DropHere, FileChips, FileNotes, fileProblem, useFileDrop, useMessageFiles } from './ChatFiles';
 import { openForAgent } from '../lib/run-in-terminal';
 
@@ -228,6 +231,7 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
     const chat = news[id]?.chatId;
     // Kept nowhere else: its files go with it
     if (chat && !keepHistory && !loadHistory().some((c) => c.id === chat)) api.removeChatFiles(chat).catch(() => {});
+    setQueues(clearQueue(chatQueues(), id));
     setTabs((old) => closeTab(old, id));
     setNews(({ [id]: _, ...rest }) => rest);
   }
@@ -509,6 +513,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   useEffect(() => {
     const onCleared = () => {
       stopStreaming();
+      setQueues(clearQueue(chatQueues(), tab.id));
       setHistory([]);
       setChatId(crypto.randomUUID());
       setMessages([]);
@@ -768,27 +773,70 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     void send(undefined, { again, base: messages.slice(0, at), web: canWeb && !!messages[at + 1]?.web });
   }
 
-  async function send(textOverride?: string, { again, base, web = webOn && canWeb, afterWeb, checked, with: own }: { again?: ChatMessage; /** With `again`: what stays of the conversation before it */ base?: ChatMessage[]; web?: boolean; afterWeb?: boolean; checked?: boolean; with?: ChatRef[] } = {}) {
+  /** The box with what is around it, as one message for the queue */
+  function fromBox(prompt: string): QueuedMessage {
+    const files = mode === 'app' ? [] : attached.files;
+    const message: QueuedMessage = {
+      id: crypto.randomUUID(),
+      text: prompt,
+      refs: joining && selection && mode !== 'app' ? addRef(refs, selection) : refs,
+      files,
+      ...(webOn && canWeb && { web: true }),
+    };
+    setInput('');
+    setRefs([]);
+    setWebOn(false);
+    attached.clear(files);
+    return message;
+  }
+
+  /** Back in the box, before what is written there */
+  function toBox({ text, refs, files, web }: QueuedMessage) {
+    setInput((old) => [text, old].filter((x) => x.trim()).join('\n\n'));
+    setRefs((old) => refs.reduce(addRef, old));
+    attached.restore(files);
+    if (web && canWeb) setWebOn(true);
+    inputRef.current?.focus();
+  }
+
+  /** From the message box. While an answer is coming, the message waits for its end. */
+  function submit() {
+    if (!streaming && !leaving.current) return void send();
+    const prompt = input.trim() || (refs.some((r) => r.note) ? t.notes.request : '');
+    const command = parseCommand(prompt, mode);
+    if (command && !(command.id in t.aiRequests)) return chatCommand(command.id as ChatCommandId);
+    if (!prompt || attached.reading.length || savingFiles.current) return;
+    setQueues(enqueue(chatQueues(), tab.id, fromBox(prompt)));
+  }
+
+  async function send(textOverride?: string, { again, base, web = webOn && canWeb, afterWeb, checked, with: own, queued, onStart }: { /** From the queue, with its own files. `onStart`: it left, or it is back in the box */ queued?: QueuedMessage; onStart?: () => void; again?: ChatMessage; /** With `again`: what stays of the conversation before it */ base?: ChatMessage[]; web?: boolean; afterWeb?: boolean; checked?: boolean; with?: ChatRef[] } = {}) {
     const before = base ?? messages;
     // Annotations say it all: the message can stay empty
     const prompt = again ? again.content : (textOverride ?? input).trim() || (refs.some((r) => r.note) ? t.notes.request : '');
     const command = again ? null : parseCommand(prompt, mode, axelor);
     // A chat command is done here, also while an answer is coming: nothing goes to the agent
     if (command && !(command.id in t.aiRequests)) return chatCommand(command.id as ChatCommandId);
-    if (!prompt || streaming || !canSend) return;
+    if (!prompt || streaming || !canSend || (leaving.current && !queued)) return;
     // The report or its connection may have changed since the answer: the server would refuse
     if (web && !checked) {
       if (checkingWeb.current) return;
       checkingWeb.current = true;
       const known = await currentAnswer().catch(() => null).finally(() => { checkingWeb.current = false; });
       if (!known) {
+        // The question is about the message in the box
+        if (queued) {
+          onStart?.();
+          leaving.current = false;
+          toBox(queued);
+          return setWebAsk({ then: 'send' });
+        }
         if (textOverride !== undefined) setInput(prompt);
         return setWebAsk({ then: 'send' });
       }
     }
     let files: ChatFile[] = again?.files ?? [];
     // A ready-made request leaves the files where they are, as the text being written
-    const withFiles = !again && textOverride === undefined && mode !== 'app' ? attached.files : [];
+    const withFiles = queued ? queued.files : !again && textOverride === undefined && mode !== 'app' ? attached.files : [];
     if (!again && textOverride === undefined && (attached.reading.length || savingFiles.current)) return;
     if (withFiles.length) {
       // Kept before the message leaves its box: after a refusal, nothing is lost
@@ -804,9 +852,10 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       } finally {
         savingFiles.current = false;
       }
-      attached.clear(withFiles);
+      if (!queued) attached.clear(withFiles);
     }
-    setWebOn(false);
+    // What is being written keeps its globe
+    if (!queued) setWebOn(false);
     const sentRefs = again ? (sentRef.current?.id === again.id ? sentRef.current.refs : again.refs ?? []) : own ?? (joining && selection && mode !== 'app' ? addRef(refs, selection) : refs);
     // A ready-made request leaves what is being written alone
     if (textOverride === undefined && !again) setInput('');
@@ -836,6 +885,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     const nextHistory = again && !base ? messages : [...before, userMsg];
     setMessages([...nextHistory, assistantMsg]);
     setStreaming(true);
+    onStart?.();
     const since = Date.now();
 
     try {
@@ -921,9 +971,41 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     if (!messages.at(-1)?.error) void send(undefined, { again: request, web: false, afterWeb: true });
   }, [streaming]);
 
+  const queue = useChatQueue(tab.id);
+  /** A message of the queue is on its way: its files are being kept, or its answer has not started */
+  const leaving = useRef(false);
+  const answering = useRef(false);
+  // After each complete answer, the next message leaves. Must stay after the effect above: the same request goes on first.
+  useEffect(() => {
+    if (streaming) {
+      leaving.current = false;
+      answering.current = true;
+      return;
+    }
+    if (answering.current) {
+      answering.current = false;
+      const last = messages.at(-1);
+      // The next one would most likely fail too, or go against what the user has just stopped
+      if (last?.error || last?.stopped) setQueues(pause(chatQueues(), tab.id));
+    }
+    if (leaving.current || turnIdRef.current || !canSend || requested || webAsk) return;
+    const { next, all } = dequeue(chatQueues(), tab.id);
+    if (!next) return;
+    leaving.current = true;
+    setQueues(all);
+    let started = false;
+    void send(next.text, { queued: next, with: next.refs, web: canWeb && Boolean(next.web), onStart: () => { started = true; } }).finally(() => {
+      if (started) return;
+      leaving.current = false;
+      setQueues(putBack(chatQueues(), tab.id, next));
+    });
+  }, [streaming, queue, canSend, requested, webAsk]);
+
   // The server ends the stream itself once the CLI has exited
   async function stopStreaming() {
     goesOnRef.current = null;
+    // The messages that wait stay, but only the user sends them now
+    setQueues(pause(chatQueues(), tab.id));
     if (!turnIdRef.current) return;
     const turn = turnIdRef.current;
     setMessages((list) => list.map((m, i) => (i === list.length - 1 && m.role === 'assistant' ? { ...m, stopped: true } : m)));
@@ -1326,7 +1408,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
             <div>
               <strong className="mr-1">{t.aiModeAppBadge}:</strong>
-              <span>{t.aiModeAppDesc}</span>
+              <span>{settings.appFolder ? previewExtrasText().developer.scope(settings.appFolder) : previewExtrasText().developer.scopeShort}</span>
             </div>
           </div>
         )}
@@ -1385,6 +1467,19 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
           <WebQuestion key={chatId} given={webAnswer} sends={webAsk.then !== 'on'} onAnswer={answerWeb} onCancel={() => setWebAsk(null)} lang={lang} t={t} />
         </div>
       )}
+
+      <ChatQueue
+        queue={queue}
+        canResume={canSend && !streaming}
+        onResume={() => setQueues(resume(chatQueues(), tab.id))}
+        onEdit={(id) => {
+          const { taken, all } = take(chatQueues(), tab.id, id);
+          setQueues(all);
+          if (taken) toBox(taken);
+        }}
+        onRemove={(id) => setQueues(cancel(chatQueues(), tab.id, id))}
+        onMove={(id, by) => setQueues(move(chatQueues(), tab.id, id, by))}
+      />
 
       {/* Message box */}
       <div hidden={needsSetup} className="relative mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
@@ -1480,7 +1575,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              send();
+              submit();
             }
           }}
           placeholder={modePlaceholder}
@@ -1518,6 +1613,11 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
           </div>
 
           <VoiceButton voice={voice} t={t} />
+          {streaming && (input.trim() || refs.some((r) => r.note)) && (
+            <Button variant="primary" size="icon" className="mr-1 size-8 rounded-full" onClick={submit} disabled={attached.reading.length > 0} aria-label={previewExtrasText().queue.add} title={previewExtrasText().queue.add}>
+              <ArrowUp aria-hidden />
+            </Button>
+          )}
           {streaming ? (
             <Button variant="destructive" size="icon" className="size-8 rounded-full" onClick={stopStreaming} aria-label={t.aiStop} title={t.aiStop}>
               <Square aria-hidden />
@@ -1527,7 +1627,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
               variant="primary"
               size="icon"
               className="size-8 rounded-full"
-              onClick={() => send()}
+              onClick={submit}
               disabled={(!input.trim() && !refs.some((r) => r.note)) || attached.reading.length > 0 || (!canSend && !matchesChatCommand)}
               aria-label={t.aiSend}
               title={t.aiSend}
@@ -1584,14 +1684,16 @@ function AppChangesCard({
   onRollback: () => void;
 }) {
   if (changes.error) return <div className="text-dense text-destructive">{changes.error}</div>;
-  if (changes.files.length === 0) {
+  const made = changes.generated?.count ?? 0;
+  const s = previewExtrasText().developer;
+  if (changes.files.length === 0 && !made) {
     return <div className="text-dense text-muted-foreground">{t.aiChangesNone}</div>;
   }
   const { rollback } = message;
   return (
     <div className="space-y-2">
       <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border text-dense">
-        <div className="px-3 py-1.5 font-medium">{t.aiChangesTitle.replace('{n}', String(changes.files.length))}</div>
+        <div className="px-3 py-1.5 font-medium">{changes.files.length ? t.aiChangesTitle.replace('{n}', String(changes.files.length)) : s.onlyBuilt}</div>
         <ul className="max-h-40 divide-y divide-border-soft overflow-y-auto">
           {changes.files.map((f) => (
             <li key={f.path} className="flex items-center gap-2 px-3 py-1.5">
@@ -1606,6 +1708,7 @@ function AppChangesCard({
             </li>
           ))}
         </ul>
+        {made > 0 && <div className="px-3 py-1.5 text-detail text-muted-foreground" title={changes.generated!.folders.join('\n')}>{s.built(made)}</div>}
         <div className="space-y-0.5 px-3 py-1.5 text-muted-foreground">
           {rollback ? (
             <>

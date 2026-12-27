@@ -39,6 +39,13 @@ final class AxelorRender {
         if (axelor && "pdf".equals(options.getOutputFormat())) options.setOption(IPDFRenderOption.PDF_WORDBREAK, true);
     }
 
+    /** The language a render will use (see `prepare`), or null: the one of the computer. */
+    static Locale language(byte[] xmlBytes, Map<String, Object> params, Object locale) {
+        String chosen = text(locale);
+        if (chosen.isEmpty() && !isAxelor(new String(xmlBytes, StandardCharsets.UTF_8))) return null;
+        return localeOf(first(chosen, params.get("__locale"), params.get("Locale"), "fr"), !chosen.isEmpty());
+    }
+
     private static Locale localeOf(String name, boolean strict) {
         Locale locale = Locale.forLanguageTag(name.trim().replace('_', '-'));
         if (!locale.getLanguage().isEmpty()) return locale;

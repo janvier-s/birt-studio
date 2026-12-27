@@ -535,6 +535,8 @@ export interface AiSettings {
   appMode: boolean;
   /** Opened as an app, not from its source: there is no developer mode */
   packaged?: boolean;
+  /** Where the AI works in developer mode. Absent while that mode is off */
+  appFolder?: string;
   /** Added to every request */
   instructions: string;
   /** The settings file is damaged: read only until a level is chosen again */
@@ -564,6 +566,8 @@ export interface PermissionNote {
 export interface AppChanges {
   turnId: string;
   files: { path: string; status: string; additions?: number; deletions?: number }[];
+  /** What a build or an install made: not in `files` */
+  generated?: { count: number; folders: string[] };
   areas: { web?: boolean; server?: boolean; daemon?: boolean };
   /** The code of the protections changed */
   permissions?: boolean;

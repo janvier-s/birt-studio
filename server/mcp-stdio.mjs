@@ -649,11 +649,11 @@ export const TOOLS = [
   },
   {
     name: 'birt_render_preview',
-    description: 'Render the current in-memory report via the warm BIRT ReportEngine to PDF, HTML, Word (DOCX) or Excel (XLSX), returning timing, byte size, and any engine errors. Each problem names its element (elementId, or places when several could be the faulty one), its script and line when known.',
+    description: 'Render the current in-memory report via the warm BIRT ReportEngine to PDF, HTML, Word (DOCX), Excel (XLSX) or PowerPoint (PPTX), returning timing, byte size, and any engine errors. Each problem names its element (elementId, or places when several could be the faulty one), its script and line when known.',
     inputSchema: {
       type: 'object',
       properties: {
-        format: { type: 'string', enum: ['PDF', 'HTML', 'DOCX', 'XLSX'], default: 'PDF' },
+        format: { type: 'string', enum: ['PDF', 'HTML', 'DOCX', 'XLSX', 'PPTX'], default: 'PDF' },
         singleSheet: { type: 'boolean', description: 'For XLSX: everything on one sheet. Default: a new sheet at each page break' },
         params: { type: 'object', description: 'Optional report parameter overrides. Several answers are an array. A name that only a script reads can be given too' },
         locale: { type: 'string', description: 'Language of numbers and dates, such as fr_FR. Default: the computer, or the Locale parameter of an Axelor report' },
