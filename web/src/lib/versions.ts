@@ -23,11 +23,12 @@ export type GitState =
   | { repository: null; folder: string; canStart: boolean }
   | {
     repository: { root: string; branch: string };
-    state: 'same' | 'changed' | 'new';
-    blocked: 'MERGING' | 'NO_BRANCH' | 'IGNORED' | 'UNCHANGED' | 'NO_IDENTITY' | null;
+    /** 'unknown': Git stores another form of the file, through a filter */
+    state: 'same' | 'changed' | 'new' | 'unknown';
+    blocked: 'MERGING' | 'NO_BRANCH' | 'CASE_RENAMED' | 'IGNORED' | 'UNCHANGED' | 'NO_IDENTITY' | null;
     /** What the repository runs at a commit */
     programs: string[];
-    /** From the last commit to now. Null for a new file */
+    /** From the last commit to now. Null for a new file, or an unknown state */
     summary: VersionSummary | null;
     /** The connections, data sets and parameters with a password that is not in Git yet. '' for the rest of the report */
     secrets: string[];

@@ -1,4 +1,5 @@
 // Versions for the page, including automatic snapshots of successful saves and PDF renders.
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { withoutSecrets } from './template-secrets.mjs';
@@ -82,17 +83,18 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
     if (action === 'commit' && !step) {
       const { message, allowSecrets, allowPrograms } = await readJson(req);
       const { report, xml, unsaved } = await openReport(req);
-      // The commit takes the file of the disk: it must be what the page shows
+      // The commit takes the file of the disk: it must be what the page shows, and still be it when its turn comes
+      const bytes = await readFile(report).catch(() => null);
       const file = await daemonJson('/api/file-state');
       if (file.path !== report) throw refuse('REPORT_CHANGED', 'Another report is open now.');
-      if (file.changed || file.missing) throw refuse('FILE_CHANGED', 'Another program changed this file.');
+      if (file.changed || file.missing || !bytes) throw refuse('FILE_CHANGED', 'Another program changed this file.');
       if (unsaved) throw refuse('UNSAVED', 'This report has changes that are not saved.');
       const state = await gitState(report);
       if (!state.repository) throw refuse('NO_REPOSITORY', 'This report is not in a Git repository');
       if (state.blocked) throw refuse(state.blocked, `Not possible now: ${state.blocked}`);
-      const secrets = newSecrets([xml.toString('utf8'), await readFile(report, 'utf8')], state.last);
+      const secrets = newSecrets([xml.toString('utf8'), bytes.toString('utf8')], state.last);
       if (secrets.length && allowSecrets !== true) throw Object.assign(refuse('ASK_SECRETS', 'This report holds a password'), { secrets });
-      const made = await commitReport(report, { message, allowPrograms });
+      const made = await commitReport(report, { message, allowPrograms, content: createHash('sha256').update(bytes).digest('hex') });
       changed(report);
       return made;
     }
@@ -155,7 +157,7 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
       if (action === 'state') {
         const { last, ...state } = await gitState(report);
         if (!state.repository) return state;
-        return { ...state, summary: last === null ? null : summarize(last, current.xml), secrets: newSecrets([current.xml], last) };
+        return { ...state, summary: last === null || state.state === 'unknown' ? null : summarize(last, current.xml), secrets: newSecrets([current.xml], last) };
       }
       const xml = await reportCommits(report, action);
       return { xml, current: current.xml, summary: summarize(current.xml, xml) };

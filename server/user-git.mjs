@@ -2,7 +2,8 @@
 // team (hooks), as in a terminal. This is the only place that does: every other reading or writing of Git is isolated
 // (versions.mjs). Here too, reading runs nothing of the repository, and nothing of it runs before the user's yes.
 import { spawn } from 'node:child_process';
-import { accessSync, constants, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,10 +11,13 @@ import { stopTree, usualFolders } from './programs.mjs';
 import { maskText } from './redact.mjs';
 import { hashOf, HOME, writePrivate } from './studio-home.mjs';
 import { withoutSecrets } from './template-secrets.mjs';
-import { findGit, MAX_BYTES, readGit, realPath, userRepository } from './versions.mjs';
+import { findGit, isReport, MAX_BYTES, readGit, realPath, userRepository } from './versions.mjs';
 
 const WINDOWS = process.platform === 'win32';
 const LIMIT = 60_000;
+// A check that is stopped may first put back files it had set aside: it has this long after the interrupt, as with Ctrl+C,
+// then this long after the signal to end. Only then is it stopped by force
+const GRACE = [10_000, 5000];
 const MAX_SAID = 8000;
 const TRUSTED = path.join(HOME, 'trusted-repositories.json');
 
@@ -36,23 +40,43 @@ function userEnvironment() {
   return { ...env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GIT_NO_LAZY_FETCH: '1' };
 }
 
-/** Everything the command started, also a program that ignores the polite signal. Git removes its locks on that one. */
-function stopAll(child) {
-  if (!child.pid) return;
-  if (WINDOWS) return stopTree(child.pid);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Stops the command and everything it started, and waits for the end of all of it: Git ends first, and its checks may still
+ * be putting files back. True when the interrupt was enough. Windows has no interrupt to send: always by force there.
+ */
+async function stopAll(child, grace) {
+  if (!child.pid) return true;
+  if (WINDOWS) {
+    const ended = new Promise((resolve) => child.once('exit', resolve));
+    stopTree(child.pid);
+    await Promise.race([ended, sleep(5000)]);
+    return false;
+  }
   const send = (signal) => {
     try {
       process.kill(-child.pid, signal);
-    } catch {
-      // Already gone
+      return true;
+    } catch (err) {
+      return err.code === 'EPERM'; // Some of it is there, but not ours
     }
   };
+  const isGone = async (ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (!send(0)) return true;
+    return false;
+  };
+  send('SIGINT');
+  if (await isGone(grace[0])) return true;
   send('SIGTERM');
-  setTimeout(send, 1000, 'SIGKILL');
+  if (await isGone(grace[1])) return false;
+  send('SIGKILL');
+  await isGone(1000);
+  return false;
 }
 
-/** { code, out, said }: never throws because Git refused. TOO_SLOW at `until`. */
-function userGit(args, { cwd, input = '', until = Date.now() + LIMIT }) {
+/** { code, out, said }: never throws because Git refused. At `until`, all is stopped: TOO_SLOW, or FORCED when files may be left as a check had them. */
+function userGit(args, { cwd, input = '', until = Date.now() + LIMIT, grace = GRACE }) {
   const git = findGit();
   if (!git) return Promise.reject(problem('NO_GIT', 'Git is not installed'));
   return new Promise((resolve, reject) => {
@@ -71,9 +95,7 @@ function userGit(args, { cwd, input = '', until = Date.now() + LIMIT }) {
     let late = false;
     const timer = setTimeout(() => {
       late = true;
-      stopAll(child);
-      // Git first removes its locks
-      setTimeout(() => reject(problem('TOO_SLOW', 'Git took too long')), 1200);
+      void stopAll(child, grace).then((clean) => reject(problem(clean ? 'TOO_SLOW' : 'FORCED', 'Git took too long')));
     }, Math.max(0, until - Date.now()));
     child.on('error', (err) => {
       clearTimeout(timer);
@@ -101,7 +123,7 @@ async function readSettings(cwd) {
   const all = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const line = parts[i + 1].indexOf('\n');
-    all.push({ ofRepository: ['local', 'worktree'].includes(parts[i]), name: line < 0 ? parts[i + 1] : parts[i + 1].slice(0, line), value: line < 0 ? 'true' : parts[i + 1].slice(line + 1) });
+    all.push({ scope: parts[i], ofRepository: ['local', 'worktree'].includes(parts[i]), name: line < 0 ? parts[i + 1] : parts[i + 1].slice(0, line), value: line < 0 ? 'true' : parts[i + 1].slice(line + 1) });
   }
   return all;
 }
@@ -133,7 +155,6 @@ const OTHER_MOMENTS = new Set(['applypatch-msg', 'pre-applypatch', 'post-applypa
   'p4-changelist', 'p4-prepare-changelist', 'p4-post-changelist', 'p4-pre-submit']);
 
 function isActive(file) {
-  if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return false;
   if (WINDOWS) return true;
   try {
     accessSync(file, constants.X_OK);
@@ -143,10 +164,34 @@ function isActive(file) {
   }
 }
 
-const isIn = (parent, file) => {
-  const way = path.relative(parent, file);
-  return way !== '..' && !way.startsWith(`..${path.sep}`) && !path.isAbsolute(way);
-};
+/**
+ * Follows the way to `file` as the disk does, one folder and one link at a time. `through`: it goes through one of `folders`,
+ * told by their place on the disk, not their spelling.
+ */
+function follow(file, folders) {
+  const idOf = (at) => {
+    const found = statSync(at, { throwIfNoEntry: false, bigint: true });
+    return found && `${found.dev}-${found.ino}`;
+  };
+  const ids = new Set(folders.map(idOf));
+  const { root } = path.parse(file);
+  const left = file.slice(root.length).split(path.sep).filter(Boolean);
+  let at = root;
+  let through = false;
+  for (let steps = 0; left.length; steps++) {
+    if (steps > 1000) return { at, through: true };
+    const next = path.join(at, left.shift());
+    const link = lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink() ? readlinkSync(next) : null;
+    if (link === null) at = next;
+    else {
+      const start = path.parse(link).root;
+      if (start) at = start;
+      left.unshift(...link.slice(start.length).split(/[\\/]/).filter(Boolean));
+    }
+    if (ids.has(idOf(at))) through = true;
+  }
+  return { at, through };
+}
 
 const contentOf = (file) => {
   try {
@@ -156,24 +201,30 @@ const contentOf = (file) => {
   }
 };
 
-/** { programs, mark }: their names, and a mark that changes when one of them does */
+/** { programs, mark }: their names, and a mark that changes when one of their files does. What these call in turn cannot all be followed. */
 async function repositoryPrograms(root, settings, cwd) {
   const own = settings.filter((s) => s.ofRepository && RUNS.test(s.name.toLowerCase()) && !(s.name === 'core.fsmonitor' && NOT_A_PROGRAM.test(s.value)));
   const common = path.resolve(cwd, (await readGit(path.join(cwd, 'x'))('rev-parse', '--git-common-dir')).replace(/\n$/, ''));
   const named = await settingPath(settings, 'core.hookspath', cwd);
-  const folder = await realPath(named === null ? path.join(common, 'hooks') : path.resolve(root, named));
-  // The folder of checks of the user is theirs, unless it is in the repository
-  const theirs = !own.some((s) => s.name === 'core.hookspath') && !isIn(root, folder) && !isIn(await realPath(common), folder);
-  let hooks = [];
-  try {
-    if (!theirs) hooks = readdirSync(folder).filter((name) => !name.endsWith('.sample') && !OTHER_MOMENTS.has(name.replace(/\.exe$/i, '')) && isActive(path.join(folder, name))).sort();
-  } catch (err) {
-    if (!['ENOENT', 'ENOTDIR'].includes(err.code)) throw err;
-  }
+  const { at: folder, through } = follow(named === null ? path.join(common, 'hooks') : path.isAbsolute(named) ? named : `${root}${path.sep}${named}`, [root, common]);
+  // The checks of the user are theirs only when their own settings name the folder, and nothing on the way to it is of the repository
+  const theirs = named !== null && ['global', 'system'].includes(settings.findLast((s) => s.name === 'core.hookspath').scope) && !through;
+  const filesIn = (dir) => {
+    try {
+      return readdirSync(dir).filter((name) => !name.endsWith('.sample') && !OTHER_MOMENTS.has(name.replace(/\.exe$/i, '')) && statSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile()).sort().map((name) => path.join(dir, name));
+    } catch (err) {
+      if (['ENOENT', 'ENOTDIR'].includes(err.code)) return [];
+      throw err;
+    }
+  };
+  const files = theirs ? [] : filesIn(folder);
+  const hooks = files.filter(isActive).map((file) => path.basename(file));
+  // Husky: .husky/_/pre-commit calls .husky/pre-commit
+  if (hooks.length && path.basename(folder) === '_') files.push(...filesIn(path.dirname(folder)));
   return {
     programs: [...new Set([...hooks, ...own.map((s) => s.name)])],
     mark: hashOf(JSON.stringify([
-      folder, hooks.map((name) => [name, contentOf(path.join(folder, name))]),
+      folder, hooks, files.map((file) => [file, contentOf(file)]),
       // A setting names a program: when it is a file of the repository, its content counts
       own.map((s) => [s.name, s.value, s.value.split(/["'\s]+/).filter(Boolean).map((word) => contentOf(path.resolve(root, word)))]),
     ])),
@@ -208,13 +259,44 @@ function checkPrograms(root, { programs, mark }, allowed) {
 
 const UNDER_WAY = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'];
 
+/** A list of the user, that the isolated reading does not know: named by a setting, or at its usual place */
+const ownList = async (settings, setting, usual, cwd) =>
+  await settingPath(settings, setting, cwd) ?? path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'git', usual);
+
 async function isIgnored(file, settings, git) {
-  const list = await settingPath(settings, 'core.excludesfile', path.dirname(file)) ?? path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'git', 'ignore');
+  const list = await ownList(settings, 'core.excludesfile', 'ignore', path.dirname(file));
   // This command refuses literal names: "./" keeps a name that starts with ":" a name
   return git('--no-literal-pathspecs', '-c', `core.excludesFile=${list}`, 'check-ignore', '--', `./${path.basename(file)}`).then(() => true, (err) => {
     if (/: exit 1$/.test(err.message)) return false; // No rule names the file
     throw err;
   });
+}
+
+/** Whether Git stores another content than the one of the disk. Only the rules are read: the filter does not run. */
+async function isFiltered(file, settings, git) {
+  const list = await ownList(settings, 'core.attributesfile', 'attributes', path.dirname(file));
+  const parts = (await git('-c', `core.attributesFile=${list}`, 'check-attr', '-z', 'filter', 'ident', 'working-tree-encoding', '--', `./${path.basename(file)}`)).split('\0');
+  const [filter, ident, encoding] = [parts[2], parts[5], parts[8]];
+  const isSet = (value) => !['unspecified', 'unset', undefined].includes(value);
+  return Boolean(last(settings, `filter.${filter}.clean`) || last(settings, `filter.${filter}.process`)) || isSet(ident) || isSet(encoding);
+}
+
+/** Git knows this very file with other capital letters: a disk that ignores them has one file, and Git would keep two */
+async function isCaseRenamed(file, root, known, git) {
+  const mine = statSync(file, { bigint: true });
+  const isThis = (other) => {
+    const found = statSync(other, { throwIfNoEntry: false, bigint: true });
+    return found?.ino === mine.ino && found.dev === mine.dev;
+  };
+  if (!known) {
+    const way = path.relative(root, file).split(path.sep).join('/');
+    const others = (await git('--no-literal-pathspecs', 'ls-files', '--cached', '--full-name', '-z', '--', `:(top,icase,literal)${way}`)).split('\0').filter(Boolean);
+    if (others.some((other) => other !== way && isThis(path.join(root, other)))) return true;
+  }
+  // Renamed for Git, but not in a commit yet
+  const name = path.basename(file);
+  const names = (await git('ls-tree', '-z', '--name-only', 'HEAD').catch(() => '')).split('\0');
+  return names.some((other) => other !== name && other.toLowerCase() === name.toLowerCase() && isThis(path.join(path.dirname(file), other)));
 }
 
 /** The text in the last commit, or null */
@@ -255,23 +337,28 @@ async function look(report) {
   const settings = await readSettings(folder);
   const marks = (await git('rev-parse', ...UNDER_WAY.flatMap((mark) => ['--git-path', mark]))).split('\n').filter(Boolean);
   const known = (await git('ls-files', '--cached', '-z', '--', name)) !== '';
+  const lastOne = await lastText(name, git);
+  // Compared as it is on the disk: with a filter, a difference says nothing
+  const state = found.state === 'changed' && ((lastOne !== null && !isReport(lastOne)) || await isFiltered(file, settings, git)) ? 'unknown' : found.state;
   const blocked = marks.some((mark) => exists(path.resolve(folder, mark))) ? 'MERGING'
     : !found.branch ? 'NO_BRANCH'
+    : found.state === 'new' && await isCaseRenamed(file, root, known, git) ? 'CASE_RENAMED'
     : !known && await isIgnored(file, settings, git) ? 'IGNORED'
     : found.state === 'same' ? 'UNCHANGED'
     : !hasIdentity(settings) ? 'NO_IDENTITY'
     : null;
-  return { file, folder, name, git, found, root, known, blocked, ...(await repositoryPrograms(root, settings, folder)) };
+  return { file, folder, name, git, found, state, last: lastOne, root, known, blocked, ...(await repositoryPrograms(root, settings, folder)) };
 }
 
 /**
  * { repository: null, folder, canStart }, or { repository: { root, branch }, state, blocked, programs, last }.
+ * `state`: 'same', 'changed', 'new', or 'unknown' behind a filter such as Git LFS.
  * `programs`: what this repository, not the user's own settings, would run at a commit. `last`: the text in the last commit.
  */
 export async function gitState(report) {
-  const { folder, found, root, name, git, blocked, programs } = await look(report);
+  const { folder, found, state, root, blocked, programs, last: lastOne } = await look(report);
   if (!found) return { repository: null, folder, canStart: !hasGitAbove(folder) && await isGoodFolder(folder) };
-  return { repository: { root, branch: found.branch }, state: found.state, blocked, programs, last: await lastText(name, git) };
+  return { repository: { root, branch: found.branch }, state, blocked, programs, last: lastOne };
 }
 
 // ---- Writing ----
@@ -285,18 +372,34 @@ function oneAtATime(key, work) {
   return mine;
 }
 
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/** The ways a check can print a value of the XML: as written, as read, and without the coding of BIRT, which protects nothing */
+function printed(value) {
+  const plain = value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>|&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos));/gi, (whole, text, hex, number, name) => {
+    if (text !== undefined) return text;
+    if (name) return NAMED[name.toLowerCase()];
+    const code = hex ? parseInt(hex, 16) : Number(number);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+  const coded = /^[A-Za-z0-9+/\s]+={0,2}$/.test(plain) ? [Buffer.from(plain, 'base64').toString('utf8'), Buffer.from(plain, 'base64').toString('latin1')] : [];
+  return [value, plain, ...coded].map((one) => one.trim());
+}
+
 /** What Git or a check said, without the passwords: the usual ways to write them, and those of this report */
 function heard(said, xml = '') {
   const values = new Set();
-  withoutSecrets(xml, (value) => values.add(value.trim()));
+  withoutSecrets(xml, (value) => printed(value).forEach((one) => values.add(one)));
   let text = said.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
   for (const value of [...values].filter((v) => v.length > 3).sort((a, b) => b.length - a.length)) text = text.replaceAll(value, '***');
   text = maskText(text).trim();
   return text.length > MAX_SAID ? `... ${text.slice(-MAX_SAID)}` : text;
 }
 
-/** Commits this report as it is on the disk, and nothing else. `limit`: for the tests. */
-export async function commitReport(report, { message, allowPrograms, limit = LIMIT } = {}) {
+/**
+ * Commits this report as it is on the disk, and nothing else. `content`: the hash of the bytes that were checked, for
+ * passwords for example. Others are refused. `limit` and `grace`: for the tests.
+ */
+export async function commitReport(report, { message, allowPrograms, content, limit = LIMIT, grace = GRACE } = {}) {
   const text = typeof message === 'string' ? message.trim() : '';
   if (!text) throw problem('EMPTY_MESSAGE', 'The message is empty');
   const first = await look(report);
@@ -309,7 +412,7 @@ export async function commitReport(report, { message, allowPrograms, limit = LIM
     if (blocked) throw problem(blocked, `Not possible now: ${blocked}`);
     checkPrograms(root, now, allowPrograms);
 
-    const run = (args, input) => userGit(args, { cwd: folder, input, until });
+    const run = (args, input) => userGit(args, { cwd: folder, input, until, grace });
     const until = Date.now() + limit;
     // As a name, never as a pattern. Not by a variable: the checks of the team would inherit it
     const only = `:(literal)${name}`;
@@ -328,6 +431,8 @@ export async function commitReport(report, { message, allowPrograms, limit = LIM
         const add = await run(['add', '--intent-to-add', '--', only]);
         if (add.code !== 0) throw await refused(add);
       }
+      // As late as possible: the wait, the checks and the filters before can take long
+      if (content !== undefined && createHash('sha256').update(await readFile(now.file)).digest('hex') !== content) throw problem('FILE_CHANGED', 'The file is not the one that was checked');
       const made = await run(['commit', '--quiet', '--only', '-F', '-', '--', only], text);
       if (made.code !== 0) throw await refused(made);
     } catch (err) {

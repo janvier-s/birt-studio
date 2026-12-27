@@ -614,6 +614,9 @@ export function readGit(file) {
   return (...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir() }).then((out) => out.toString('utf8'));
 }
 
+/** A filter such as Git LFS stores a short note in the place of the report */
+export const isReport = (text) => /<(?:[\w.-]+:)?(?:report|library)[\s>/]/.test(text);
+
 /** Only this report at its current path on the current branch. Read the log on demand. */
 export async function reportCommits(report, id) {
   const file = await realPath(report);
@@ -632,7 +635,9 @@ export async function reportCommits(report, id) {
   const blob = /^100[0-7]{3} blob ([0-9a-f]+)\t/.exec(await git('ls-tree', '-z', commit.id, '--', name))?.[1];
   if (!blob) throw problem('GONE', 'Report unavailable at this commit');
   if (Number(await git('cat-file', '-s', blob)) > MAX_BYTES) throw problem('TOO_LARGE', 'This BIRT is too large');
-  return git('cat-file', 'blob', blob);
+  const text = await git('cat-file', 'blob', blob);
+  if (!isReport(text)) throw problem('NOT_A_REPORT', 'Git does not store the report itself in this commit');
+  return text;
 }
 
 /**

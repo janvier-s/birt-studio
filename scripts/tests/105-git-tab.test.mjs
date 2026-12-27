@@ -37,7 +37,7 @@ describe('The suggested message', () => {
 
 test('each refusal has its sentence, in both languages', () => {
   const codes = ['MERGING', 'NO_BRANCH', 'IGNORED', 'UNCHANGED', 'NO_IDENTITY', 'NO_GIT', 'EMPTY_MESSAGE', 'ASK_PROGRAMS', 'ASK_SECRETS', 'REFUSED', 'TOO_SLOW',
-    'ALREADY_GIT', 'BAD_FOLDER', 'NO_REPOSITORY', 'FILE_CHANGED', 'UNSAVED', 'REPORT_CHANGED', 'GONE', 'GIT_FAILED'];
+    'ALREADY_GIT', 'BAD_FOLDER', 'NO_REPOSITORY', 'FILE_CHANGED', 'UNSAVED', 'REPORT_CHANGED', 'FORCED', 'CASE_RENAMED', 'NOT_A_REPORT', 'GONE', 'GIT_FAILED'];
   const [en, fr] = ['en', 'fr'].map(getMessages);
   for (const code of codes) {
     for (const t of [en, fr]) assert.notEqual(problemText(t, code), t.versions.problemOther, code);

@@ -135,6 +135,29 @@ describe('Git from the page', () => {
     for (const value of [SECRET, 'b3RoZXI0NTY', 'secret123', 'other456']) assert.ok(!told.includes(value), value);
   });
 
+  test('a commit that waits its turn does not take what was saved meanwhile', async () => {
+    const file = path.join(work, '.git', 'hooks', 'pre-commit');
+    const started = path.join(base, 'started');
+    fs.writeFileSync(file, `#!/bin/sh\ntouch "${started}"\nsleep 2\n`, { mode: 0o755 });
+    await setText('Fourth');
+    await save();
+    assert.deepEqual(code(await commit()), [409, 'ASK_PROGRAMS']);
+    const first = commit({ message: 'First of two', allowPrograms: true });
+    for (let i = 0; i < 60 && !fs.existsSync(started); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    const second = commit({ message: 'Second of two' });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const { xml } = await call('/api/report', { method: 'GET' });
+    const next = xml.replace(/(name="odaPassword"[^>]*>)[^<]*/, '$1bGF0ZXNlY3JldA==');
+    assert.notEqual(next, xml);
+    await call('/api/xml', { json: { xml: next, report } });
+    await save();
+    assert.equal((await first).status, 200);
+    assert.deepEqual(code(await second), [409, 'FILE_CHANGED']);
+    assert.ok(!git('log', '-p', '--all').includes('bGF0ZXNlY3JldA'));
+    fs.rmSync(file);
+    assert.equal((await commit({ allowSecrets: true })).status, 200);
+  });
+
   test('going back to a commit keeps the state of now, and can be undone', async () => {
     const all = (await call(`/api/versions/git?report=${encodeURIComponent(report)}`, { method: 'GET' })).commits;
     const list = async () => (await call(`/api/versions?report=${encodeURIComponent(report)}`, { method: 'GET' })).versions;
