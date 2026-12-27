@@ -803,7 +803,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   function submit() {
     if (!streaming && !leaving.current) return void send();
     const prompt = input.trim() || (refs.some((r) => r.note) ? t.notes.request : '');
-    const command = parseCommand(prompt, mode);
+    const command = parseCommand(prompt, mode, axelor);
     if (command && !(command.id in t.aiRequests)) return chatCommand(command.id as ChatCommandId);
     if (!prompt || attached.reading.length || savingFiles.current) return;
     setQueues(enqueue(chatQueues(), tab.id, fromBox(prompt)));

@@ -328,6 +328,77 @@ Travaillez sur une **copie** d'un rapport qui a un tableau et un pied de page.
 | [ ] | **4.104** | **Arrêter la relecture** | Relancez une relecture, puis cliquez sur **Arrêter**. | Elle s'arrête aussitôt, sans nouvelle note. Les anciennes restent. |
 | [ ] | **4.105** | **Annotations dans l'éditeur visuel** | Annotez un élément dans l'aperçu PDF, puis regardez l'éditeur visuel et cliquez sur la pastille. | La pastille porte le même numéro. L'élément est sélectionné et la note s'affiche. **Marquer comme fait** retire la pastille des deux côtés. |
 
+### Suite de la partie 4 : Vérification avant livraison et mode Axelor
+
+Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts.rptdesign`.
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **4.106** | **Ouvrir la vérification** | Cliquez sur **Vérifier** dans la barre du haut. | Le volet **Vérification avant livraison** s'ouvre. Il liste les problèmes, ou affiche **Aucun problème détecté**. |
+| [ ] | **4.107** | **Liaison cassée** | Dans l'éditeur XML, remplacez la valeur d'un `resultSetColumn` d'une donnée par `INEXISTANT` et appliquez. Gardez le volet ouvert ou cliquez sur **Re-vérifier**. | Une erreur **Liaison** nomme la colonne `INEXISTANT`. Un clic dessus sélectionne l'élément. |
+| [ ] | **4.108** | **Filtrer les résultats** | Cliquez sur **Erreurs**, **Avertissements**, **Infos**, puis **Tous**. | La liste ne montre que le niveau choisi. |
+| [ ] | **4.109** | **Corriger avec l'IA** | Sur l'erreur de liaison, cliquez sur **Corriger avec l'IA**. | Le Chat s'ouvre avec la demande et le problème joint. |
+| [ ] | **4.110** | **Tableau trop large** | Donnez à une colonne d'un tableau une largeur de 900 mm. | Le canevas marque le tableau **Plus large que la page**, et la vérification ajoute un avertissement **Largeur**. `Cmd+Z` (`Ctrl+Z`) retire la marque. |
+| [ ] | **4.111** | **Axelor : Non** | **Réglages > Général > Outils pour Axelor** : choisissez **Non**. Regardez les tutos, tapez `/` dans le Chat, puis cliquez sur **Ce que je peux faire** dans un onglet Agir. | Le tuto Axelor passe sous **Facultatif : pour Axelor** et ne compte plus. `/axelor` n'est plus proposé. Ni **Ce que je peux faire**, ni le tuto **IA : Tâches complexes** ne parlent d'Axelor. |
+| [ ] | **4.112** | **Audit général** | Toujours sur **Non**, ouvrez un onglet **Comprendre** vide. | La carte s'appelle **Auditer avant livraison**. |
+| [ ] | **4.113** | **Axelor : Oui** | Choisissez **Oui** avec un BIRT qui n'est pas d'Axelor. | Le tuto, `/axelor` et **Auditer avant Axelor** sont de retour. |
+| [ ] | **4.114** | **Axelor : Auto** | Choisissez **Auto** dans un profil de navigateur neuf. Ouvrez un BIRT ordinaire, puis un BIRT d'Axelor. | Avec le BIRT ordinaire, rien ne concerne Axelor. Avec celui d'Axelor, ses outils apparaissent. Ensuite, le tuto Axelor reste dans la galerie. |
+| [ ] | **4.115** | **Question du premier lancement** | Dans un profil neuf, regardez la carte de bienvenue des tutos. Répondez **Oui** ou **Non** à **Vous utilisez Axelor ?**. | Le réglage suit la réponse. On peut aussi commencer un tuto sans répondre. |
+
+### Suite de la partie 4 : Fichiers BIRT et recherche dans tous les BIRT
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **4.116** | **Ouvrir un fichier** | Dans la barre latérale, ouvrez la section **Fichiers**. Filtrez par nom, puis ouvrez un BIRT. | Seuls les dossiers et les fichiers BIRT sont listés. Le BIRT s'ouvre. |
+| [ ] | **4.117** | **Dupliquer** | Clic droit sur le fichier, puis **Dupliquer**. | Une copie apparaît dans le même dossier. L'original ne change pas. |
+| [ ] | **4.118** | **Renommer** | Clic droit sur la copie, puis **Renommer**. Essayez d'abord un nom déjà pris. | Le nom déjà pris est refusé avec une explication. Le nouveau nom est accepté. |
+| [ ] | **4.119** | **Afficher dans le Finder** | Clic droit, puis **Afficher dans le Finder** (**l'Explorateur** sous Windows). | Le dossier s'ouvre sur ce fichier. |
+| [ ] | **4.120** | **Mettre à la corbeille** | Clic droit sur la copie, puis **Mettre à la corbeille...** et confirmez. | Le fichier quitte la liste et se trouve dans la corbeille de l'ordinateur. |
+| [ ] | **4.121** | **Chercher dans tous les BIRT** | Appuyez sur `Cmd+Shift+F` (`Ctrl+Shift+F` sous Windows et Linux). Tapez un mot présent dans un BIRT, par exemple `PRODUCTNAME`. | Les résultats sont rangés par fichier, avec le numéro de ligne. |
+| [ ] | **4.122** | **Filtrer la recherche** | Passez de **Tout** à **SQL**, **Scripts**, **Textes**, **Champs** et **XML**, puis de **Ce dossier** à **Tous les dossiers de rapports**. | Les résultats suivent chaque choix. |
+| [ ] | **4.123** | **Aller au résultat** | Cliquez sur un résultat d'un autre BIRT. | Ce BIRT s'ouvre à l'endroit trouvé. |
+
+### Suite de la partie 4 : Base de données, règles et variables
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **4.124** | **Parcourir la base** | Dans **Données**, sur une source de type base de données, cliquez sur **Parcourir la base**. Cherchez une table et dépliez-la. | Les tables et leurs colonnes s'affichent, avec les types et les clés primaires. |
+| [ ] | **4.125** | **Insérer dans le SQL** | Ouvrez la requête d'un jeu de données dans l'éditeur SQL, puis **Tables & colonnes**. Cliquez sur une table, puis sur une colonne. | Les noms s'ajoutent à l'endroit du curseur. `Cmd+Z` les retire. |
+| [ ] | **4.126** | **Écrire une requête** | Dans une requête vide, cliquez sur **Requête** à côté d'une table. | Un `SELECT ... FROM` de cette table est écrit. |
+| [ ] | **4.127** | **Colonne calculée** | Sur un jeu de données, cliquez sur **Colonnes calculées et filtres**, puis **Ajouter une colonne**. Donnez un nom, un type et une formule comme `row["PRIX"] * 2`, avec une colonne de votre jeu. | La colonne apparaît dans le jeu de données et dans l'aperçu des données. |
+| [ ] | **4.128** | **Filtre du jeu de données** | Dans la même fenêtre, ajoutez un filtre, puis regardez l'aperçu des données. Supprimez ensuite le filtre. | Seules les lignes qui respectent le filtre arrivent. Toutes reviennent après la suppression. |
+| [ ] | **4.129** | **Créer une variable** | Dans **Données > Variables**, cliquez sur **Nouvelle variable**. Nommez-la `Test`, portée **Rapport**, formule de départ `5`. Copiez-la et collez `vars["Test"]` dans une formule. | La copie donne `vars["Test"]`, et l'aperçu PDF affiche 5. |
+| [ ] | **4.130** | **Renommer et supprimer une variable** | Renommez `Test` en `Total`, puis supprimez-la. | La formule suit le nouveau nom. La suppression prévient que la variable est utilisée. |
+
+### Suite de la partie 4 : Annotations partout, sélection multiple et utilisations
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **4.131** | **Annoter un élément** | Dans l'éditeur visuel, activez **Annoter**, cliquez sur un élément et écrivez une note. Faites de même dans la Structure par clic droit, **Annoter...**. | Les deux notes portent un numéro et le repère **Canevas**. |
+| [ ] | **4.132** | **Annoter une propriété** | Survolez une propriété et cliquez sur **Annoter cette propriété**. | La note nomme la propriété, avec le repère **Propriété**. |
+| [ ] | **4.133** | **Annoter l'aperçu HTML** | Passez l'aperçu en **HTML**, activez **Annoter**, puis cliquez sur un texte. | La note a le repère **HTML**. |
+| [ ] | **4.134** | **Annoter du code** | Dans l'éditeur, sélectionnez deux lignes, puis **Annoter la sélection**. Ajoutez une ligne au-dessus. | Un repère marque les deux lignes, et il les suit. |
+| [ ] | **4.135** | **Aller à la cible** | Ouvrez la liste **Annotations** et cliquez sur chaque note. | Chaque clic montre la bonne cible, dans le bon volet. |
+| [ ] | **4.136** | **Tout envoyer à l'IA** | Cochez les notes de plusieurs endroits, puis **Envoyer à l'IA**. | Elles arrivent ensemble dans le Chat. Rien ne part avant votre envoi. |
+| [ ] | **4.137** | **Sélection multiple** | Faites `Cmd+clic` (`Ctrl+clic`) sur trois éléments du canevas, puis `Maj+clic` dans la Structure. `Échap` pour finir. | Le nombre d'éléments sélectionnés s'affiche. `Maj+clic` prend toutes les lignes entre les deux. `Échap` n'en garde qu'un. |
+| [ ] | **4.138** | **Mise en forme groupée** | Mettez trois éléments en gras, puis annulez une fois. | Les trois changent, et une seule annulation les remet tous. |
+| [ ] | **4.139** | **Suppression groupée** | Supprimez trois éléments avec `Suppr`, puis annulez une fois. | Les trois disparaissent, puis reviennent ensemble. |
+| [ ] | **4.140** | **Repérer au survol** | Passez la souris sur une ligne de la Structure, puis sur un élément du canevas. | L'élément correspondant est mis en évidence de l'autre côté, sans changer la sélection. |
+| [ ] | **4.141** | **Où est-ce utilisé ?** | Dans **Données**, survolez une colonne et cliquez sur **Où est-ce utilisé ?**. Utilisez les flèches. Essayez aussi un paramètre, une variable, et un style par clic droit. | Les éléments sont entourés, avec leur nombre et la raison. Les flèches passent de l'un à l'autre. |
+
+### Suite de la partie 4 : Sommaire, comparaison, fenêtre séparée, exports et messages en attente
+
+| Fait | # | Scénario à tester | Étapes précises | Résultat attendu |
+|:---:|---|---|---|---|
+| [ ] | **4.142** | **Sommaire du PDF** | Affichez le PDF d'un BIRT avec table des matières, puis cliquez sur **Sommaire**. Cliquez sur une entrée. | Le PDF va à la bonne page. Sans table des matières, le bouton n'apparaît pas. |
+| [ ] | **4.143** | **Comparer avant et après** | Affichez le PDF, changez une couleur, attendez le nouvel aperçu, puis cliquez sur **Comparer (avant / après)**. Déplacez la ligne et essayez **Surligner les différences**. | Les deux versions se superposent. La différence est surlignée. Une page identique affiche **Aucune différence sur cette page**. |
+| [ ] | **4.144** | **Fenêtre séparée** | Cliquez sur **Fenêtre séparée**, puis modifiez un texte dans la fenêtre principale. | La seconde fenêtre se met à jour toute seule, avec l'heure. |
+| [ ] | **4.145** | **PowerPoint** | Menu **Télécharger**, puis **PowerPoint (.pptx)**. Ouvrez le fichier. | Le fichier s'ouvre avec les pages du BIRT. |
+| [ ] | **4.146** | **PDF accessible, une fois** | Menu **Télécharger**, puis **PDF accessible (PDF/UA)**. Ouvrez ses propriétés dans un lecteur de PDF. | Le PDF est balisé, avec un titre et une langue. |
+| [ ] | **4.147** | **PDF accessible, toujours** | Activez **Réglages > Apparence > Aperçu > PDF accessible (PDF/UA)**, puis téléchargez le PDF ordinaire. | Il est balisé lui aussi. |
+| [ ] | **4.148** | **Messages en attente** | Pendant que l'IA répond, envoyez deux autres messages avec `Entrée`. Changez leur ordre, puis modifiez-en un. | Ils attendent sous **En attente** et partent un par un, après chaque réponse. |
+| [ ] | **4.149** | **Arrêter la réponse** | Avec un message en attente, arrêtez la réponse de l'IA. | La liste passe **En pause** et rien ne part. **Envoyer** la relance. |
+
 ---
 
 ## Partie 5 : Essai sur un PC Windows

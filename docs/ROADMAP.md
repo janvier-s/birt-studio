@@ -112,9 +112,9 @@ Full technical specification in [OLEAFLY_AXELOR_SPEC.md](OLEAFLY_AXELOR_SPEC.md)
 
 Spec: [DESIGN_FORK.md](specs/DESIGN_FORK.md). Oleafly's interface parts adapted to BIRT (BIRT Studio is now AGPL-3.0-or-later), then its toolbars, then a settings window, then extras such as hover to locate and a before / after slider. The `Cmd+K` menu is very low priority.
 
-### Annotations : Point at Anything and Tell the AI *(High priority, to be planned)*
+### Annotations : Point at Anything and Tell the AI *(Built, awaiting the user's test: guide steps 4.131 to 4.136)*
 
-Requested on 2026-12-24. Large task: write a spec before any code. Spec: [ANNOTATIONS.md](specs/ANNOTATIONS.md), built for the PDF preview. References: Orca browser Design Mode and ChatGPT annotations.
+Requested on 2026-12-24. Spec: [ANNOTATIONS.md](specs/ANNOTATIONS.md). Built for the PDF and HTML previews, the canvas, the outline, the ROM properties and the code editors. References: Orca browser Design Mode and ChatGPT annotations.
 
 - **Goal:** click any element, write a note on it, and send one or several notes to the AI with the exact context attached.
 - **Surfaces wanted:**
@@ -152,18 +152,42 @@ Gap list: [FEATURE_AUDIT.md](specs/FEATURE_AUDIT.md).
 - **Voice**: dictation on the computer itself *(built, awaiting the user's test)*.
 - **Parameter lists**: fixed choices, choices read by a query, several answers at once, and linked lists such as country then city *(built, awaiting the user's test)*.
 
+### Milestone 2D : Medium Features *(Complete, awaiting the user's test: guide steps 4.106 to 4.149)*
+
+- [x] **Pre-delivery check:** a Diagnostics drawer, a mark on tables wider than the page, *Fix with AI*, and the MCP tool `birt_check_report`.
+- [x] **Axelor mode:** `Auto`, `Oui` or `Non`, so that the Axelor tools only show when they are useful.
+- [x] **Report files in the sidebar** (open, duplicate, rename, reveal, trash) and a **search in all the reports** (`Cmd+Shift+F`).
+- [x] **Data comfort:** database schema browser, computed columns and filters of a data set, page and report variables, and the MCP tools `birt_manage_dataset_rule` and `birt_manage_page_variable`.
+- [x] **Annotations on every surface**, multi-select with one undo, hover-to-locate, and *Where is this used?*
+- [x] **PDF comfort:** outline, before and after comparison, and a separate preview window that stays up to date.
+- [x] **Exports:** PowerPoint and accessible PDF (PDF/UA).
+- [x] **AI message queue** while an answer is coming.
+
+### Deferred for Now
+
+These large features of Phases 3 and 4 are set aside. Nothing is planned for them until the user asks:
+
+- Charts
+- Crosstabs
+- Libraries (`.rptlibrary`)
+- Multi-tab workspace
+- Semantic Git diff for `.rptdesign`
+- Stored procedures and CSV data sources
+
+**Still planned:** the standalone French documentation website, and stages 3 to 5 of the desktop app (see Phase 4).
+
 ---
 
 ## Phase 3 : Libraries, Multi-Format Output & Agentic Workflows
 
 **Goal:** Turn BIRT Studio into a power tool for multi-report projects, automated QA, and AI-assisted report engineering.
 
-- **Libraries & Templates (`.rptlibrary` / `.rpttemplate`)**
+- **Libraries & Templates (`.rptlibrary` / `.rpttemplate`)** *(libraries deferred)*
   - Browse linked `.rptlibrary` assets, drop library components into a report (`extends`), and clearly highlight local overrides vs library defaults.
   - Create new reports from `.rpttemplate` starters (invoices, letters, tabular reports), plus the BIRT examples: product catalog, top N customers, top selling products.
-- **Report Diagnostics & Validation**
+- [x] **Report Diagnostics & Validation**
   - Surface `DesignEngine` validation (`checkReport()`) in a Diagnostics drawer: broken column bindings, missing fonts/images, invalid expressions, and layout overflows, clickable straight to the element.
-- **Multi-Format Export & Visual Regression Diff**
+- **Multi-Format Export & Visual Regression Diff** *(built, except PostScript)*
   - Add XLSX, DOCX, PPTX, and PostScript export options via the warm `IReportEngine`.
   - Accessible PDF export (PDF/UA, tagged), available since BIRT 4.25, with PDF title, author and language.
   - **Visual PDF Diff**: snapshot before/after renders side-by-side (or pixel overlay) so you can verify AI or manual layout edits at a glance.
@@ -186,9 +210,9 @@ Gap list: [FEATURE_AUDIT.md](specs/FEATURE_AUDIT.md).
   - [ ] Stage 4: display, terminal and AI agents on Windows (WebView2), then in the Safari engine.
   - [ ] Stage 5: full tests, then the user tries it.
   - [ ] After: installer and winget for Windows; Apple signing, then Homebrew for Mac; updates.
-- **Multi-Tab Workspace**
+- **Multi-Tab Workspace** *(deferred)*
   - Open multiple `.rptdesign` and `.rptlibrary` files in tabs simultaneously with cross-file jump-to-definition.
-- **Semantic Git Diff for `.rptdesign`**
+- **Semantic Git Diff for `.rptdesign`** *(deferred)*
   - Compare two versions of a report by element/property changes rather than noisy raw XML diffs, making code review for BIRT reports readable.
-- **Dedicated High-Quality Documentation Web Page**
+- [ ] **Dedicated High-Quality Documentation Web Page**
   - Evolve [docs/USER_GUIDE.md](USER_GUIDE.md) into a polished, standalone French web documentation page (searchable, with annotated screenshots, interactive Eclipse-to-Studio comparisons, and a direct Help link from the BIRT Studio header).

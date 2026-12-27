@@ -120,6 +120,14 @@ Chaque erreur est expliquée en une phrase, avec :
 
 Quand la génération échoue, les dernières pages réussies restent visibles, en plus clair. Si une police du BIRT manque sur l'ordinateur, l'aperçu PDF la nomme et propose d'ouvrir la page **Polices**.
 
+#### Vérifier avant de livrer
+
+**Vérifier**, dans la barre du haut, ouvre la liste des problèmes du BIRT : liaisons cassées, images et polices manquantes, tableaux plus larges que la page, jeux de données inutilisés.
+
+- Cliquez sur un problème pour aller à l'élément. **Corriger avec l'IA** prépare la demande dans le Chat.
+- La liste se met à jour quand vous modifiez le BIRT. Un tableau trop large est aussi marqué sur le canevas.
+- Ce contrôle ne remplace pas un aperçu avec de vraies données.
+
 #### BIRT d'Axelor
 Un BIRT d'Axelor est généré avec les réglages d'Axelor : langue et fuseau horaire de ses paramètres (`Locale`, `Timezone`), et mots trop longs coupés dans leur cellule. Sans langue indiquée, c'est le français.
 - Pour choisir vous-même, pour tous les BIRT : **Réglages > Apparence > Aperçu**, **Langue des nombres et des dates** et **Fuseau horaire**.
@@ -128,11 +136,23 @@ Un BIRT d'Axelor est généré avec les réglages d'Axelor : langue et fuseau ho
 - Les services internes d'Axelor (feuilles de temps, charge de production) n'existent pas ici : l'erreur le dit.
 - Pour utiliser les polices de votre serveur, copiez-les dans un dossier et donnez son chemin dans `BIRT_FONTS_DIR` avant de démarrer BIRT Studio.
 
+**Outils pour Axelor** (**Réglages > Général**) choisit quand montrer les contrôles, la commande `/axelor` et le tuto réservés à Axelor :
+- **Auto** : quand un BIRT d'Axelor est ouvert.
+- **Oui** : toujours.
+- **Non** : jamais. **Auditer avant livraison** remplace alors l'audit Axelor, et le tuto reste facultatif.
+
 #### Générations longues et aperçu automatique
 
 - Il n'y a pas de durée maximale. L'aperçu montre l'étape en cours (ouverture du BIRT, données et pages, fichier) et le temps écoulé, avec un bouton **Arrêter**. Quand des pages sont déjà affichées, ce suivi n'apparaît qu'après 2 secondes. En cas d'erreur, l'étape en échec est marquée en rouge.
 - Si **Aperçu automatique** est désactivé, un message signale que l'aperçu n'est plus à jour.
 - BIRT Studio travaille sur un seul BIRT à la fois. Si un autre onglet en ouvre un autre, le premier onglet vous prévient et ne peut plus modifier le mauvais fichier.
+
+#### Sommaire, comparaison et fenêtre séparée
+
+- **Sommaire** : si le BIRT a une table des matières, ouvrez-la à côté du PDF et cliquez sur une entrée pour aller à sa page.
+- **Comparer (avant / après)** : après une modification, faites glisser la ligne entre l'ancien et le nouveau PDF. **Surligner les différences** montre ce qui a changé.
+- **Fenêtre séparée** : l'aperçu s'ouvre dans une autre fenêtre, par exemple sur un second écran, et suit chaque nouveau rendu.
+- **PDF accessible (PDF/UA)** : pour l'avoir à chaque fois, activez-le dans **Réglages > Apparence > Aperçu**.
 
 #### Annoter le PDF
 
@@ -232,6 +252,10 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
 #### Corriger une demande
 Sous votre dernier message, le crayon permet de le corriger et de le renvoyer, et la flèche ronde demande une autre réponse. L'ancienne réponse est remplacée. Les changements qu'elle a déjà faits dans le BIRT restent : annulez-les d'abord si vous n'en voulez pas.
 
+#### Envoyer un message pendant une réponse
+
+Continuez à écrire pendant que l'IA répond : vos messages attendent sous **En attente**, puis partent un par un après chaque réponse. Vous pouvez les modifier, les retirer ou changer leur ordre. Si vous arrêtez la réponse, la liste passe **En pause** et rien ne part sans votre accord.
+
 #### Fichiers et dictée
 
 Le trombone ajoute des images, des PDF et des fichiers de texte à votre question. Vous pouvez aussi les coller ou les glisser. Les mots de passe reconnus dans les textes sont masqués, mais pas ceux d'une image ou d'une page de PDF. Le microphone écrit ce que vous dites : le son est traité sur votre ordinateur et rien n'est envoyé sans vous. Téléchargez d'abord un modèle dans **Réglages > IA > Voix**. Le modèle **Léger** (68 Mo) comprend le français et l'anglais et n'a besoin de rien d'autre. Le modèle **Précis** (574 Mo) fait moins d'erreurs, mais il faut installer whisper.cpp.
@@ -256,6 +280,15 @@ Dans la barre latérale gauche du panneau central, basculez sur l'onglet **Donn�
 - **Badges de vigilance intégrés :**
   - Badge **`beforeOpen`** : signale immédiatement qu'un jeu de données possède un script `beforeOpen` susceptible de réécrire `this.queryText` à l'exécution (fréquent sur les rapports Axelor). Vous savez ainsi d'un coup d'œil que le SQL statique diffère de la requête finale.
   - **Triangle orange** (« Peut modifier la base ») : signale que la requête SQL contient des instructions potentiellement destructrices ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), que BIRT Studio ne lance pas sans votre accord.
+
+### Parcourir la base et écrire le SQL
+- Sur une source de type base de données, **Parcourir la base** montre les tables, leurs colonnes et leurs clés primaires.
+- Dans l'éditeur SQL, **Tables & colonnes** affiche la même liste à côté de la requête. Un clic ajoute le nom à l'endroit du curseur, et **Requête** écrit un `SELECT` de la table.
+- Si l'adresse de la base est calculée à l'exécution, choisissez une connexion enregistrée.
+
+### Colonnes calculées, filtres et variables
+- **Colonnes calculées et filtres**, sur un jeu de données : ajoutez une colonne avec une formule ou un total, ou ne gardez que certaines lignes.
+- **Variables** : une variable garde une valeur que les formules et les scripts lisent avec `vars["Nom"]`. Portée **Page** pour une valeur par page (un report), **Rapport** pour une seule valeur (un total général). Un nouveau nom est suivi dans les formules.
 
 ### Créer un paramètre et le relier à une requête
 Un paramètre est une valeur que le BIRT demande avant de s'afficher, par exemple le numéro de la facture à imprimer.
@@ -389,6 +422,10 @@ L'éditeur explique une erreur au bout de sa ligne, signale les noms inconnus da
 - **Mêmes réglages sur un autre ordinateur :** **Réglages > Général > Réglages dans un fichier**, avec **Exporter** puis **Importer**. Les dossiers et les mots de passe n'y sont pas.
 - **Rapports qui contiennent du code Java :** un rapport BIRT peut lancer du code Java dès l'aperçu, avec vos droits : lire ou supprimer vos fichiers, lancer un programme, envoyer des données. Avant la première exécution, BIRT Studio vous montre ce que ce code pourrait faire et vous demande si vous faites confiance au rapport. Sans votre accord, rien ne s'exécute, et vous pouvez toujours lire et modifier le rapport. La réponse est gardée pour ce fichier, jusqu'à ce qu'un autre programme le change. Les rapports ordinaires ne posent pas cette question.
 - **Enregistrement sécurisé :** un point orange sur le bouton **Enregistrer** signale des modifications non sauvegardées (avec alerte avant fermeture de l'onglet). Utilisez l'icône **Enregistrer sous** juste à côté pour dupliquer un rapport sans écraser l'original.
+
+### Fichiers et recherche dans tous les BIRT
+- La section **Fichiers** de la barre latérale montre vos dossiers de rapports. Un clic droit sur un BIRT permet de l'ouvrir, le dupliquer, le renommer, l'afficher dans le Finder ou l'Explorateur, ou le mettre à la corbeille.
+- **Chercher dans tous les BIRT** (`Cmd+Shift+F`, ou `Ctrl+Shift+F` sous Windows et Linux) cherche dans le SQL, les scripts, les textes, les champs ou tout le XML. Cliquez sur un résultat pour ouvrir le BIRT au bon endroit. La recherche lit les fichiers enregistrés.
 
 ---
 
