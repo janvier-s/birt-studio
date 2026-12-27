@@ -2,7 +2,7 @@
 // team (hooks), as in a terminal. This is the only place that does: every other reading or writing of Git is isolated
 // (versions.mjs). Here too, reading runs nothing of the repository, and nothing of it runs before the user's yes.
 import { spawn } from 'node:child_process';
-import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chosenFiles, contentOnDisk, textsOf } from './git-changes.mjs';
@@ -10,7 +10,7 @@ import { stopTree, usualFolders } from './programs.mjs';
 import { maskText } from './redact.mjs';
 import { hashOf, HOME, writePrivate } from './studio-home.mjs';
 import { secretsIn } from './template-secrets.mjs';
-import { findGit, isReport, MAX_BYTES, readGit, realPath, userRepository } from './versions.mjs';
+import { blobOf, EXACT, findGit, isReport, MAX_BYTES, nameInGit, pointerIn, readGit, realPath, userRepository } from './versions.mjs';
 
 const WINDOWS = process.platform === 'win32';
 const LIMIT = 60_000;
@@ -262,20 +262,24 @@ const UNDER_WAY = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merg
 export const ownList = async (settings, setting, usual, cwd) =>
   await settingPath(settings, setting, cwd) ?? path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'git', usual);
 
-async function isIgnored(file, settings, git) {
-  const list = await ownList(settings, 'core.excludesfile', 'ignore', path.dirname(file));
+/** Those of these names, given from the folder of `git`, that a rule tells Git to leave out */
+export async function ignoredAmong(names, settings, git, cwd) {
+  if (!names.length) return [];
+  const list = await ownList(settings, 'core.excludesfile', 'ignore', cwd);
   // This command refuses literal names: "./" keeps a name that starts with ":" a name
-  return git('--no-literal-pathspecs', '-c', `core.excludesFile=${list}`, 'check-ignore', '--', `./${path.basename(file)}`).then(() => true, (err) => {
-    if (/: exit 1$/.test(err.message)) return false; // No rule names the file
+  const out = await git.feed(names.map((name) => `./${name.normalize('NFC')}\0`).join(''), '--no-literal-pathspecs', '-c', `core.excludesFile=${list}`, 'check-ignore', '-z', '--stdin').catch((err) => {
+    if (/: exit 1$/.test(err.message)) return ''; // No rule names one of them
     throw err;
   });
+  const found = new Set(out.toString('utf8').split('\0').map((name) => name.slice(2)));
+  return names.filter((name) => found.has(name.normalize('NFC')));
 }
 
-/** Those of these names, given from the folder of `git`, that Git stores with another content than the one of the disk. Only the rules are read: the filter does not run. */
+/** Those of these names, given from the folder of `git`, that Git stores with another content than the one of the disk: Map of name -> 'lfs' when it is by Git LFS only, or 'other'. Only the rules are read: the filter does not run. */
 export async function filteredAmong(names, settings, git, cwd) {
   const list = names.length ? await ownList(settings, 'core.attributesfile', 'attributes', cwd) : '';
   const isSet = (value) => !['unspecified', 'unset', undefined].includes(value);
-  const found = new Set();
+  const found = new Map();
   // A command line has a limit
   for (let from = 0, to; from < names.length; from = to) {
     to = from + 100;
@@ -283,7 +287,8 @@ export async function filteredAmong(names, settings, git, cwd) {
     const parts = (await git('-c', `core.attributesFile=${list}`, 'check-attr', '-z', 'filter', 'ident', 'working-tree-encoding', '--', ...some.map((name) => `./${name}`))).split('\0');
     some.forEach((name, i) => {
       const [filter, ident, encoding] = [2, 5, 8].map((at) => parts[i * 9 + at]);
-      if (last(settings, `filter.${filter}.clean`) || last(settings, `filter.${filter}.process`) || isSet(ident) || isSet(encoding)) found.add(name);
+      if (isSet(ident) || isSet(encoding)) found.set(name, 'other');
+      else if (last(settings, `filter.${filter}.clean`) || last(settings, `filter.${filter}.process`)) found.set(name, filter === 'lfs' ? 'lfs' : 'other');
     });
   }
   return found;
@@ -309,7 +314,7 @@ async function isCaseRenamed(file, root, known, git) {
 
 /** The text in the last commit, or null */
 async function lastText(name, git) {
-  const blob = /^100[0-7]{3} blob ([0-9a-f]+)\t/.exec(await git('ls-tree', '-z', 'HEAD', '--', name).catch(() => ''))?.[1];
+  const blob = await blobOf(git, name);
   if (!blob || Number(await git('cat-file', '-s', blob)) > MAX_BYTES) return null;
   return git('cat-file', 'blob', blob);
 }
@@ -352,6 +357,16 @@ export async function repositoryOf(report) {
   return { file, ...(await lookAround(path.dirname(file), git, branch)) };
 }
 
+const isFolderInGit = async (name, git) => (await git('ls-files', '--cached', '-z', '--', name)) !== '' || /^\d+ tree/.test(await git('ls-tree', '-z', 'HEAD', '--', name).catch(() => ''));
+
+/** Compared as it is on the disk, with a filter a difference says nothing. But Git LFS stores the SHA-256 and the size of the file. `isStored`: in the place of the report */
+async function stateBehindFilter(file, name, lastOne, settings, git) {
+  const filter = (await filteredAmong([name], settings, git, path.dirname(file))).get(name);
+  const note = filter === 'lfs' && lastOne !== null ? pointerIn(lastOne) : null;
+  if (!note) return { state: filter || (lastOne !== null && !isReport(lastOne)) ? 'unknown' : 'changed' };
+  return { state: statSync(file).size === note.size && (await contentOnDisk(file))?.mark === note.oid ? 'same' : 'changed', isStored: true };
+}
+
 async function look(report) {
   if (!findGit()) throw problem('NO_GIT', 'Git is not installed');
   const file = await realPath(report);
@@ -362,23 +377,26 @@ async function look(report) {
   if (!found) return { file, folder, found };
   const around = await lookAround(folder, git, found.branch);
   const { root, settings, repositoryBlocked } = around;
-  const known = (await git('ls-files', '--cached', '-z', '--', name)) !== '';
+  // Its name for Git, whose accents can be in another form
+  const stored = await nameInGit(git, name, 'index');
+  const known = stored !== null;
   const lastOne = await lastText(name, git);
-  // Compared as it is on the disk: with a filter, a difference says nothing
-  const state = found.state === 'changed' && ((lastOne !== null && !isReport(lastOne)) || (await filteredAmong([name], settings, git, folder)).size) ? 'unknown' : found.state;
+  const { state, isStored } = found.state === 'changed' ? await stateBehindFilter(file, name, lastOne, settings, git) : found;
   const blocked = repositoryBlocked && repositoryBlocked !== 'NO_IDENTITY' ? repositoryBlocked
-    : found.state === 'new' && await isCaseRenamed(file, root, known, git) ? 'CASE_RENAMED'
-    : !known && await isIgnored(file, settings, git) ? 'IGNORED'
-    : found.state === 'same' ? 'UNCHANGED'
+    // The commit would take away all that Git has in the folder of this name
+    : state === 'new' && !known && await isFolderInGit(name, git) ? 'IS_FOLDER'
+    : state === 'new' && await isCaseRenamed(file, root, known, git) ? 'CASE_RENAMED'
+    : !known && (await ignoredAmong([name], settings, git, folder)).length ? 'IGNORED'
+    : state === 'same' ? 'UNCHANGED'
     : repositoryBlocked;
-  return { ...around, file, folder, name, git, found, state, last: lastOne, known, blocked };
+  return { ...around, file, folder, name, git, found, state, last: isStored ? null : lastOne, known, stored, blocked };
 }
 
 /**
  * { repository: null, folder, canStart }, or { repository: { root, branch }, state, blocked, programs, last }.
  * `repositoryBlocked`: the part of `blocked` that also stops a commit of other files.
  * `state`: 'same', 'changed', 'new', or 'unknown' behind a filter such as Git LFS.
- * `programs`: what this repository, not the user's own settings, would run at a commit. `last`: the text in the last commit.
+ * `programs`: what this repository, not the user's own settings, would run at a commit. `last`: the text in the last commit, null when Git LFS has it.
  */
 export async function gitState(report) {
   const { folder, found, state, root, blocked, repositoryBlocked, programs, last: lastOne } = await look(report);
@@ -434,14 +452,18 @@ async function commitNow(root, files, message, { limit = LIMIT, grace = GRACE } 
   const git = readGit(path.join(root, 'x'));
   const until = Date.now() + limit;
   const run = (args, input) => userGit(args, { cwd: root, input, until, grace });
+  const literal = (name) => `:(literal)${name}`; // As names, never as patterns. Not by a variable: the checks of the team would inherit it
+  // On a Mac, Git can store a new name with its accents in the usual form (NFC), whatever the disk has
   const names = files.map((f) => f.path);
-  // As names, never as patterns. Not by a variable: the checks of the team would inherit it
-  const only = names.map((name) => `:(literal)${name}`);
+  const formsOf = (name) => [...new Set([name, name.normalize('NFC')])];
+  const all = files.flatMap((f) => formsOf(f.path));
   const added = files.filter((f) => !f.known && f.mark !== null).map((f) => f.path);
   const headNow = () => git('rev-parse', '-q', '--verify', 'HEAD').then((id) => id.trim(), () => '');
-  const blobsNow = () => git('ls-tree', '-z', 'HEAD', '--', ...names).catch(() => '');
+  const blobsNow = () => git(...EXACT, 'ls-tree', '-z', 'HEAD', '--', ...all).catch(() => '');
+  const inIndex = async () => new Set((await git(...EXACT, 'ls-files', '-z', '--cached', '--', ...added.flatMap(formsOf))).split('\0'));
   const [head, blobs] = [await headNow(), await blobsNow()];
-  const isNew = blobs.split('\0').filter(Boolean).length < files.length;
+  const stored = new Set(blobs.split('\0').map((line) => line.slice(line.indexOf('\t') + 1)));
+  const isNew = files.some((f) => !stored.has(f.path));
   // A check can also print the text of the last commit, in a comparison
   const refused = async ({ said }) => {
     const now = files.filter((f) => f.mark !== null).map(({ path: name }) => textsOf(root, [{ path: name, mark: true }]));
@@ -452,32 +474,48 @@ async function commitNow(root, files, message, { limit = LIMIT, grace = GRACE } 
     const texts = (await Promise.allSettled([...now, ...before])).flatMap((r) => r.value ?? []);
     return problem('REFUSED', 'Git refused', { said: heard(said, texts) });
   };
-  let isAdded = false;
+  let before = null; // The names in the index before ours
+  let list = null;
   try {
     // A filter can make the files as they were: Git would refuse, and look into the other files to say so
-    if (!isNew && !added.length && (await run(['--no-optional-locks', 'diff', '--quiet', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', 'HEAD', '--', ...only])).code === 0) {
+    if (!isNew && !added.length && (await run([...EXACT, '--no-optional-locks', 'diff', '--quiet', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', 'HEAD', '--', ...files.map((f) => literal(f.path))])).code === 0) {
       throw problem('UNCHANGED', 'Nothing has changed');
     }
     if (added.length) {
-      isAdded = true;
-      const add = await run(['add', '--intent-to-add', '--', ...added.map((name) => `:(literal)${name}`)]);
+      before = await inIndex();
+      const add = await run(['add', '--intent-to-add', '--', ...added.map(literal)]);
       if (add.code !== 0) throw await refused(add);
+      const now = await inIndex();
+      for (const name of added) names[names.indexOf(name)] = formsOf(name).find((one) => now.has(one) && !before.has(one)) ?? name;
     }
     // As late as possible: the wait, the checks and the filters before can take long
     const other = [];
     for (const { path: name, mark } of files) {
-      if (mark !== undefined && ((await contentOnDisk(path.join(root, name), 'sha1', { fresh: true }))?.mark ?? null) !== mark) other.push(name);
+      const now = mark === undefined ? null : await contentOnDisk(path.join(root, name), 'sha1', { fresh: true });
+      // Undefined: a folder is there now
+      if (mark !== undefined && (now === undefined || (now?.mark ?? null) !== mark)) other.push(name);
     }
     if (other.length) throw problem('FILE_CHANGED', 'A file is not the one that was checked', { paths: other });
-    const made = await run(['commit', '--quiet', '--only', '-F', '-', '--', ...only], message);
+    let which = ['--', ...names.map(literal)];
+    // On a Mac, Git rewrites the accents of a name on its command line, and then does not find the one it has. In a file it does not
+    if (names.some((name) => name !== name.normalize('NFC'))) {
+      list = mkdtempSync(path.join(os.tmpdir(), 'birt-git-'));
+      const file = path.join(list, 'names');
+      writeFileSync(file, names.map(literal).join('\0'), { mode: 0o600 });
+      which = [`--pathspec-from-file=${file}`, '--pathspec-file-nul'];
+    }
+    const made = await run(['commit', '--quiet', '--only', '-F', '-', ...which], message);
     if (made.code !== 0) throw await refused(made);
   } catch (err) {
     // The last checks run when the commit is already made
     const isMade = await headNow() !== head && await blobsNow() !== blobs;
     if (!isMade) {
-      if (isAdded) await git('update-index', '--force-remove', '--', ...added).catch(() => {});
+      const ours = before ? [...await inIndex().catch(() => [])].filter((name) => name && !before.has(name)) : [];
+      if (ours.length) await git(...EXACT, 'update-index', '--force-remove', '--', ...ours).catch(() => {});
       throw err;
     }
+  } finally {
+    if (list) rmSync(list, { recursive: true, force: true });
   }
   const [id, subject] = (await git('log', '-1', '--no-show-signature', '--no-patch', '--format=%H%x00%s', 'HEAD')).replace(/\n$/, '').split('\0');
   return { id, subject };
@@ -497,7 +535,7 @@ export async function commitReport(report, { message, allowPrograms, content, ..
     if (!now.found) throw problem('NO_REPOSITORY', 'This report is not in a Git repository');
     if (now.blocked) throw problem(now.blocked, `Not possible now: ${now.blocked}`);
     checkPrograms(now.root, now, allowPrograms);
-    return commitNow(now.root, [{ path: path.relative(now.root, now.file).split(path.sep).join('/'), known: now.known, mark: content }], text, times);
+    return commitNow(now.root, [{ path: now.stored ?? path.relative(now.root, now.file).split(path.sep).join('/'), known: now.known, mark: content }], text, times);
   });
 }
 

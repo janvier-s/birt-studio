@@ -12,8 +12,9 @@ const ALL = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'birt-git-chan
 const own = path.join(ALL, 'home');
 for (const name of Object.keys(process.env)) if (/^(GIT_|EMAIL$|XDG_CONFIG)/.test(name)) delete process.env[name];
 Object.assign(process.env, { HOME: own, USERPROFILE: own, GIT_CONFIG_NOSYSTEM: '1', BIRT_STUDIO_HOME: path.join(ALL, 'studio') });
-const { compareChange, folderMarks, listChanges } = await import('../../server/git-changes.mjs');
-const { filesBeside } = await import('../../server/template-secrets.mjs');
+const { compareChange, contentOnDisk, folderMarks, listChanges } = await import('../../server/git-changes.mjs');
+const { gitState } = await import('../../server/user-git.mjs');
+const { filesBeside, secretsIn } = await import('../../server/template-secrets.mjs');
 
 let count = 0;
 let work;
@@ -248,7 +249,7 @@ describe('Nothing leaves the repository, and nothing of it runs', () => {
     execFileSync('git', ['-C', path.join(work, 'sub', 'nested'), 'commit', '-q', '--allow-empty', '-m', 'x']);
     const seen = await listChanges(report, { whole: true });
     assert.deepEqual(short(seen), [['sub/a.rptdesign', 'new']]);
-    assert.deepEqual(seen.outside, ['../../secret.png', 'link.png', 'way/b.rptdesign', '/etc/hosts'].map((name) => ({ path: name, usedBy: 'sub/a.rptdesign' })));
+    assert.deepEqual(seen.outside, ['../../secret.png', 'link.png', 'way/b.rptdesign', '/etc/hosts'].map((name) => ({ path: name, usedBy: 'sub/a.rptdesign', reason: 'outside' })));
   });
 
   test('a folder of the last commit that is now a link to the outside is not read', async () => {
@@ -280,7 +281,7 @@ describe('Nothing leaves the repository, and nothing of it runs', () => {
     for (const name of ['core.fsmonitor', 'filter.x.clean', 'filter.x.process', 'filter.x.smudge']) git('config', name, evil);
     fs.rmSync(trap, { force: true }); // By the commands above
     const seen = await listChanges(report);
-    assert.deepEqual(short(seen), [['a.rptdesign', 'unknown'], ['logo.png', 'unknown'], ['new.rptdesign', 'new']]);
+    assert.deepEqual(short(seen), [['a.rptdesign', 'unknown'], ['new.rptdesign', 'new'], ['logo.png', 'unknown']]);
     // A filter hides whether b.png changed: not counted. Only .gitattributes is
     assert.equal(seen.others, 1);
     await folderMarks(work);
@@ -301,6 +302,165 @@ describe('Nothing leaves the repository, and nothing of it runs', () => {
     fs.writeFileSync(file, design('a'));
     await assert.rejects(listChanges(file), { code: 'NO_REPOSITORY' });
     assert.deepEqual(await folderMarks(path.dirname(file)), {});
+  });
+});
+
+describe('A file used by a report that the team will not get', () => {
+  test('is told with its reason: ignored, or in another repository', async () => {
+    write('messages.properties', 'a=1');
+    write('.gitignore', '*.tmp.png\nlib/\nmessages_fr.properties\n');
+    commitAll();
+    const report = write('sub/a.rptdesign', design('a', `${['logo.tmp.png', 'missing.png', 'inner/x.png', 'ok.png'].map(image).join('')}${uses('libraries', '../lib/base.rptlibrary')}<simple-property-list name="includeResource"><value>../messages</value></simple-property-list>`));
+    for (const name of ['sub/logo.tmp.png', 'lib/base.rptlibrary', 'messages_fr.properties', 'sub/ok.png']) write(name, 'x');
+    write('sub/inner/x.png', 'x');
+    execFileSync('git', ['init', '-q', path.join(work, 'sub', 'inner')]);
+    execFileSync('git', ['-C', path.join(work, 'sub', 'inner'), 'commit', '-q', '--allow-empty', '-m', 'x']);
+    const seen = await listChanges(report, { whole: true });
+    assert.deepEqual(short(seen), [['sub/a.rptdesign', 'new'], ['sub/ok.png', 'new']]);
+    assert.deepEqual(seen.outside.map(({ path: at, reason }) => [at, reason]).sort(), [
+      ['lib/base.rptlibrary', 'ignored'], ['messages_fr.properties', 'ignored'], ['sub/inner/x.png', 'nested'], ['sub/logo.tmp.png', 'ignored'],
+    ]);
+  });
+  test('an ignored name that Git knows already is not told', async () => {
+    write('logo.png', '1');
+    commitAll();
+    write('.gitignore', '*.png\n');
+    write('logo.png', '2');
+    const seen = await listChanges(write('a.rptdesign', design('a', image('logo.png'))));
+    assert.deepEqual([find(seen, 'logo.png').state, seen.outside], ['changed', []]);
+  });
+});
+
+describe('Git LFS', () => {
+  const pointer = (data) => `version https://git-lfs.github.com/spec/v1\noid sha256:${createHash('sha256').update(data).digest('hex')}\nsize ${Buffer.byteLength(data)}\n`;
+  const trap = path.join(ALL, 'lfs-ran');
+  const useLfs = () => {
+    write('.gitattributes', '*.png filter=lfs diff=lfs merge=lfs -text\nlfs.rptdesign filter=lfs\nother.png filter=y\n');
+    fs.appendFileSync(path.join(own, '.gitconfig'), ['lfs', 'y'].map((n) => `[filter "${n}"]\nclean = touch "${trap}"; cat\nrequired = true\n`).join(''));
+  };
+  /** As a checkout with Git LFS leaves it: the pointer in the commit, the content on the disk */
+  const store = (files) => {
+    for (const [name, data] of Object.entries(files)) write(name, pointer(data));
+    git('-c', 'filter.lfs.clean=cat', '-c', 'filter.y.clean=cat', 'add', '-A');
+    git('-c', 'filter.lfs.clean=cat', '-c', 'filter.y.clean=cat', 'commit', '-q', '-m', 'lfs');
+    for (const [name, data] of Object.entries(files)) write(name, data);
+    fs.rmSync(trap, { force: true });
+  };
+
+  test('unchanged files are not listed, changed ones are said to be, and no filter runs', async () => {
+    const images = Object.fromEntries(Array.from({ length: 230 }, (_, i) => [`img/${i}.png`, `image ${i}`]));
+    write('z.rptdesign');
+    write('open.rptdesign');
+    useLfs();
+    store({ ...images, 'lfs.rptdesign': design('lfs'), 'gone.png': 'gone', 'late.png': 'late' });
+    const report = write('open.rptdesign', design('open', [...Object.keys(images), 'late.png', 'gone.png'].map(image).join('')));
+    write('z.rptdesign', design('really changed'));
+    write('img/7.png', 'image X'); // The same size
+    write('img/8.png', 'another size');
+    write('late.png', pointer('late')); // Not downloaded
+    remove('gone.png');
+    const seen = await listChanges(report);
+    assert.deepEqual(short(seen), [['open.rptdesign', 'changed'], ['gone.png', 'deleted'], ['img/7.png', 'changed'], ['img/8.png', 'changed'], ['z.rptdesign', 'changed']]);
+    assert.deepEqual([seen.more, seen.others], [0, 0]);
+    assert.equal((await gitState(path.join(work, 'lfs.rptdesign'))).state, 'same');
+    write('lfs.rptdesign', design('lfs 2'));
+    assert.equal((await gitState(path.join(work, 'lfs.rptdesign'))).state, 'changed');
+    assert.deepEqual([find(await listChanges(report), 'lfs.rptdesign').state, (await folderMarks(work))[path.join(work, 'lfs.rptdesign')]], ['changed', 'changed']);
+    // Counted only when they changed
+    const plain = await listChanges(write('open.rptdesign'));
+    assert.equal(plain.others, 3);
+    assert.equal(fs.existsSync(trap), false);
+  });
+
+  test('an unchanged report behind it brings nothing in the list', async () => {
+    const report = write('open.rptdesign');
+    useLfs();
+    store({ 'lfs.rptdesign': design('lfs', image('9.png')), '9.png': '9' });
+    write('9.png', 'changed');
+    const seen = await listChanges(report);
+    assert.deepEqual([seen.files, seen.others], [[], 1]);
+  });
+
+  test('what is not strictly a pointer, or not of Git LFS, stays unknown, and comes last', async () => {
+    write('open.rptdesign');
+    write('z.rptdesign');
+    useLfs();
+    const strange = { 'a.png': 'ext-0-x sha256:0\n', 'b.png': 'more\n' };
+    for (const [name, more] of Object.entries(strange)) write(name, `${pointer('x')}${more}`);
+    store({ 'other.png': 'x' });
+    for (const name of Object.keys(strange)) write(name, 'x');
+    write('z.rptdesign', design('2'));
+    const report = write('open.rptdesign', design('o', ['a.png', 'b.png', 'other.png'].map(image).join('')));
+    assert.deepEqual(short(await listChanges(report)), [['open.rptdesign', 'changed'], ['z.rptdesign', 'changed'], ['a.png', 'unknown'], ['b.png', 'unknown'], ['other.png', 'unknown']]);
+  });
+});
+
+describe('Passwords in a .properties file', () => {
+  const found = (text) => {
+    const values = [];
+    secretsIn(text, 'x.properties', (value) => values.push(value));
+    return values;
+  };
+  test('every way to write one', () => {
+    const cases = {
+      'db.password=MySecret99': 'MySecret99', 'smtp.password=correct horse staple': 'correct horse staple', 'db.password : a:b=c': 'a:b=c', 'db.password hunter': 'hunter',
+      '  db.password\t=\thunter  ': 'hunter', 'db.pass\\\n   word = hunter': 'hunter', 'password=one\\\n    two': 'onetwo', 'db\\ password=hunter': 'hunter',
+      'password=h\\u0075nter\\!': 'hunter!', 'a=1\r\npassword=hunter\r\nb=2': 'hunter', 'dbPwd=hunter': 'hunter', 'api.key=hunter': 'hunter', 'db.pass=hunter': 'hunter',
+      'mot_de_passe=hunter': 'hunter', 'password=password': 'password', 'db.password=secret': 'secret', 'url=jdbc\\:mysql\\://u\\:hunter@h/db': 'hunter',
+    };
+    for (const [text, value] of Object.entries(cases)) assert.ok(found(text).includes(value), `${text} -> ${found(text)}`);
+    // As it is written too: a check of the team can print the line
+    assert.ok(found('password=h\\u0075nter\\!').includes('h\\u0075nter\\!'));
+    assert.ok(found('password=first\\\n   second').includes('second'));
+  });
+  test('labels, comments and empty values are not passwords', () => {
+    for (const text of ['password=Password', 'password=Password :', 'login.password = Password *', 'password=Mot de passe', 'password=Mot de passe\\u00a0:', 'password=Your password', '# password=hunter', '! password=hunter', 'password=', 'password', 'title=Total 99', 'db.password=${DB_PASSWORD}', 'token=Token']) {
+      assert.deepEqual(found(text), [], text);
+    }
+  });
+});
+
+describe('Large files', () => {
+  test('are named as Git does, piece by piece, also with the line ends of Windows', async () => {
+    const piece = 256 * 1024;
+    const texts = { 'edge.txt': `${'a'.repeat(piece - 1)}\r\n${'b'.repeat(piece - 2)}\r\r\n\r`, 'plain.txt': 'x\ny', 'empty.txt': '', 'crlf.txt': 'a\r\n'.repeat(200_000), 'cr.txt': `${'c'.repeat(piece - 1)}\r` };
+    for (const [name, text] of Object.entries(texts)) {
+      const file = write(name, text);
+      write('stripped', text.replaceAll('\r\n', '\n'));
+      const { ids, mark } = await contentOnDisk(file);
+      assert.deepEqual([...new Set(ids)], [...new Set([name, 'stripped'].map((n) => git('hash-object', '--no-filters', n).trim()))], name);
+      assert.equal(mark, markOf(name));
+    }
+  });
+
+  test('two readings at once share the work, with little memory', async () => {
+    const report = write('a.rptdesign');
+    const big = Buffer.alloc(60 * 1024 * 1024, 'abcdefg');
+    fs.writeFileSync(path.join(work, 'big.bin'), big);
+    fs.writeFileSync(path.join(work, 'sized.bin'), big);
+    commitAll();
+    big[5] = 0;
+    fs.writeFileSync(path.join(work, 'big.bin'), big);
+    fs.writeFileSync(path.join(work, 'sized.bin'), big.subarray(0, 1000)); // Its size says it all
+    const { default: promises } = await import('node:fs/promises');
+    const { syncBuiltinESMExports } = await import('node:module');
+    const real = promises.open;
+    const opened = [];
+    promises.open = (file, ...more) => (opened.push(path.basename(String(file))), real(file, ...more));
+    syncBuiltinESMExports();
+    const before = process.memoryUsage().arrayBuffers;
+    let most = 0;
+    const timer = setInterval(() => { most = Math.max(most, process.memoryUsage().arrayBuffers - before); }, 2);
+    try {
+      const both = await Promise.all([listChanges(report), listChanges(report)]);
+      assert.deepEqual(both.map((seen) => seen.others), [2, 2]);
+    } finally {
+      clearInterval(timer);
+      promises.open = real;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(opened.filter((n) => n.endsWith('.bin')), ['big.bin']);
+    assert.ok(most < 30 * 1024 * 1024, `${most}`);
   });
 });
 

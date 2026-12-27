@@ -223,6 +223,22 @@ describe('Git from the page', () => {
     assert.equal((await commit({ files: await ticked('d.rptdesign', 'b.rptdesign'), allowSecrets: true })).status, 200);
   });
 
+  test('the passwords of a .properties file that goes with a report ask too, and not its labels', async () => {
+    const from = answers.length;
+    put('p.rptdesign', '<report><simple-property-list name="includeResource"><value>db</value><value>labels</value></simple-property-list></report>');
+    put('db.properties', 'db.password=MySecret99\nsmtp.password=correct horse staple\n');
+    put('labels.properties', 'password=Mot de passe :\n');
+    const files = await ticked('p.rptdesign', 'db.properties', 'labels.properties');
+    const asked = await commit({ files });
+    assert.deepEqual([...code(asked), asked.secrets], [409, 'ASK_SECRETS', [{ path: 'db.properties', names: [''] }]]);
+    assert.equal((await commit({ files, allowSecrets: true })).status, 200);
+    // Known to the last commit: not asked again
+    put('db.properties', 'db.password=MySecret99\nsmtp.password=correct horse staple\na=1\n');
+    fs.appendFileSync(path.join(work, 'p.rptdesign'), '\n');
+    assert.equal((await commit({ files: await ticked('db.properties') })).status, 200);
+    assert.doesNotMatch(answers.slice(from).join('\n'), /MySecret|horse/);
+  });
+
   test('only names of the list, from this page and for this report', async () => {
     put('b.rptdesign', other('b5'));
     put('x.java', '1');

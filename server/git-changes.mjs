@@ -2,13 +2,13 @@
 // runs: no `git status`, which can run its filters. Git gives the names, and the content is compared here.
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
+import { lstat, open as openFile, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPORT_EXTENSIONS } from './report-files.mjs';
 import { filesUsed, withoutSecrets } from './template-secrets.mjs';
-import { filteredAmong, ownList, readSettings } from './user-git.mjs';
-import { blobId, findGit, isReport, MAX_BYTES, readGit, realPath } from './versions.mjs';
+import { filteredAmong, ignoredAmong, ownList, readSettings } from './user-git.mjs';
+import { blobId, findGit, isReport, MAX_BYTES, pointerIn, readGit, realPath } from './versions.mjs';
 import { summarize } from './version-summary.mjs';
 
 const SHOWN = 200;
@@ -42,44 +42,114 @@ function once(work) {
 
 // ---- A file on the disk ----
 
-const read = new Map(); // file -> { seen, content }: read again only when its size or a date is not the same
+const PIECE = 256 * 1024;
+const CRLF = Buffer.from('\r\n');
+const read = new Map(); // file -> what is known of its content, read again only when its size or a date is not the same
 
-/**
- * { mark, ids, link, large }: the SHA-256 of what Git would take, and the names Git can give to it. Null when no file is
- * there, undefined for what is neither a file nor a link.
- */
-export async function contentOnDisk(file, algorithm = 'sha1', { fresh = false } = {}) {
-  let info;
+/** Gives the file to `work` piece by piece: a large one is never whole in memory, and the server answers between two pieces */
+async function eachPiece(file, size, work) {
+  const handle = await openFile(file, 'r');
   try {
-    info = await lstat(file, { bigint: true });
+    const piece = Buffer.allocUnsafe(Math.min(size + 1, PIECE));
+    for (;;) {
+      const { bytesRead } = await handle.read(piece, 0, piece.length, null);
+      if (!bytesRead) return;
+      work(piece.subarray(0, bytesRead));
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+/** { mark, raw, crlf }: the SHA-256, the name Git gives to the bytes as they are, and the number of Windows line ends */
+async function readWhole(file, size, algorithm) {
+  const [sha, id] = [createHash('sha256'), createHash(algorithm).update(`blob ${size}\0`)];
+  let crlf = 0;
+  let isHeld = false; // A carriage return ends the piece before
+  await eachPiece(file, size, (piece) => {
+    sha.update(piece);
+    id.update(piece);
+    if (isHeld && piece[0] === 10) crlf++;
+    for (let at = piece.indexOf(CRLF); at >= 0; at = piece.indexOf(CRLF, at + 2)) crlf++;
+    isHeld = piece.at(-1) === 13;
+  });
+  return { mark: sha.digest('hex'), raw: id.digest('hex'), crlf };
+}
+
+/** The name when Git keeps the lines without the carriage returns of Windows. It starts with the size: a second reading */
+async function readStripped(file, size, crlf, algorithm) {
+  const id = createHash(algorithm).update(`blob ${size - crlf}\0`);
+  let isHeld = false;
+  await eachPiece(file, size, (piece) => {
+    if (isHeld && piece[0] !== 10) id.update('\r');
+    isHeld = piece.at(-1) === 13;
+    let to = 0;
+    for (let i = 0; i < piece.length; i++) if (piece[i] !== 13 || (i + 1 < piece.length && piece[i + 1] !== 10)) piece[to++] = piece[i];
+    id.update(piece.subarray(0, to));
+  });
+  if (isHeld) id.update('\r');
+  return id.digest('hex');
+}
+
+/** { size, whole(), stripped() } of a file, each read when it is asked for. Two requests at the same time share one reading. */
+function contentOf(file, info, algorithm) {
+  const seen = [algorithm, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(' ');
+  if (read.get(file)?.seen === seen) return read.get(file);
+  const size = Number(info.size);
+  const content = { seen, size, whole: once(() => kept(readWhole(file, size, algorithm))), stripped: once(() => kept(content.whole().then(({ raw, crlf }) => (crlf ? readStripped(file, size, crlf, algorithm) : raw)))) };
+  const forget = () => read.get(file) === content && read.delete(file);
+  async function kept(reading) {
+    try {
+      const found = await reading;
+      const now = await lstat(file, { bigint: true });
+      // Written just now, or during the reading: it can change again with the same date
+      if (Date.now() - Number(info.ctimeMs) <= 2000 || now.ctimeNs !== info.ctimeNs || now.size !== info.size) forget();
+      return found;
+    } catch (err) {
+      forget();
+      throw err;
+    }
+  }
+  if (read.size > 100_000) read.clear();
+  read.set(file, content);
+  return content;
+}
+
+/** Null when no file is there */
+async function infoOf(file) {
+  try {
+    return await lstat(file, { bigint: true });
   } catch (err) {
     if (isMissing(err)) return null;
     throw err;
   }
-  if (info.isDirectory()) return null;
-  if (!info.isFile() && !info.isSymbolicLink()) return undefined;
-  const seen = [algorithm, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(' ');
-  if (!fresh && read.get(file)?.seen === seen) return read.get(file).content;
-  let content;
-  if (info.isSymbolicLink()) content = named(await readlink(file, { encoding: 'buffer' }), algorithm, true);
-  else if (info.size > MAX_BYTES) {
-    const hash = createHash('sha256');
-    for await (const part of createReadStream(file)) hash.update(part);
-    content = { mark: hash.digest('hex'), ids: [], link: false, large: true };
-  } else content = named(await readFile(file), algorithm, false);
-  // Written just now: it can change again with the same date
-  if (Date.now() - Number(info.ctimeMs) > 2000) {
-    if (read.size > 100_000) read.clear();
-    read.set(file, { seen, content });
-  }
-  return content;
 }
 
-function named(data, algorithm, link) {
-  const ids = [blobId(data, algorithm)];
-  // Git may keep the lines without the carriage returns of Windows
-  if (!link && data.includes('\r\n')) ids.push(blobId(Buffer.from(data.toString('latin1').replace(/\r\n/g, '\n'), 'latin1'), algorithm));
-  return { mark: createHash('sha256').update(data).digest('hex'), ids, link, large: false };
+/**
+ * { mark, ids, link }: the SHA-256 of what Git would take, and the names Git can give to it. Null when no file is there,
+ * undefined for what is neither a file nor a link. `fresh`: read now, whatever was read before, and without `ids`.
+ */
+export async function contentOnDisk(file, algorithm = 'sha1', { fresh = false } = {}) {
+  const info = await infoOf(file);
+  if (!info) return null;
+  if (info.isSymbolicLink()) {
+    const data = await readlink(file, { encoding: 'buffer' });
+    return { mark: createHash('sha256').update(data).digest('hex'), ids: [blobId(data, algorithm)], link: true };
+  }
+  if (!info.isFile()) return undefined;
+  if (fresh) return { mark: (await readWhole(file, Number(info.size), algorithm)).mark, ids: [], link: false };
+  const content = contentOf(file, info, algorithm);
+  const { mark, raw } = await content.whole();
+  return { mark, ids: [...new Set([raw, await content.stripped()])], link: false };
+}
+
+/** Whether the file is as in the last commit, `entry`: { blob, size }. The size says it first: then nothing is read */
+async function isAsStored(content, { blob, size }) {
+  if (size !== null && (size > content.size || size < content.size / 2)) return false;
+  if (size === null || size === content.size) if ((await content.whole()).raw === blob) return true;
+  if (size === content.size) return false;
+  const { crlf } = await content.whole();
+  return crlf > 0 && (size === null || size === content.size - crlf) && await content.stripped() === blob;
 }
 
 // ---- The repository ----
@@ -98,10 +168,11 @@ async function openRepository(folder) {
     git('ls-files', '-z', '-t', '--cached'),
   ]);
   const tree = new Map();
-  for (const line of head ? (await git('ls-tree', '-r', '-z', '--full-tree', head)).split('\0') : []) {
-    const [, mode, blob, name] = /^(\d+) blob ([0-9a-f]+)\t([\s\S]*)$/.exec(line) ?? [];
+  for (const line of head ? (await git('ls-tree', '-r', '-l', '-z', '--full-tree', head)).split('\0') : []) {
+    // No size for a content that is not on this computer
+    const [, mode, blob, size, name] = /^(\d+) blob ([0-9a-f]+) +(\S+)\t([\s\S]*)$/.exec(line) ?? [];
     // A name that is not text cannot be found on the disk: it would look deleted
-    if (name && !name.includes('\ufffd')) tree.set(same(name), { name, blob, link: mode === '120000' });
+    if (name && !name.includes('\ufffd')) tree.set(same(name), { name, blob, size: /^\d+$/.test(size) ? Number(size) : null, link: mode === '120000' });
   }
   const known = new Map();
   for (const line of index.split('\0')) if (line && !line.includes('\ufffd')) known.set(same(line.slice(2)), { name: line.slice(2), skipped: line[0] === 'S' });
@@ -121,6 +192,10 @@ async function strangers({ git, settings, root }, names) {
 
 /** Looks at the files of the repository on the disk */
 function openDisk({ root, tree, index, algorithm }) {
+  // The folders Git knows: a file in the place of one would take away all that Git has in it
+  const folders = new Set();
+  for (const key of [...tree.keys(), ...index.keys()]) for (let dir = path.posix.dirname(key); dir !== '.' && !folders.has(dir); dir = path.posix.dirname(dir)) folders.add(dir);
+
   /** Its real names. `gone`: no such folder, or a link that leads elsewhere, where Git does not look either */
   const folderOf = once(async (dir) => {
     try {
@@ -135,8 +210,11 @@ function openDisk({ root, tree, index, algorithm }) {
     }
   });
 
-  /** { path, name, from, state, mark, blob, blocked } of one name, or null when there is nothing to say. `state` can be 'same'. */
-  const statusOf = once(async (key) => {
+  /**
+   * { path, from, state, mark, ids, blob, blocked, content } of one name, or null when there is nothing to say. `state` can be
+   * 'same'. `counted`: only the state is wanted, and no more is read than it needs.
+   */
+  const look = async (key, counted) => {
     const entry = tree.get(key);
     const name = entry?.name ?? index.get(key)?.name ?? key;
     const known = index.has(key);
@@ -159,20 +237,67 @@ function openDisk({ root, tree, index, algorithm }) {
     const place = [folder.place, actual].filter(Boolean).join('/');
     const file = path.join(root, place);
     try {
-      const content = await contentOnDisk(file, algorithm);
-      if (content === null) return gone;
-      if (!content) return null;
-      if (content.link && !isInside(root, await realpath(file))) return null;
-      const { mark, ids, large } = content;
+      const info = await infoOf(file);
+      if (!info) return gone;
+      if (info.isDirectory()) return gone && { ...gone, blocked: 'IS_FOLDER' };
+      const isLink = info.isSymbolicLink();
+      if (!isLink && !info.isFile()) return null;
+      if (isLink && !isInside(root, await realpath(file))) return null;
+      const content = isLink ? null : contentOf(file, info, algorithm);
+      if (counted && !isCase) {
+        if (!entry) return { ...about, state: 'new' };
+        const isSame = entry.link === isLink && (isLink ? (await contentOnDisk(file, algorithm)).ids.includes(entry.blob) : await isAsStored(content, entry));
+        return { ...about, content, state: isSame ? 'same' : 'changed' };
+      }
+      // Its names in Git are only for the reports that may be renamed
+      const { mark, ids } = isLink || ((!entry || isCase) && isReportName(key)) ? await contentOnDisk(file, algorithm) : { mark: (await content.whole()).mark, ids: [] };
       if (isCase) return tree.has(same(place)) ? null : { ...about, path: place, key: same(place), from: name, state: 'renamed', blocked: 'CASE_RENAMED', mark, ids };
-      if (large) return { ...about, mark, state: 'unknown' };
-      if (!entry) return { ...about, mark, ids, state: 'new' };
-      return { ...about, mark, ids, state: content.link === entry.link && ids.includes(entry.blob) ? 'same' : 'changed' };
+      if (!entry) return { ...about, path: known ? name : place, mark, ids, state: 'new', blocked: folders.has(key) ? 'IS_FOLDER' : null };
+      const isSame = entry.link === isLink && (isLink ? ids.includes(entry.blob) : await isAsStored(content, entry));
+      return { ...about, mark, content, state: isSame ? 'same' : 'changed' };
     } catch {
       return null; // A link that leads nowhere, or a file closed to us
     }
+  };
+  return { statusOf: once((key) => look(key, false)), countedOf: (key) => look(key, true) };
+}
+
+/**
+ * With a filter, a difference says nothing: 'unknown', and the filter does not run. But Git LFS stores the SHA-256 and the size
+ * of the file, which say it. `isStored`: Git has such a note in the place of the file.
+ */
+async function settle({ root, tree, settings, git }, changes) {
+  const about = changes.filter((c) => c?.state === 'changed');
+  const filtered = await filteredAmong(about.map((c) => c.path), settings, git, root);
+  const unsure = about.filter((c) => filtered.has(c.path));
+  const isNote = (c) => filtered.get(c.path) === 'lfs' && c.content && tree.get(c.key).size !== null && tree.get(c.key).size <= 1024;
+  const texts = await smallTexts(git, unsure.filter(isNote).map((c) => c.blob));
+  await inTurn(unsure, async (change) => {
+    const note = pointerIn(texts.get(change.blob) ?? '');
+    change.isStored = Boolean(note);
+    try {
+      if (!note) change.state = 'unknown';
+      else if (note.size === change.content.size && note.oid === (await change.content.whole()).mark) change.state = 'same';
+    } catch {
+      change.state = 'unknown'; // Gone or closed since
+    }
   });
-  return { statusOf };
+}
+
+/** Map of name -> text, for small contents of Git, read together */
+async function smallTexts(git, blobs) {
+  const texts = new Map();
+  if (!blobs.length) return texts;
+  const out = await git.feed(`${[...new Set(blobs)].join('\n')}\n`, 'cat-file', '--batch');
+  for (let at = 0; at < out.length;) {
+    const end = out.indexOf(10, at);
+    const [, blob, size] = /^([0-9a-f]+) blob (\d+)$/.exec(out.toString('latin1', at, end)) ?? [];
+    at = end + 1;
+    if (!blob) continue; // Not on this computer
+    texts.set(blob, out.toString('utf8', at, at + Number(size)));
+    at += Number(size) + 1;
+  }
+  return texts;
 }
 
 // ---- What a report uses ----
@@ -209,6 +334,19 @@ async function placesOf(name, folder, root) {
   return found.map((at) => same(path.relative(root, at).split(path.sep).join('/')));
 }
 
+/** Why the team will not get these files, which are there but are not for Git: Map of name -> 'nested' (in another repository, inside this one) or 'ignored' */
+async function whyLeftOut({ root, settings, git }, places) {
+  const isThere = (file) => lstat(file).then((info) => !info.isDirectory(), () => false);
+  const there = (await inTurn(places, async (place) => await isThere(path.join(root, place)) && place)).filter(Boolean);
+  const isRepository = once((dir) => lstat(path.join(root, dir, '.git')).then(() => true, () => false));
+  const reasons = new Map();
+  for (const place of there) {
+    for (let dir = path.posix.dirname(place); dir !== '.'; dir = path.posix.dirname(dir)) if (await isRepository(dir)) reasons.set(place, 'nested');
+  }
+  for (const place of await ignoredAmong(there.filter((one) => !reasons.has(one)), settings, git, root)) reasons.set(place, 'ignored');
+  return reasons;
+}
+
 // ---- The list ----
 
 /**
@@ -218,8 +356,8 @@ async function placesOf(name, folder, root) {
 export async function readChanges(report, { whole = false, xml, others = false } = {}) {
   const file = await realPath(report);
   const repository = await openRepository(path.dirname(file));
-  const { root, tree, index, settings, git } = repository;
-  const { statusOf } = openDisk(repository);
+  const { root, tree, index } = repository;
+  const { statusOf, countedOf } = openDisk(repository);
   const open = same(path.relative(root, file).split(path.sep).join('/'));
   const folder = open.includes('/') ? path.posix.dirname(open) : '';
   const isHere = (key) => whole || !folder || key.startsWith(`${folder}/`);
@@ -234,7 +372,13 @@ export async function readChanges(report, { whole = false, xml, others = false }
     if (!all.has(change.key)) all.set(change.key, { ...change, kind, usedBy: [] });
     return true;
   };
-  for (const change of await inTurn(here.filter(isReportName), statusOf)) keep(change, 'report');
+  /** Their states, once what a filter hides is settled */
+  const statesOf = async (keys) => {
+    const changes = await inTurn(keys, statusOf);
+    await settle(repository, changes);
+    return changes;
+  };
+  for (const change of await statesOf(here.filter(isReportName))) keep(change, 'report');
 
   // A new report with the content of one that is gone, one to one. That one can come from another folder
   const byBlob = Map.groupBy([...tree].filter(([key]) => isReportName(key)), ([, { blob }]) => blob);
@@ -263,13 +407,16 @@ export async function readChanges(report, { whole = false, xml, others = false }
       const list = by.key === open && xml !== undefined ? filesUsed(xml) : await namesIn(at, by.mark).catch(() => []);
       for (const name of list) {
         const places = await placesOf(name, path.dirname(at), root);
-        if (!places) outside.push({ path: name, usedBy: by.path });
+        if (!places) outside.push({ path: name, usedBy: by.path, reason: 'outside' });
         for (const place of places ?? []) if (place !== by.key) wanted.push({ by, place });
       }
     }
     const unknown = [...new Set(wanted.map((w) => w.place))].filter((place) => place && !names.has(place) && !place.startsWith('.git/'));
     for (const name of unknown.length ? await strangers(repository, unknown) : []) names.set(same(name), name);
+    const reasons = await whyLeftOut(repository, unknown.filter((place) => !names.has(place)));
+    for (const { by, place } of wanted) if (reasons.has(place)) outside.push({ path: place, usedBy: by.path, reason: reasons.get(place) });
     const found = [];
+    await statesOf([...new Set(wanted.map((w) => w.place))].filter((place) => names.has(place)));
     for (const { by, place } of wanted) {
       used.add(place);
       if (!names.has(place)) continue;
@@ -283,23 +430,21 @@ export async function readChanges(report, { whole = false, xml, others = false }
     next = found;
   }
 
-  // With a filter, a difference says nothing
-  const unsure = async (changes) => {
-    const about = changes.filter((c) => c.state === 'changed');
-    const filtered = await filteredAmong(about.map((c) => c.path), settings, git, root);
-    return about.filter((c) => filtered.has(c.path));
-  };
-  for (const change of await unsure([...all.values()])) change.state = 'unknown';
-
   let rest = 0;
   if (others) {
-    const changes = (await inTurn(here.filter((key) => !isReportName(key) && !all.has(key)), statusOf)).filter((c) => c && c.state !== 'same');
-    rest = changes.length - (await unsure(changes)).length;
+    const changes = (await inTurn(here.filter((key) => !isReportName(key) && !used.has(key)), countedOf)).filter(Boolean);
+    await settle(repository, changes);
+    rest = changes.filter((c) => !['same', 'unknown'].includes(c.state)).length;
   }
   return { repository, folder, open, outside, all, used, others: rest };
 }
 
-/** The open report, then by path. A used file comes after its first report. */
+const unknownLast = (list, open) => {
+  const isLast = (c) => c.state === 'unknown' && c.key !== open;
+  return [...list.filter((c) => !isLast(c)), ...list.filter(isLast)];
+};
+
+/** The open report, then by path. A used file comes after its first report. Last, what nobody can tell: it never pushes out a real change. */
 function inOrder(all, open) {
   const list = [...all.values()].sort((a, b) => (b.key === open) - (a.key === open) || byPath(a, b));
   const usedBy = Map.groupBy(list.flatMap((change) => change.usedBy.map((by) => ({ by, change }))), ({ by }) => by);
@@ -315,7 +460,7 @@ function inOrder(all, open) {
   list.filter((c) => c.kind === 'report').forEach(add);
   // Libraries that only use each other
   list.forEach(add);
-  return [...out];
+  return unknownLast([...out], open);
 }
 
 /** The text in the last commit */
@@ -333,7 +478,7 @@ export async function listChanges(report, { whole = false, xml } = {}) {
   const list = inOrder(all, open);
   const shown = list.slice(0, SHOWN);
   const summaries = new Map();
-  await inTurn(shown.filter((c) => c.state === 'changed' && isReportName(c.key)).slice(0, SUMMARISED), async (change) => {
+  await inTurn(shown.filter((c) => c.state === 'changed' && !c.isStored && isReportName(c.key)).slice(0, SUMMARISED), async (change) => {
     try {
       const before = await lastText(repository, change.blob);
       // A note about the report, as Git LFS keeps it where its filter is not installed
@@ -345,7 +490,7 @@ export async function listChanges(report, { whole = false, xml } = {}) {
   });
   return {
     root: repository.root, branch: repository.branch, folder, open: all.get(open)?.path ?? open,
-    files: shown.map((c) => ({ path: c.path, ...(c.from && { from: c.from }), state: c.state, kind: c.kind, usedBy: c.usedBy, mark: c.mark, blocked: c.blocked, summary: summaries.get(c) ?? null })),
+    files: unknownLast(shown, open).map((c) => ({ path: c.path, ...(c.from && { from: c.from }), state: c.state, kind: c.kind, usedBy: c.usedBy, mark: c.mark, blocked: c.blocked, summary: summaries.get(c) ?? null })),
     more: list.length - shown.length, others, outside,
   };
 }
@@ -409,19 +554,30 @@ export async function chosenFiles(report, files, { xml } = {}) {
       (wasThere ? other : absent).push(String(name));
       continue;
     }
-    if (change.blocked) blocked.push(name);
+    if (change.blocked) blocked.push(change);
     if ((file.mark ?? null) !== change.mark) other.push(name);
     chosen.set(change.key, change);
-    // The page can see the folder only: there, another file may have been its old name
-    const old = file.from === undefined || file.from === change.old?.path ? change.old : all.get(same(String(file.from))) ?? olds.get(same(String(file.from)));
-    if (file.from !== undefined && !change.blocked && !(old?.state === 'deleted' && change.ids.includes(old.blob))) other.push(name);
-    else if (old) {
-      chosen.set(change.key, { ...change, old });
-      chosen.set(old.key, old);
+    if (change.blocked) continue;
+    if (file.from === undefined) {
+      // Its old name went away after the list was read: the user did not see that it goes too
+      if (change.old) other.push(name);
+      continue;
     }
+    // The page can see the folder only: there, another file may have been its old name
+    const from = same(String(file.from));
+    const old = file.from === change.old?.path ? change.old : all.get(from) ?? olds.get(from);
+    if (old?.state !== 'deleted' || old.blocked || !isReportName(old.key) || !change.ids.includes(old.blob)) {
+      other.push(name);
+      continue;
+    }
+    chosen.set(change.key, { ...change, old });
+    chosen.set(old.key, old);
   }
   if (absent.length) throw problem('NOT_IN_LIST', 'A file is not in the list', { paths: absent });
-  if (blocked.length) throw problem('CASE_RENAMED', 'Not possible now: CASE_RENAMED', { paths: blocked });
+  if (blocked.length) {
+    const [{ blocked: code }] = blocked;
+    throw problem(code, `Not possible now: ${code}`, { paths: blocked.filter((c) => c.blocked === code).map((c) => c.path) });
+  }
   if (other.length) throw problem('FILE_CHANGED', 'A file is not as it was in the list', { paths: [...new Set(other)] });
   return { repository, open, chosen: [...chosen.values()] };
 }
@@ -442,7 +598,7 @@ export async function folderMarks(folder) {
     if (['NO_GIT', 'NO_REPOSITORY'].includes(err.code)) return {};
     throw err;
   }
-  const { root, tree, index, settings, git } = repository;
+  const { root, tree, index } = repository;
   const { statusOf } = openDisk(repository);
   const place = same(path.relative(root, real).split(path.sep).join('/'));
   const inFolder = (await readdir(real)).filter(isReportName);
@@ -452,6 +608,6 @@ export async function folderMarks(folder) {
   const fresh = names.filter((key) => !isKnown(key));
   const listed = new Set([...names.filter(isKnown), ...(fresh.length ? await strangers(repository, fresh) : []).map(same)]);
   const changes = (await inTurn(names.filter((key) => listed.has(key)), statusOf)).filter((c) => ['changed', 'new'].includes(c?.state));
-  const filtered = await filteredAmong(changes.filter((c) => c.state === 'changed').map((c) => c.path), settings, git, root);
-  return Object.fromEntries(changes.filter((c) => !filtered.has(c.path)).map((c) => [path.join(real, keys.get(c.key)), c.state]));
+  await settle(repository, changes);
+  return Object.fromEntries(changes.filter((c) => ['changed', 'new'].includes(c.state)).map((c) => [path.join(real, keys.get(c.key)), c.state]));
 }

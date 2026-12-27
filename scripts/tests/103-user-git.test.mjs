@@ -434,6 +434,99 @@ describe('The commit of several files', () => {
     assert.deepEqual(filesOf().map((f) => f.normalize('NFC')).sort(), names.map((n) => `sub/${n}`).sort());
     assert.equal(status(), '?? sub/other.rptdesign\n');
   });
+
+  test('the passwords of a .properties file are hidden in what a check prints, in each form', async () => {
+    const report = start();
+    write('a.rptdesign', '<report><simple-property-list name="includeResource"><value>db</value></simple-property-list></report>');
+    write('db.properties', 'db.password=MySecret99\nsmtp.password=correct horse staple\nx.password : h\\u0075nter\\!2\ny.password=first part\\\n   second part\n');
+    hook('pre-commit', 'cat db.properties >&2; echo "hunter!2, first partsecond part" >&2; exit 1');
+    await assert.rejects(commit(report, await choose(report, 'a.rptdesign', 'db.properties'), { allowPrograms: true }), (err) => {
+      assert.equal(err.code, 'REFUSED');
+      assert.doesNotMatch(err.said, /MySecret|horse|nter|part/);
+      assert.match(err.said, /db\.password=\*\*\*/);
+      return true;
+    });
+  });
+
+  test('a file never listed is never deleted: the old name of a renamed file is only the one that was seen', async () => {
+    const report = start();
+    write('copy.rptdesign', 'b.rptdesign 1');
+    const [copy] = await choose(report, 'copy.rptdesign');
+    assert.equal(copy.from, undefined);
+    fs.rmSync(path.join(work, 'b.rptdesign')); // By another program
+    const before = head();
+    await assert.rejects(commit(report, [copy]), (err) => err.code === 'FILE_CHANGED' && assert.deepEqual(err.paths, ['copy.rptdesign']) === undefined);
+    // Read again, it is seen as renamed. Then its old name comes back, as it was or not
+    const [renamed] = await choose(report, 'copy.rptdesign');
+    assert.equal(renamed.from, 'b.rptdesign');
+    for (const text of ['b.rptdesign 1', 'other']) {
+      write('b.rptdesign', text);
+      await assert.rejects(commit(report, [renamed]), (err) => err.code === 'FILE_CHANGED' && assert.deepEqual(err.paths, ['copy.rptdesign']) === undefined, text);
+    }
+    assert.equal(head(), before);
+    fs.rmSync(path.join(work, 'b.rptdesign'));
+    await commit(report, [renamed]);
+    assert.equal(git('show', '--format=', '--name-status', '--no-renames').trim(), 'D\tb.rptdesign\nA\tcopy.rptdesign');
+  });
+
+  test('a folder in the place of a report, or a report in the place of a folder: told, never a message of Git', async () => {
+    const report = start();
+    write('dir.rptdesign/in.rptdesign', '1');
+    write('dir.rptdesign/k.java', '1');
+    git('add', 'dir.rptdesign');
+    git('commit', '-q', '-m', 'dir');
+    fs.rmSync(path.join(work, 'b.rptdesign'));
+    write('b.rptdesign/x.txt', '1');
+    fs.rmSync(path.join(work, 'dir.rptdesign'), { recursive: true });
+    write('dir.rptdesign', 'a report now');
+    const { files } = await listChanges(report);
+    assert.deepEqual(files.map((f) => [f.path, f.state, f.blocked]), [['b.rptdesign', 'deleted', 'IS_FOLDER'], ['dir.rptdesign', 'new', 'IS_FOLDER'], ['dir.rptdesign/in.rptdesign', 'deleted', null]]);
+    const before = [head(), status()];
+    for (const { path: at, mark } of files.slice(0, 2)) {
+      await assert.rejects(commit(report, [{ path: at, mark }]), (err) => err.code === 'IS_FOLDER' && assert.deepEqual(err.paths, [at]) === undefined);
+    }
+    assert.deepEqual([head(), status()], before);
+  });
+
+  test('accents stored in another form (NFD), as some computers write them', async () => {
+    const nfd = (name) => name.normalize('NFD');
+    for (const [stored, onDisk] of [[nfd, nfd], [nfd, (n) => n], [(n) => n, nfd]]) {
+      fs.rmSync(work, { recursive: true });
+      fs.mkdirSync(work);
+      git('init', '-q', '-b', 'main');
+      git('config', 'core.precomposeunicode', 'false');
+      const name = 'dossié/été.rptdesign';
+      write(stored(name), '<report>1</report>');
+      write(stored('gone é.rptdesign'), '1');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'first');
+      if (process.platform === 'darwin') git('config', 'core.precomposeunicode', 'true');
+      fs.rmSync(work + '/' + stored('dossié'), { recursive: true });
+      fs.rmSync(path.join(work, stored('gone é.rptdesign')));
+      // Another system has two names here, and a report that is really renamed
+      if (stored !== onDisk && process.platform !== 'darwin') continue;
+      const report = write(onDisk(name), '<report>2</report>');
+      write(onDisk('dossié/new é.rptdesign'), 'new');
+      const seen = await gitState(report);
+      assert.deepEqual([seen.state, seen.last], ['changed', '<report>1</report>']);
+      assert.equal((await reportCommits(report)).length, 1);
+      const { files } = await listChanges(report, { whole: true });
+      assert.deepEqual(files.map((f) => [f.path.normalize('NFC'), f.state]), [[name, 'changed'], ['dossié/new é.rptdesign', 'new'], ['gone é.rptdesign', 'deleted']]);
+      // Refused, then made: the new one is not left half added
+      hook('pre-commit', 'exit 1');
+      const all = files.map(({ path: at, mark }) => ({ path: at, mark }));
+      await assert.rejects(commit(report, all, { allowPrograms: true }), { code: 'REFUSED' });
+      assert.equal(git('ls-files', '-z').split('\0').filter((n) => n.includes('new')).length, 0);
+      fs.rmSync(path.join(work, '.git', 'hooks', 'pre-commit'));
+      await commit(report, all);
+      assert.equal(git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter(Boolean).length, 2);
+      assert.deepEqual((await listChanges(report, { whole: true })).files, []);
+      assert.equal((await gitState(report)).state, 'same');
+      write(onDisk(name), '<report>3</report>');
+      await go(report);
+      assert.equal((await gitState(report)).state, 'same');
+    }
+  });
 });
 
 describe('The programs of a repository', () => {
