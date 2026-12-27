@@ -401,7 +401,7 @@ export function TableDataWorkbench({
             </Select>
           )}
           <span className="flex-1" />
-          <IconButton label={t.cancel} onClick={onClose}>
+          <IconButton label={t.closeDialog} onClick={onClose}>
             <X aria-hidden />
           </IconButton>
         </div>

@@ -155,10 +155,24 @@ type TextNode = { type: string; text?: string | null; bindingHint?: string | nul
 export const translationKey = (node: TextNode): string | null =>
   node.bindingHint && /\brow\s*\[\s*["']translation["']\s*\]/.test(node.text || '') ? node.bindingHint : null;
 
+/** What a formula prints, when it only joins texts and values: `"<b>" + row["CITY"] + "</b>"` is `[CITY]`. Any other formula as it is written. */
+function formulaWords(formula: string, gap: string): string {
+  let words = '';
+  const rest = formula.replace(/\b(?:row|dataSetRow|params|vars)\s*\[\s*(["'])(.*?)\1\s*\](?:\.value\b)?|(["'])((?:\\.|(?!\3)[^\\])*)\3|\+/g, (_, _q, name?: string, _p?: string, literal?: string) => {
+    words += name !== undefined ? `[${name}]` : (literal ?? '').replace(/<[^>]+>/g, gap).replace(/\\[nrt]/g, ' ').replace(/\\(.)/g, '$1');
+    return '';
+  });
+  return (rest.trim() ? formula : words).replace(/\s+/g, ' ').trim();
+}
+
+/** A text without its tags; `gap` takes their place. The tags inside a formula are only part of its texts. */
+export const withoutTags = (node: TextNode, gap = ''): string =>
+  (node.type === 'TextData' ? formulaWords(node.text || '', gap) : (node.text || '').replace(/<[^>]+>/g, gap)).trim();
+
 /** The words of a text as the page shows them, on one line: the key in place of `row["translation"]` */
 export function shownText(node: TextNode): string {
   const text = node.text || '';
-  if (translationKey(node) == null) return text.replace(/<[^>]+>/g, '').trim();
+  if (translationKey(node) == null) return withoutTags(node);
   return parseTextContent(node.type === 'TextData' ? `<VALUE-OF>${text}</VALUE-OF>` : text, node.bindingHint)
     .map((s) => (s.kind === 'text' ? s.value : s.label))
     .join('')

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { after, before, describe, test } from 'node:test';
 import { describeChanges, isGenerated } from '../../server/app-changes.mjs';
-import { cancel, clearQueue, dequeue, enqueue, move, pause, putBack, queueOf, readQueues, resume, take, writeQueues } from '../../web/src/lib/chat-queue.ts';
+import { cancel, clearQueue, dequeue, enqueue, move, pause, putBack, queueOf, readQueues, resume, reword, take, writeQueues } from '../../web/src/lib/chat-queue.ts';
 import { diffPixels } from '../../web/src/lib/pdf-diff.ts';
 import { countEntries, outlineEntries, placeOfDest } from '../../web/src/lib/pdf-outline.ts';
 import { isDetached } from '../../web/src/lib/preview-channel.ts';
@@ -154,6 +154,16 @@ describe('Queue of the AI chat', () => {
     assert.deepEqual(ids(move(two, 'a', '2', -1)), ['2', '1']);
     assert.equal(move(two, 'a', '1', -1), two);
     assert.equal(move(two, 'a', '2', 1), two);
+  });
+
+  test('a message is rewritten in its place, with what goes with it', () => {
+    const file = { key: 'f', name: 'a.txt' };
+    const three = pause(enqueue(enqueue({}, 'a', message('1', { files: [file], web: true })), 'a', message('2')), 'a');
+    const next = reword(three, 'a', '1', '  other words ');
+    assert.deepEqual(ids(next), ['1', '2']);
+    assert.deepEqual(queueOf(next, 'a').items[0], message('1', { text: 'other words', files: [file], web: true }));
+    assert.equal(queueOf(next, 'a').paused, true);
+    for (const [id, text] of [['1', 'text 1'], ['1', '  '], ['gone', 'x']]) assert.equal(reword(three, 'a', id, text), three);
   });
 
   test('after Stop nothing leaves until the user says so', () => {

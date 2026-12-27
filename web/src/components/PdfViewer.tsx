@@ -109,6 +109,8 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
   const scroller = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
+  /** The page of the comparison, while it is open */
+  const [compared, setCompared] = useState<number | null>(null);
   const [zoom, setZoomState] = useState<Zoom>(savedZoom);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
@@ -123,8 +125,11 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
   const clicked = useRef<number | null>(null);
 
   useEffect(() => {
-    if (loaded) onPage(Math.min(current, loaded.doc.numPages), loaded.doc.numPages);
-  }, [current, loaded]);
+    if (loaded) onPage(Math.min(compared ?? current, loaded.doc.numPages), loaded.doc.numPages);
+  }, [current, compared, loaded]);
+  useEffect(() => {
+    if (!compareWith) setCompared(null);
+  }, [compareWith]);
 
   useEffect(() => {
     if (loaded) onOutline?.(countEntries(loaded.outline));
@@ -213,6 +218,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
   }, [found.current]);
 
   function goTo(pageNumber: number) {
+    if (compareWith) setCompared(pageNumber);
     scroller.current?.querySelector(`[data-page="${pageNumber}"]`)?.scrollIntoView({ block: 'start' });
   }
 
@@ -369,7 +375,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
         <PdfSearch doc={loaded.doc} t={t} onFound={(marks, current) => setFound({ marks, current })} onClose={onCloseSearch} />
       )}
       {compareWith && loaded && (
-        <PdfDiffSlider before={compareWith} after={loaded.doc} scale={scale} page={Math.min(current, loaded.doc.numPages)} dark={dark} onClose={() => onCloseCompare?.()} t={t} />
+        <PdfDiffSlider before={compareWith} after={loaded.doc} scale={scale} page={compared ?? Math.min(current, loaded.doc.numPages)} onPage={goTo} dark={dark} onClose={() => onCloseCompare?.()} t={t} />
       )}
       <ZoomBar
         menu={[

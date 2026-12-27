@@ -9,7 +9,7 @@ import { IconButton } from './ui/icon-button';
 /** An answer of the AI: text, lists and code. Never HTML. */
 export const ChatText = memo(function ChatText({ text, t }: { text: string; t: Messages }) {
   return (
-    <div className="space-y-2.5 break-words">
+    <div className="min-w-0 space-y-2.5 [overflow-wrap:anywhere]">
       {parseBlocks(text).map((b, i) => {
         if (b.type === 'code') return <CodeBox key={i} lang={b.lang} code={b.text} t={t} />;
         if (b.type === 'heading') return <h3 key={i} className="pt-1 font-semibold"><Inline text={b.text} /></h3>;

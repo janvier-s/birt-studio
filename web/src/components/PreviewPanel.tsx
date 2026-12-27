@@ -193,7 +193,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const places = new Map(pdfNotes.map((note) => [note.id, pdf && placeOf(note, pdf.areas, pages?.total ?? Infinity)]));
   const marks = pdfNotes.flatMap((note) => {
     const place = places.get(note.id);
-    return place && (note.state !== 'done' || note.id === activeNote) ? [{ id: note.id, n: note.n, state: note.state, by: note.by, ...place }] : [];
+    return place && note.state !== 'done' ? [{ id: note.id, n: note.n, state: note.state, by: note.by, ...place }] : [];
   });
   const openNotes = notes.filter((note) => note.state !== 'done').length;
   const labelOf = (spot: Spot) => `${spot.element == null ? t.notes.emptyPlace : nameOf(spot.element) ?? t.notes.emptyPlace} · ${t.notes.page(spot.page)}`;
@@ -1146,6 +1146,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             notes={notes}
             active={activeNote}
             missing={new Set(notes.filter((note) => (format === 'PDF' && isPdfNote(note) ? !places.get(note.id) : all.isMissing(note))).map((note) => note.id))}
+            canShow={(note) => !isPdfNote(note) && all.canShow(note)}
+            labelOf={all.labelNow}
             problem={all.problem}
             empty={format === 'HTML' ? multiText().notes.empty : undefined}
             onGo={(note) => {

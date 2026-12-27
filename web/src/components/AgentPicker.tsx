@@ -120,7 +120,7 @@ export function AgentPicker({ open, onOpenChange, agents, agent, onAgent, source
         aria-expanded={open}
         title={`${t.aiAgent} : ${agent?.label ?? ''} · ${t.aiModel} : ${modelLabel}${efforts.length ? ` · ${t.aiEffort} : ${effortName(effort)}` : ''}`}
         onClick={() => onOpenChange(!open)}
-        className={cn('flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-control px-1.5 text-dense text-muted-foreground hover:bg-fill aria-expanded:bg-fill', FOCUS_RING)}
+        className={cn('flex h-8 min-w-11 cursor-pointer items-center gap-1.5 rounded-control px-1.5 text-dense text-muted-foreground hover:bg-fill aria-expanded:bg-fill', FOCUS_RING)}
       >
         <AgentLogo id={agent?.id} label={agent?.label ?? '?'} />
         <span className="hidden min-w-0 truncate font-medium text-foreground @[16rem]:inline">{model ? modelLabel : agent?.label}</span>

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Check, Pencil, Trash2, X } from 'lucide-react';
 import type { Messages } from '../i18n';
-import { elementOf, notesByElement, surfaceOf, type Note } from '../lib/annotations';
+import { elementOf, notesByElement, pinPlaces, surfaceOf, type Note } from '../lib/annotations';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { multiText } from '../lib/multi-annot-text';
 import { reviewText } from '../lib/review-text';
@@ -24,7 +24,7 @@ export function CanvasNotes({ version, zoom, scroller, page, onSelect, t }: {
   onSelect: (id: number) => void;
   t: Messages;
 }) {
-  const { notes, change, edit, problem, asked, taken } = useReportNotes();
+  const { notes, change, edit, dismiss, problem, asked, taken } = useReportNotes();
   const [places, setPlaces] = useState<Place[]>([]);
   const [open, setOpen] = useState<number | null>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -69,22 +69,24 @@ export function CanvasNotes({ version, zoom, scroller, page, onSelect, t }: {
   }, [asked, places]);
 
   const shown = places.find((place) => place.element === open);
+  const pins = pinPlaces(places);
   const finish = (id: string) => void change((all) => all.map((note) => (note.id === id ? { ...note, state: 'done' } : note)));
   return (
     <div ref={layer} onClick={(e) => e.stopPropagation()}>
-      {places.map(({ element, notes: own, top, left }) => (
+      {places.map(({ element, notes: own }, i) => (
         <button
           key={element}
           type="button"
-          style={{ top, left }}
+          style={pins[i]}
           aria-expanded={open === element}
           aria-label={`${t.notes.title} ${own.map((note) => note.n).join(', ')}`}
           title={own.map((note) => `${note.n}. ${note.text}`).join('\n')}
           onClick={() => {
+            dismiss();
             setOpen(open === element ? null : element);
             onSelect(element);
           }}
-          className={cn('absolute z-10 flex -translate-x-[95%] -translate-y-[60%] cursor-pointer gap-px rounded-full', FOCUS_RING)}
+          className={cn('absolute z-10 flex cursor-pointer gap-px rounded-full', FOCUS_RING)}
         >
           {own.map((note) => <Pin key={note.id} n={note.n} state={note.state} by={note.by} />)}
         </button>

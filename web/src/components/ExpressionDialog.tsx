@@ -9,6 +9,7 @@ import { askTrust } from '../lib/trust';
 import { valueTypeName } from '../lib/parameter-text';
 import type { Messages } from '../i18n';
 import { formText } from '../lib/form-text';
+import { comfortText } from '../lib/data-comfort-text';
 import { fill } from '../lib/data-text';
 import { buildDeclarations, insertSnippet, isSingleReference, unknownNames } from '../lib/expression';
 import type { ExpressionCheck, ExpressionContext, ExpressionType } from '../types';
@@ -25,6 +26,8 @@ import { cn, FOCUS_RING } from '../lib/cn';
 interface Props extends ExpressionRequest {
   /** Path of the report the expression belongs to */
   report: string;
+  /** Without it, the functions of Axelor are not listed */
+  axelor: boolean;
   t: Messages;
   onClose: () => void;
 }
@@ -49,7 +52,7 @@ interface Section {
 
 type CodeEditor = Parameters<OnMount>[0];
 
-function listSections(ctx: ExpressionContext, t: Messages): Section[] {
+function listSections(ctx: ExpressionContext, axelor: boolean, t: Messages): Section[] {
   const sections = new Map<string, Section>();
   const add = (title: string, row: Row, more?: Partial<Section>) => {
     if (!sections.has(title)) sections.set(title, { title, rows: [], ...more });
@@ -68,8 +71,9 @@ function listSections(ctx: ExpressionContext, t: Messages): Section[] {
     );
   }
   for (const p of ctx.parameters) add(t.exprParameters, { key: p.insert, name: p.name, detail: detail(p), title: p.insert, insert: p.insert });
-  for (const v of ctx.variables) add(t.exprVariables, { key: v.insert, name: v.name, detail: detail(v), title: v.insert, insert: v.insert });
+  for (const v of ctx.variables) add(t.exprVariables, { key: v.insert, name: v.name, detail: v.dataType === 'page' || v.dataType === 'report' ? comfortText().variables[v.dataType] : detail(v), title: v.insert, insert: v.insert });
   for (const f of ctx.functions) {
+    if (f.axelorOnly && !axelor) continue;
     add(
       t.exprGroups[f.group] ?? f.group,
       { key: f.insert, name: f.signature, detail: '', title: f.description || f.signature, insert: f.insert },
@@ -91,7 +95,7 @@ function describeError(e: unknown, t: Messages): string {
   return messages[(e as ApiError).code ?? ''] ?? (e instanceof Error ? e.message : String(e));
 }
 
-export function ExpressionDialog({ value, place, label, report, t, javascriptOnly, onApply, onClose }: Props) {
+export function ExpressionDialog({ value, place, label, report, axelor: isAxelor, t, javascriptOnly, onApply, onClose }: Props) {
   const codeOptions = useCodeOptions();
   const codeThemeName = useCodeTheme();
   const initial = useMemo(() => value.replace(/\r\n?/g, '\n'), []);
@@ -172,7 +176,7 @@ export function ExpressionDialog({ value, place, label, report, t, javascriptOnl
     );
   }, [monaco, check]);
 
-  const sections = useMemo(() => (context ? listSections(context, t) : []), [context, t]);
+  const sections = useMemo(() => (context ? listSections(context, isAxelor, t) : []), [context, isAxelor, t]);
   const query = search.trim().toLowerCase();
   const shown = query
     ? sections

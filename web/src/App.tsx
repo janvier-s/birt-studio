@@ -1531,7 +1531,7 @@ export default function App() {
   const closedClass = (key: PanelKey) => (key === 'visual' ? 'contents' : 'hidden');
 
   return (
-    <ExpressionBuilder report={report?.path ?? ''} t={t}>
+    <ExpressionBuilder report={report?.path ?? ''} axelor={axelor.forCurrentReport} t={t}>
     <div className="flex flex-col h-full w-full bg-background text-foreground select-none">
       <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-background pl-4 pr-3 under-960:gap-2 under-960:px-2">
         <div className="flex min-w-0 items-center gap-1">
