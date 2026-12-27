@@ -93,9 +93,10 @@ export type Shell = Awaited<ReturnType<typeof openShell>>;
 export async function openShell(id: string, size: { cols: number; rows: number }, onMessage: (message: ShellMessage) => void) {
   opening++;
   let key: string;
+  let signals: boolean;
   let here: Page;
   try {
-    ({ key } = (await (await post('open', { id, ...size })).json()) as { key: string });
+    ({ key, signals } = (await (await post('open', { id, ...size })).json()) as { key: string; signals: boolean });
     here = await sharedPage();
     here.listeners.set(id, onMessage);
   } finally {
@@ -119,6 +120,8 @@ export async function openShell(id: string, size: { cols: number; rows: number }
     throw e;
   });
   return {
+    /** This shell says when it waits for a command: see `atPrompt` */
+    signals,
     write(data: string) {
       waiting += data;
       void flush();

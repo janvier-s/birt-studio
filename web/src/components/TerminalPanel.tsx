@@ -143,7 +143,8 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
           else if (command) {
             waiting = command;
             typeWaiting();
-            setTimeout(() => {
+            // zsh and fish say it themselves. Before, a question of their startup file would get the first letter
+            if (!opened.signals) setTimeout(() => {
               ready = true;
               typeWaiting();
             }, PROMPT_WAIT);

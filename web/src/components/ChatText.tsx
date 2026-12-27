@@ -13,7 +13,7 @@ export const ChatText = memo(function ChatText({ text, finished = false, t }: { 
   return (
     <div className="min-w-0 space-y-2.5 [overflow-wrap:anywhere]">
       {parseBlocks(text).map((b, i) => {
-        if (b.type === 'code') return <CodeBox key={i} lang={b.lang} code={b.text} finished={finished} t={t} />;
+        if (b.type === 'code') return <CodeBox key={i} lang={b.lang} code={b.text} finished={finished && !b.cut} t={t} />;
         if (b.type === 'heading') return <h3 key={i} className="pt-1 font-semibold"><Inline text={b.text} /></h3>;
         if (b.type === 'text') return <p key={i} className="whitespace-pre-wrap"><Inline text={b.text} /></p>;
         const items = b.items.map((item, n) => <li key={n} className="whitespace-pre-wrap pl-1"><Inline text={item} /></li>);

@@ -1,6 +1,7 @@
 // The small part of Markdown that the agents use in their answers.
 export type Block =
-  | { type: 'code'; lang: string; text: string }
+  /** `cut`: its end has not arrived, or never will */
+  | { type: 'code'; lang: string; text: string; cut?: true }
   | { type: 'heading'; text: string }
   | { type: 'list'; ordered: boolean; start: number; items: string[] }
   | { type: 'text'; text: string };
@@ -25,7 +26,7 @@ export function parseBlocks(source: string): Block[] {
       const code: string[] = [];
       const end = new RegExp(`^\\s*${marks[0]}{${marks.length},}\\s*$`);
       while (++i < lines.length && !end.test(lines[i])) code.push(lines[i].startsWith(indent) ? lines[i].slice(indent.length) : lines[i]);
-      blocks.push({ type: 'code', lang: lang.toLowerCase(), text: code.join('\n') });
+      blocks.push({ type: 'code', lang: lang.toLowerCase(), text: code.join('\n'), ...(i >= lines.length && { cut: true as const }) });
       continue;
     }
     const heading = /^#{1,6}\s+(.+?)\s*#*$/.exec(lines[i]);

@@ -49,6 +49,9 @@ export function shellOf(env, windows = WINDOWS) {
   return [path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo']];
 }
 
+/** These turn on "bracketed paste" when they wait for a command. The others do not all do it. */
+export const saysWhenReady = (program) => ['zsh', 'fish'].includes(path.basename(program));
+
 export function createTerminal({ isOn, folder, load = loadPty, env = process.env }) {
   const shells = new Map(); // id -> shell
   const pages = new Map(); // page name -> its one long answer, shared by its shells: a browser only allows six connections
@@ -76,6 +79,7 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
   const stop = (now) => {
     [...shells.values()].forEach((own) => stopOne(own, now));
     for (const page of pages.values()) page.end();
+    pages.clear();
   };
 
   async function start(id, { cols, rows }) {
@@ -86,7 +90,7 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
     if (!isOn()) throw new TerminalError(404, 'Not found');
     const [program, args] = shellOf(env);
     const pty = lib.spawn(program, args, { name: 'xterm-256color', cols: size(cols, 80, 500), rows: size(rows, 24, 300), cwd: cwd && existsSync(cwd) ? cwd : os.homedir(), env: shellEnvironment(env) });
-    const own = { id, pty, key: randomBytes(32).toString('hex'), kept: '', ended: false, page: null, send: null, end: null, leave: null };
+    const own = { id, pty, signals: saysWhenReady(program), key: randomBytes(32).toString('hex'), kept: '', ended: false, page: null, send: null, end: null, leave: null };
     let paused = null;
     own.send = (message) => {
       const { page } = own;
@@ -126,12 +130,13 @@ export function createTerminal({ isOn, folder, load = loadPty, env = process.env
 
   async function open(id, body) {
     if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) throw new TerminalError(400, 'Bad id');
-    if (shells.has(id)) return { key: shells.get(id).key, isNew: false };
+    if (shells.has(id)) return { key: shells.get(id).key, signals: shells.get(id).signals, isNew: false };
     if (!starting.has(id)) {
       if (shells.size + starting.size >= MAX_SHELLS) throw new TerminalError(409, 'Too many terminals');
       starting.set(id, start(id, body).finally(() => starting.delete(id)));
     }
-    return { key: (await starting.get(id)).key, isNew: true };
+    const { key, signals } = await starting.get(id);
+    return { key, signals, isNew: true };
   }
 
   /** The shell of this key, or an error */

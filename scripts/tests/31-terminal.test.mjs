@@ -6,7 +6,7 @@ import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 // First: it gives the tests a settings folder of their own
 import { CLASSIC_MODELS_REPORT, startTestStack } from './_harness.mjs';
-import { createTerminal, shellEnvironment } from '../../server/terminal.mjs';
+import { createTerminal, saysWhenReady, shellEnvironment } from '../../server/terminal.mjs';
 
 const { readAiSettings, readTerminalOn, saveAiSettings, saveTerminalOn } = await import('../../server/studio-home.mjs');
 
@@ -217,6 +217,28 @@ describe('Terminal', () => {
     assert.equal(readTerminalOn(file), true);
     saveTerminalOn('yes', file);
     assert.equal(readTerminalOn(file), false);
+  });
+
+  test('zsh and fish say when they wait for a command; the old bash of the Mac does not', () => {
+    for (const shell of ['/bin/zsh', '/opt/homebrew/bin/fish']) assert.equal(saysWhenReady(shell), true, shell);
+    for (const shell of ['/bin/bash', '/bin/sh', '/opt/not-zsh/nu']) assert.equal(saysWhenReady(shell), false, shell);
+  });
+
+  test('turned off, then on: a page that has ended takes no shell', async () => {
+    const written = [];
+    const page = { writeHead() {}, on() {}, write: (line) => written.push(JSON.parse(line)), end() { page.ended = true; } };
+    // It leaves at once: the server never has to force a process out
+    const spawn = () => {
+      let exit;
+      return { onData() {}, onExit: (done) => { exit = done; }, kill: () => exit({ exitCode: 0 }), resume() {} };
+    };
+    const terminal = createTerminal({ isOn: () => true, folder: async () => null, load: () => ({ spawn }) });
+    const ask = (action, body = {}) => terminal.handle(action, { origin: 'x', body, res: page });
+    await ask('stream');
+    terminal.stop();
+    const { key } = await ask('open', { id: 'a' });
+    await assert.rejects(ask('attach', { key, page: written[0].page }), { status: 403 });
+    terminal.stop();
   });
 
   test('without its package, the app says so and goes on', async () => {

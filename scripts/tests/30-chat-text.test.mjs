@@ -12,8 +12,8 @@ describe('Answers of the AI', () => {
       { type: 'text', text: 'Fin' },
     ]);
   });
-  test('a code block that is still arriving is already a code block', () => {
-    assert.deepEqual(parseBlocks('```xml\n<a>'), [{ type: 'code', lang: 'xml', text: '<a>' }]);
+  test('a code block without its end is a code block, marked as cut: its command may be too', () => {
+    assert.deepEqual(parseBlocks('```bash\nrm -rf "/a/b'), [{ type: 'code', lang: 'bash', text: 'rm -rf "/a/b', cut: true }]);
   });
   test('a code block inside a list loses its indent only', () => {
     assert.deepEqual(parseBlocks('- a\n  ```sql\n  SELECT 1\n    FROM t\n  ```')[1], { type: 'code', lang: 'sql', text: 'SELECT 1\n  FROM t' });
