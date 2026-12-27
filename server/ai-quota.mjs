@@ -1,5 +1,6 @@
 // What is left of the subscription of each agent. Each program is asked with its own sign-in and its own command:
 // no message is sent to an AI, no password or key is read here, and nothing is written to disk.
+import { maskText } from './redact.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -78,9 +79,17 @@ function converse(bin, args, env, first, onLine) {
   return new Promise((resolve, reject) => {
     const child = startProgram(bin, args, { env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'ignore'] });
     const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
+    let finished = false;
     const end = (settle, value) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
-      stopProgram(child);
+      if (child.exitCode === null && child.signalCode === null) {
+        stopProgram(child);
+        const force = setTimeout(() => stopProgram(child, 'SIGKILL'), 4000);
+        force.unref();
+        child.once('close', () => clearTimeout(force));
+      }
       settle(value);
     };
     const timer = setTimeout(() => end(reject, new Error('No answer in time')), TIMEOUT);
@@ -98,6 +107,7 @@ function converse(bin, args, env, first, onLine) {
         } catch {
           continue;
         }
+        if (!message || typeof message !== 'object' || finished) continue;
         const result = onLine(message, send);
         if (result !== undefined) return end(resolve, result);
       }
@@ -120,7 +130,7 @@ export async function claudeModels(bin, env) {
 }
 
 export function namedModels(models) {
-  const listed = (Array.isArray(models) ? models : []).filter((m) => m.value !== 'default' && !m.overflow && typeof m.displayName === 'string');
+  const listed = (Array.isArray(models) ? models : []).filter((m) => typeof m?.value === 'string' && m.value !== 'default' && !m.overflow && typeof m.displayName === 'string');
   return listed.length ? listed.map((m) => ({ id: m.value, label: `Claude ${m.displayName}`, efforts: m.supportedEffortLevels ?? [] })) : null;
 }
 
@@ -173,7 +183,7 @@ export function quotaOf(id, bin, env, fresh = false) {
   entry.answer = ask(bin, env)
     .then(read)
     .catch((err) => {
-      console.error(`Quota of ${id} not read: ${err.message.split('\n')[0]}`);
+      console.error(`Quota of ${id} not read: ${maskText(err.message.split('\n')[0])}`);
       return null;
     })
     .then((quota) => {

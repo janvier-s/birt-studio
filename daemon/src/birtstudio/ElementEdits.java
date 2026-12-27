@@ -60,7 +60,7 @@ final class ElementEdits {
         String old = h.getName();
         if (defn.getNameOption() != MetaDataConstants.NO_NAME) {
             if (h instanceof GroupHandle group && !clear) {
-                DataService.renameGroup(group, newName);
+                DataBindings.renameGroup(group, newName);
                 return;
             }
             if (Renames.concerns(h) && !clear) {
@@ -82,7 +82,7 @@ final class ElementEdits {
         }
         if (h.getPropertyDefn("groupName") != null) {
             if (clear) h.clearProperty("groupName");
-            else DataService.renameGroup((GroupHandle) h, newName);
+            else DataBindings.renameGroup((GroupHandle) h, newName);
         } else if (h.getPropertyDefn("bookmarkDisplayName") != null) {
             if (clear) h.clearProperty("bookmarkDisplayName");
             else h.setProperty("bookmarkDisplayName", newName);
@@ -131,7 +131,7 @@ final class ElementEdits {
         IElementPropertyDefn pd = h.getPropertyDefn(propName);
         if ("style".equals(propName) && !isBlank(value)) StyleService.requireStyle(h, value);
         if (h instanceof GroupHandle group && "groupName".equals(propName) && !isBlank(value)) {
-            DataService.renameGroup(group, String.valueOf(value));
+            DataBindings.renameGroup(group, String.valueOf(value));
             return;
         }
         if (value == null || (value instanceof String s && s.isEmpty())) {

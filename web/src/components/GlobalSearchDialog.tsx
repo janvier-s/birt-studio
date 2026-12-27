@@ -21,7 +21,7 @@ interface Props {
   onPick: (file: WorkspaceSearchFile, match: WorkspaceMatch, query: string) => void;
 }
 
-const KINDS: WorkspaceSearchKind[] = ['all', 'sql', 'scripts', 'labels', 'fields'];
+const KINDS: WorkspaceSearchKind[] = ['all', 'sql', 'scripts', 'labels', 'fields', 'xml'];
 const TYPING_PAUSE = 300;
 const MIN_LENGTH = 2;
 
@@ -72,7 +72,7 @@ export function GlobalSearchDialog({ folders, dir, onClose, onPick }: Props) {
     }
     const wait = setTimeout(() => void run(), TYPING_PAUSE);
     return () => clearTimeout(wait);
-  }, [query, kind, caseSensitive, everywhere]);
+  }, [query, kind, caseSensitive, everywhere, dir, folders]);
   useEffect(() => {
     field.current?.select();
     return () => running.current?.abort();

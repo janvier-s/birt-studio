@@ -1,5 +1,5 @@
 import { isOwnAddress } from '../lib/page-key';
-import { memo, useContext, useState } from 'react';
+import { memo, useContext, useEffect, useRef, useState } from 'react';
 import { Check, Copy, WrapText } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { parseBlocks, parseInline } from '../lib/markdown';
@@ -9,7 +9,7 @@ import { IconButton } from './ui/icon-button';
 /** An answer of the AI: text, lists and code. Never HTML. */
 export const ChatText = memo(function ChatText({ text, t }: { text: string; t: Messages }) {
   return (
-    <div className="space-y-2.5 break-words">
+    <div className="min-w-0 space-y-2.5 [overflow-wrap:anywhere]">
       {parseBlocks(text).map((b, i) => {
         if (b.type === 'code') return <CodeBox key={i} lang={b.lang} code={b.text} t={t} />;
         if (b.type === 'heading') return <h3 key={i} className="pt-1 font-semibold"><Inline text={b.text} /></h3>;
@@ -47,10 +47,23 @@ const NAMES: Record<string, string> = { bash: 'Terminal', sh: 'Terminal', zsh: '
 function CodeBox({ lang, code, t }: { lang: string; code: string; t: Messages }) {
   const [wrap, setWrap] = useState(true);
   const [copied, setCopied] = useState(false);
+  const reset = useRef<number | undefined>(undefined);
+  const copySeq = useRef(0);
+  useEffect(() => () => {
+    copySeq.current++;
+    clearTimeout(reset.current);
+  }, []);
   async function copy() {
-    await navigator.clipboard.writeText(code);
+    const mine = ++copySeq.current;
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      return;
+    }
+    if (mine !== copySeq.current) return;
+    clearTimeout(reset.current);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    reset.current = window.setTimeout(() => setCopied(false), 1600);
   }
   return (
     <div role="group" aria-label={NAMES[lang] ?? (lang || t.codeBox.code)} className="rounded-card border border-border bg-background">

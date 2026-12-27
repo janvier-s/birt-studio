@@ -165,9 +165,9 @@ type ConnectionDraft = Partial<SavedConnection> & { password?: string };
 /** The BIRT files of the report folders. `open`: the open report */
 export interface WorkspaceEntry { name: string; path: string; kind: 'dir' | 'file'; ext?: string; size?: number; mtimeMs?: number; reportCount?: number; open?: boolean }
 export interface WorkspaceFolder { dir: string; parentDir: string | null; entries: WorkspaceEntry[]; roots: string[] }
-export type WorkspaceSearchKind = 'all' | 'sql' | 'scripts' | 'labels' | 'fields';
+export type WorkspaceSearchKind = 'all' | 'sql' | 'scripts' | 'labels' | 'fields' | 'xml';
 /** `start` and `length`: where the found text is in the snippet */
-export interface WorkspaceMatch { line: number; column: number; snippet: string; start: number; length: number; kind: Exclude<WorkspaceSearchKind, 'all'> | 'other'; elementId?: number }
+export interface WorkspaceMatch { line: number; column: number; snippet: string; start: number; length: number; kind: Exclude<WorkspaceSearchKind, 'all' | 'xml'> | 'other'; elementId?: number }
 export interface WorkspaceSearchFile { path: string; name: string; dir: string; open?: boolean; matches: WorkspaceMatch[] }
 export interface WorkspaceSearch { query: string; scannedFiles: number; totalMatches: number; truncated: boolean; files: WorkspaceSearchFile[] }
 const workspacePost = <T>(action: string, body: object, signal?: AbortSignal) => jsonReq<T>(`/api/workspace/${action}`, { method: 'POST', body: JSON.stringify(body), signal });
@@ -554,7 +554,7 @@ export const api = {
   renderStatus: (id: string) => jsonReq<RenderStatus>(`/api/render/status?id=${encodeURIComponent(id)}`),
   stopRender: (id: string) => jsonReq<{ stopped: boolean }>('/api/render/stop', { method: 'POST', body: JSON.stringify({ id }) }),
   /** `acceptWrites`: the mark of the queries the user agreed to run (see WritingQueries) */
-  render: async (format: 'PDF' | 'HTML' | 'DOCX' | 'XLSX' | 'PPTX', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string, place: { locale?: string; timeZone?: string; singleSheet?: boolean; pdfUa?: boolean } = {}) => {
+  render: async (format: 'PDF' | 'HTML' | 'DOCX' | 'XLSX' | 'PPTX', params: Record<string, ParamValue>, acceptWrites?: string, renderId?: string, place: { locale?: string; appLocale?: string; timeZone?: string; singleSheet?: boolean; pdfUa?: boolean } = {}) => {
     const res = await apiFetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -574,10 +574,10 @@ export const api = {
     }
     const blob = await res.blob();
     if (format !== 'PDF') return { format, html: null, pdf: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
-    const pdfUrl = URL.createObjectURL(blob);
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
     const map = key ? await apiFetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+    const pdfUrl = URL.createObjectURL(blob);
     return { format, html: null, pdf: blob, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
   },
 };

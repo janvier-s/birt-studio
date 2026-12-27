@@ -54,6 +54,7 @@ describe('Quota of the agents', () => {
     const models = namedModels([{ value: 'default', displayName: 'Default' }, { value: 'opus', displayName: 'Opus 5.6', supportedEffortLevels: ['low'] }, { value: 'claude-opus-5-5', displayName: 'Opus 5.5', overflow: true }]);
     assert.deepEqual(models, [{ id: 'opus', label: 'Claude Opus 5.6', efforts: ['low'] }]);
     assert.equal(namedModels(undefined), null);
+    assert.equal(namedModels([null, { displayName: 'Missing ID' }]), null);
   });
 
   test('Codex', () => {

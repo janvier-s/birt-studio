@@ -19,6 +19,15 @@ Le script lance au maximum deux fichiers de tests en parallèle. Pour les exécu
 
 Résultat attendu : tous les tests passent, sauf 8 échecs connus, dus à un rapport d'exemple modifié hors du projet. Ils couvrent l'ouverture, la création de Data Sources/Data Sets, la Garde DDL, l'aperçu Mock/Auto, le binding avec `Cmd+Z` atomique, les groupes de tableau et le rendu PDF préchauffé.
 
+**Tests de l'interface dans un vrai navigateur** (dix parcours : ouvrir, modifier, enregistrer, aperçu, export, XML, vérification, deux onglets, chat avec une fausse IA, versions) :
+
+```bash
+./scripts/test-e2e.sh
+./scripts/test-e2e.sh --test-name-pattern='^4'   # un seul parcours
+```
+
+Le script installe Playwright dans `scripts/tests-e2e` la première fois et compile l'application à part, dans `scripts/tests-e2e/.cache`, seulement quand le code a changé. S'il manque Chromium, les tests sont ignorés et la commande à lancer s'affiche. Lancez-le avant et après tout changement important de l'interface.
+
 ### 2. Lancer BIRT Studio en local
 - **Mode développement (recommandé pour le rechargement à chaud de l'interface et le mode IA *Développeur*) :**
   ```bash
@@ -191,7 +200,7 @@ Travaillez sur une **copie** d'un rapport qui a un jeu de données et un tableau
 | [ ] | **3.8.6** | Sélectionnez un texte. Cliquez sur le **+** à côté de **Style**, nommez le style `Important`, mettez du gras et une couleur, puis **Créer**. | Le texte change aussitôt. La propriété **Style** affiche `Important`. |
 | [ ] | **3.8.7** | Onglet **Font & Text** des propriétés. | Sous la couleur : « Vient du style « Important » ». Un clic sélectionne le style. |
 | [ ] | **3.8.8** | Revenez au texte et changez sa couleur. | La ligne devient « Remplace ... du style « Important » ». La flèche ronde remet la couleur du style. |
-| [ ] | **3.8.9** | Sélectionnez un tableau, créez un style avec **Colorer une ligne sur deux**, puis générez l'aperçu. | Une ligne de données sur deux est colorée. |
+| [ ] | **3.8.9** | Sélectionnez un tableau, créez un style avec **Colorer une ligne sur deux**, puis générez l'aperçu. | Une ligne de données sur deux est colorée. Si la ligne avait déjà un style, son apparence reste. |
 | [ ] | **3.8.10** | **Ressources > Styles**, bouton **Importer une feuille CSS**. Collez `.titre { font-size: 14pt }` et `.Important { color: gray }`, puis **Voir les styles**. | `titre` est coché. `Important` est grisé, « déjà dans le BIRT ». **Importer (1)** n'ajoute que `titre`. |
 | [ ] | **3.8.11** | Dans **Ressources**, renommez le style `Important` en `Urgent` (double-clic). | Une question donne le nombre d'autres endroits. Après **Renommer**, le texte garde sa mise en forme et son style s'appelle `Urgent`. |
 | [ ] | **3.8.12** | **Colonnes, totaux et groupes** : crayon d'une colonne, changez **Nom interne**, puis **Enregistrer**. Acceptez et générez l'aperçu. | L'aperçu affiche les mêmes valeurs. Un seul `Cmd+Z` remet l'ancien nom partout. |
@@ -204,7 +213,7 @@ Travaillez sur une **copie** d'un rapport qui a un tableau et un pied de page.
 | [ ] | **3.9.1** | Générez l'aperçu PDF, puis icône **Télécharger** > **Télécharger Word (.docx)**. Ouvrez le fichier dans Word. | Les données, couleurs et images sont là. Le PDF reste affiché dans BIRT Studio. |
 | [ ] | **3.9.2** | Même menu, **Télécharger Excel (.xlsx)**. Ouvrez-le dans Excel. | Les montants sont de vrais nombres. Il y a une feuille par saut de page. |
 | [ ] | **3.9.3** | **Réglages > Apparence > Aperçu > Feuilles du fichier Excel > Une seule**, puis refaites le fichier Excel. | Tout est sur une seule feuille. |
-| [ ] | **3.9.4** | Dans le pied de page, cliquez sur **+N° Page**, puis sur **+Total**. Générez l'aperçu. | Le pied montre le numéro de la page et le nombre total de pages. |
+| [ ] | **3.9.4** | Dans le pied de page, cliquez sur **+N° Page**, puis sur **+Total**. Générez l'aperçu. | Le pied montre le numéro de la page et le nombre total de pages, sur la même ligne. |
 | [ ] | **3.9.5** | Clic droit sur le dernier bloc du corps, **Changer de Master Page à partir d'ici...**, gardez **Paysage**, puis **Créer**. Générez l'aperçu. | Ce bloc commence une page en paysage. Un seul `Cmd+Z` annule tout. |
 | [ ] | **3.9.6** | Sélectionnez un label, `Cmd+X`, puis sélectionnez une autre cellule et `Cmd+V`. | Le label a changé de place. |
 | [ ] | **3.9.7** | **Colonnes, totaux et groupes**, ajoutez un total **Textes réunis**, puis un **Rang**. Générez l'aperçu. | Les textes apparaissent séparés par une virgule. Le rang change à chaque ligne. |
@@ -364,7 +373,7 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 |:---:|---|---|---|---|
 | [ ] | **4.124** | **Parcourir la base** | Dans **Données**, sur une source de type base de données, cliquez sur **Parcourir la base**. Cherchez une table et dépliez-la. | Les tables et leurs colonnes s'affichent, avec les types et les clés primaires. |
 | [ ] | **4.125** | **Insérer dans le SQL** | Ouvrez la requête d'un jeu de données dans l'éditeur SQL, puis **Tables & colonnes**. Cliquez sur une table, puis sur une colonne. | Les noms s'ajoutent à l'endroit du curseur. `Cmd+Z` les retire. |
-| [ ] | **4.126** | **Écrire une requête** | Dans une requête vide, cliquez sur **Requête** à côté d'une table. | Un `SELECT ... FROM` de cette table est écrit. |
+| [ ] | **4.126** | **Écrire une requête** | Dans une requête vide, cliquez sur **SELECT** à côté d'une table. | Un `SELECT ... FROM` de cette table est écrit. |
 | [ ] | **4.127** | **Colonne calculée** | Sur un jeu de données, cliquez sur **Colonnes calculées et filtres**, puis **Ajouter une colonne**. Donnez un nom, un type et une formule comme `row["PRIX"] * 2`, avec une colonne de votre jeu. | La colonne apparaît dans le jeu de données et dans l'aperçu des données. |
 | [ ] | **4.128** | **Filtre du jeu de données** | Dans la même fenêtre, ajoutez un filtre, puis regardez l'aperçu des données. Supprimez ensuite le filtre. | Seules les lignes qui respectent le filtre arrivent. Toutes reviennent après la suppression. |
 | [ ] | **4.129** | **Créer une variable** | Dans **Données > Variables**, cliquez sur **Nouvelle variable**. Nommez-la `Test`, portée **Rapport**, formule de départ `5`. Copiez-la et collez `vars["Test"]` dans une formule. | La copie donne `vars["Test"]`, et l'aperçu PDF affiche 5. |
@@ -399,6 +408,8 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 | [ ] | **4.148** | **Messages en attente** | Pendant que l'IA répond, envoyez deux autres messages avec `Entrée`. Changez leur ordre, puis modifiez-en un. | Ils attendent sous **En attente** et partent un par un, après chaque réponse. |
 | [ ] | **4.149** | **Arrêter la réponse** | Avec un message en attente, arrêtez la réponse de l'IA. | La liste passe **En pause** et rien ne part. **Envoyer** la relance. |
 | [ ] | **4.150** | **Idées de demandes** | Dans une conversation vide, cliquez sur **Idées de demandes**, puis sur deux idées l'une après l'autre. Recommencez dans **Comprendre**. Puis, dans une conversation commencée, tapez `/idées`. | L'idée se place dans la zone de message sans partir, et la seconde remplace la première. Dans **Comprendre**, les idées sont des questions. `/idées` ouvre la liste sous les messages, qui restent en place. |
+| [ ] | **4.151** | **Idées pour ce BIRT** | Ouvrez un BIRT avec un tableau de montants sans total, puis tapez `/idées`. | **Pour ce BIRT** propose d'ajouter le total, avec le nom du tableau et de la colonne. |
+| [ ] | **4.152** | **Tout corriger** | Ouvrez un BIRT avec au moins deux problèmes, puis cliquez sur **Vérifier** et **Tout corriger avec l'IA**. | L'IA reçoit tous les problèmes affichés en un seul message. |
 
 ---
 

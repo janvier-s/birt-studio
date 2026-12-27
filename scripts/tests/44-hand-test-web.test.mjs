@@ -128,3 +128,18 @@ describe('The same rules in BIRT', () => {
     assert.equal(bad.status, 400);
   });
 });
+
+test('27-12: a text made by a formula is named by its words, and a row by the chart inside it', async () => {
+  const { firstKind, elementName } = await import('../../web/src/lib/element-name.ts');
+  const { shownText } = await import('../../web/src/lib/canvas.ts');
+  const names = { canvasTypes: { TextData: 'Texte dynamique', Chart: 'Graphique' } };
+  const text = (value) => ({ type: 'TextData', id: 3, text: value });
+  assert.equal(shownText(text('"<b>" + row["CITY"] + "</b>"')), '[CITY]');
+  assert.equal(elementName(names, text('"Ville : <i>" + row["CITY"] + "</i>"')), 'Texte dynamique · Ville : [CITY]');
+  assert.equal(shownText(text('row["A"] > 1 ? "<b>x</b>" : "y"')), 'row["A"] > 1 ? "<b>x</b>" : "y"');
+  assert.equal(shownText({ type: 'Text', text: '<b>Bon</b>jour' }), 'Bonjour');
+  const row = (...children) => ({ type: 'Row', id: 1, slots: [{ name: 'cells', children: [{ type: 'Cell', id: 2, slots: [{ name: 'content', children }] }] }] });
+  assert.equal(firstKind(names, row({ type: 'Chart', id: 4 })), 'Graphique');
+  assert.equal(firstKind(names, row({ type: 'ExtendedItem', extensionName: 'Chart', id: 4 })), 'Graphique');
+  assert.equal(firstKind(names, row()), '');
+});

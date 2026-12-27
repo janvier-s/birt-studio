@@ -1,7 +1,8 @@
 // Downloads the fonts of `font-catalog.mjs` into the folder of BIRT Studio, where the daemon looks for them. Nothing else can be
 // asked for, and a file that is not exactly the one expected is never kept.
+import { checkStore } from './studio-home.mjs';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, lstatSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { FONT_CATALOG, FONT_SOURCE } from './font-catalog.mjs';
 
@@ -38,7 +39,13 @@ export function createFontLibrary({ home, refresh, get = fetch, source = process
     return font;
   };
   const allFiles = (font) => [...font.files.map(([name, , , size, sha]) => [name, size, sha]), font.licenseFile];
-  const isInstalled = (font) => allFiles(font).every(([name, size]) => statSync(path.join(folder, font.id, name), { throwIfNoEntry: false })?.size === size);
+  const isInstalled = (font) => {
+    const dir = path.join(checkStore(folder), font.id);
+    return lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === true && allFiles(font).every(([name, size]) => {
+      const file = lstatSync(path.join(dir, name), { throwIfNoEntry: false });
+      return file?.isFile() && file.size === size;
+    });
+  };
 
   // One at a time: two clicks must not write the same folder
   let last = Promise.resolve();
@@ -64,7 +71,7 @@ export function createFontLibrary({ home, refresh, get = fetch, source = process
       if (!isInstalled(font)) {
         const files = [];
         for (const [name, size, sha] of allFiles(font)) files.push([name, await download(`${source}${font.id}/${name}`, size, sha, get)]);
-        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        mkdirSync(checkStore(folder), { recursive: true, mode: 0o700 });
         // Beside the folder the daemon reads: it never sees half a font
         const next = mkdtempSync(path.join(home, 'font-'));
         try {
@@ -78,7 +85,7 @@ export function createFontLibrary({ home, refresh, get = fetch, source = process
       return { ready: await refresh() };
     }),
     remove: (id) => inTurn(async () => {
-      rmSync(path.join(folder, fontOf(id).id), { recursive: true, force: true });
+      rmSync(path.join(checkStore(folder), fontOf(id).id), { recursive: true, force: true });
       return { ready: await refresh() };
     }),
     /** The place of one file for the browser, or null */

@@ -1,4 +1,28 @@
-import type { RichTextLabels } from '../components/RichTextEditor';
+import type { RefusalKind } from './rich-text';
+
+export interface RichTextLabels {
+  /** Name of the whole editor and of its text area */
+  editor: string;
+  /** The two views */
+  view: string;
+  simple: string;
+  html: string;
+  htmlField: string;
+  bold: string;
+  italic: string;
+  underline: string;
+  bulletList: string;
+  numberedList: string;
+  save: string;
+  cancel: string;
+  /** Why only the HTML is shown */
+  htmlOnly: string;
+  refusal: Record<RefusalKind, string>;
+  /** Question before typed text is lost */
+  loseChanges: string;
+  discard: string;
+  keepEditing: string;
+}
 
 /** Words of the editor of Text blocks */
 export const RICH_TEXT: Record<'en' | 'fr', RichTextLabels> = {

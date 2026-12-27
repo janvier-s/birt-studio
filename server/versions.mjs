@@ -159,9 +159,14 @@ async function readJsonFile(file) {
 }
 
 async function writePrivate(file, value) {
-  const next = `${file}.${process.pid}.tmp`;
-  await writeFile(next, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-  await rename(next, file);
+  const next = `${file}.${randomBytes(12).toString('hex')}.tmp`;
+  try {
+    await writeFile(next, `${JSON.stringify(value)}\n`, { flag: 'wx', mode: 0o600 });
+    await rename(next, file);
+  } catch (err) {
+    if (err.code !== 'EEXIST') await rm(next, { force: true });
+    throw err;
+  }
 }
 
 async function folderBytes(dir) {

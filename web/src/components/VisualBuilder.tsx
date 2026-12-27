@@ -12,7 +12,6 @@ import {
   Braces,
   ChevronsDownUp,
   ChevronsUpDown,
-  Columns3,
   Contrast,
   Copy,
   Box,
@@ -75,27 +74,8 @@ import type {
   ReportSnapshot,
 } from '../types';
 import type { Messages } from '../i18n';
-import {
-  lengthToPx,
-  pxToLength,
-  pageSizePx,
-  canMergeDown,
-  cellPlace,
-  commandCell,
-  PAPER_THEME,
-  translationKey,
-} from '../lib/canvas';
-import {
-  canMove,
-  findEnclosingTable,
-  findNodeInList,
-  findNodeInReport,
-  findParentContext,
-  findPath,
-  isDescendant,
-} from '../lib/report-tree';
-// App.tsx and UiChip.tsx import these from here; keep them reachable
-export { canMove, findNodeInReport, typeIcon };
+import { lengthToPx, pxToLength, pageSizePx, canMergeDown, commandCell, PAPER_THEME, translationKey } from '../lib/canvas';
+import { canMove, findEnclosingTable, findNodeInList, findNodeInReport, findParentContext, findPath, isDescendant } from '../lib/report-tree';
 import { notAPicture } from './ImagePicker';
 import { RomInspector } from './RomInspector';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -106,7 +86,7 @@ import { StyleDialog } from './StyleDialog';
 import { CssImportDialog } from './CssImportDialog';
 import { useExpressionBuilder } from './ExpressionBuilder';
 import { TableDataWorkbench } from './TableDataWorkbench';
-import { formatting, useFormat, ValueField } from './FormatTools';
+import { formatting, useFormat } from './FormatTools';
 import { useFonts } from '../lib/fonts';
 import { clearChanges, pasteChanges } from '../lib/format';
 import { Popover } from './ui/popover';
@@ -123,7 +103,8 @@ import { Toolbar, type ToolbarItem } from './ui/toolbar';
 import { TreeRow } from './ui/tree-row';
 import { ZoomBar } from './ui/zoom-bar';
 import { cn } from '../lib/cn';
-import { ListParts, CanvasNode, type DropIndicator, type ColumnDropTarget } from './visual/CanvasNode';
+import { ListParts, CanvasNode, type ColumnDropTarget } from './visual/CanvasNode';
+import type { DropIndicator } from './visual/drop-indicator';
 import { CanvasMarks } from './visual/CanvasMarks';
 import { SelectionBar, UsageBar } from './visual/VisualBars';
 import { openCount, ReportNotesPanel, useReportNotes } from './ReportNotes';
@@ -133,17 +114,12 @@ import { ranged, toggled, type Selection } from '../lib/multi-select';
 import { notesByElement } from '../lib/annotations';
 import { findUsages, type UsageTarget } from '../lib/where-used';
 import { BodyTreeNode, kindOf, nodeMatchesFilter, onTreeArrows, ResourceSubGroup, SidebarFilter, typeIcon, OutlineMarks } from './visual/OutlineTree';
+import { SidebarShell } from './visual/SidebarShell';
+import { TableToolbar } from './visual/TableToolbar';
+import type { TableOpPayload } from '../lib/table-op';
+// App.tsx and UiChip.tsx import these from here; keep them reachable
+export { canMove, findNodeInReport, typeIcon };
 
-export type TableOpPayload = {
-  op: 'insertRow' | 'deleteRow' | 'insertColumn' | 'deleteColumn' | 'mergeCells' | 'splitCell';
-  slotName?: string;
-  direction?: string;
-  rowIndex?: number;
-  colIndex?: number;
-  cellId?: number;
-};
-
-const SIDEBAR_WIDTH_KEY = 'birt-studio-sidebar-width';
 const PROPERTIES_HEIGHT_KEY = 'birt-studio-properties-height';
 
 interface Props {
@@ -217,6 +193,9 @@ const FOLD_TABLE = 780;
 const FOLD_FORMAT = 720;
 /** Under this one, the folded buttons lose their names */
 const TINY_CANVAS = 460;
+/** Of the tag beside the selected element, in pixels */
+const TAG_WIDTH = 110;
+const TAG_HEIGHT = 18;
 
 type SidebarSection = 'files' | 'structure' | 'data' | 'resources';
 
@@ -289,7 +268,6 @@ export function VisualBuilder({
   const toggleDark = () => setDark(dark ? 'off' : 'on');
   const [openSections, setOpenSections] = useState<SidebarSection[]>(getInitialSections);
   useEffect(() => localStorage.setItem(SECTIONS_KEY, JSON.stringify(openSections)), [openSections]);
-  const [outlineWidth, setOutlineWidth] = useState(() => Number(localStorage.getItem(SIDEBAR_WIDTH_KEY)) || 270);
   const [inspectorHeight, setInspectorHeight] = useState(() => Number(localStorage.getItem(PROPERTIES_HEIGHT_KEY)) || 290);
   const [propertiesOpen, setPropertiesOpen] = useState(() => {
     const start = getSetting('startProperties');
@@ -313,7 +291,6 @@ export function VisualBuilder({
   const canvasRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
-  const sidebarBoxRef = useRef<HTMLDivElement>(null);
   const [selectionTag, setSelectionTag] = useState<{ top: number; left: number } | null>(null);
 
   const reportRef = useRef(report);
@@ -395,29 +372,6 @@ export function VisualBuilder({
     onSelectMany(toggled({ main: selectedId, ids: selectedIds }, id));
   }
 
-  // In a narrow window the sidebar lies over the page: Escape or a click elsewhere closes it
-  useEffect(() => {
-    if (!narrowWindow || !showOutline) return;
-    const isOverlay = (el: Element) => el.closest('[role="menu"], [role="dialog"], [data-radix-popper-content-wrapper]') !== null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (document.querySelector('[role="menu"], [role="dialog"]') || (e.target as Element).matches?.('input, textarea, select')) return;
-      setShowOutline(false);
-    };
-    const onDown = (e: PointerEvent) => {
-      const el = e.target as Element;
-      // The button in the header closes it by itself
-      if (sidebarBoxRef.current?.contains(el) || el.closest('header') || isOverlay(el)) return;
-      setShowOutline(false);
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onDown);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onDown);
-    };
-  }, [narrowWindow, showOutline, setShowOutline]);
-
   // A selection made in the preview or the code comes into view in the outline and on the page
   useEffect(() => {
     if (selectedId == null) return;
@@ -475,7 +429,6 @@ export function VisualBuilder({
     report.masterPages.length;
 
   const selectedNode = selectedId != null ? findNodeInReport(report, selectedId) : null;
-  const enclosingTable = selectedId != null ? findEnclosingTable(report.body, selectedId) : null;
   const previewDataSet =
     previewDataSetId != null ? report.dataSets.find((d) => d.id === previewDataSetId) || null : null;
   const workbenchTable =
@@ -527,7 +480,10 @@ export function VisualBuilder({
       label: typeName(t, 'TextData'),
       onApply: (edit) => onSetProperty(id, 'valueExpr', edit),
     });
+  /** Not left on the button: Enter would insert again */
+  const focusCanvas = () => canvasRef.current?.focus({ preventScroll: true });
   async function insertElement(type: string, opts?: Parameters<typeof onAddElement>[1]) {
+    focusCanvas();
     const id = await onAddElement(type, opts);
     if (type === 'TextData' && typeof id === 'number') editDynamicText(id, '');
   }
@@ -900,7 +856,9 @@ export function VisualBuilder({
       if (!el) return setSelectionTag(null);
       const box = el.getBoundingClientRect();
       const view = scroller.getBoundingClientRect();
-      const top = box.top - view.top + scroller.scrollTop;
+      // The button of a narrow table is under the tag: the tag goes above it
+      const badge = [...sheet.querySelectorAll('[data-table-badge]')].map((one) => one.getBoundingClientRect()).find((b) => b.right > box.right - TAG_WIDTH && b.left < box.right && b.bottom > box.top - TAG_HEIGHT && b.top < box.top);
+      const top = (badge ? Math.min(box.top, badge.top) : box.top) - view.top + scroller.scrollTop;
       const left = box.right - view.left + scroller.scrollLeft;
       setSelectionTag((old) => (old && old.top === top && old.left === left ? old : { top, left }));
     };
@@ -982,92 +940,6 @@ export function VisualBuilder({
     format.run(api.setProperties(widths[0].id, widths.map(({ id, width }) => ({ id, name: 'width', value: width }))));
   const [copiedFormat, setCopiedFormat] = useState<Record<string, string> | null>(null);
 
-  const ownKind = inspector && inspector.id === selectedId ? inspector.type : null;
-  const allNodes = [...report.body, ...report.masterPages];
-  // With an item inside a cell, the row, column and cell commands are those of that cell
-  const cellAround = ownKind && ownKind !== 'Cell' ? commandCell(allNodes, { id: inspector!.id, type: ownKind }) : null;
-  const kind = cellAround ? 'Cell' : ownKind;
-  const tableTarget = cellAround ?? (ownKind ? selectedNode : null);
-  const tableTargetId = cellAround?.id ?? inspector?.id ?? 0;
-  const inTable = kind === 'Table' || kind === 'Grid' || kind === 'Row' || kind === 'Cell';
-  const place = kind === 'Cell' ? cellPlace(allNodes, tableTargetId) : null;
-  const rowId = kind === 'Row' ? tableTargetId : place?.rowId;
-  const tableOp = (op: TableOpPayload) => void onTableOp(tableTargetId, op);
-  type Op = [string, TableOpPayload, boolean?];
-  const rowOps: Op[] =
-    kind === 'Table'
-      ? [
-          [t.addHeaderRow, { op: 'insertRow', slotName: 'header' }],
-          [t.addDetailRow, { op: 'insertRow', slotName: 'detail' }],
-          [t.addFooterRow, { op: 'insertRow', slotName: 'footer' }],
-        ]
-      : kind === 'Grid'
-        ? [[t.insertRowBelow, { op: 'insertRow', direction: 'below' }]]
-        : [
-            [t.insertRowAbove, { op: 'insertRow', direction: 'above' }],
-            [t.insertRowBelow, { op: 'insertRow', direction: 'below' }],
-            [t.deleteRow, { op: 'deleteRow' }, true],
-          ];
-  const columnOps: Op[] =
-    kind === 'Cell'
-      ? [
-          [t.insertColLeft, { op: 'insertColumn', direction: 'left' }],
-          [t.insertColRight, { op: 'insertColumn', direction: 'right' }],
-          [t.deleteCol, { op: 'deleteColumn' }, true],
-        ]
-      : kind === 'Row' ? [] : [[t.insertColRight, { op: 'insertColumn', direction: 'right' }]];
-  const cellOps: Op[] =
-    kind === 'Cell'
-      ? [
-          [t.mergeRight, { op: 'mergeCells', cellId: tableTargetId, direction: 'right' }],
-          [t.mergeDown, { op: 'mergeCells', cellId: tableTargetId, direction: 'down' }],
-          ...((tableTarget?.colSpan || 1) > 1 || (tableTarget?.rowSpan || 1) > 1 ? [[t.splitCell, { op: 'splitCell', cellId: tableTargetId }] as Op] : []),
-        ]
-      : [];
-  const noRowBelow = kind === 'Cell' && !canMergeDown(allNodes, tableTargetId);
-  const opList = (ops: Op[], close: () => void) =>
-    ops.map(([label, op, danger]) => (
-      <Button key={label} variant="ghost" size="sm" disabled={label === t.mergeDown && noRowBelow} className={cn('justify-start', danger && 'text-destructive')} onClick={() => { tableOp(op); close(); }}>
-        {label}
-      </Button>
-    ));
-  const rowGroup = (close: () => void) => (
-    <>
-      {opList(rowOps, close)}
-      {rowId != null && (
-        <>
-        <span aria-hidden className="px-2 pt-1 text-detail text-muted-foreground">{t.fmt.height}</span>
-        <ValueField key={rowId} label={t.fmt.height} width="w-full" value={findNodeInReport(report, rowId)?.height ?? ''} onCommit={(v) => format.run(onSetProperty(rowId, 'height', v, v === ''))} />
-        </>
-      )}
-    </>
-  );
-  const columnGroup = (close: () => void) => (
-    <>
-      {opList(columnOps, close)}
-      {place?.columnId != null && (
-        <>
-        <span aria-hidden className="px-2 pt-1 text-detail text-muted-foreground">{t.fmt.columnWidth}</span>
-        <ValueField key={place.columnId} label={t.fmt.columnWidth} width="w-full" value={findNodeInReport(report, place.columnId)?.width ?? ''} onCommit={(v) => format.run(onSetProperty(place.columnId!, 'width', v, v === ''))} />
-        </>
-      )}
-    </>
-  );
-  const workbenchButton = enclosingTable && (
-    <IconButton label={t.dataAndGroups} side="bottom" onClick={() => setWorkbenchTableId(enclosingTable.id)}>
-      <FolderTree aria-hidden />
-    </IconButton>
-  );
-  const tableButtons = (
-    <>
-      {workbenchButton}
-      {inTable && rowOps.length > 0 && <Popover label={t.fmt.rows} icon={<Rows3 aria-hidden />}>{rowGroup}</Popover>}
-      {inTable && columnOps.length > 0 && <Popover label={t.fmt.columns} icon={<Columns3 aria-hidden />}>{columnGroup}</Popover>}
-      {cellOps.length > 0 && <Popover label={t.fmt.cells} icon={<TableCellsSplit aria-hidden />}>{(close) => opList(cellOps, close)}</Popover>}
-    </>
-  );
-  const hasTableGroup = inTable || !!enclosingTable;
-
   // The key deletes neither cells, rows, columns nor the master page
   const deleteKey = canDelete && !!inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type);
   const actions: ToolbarItem[] = [
@@ -1131,194 +1003,179 @@ export function VisualBuilder({
     <UsageBar target={usage.target} usages={usages} at={usage.at} onStep={stepUsage} onClose={() => setUsage(null)} t={t} />
   );
   const sidebar = showOutline ? (
-        <div ref={sidebarBoxRef} data-tour="sidebar" className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
-          <div ref={sidebarRef} style={{ width: outlineWidth }} className="flex min-h-0 max-w-[calc(60*var(--vw))] shrink-0 flex-col">
-            <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-hidden border-b border-border px-2">
-              {/* As wide as the other side: the choices stay in the middle */}
-              <span className="flex-1" />
-              {(
-                [
-                  ['files', workspaceFilesText().section, FolderOpen],
-                  ['structure', t.sidebarOutline, ListTree],
-                  ['data', t.sidebarData, Database],
-                  ['resources', t.reportResources, Folder],
-                ] as const
-              ).map(([id, label, Icon]) => (
-                <IconButton
-                  key={id}
-                  label={label}
-                  side="bottom"
-                  pressed={openSections.includes(id)}
-                  onClick={() => toggleSection(id)}
-                  className={cn(
-                    'relative aria-pressed:bg-transparent',
-                    openSections.includes(id) && 'after:absolute after:inset-x-1 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary',
-                  )}
-                >
-                  <Icon aria-hidden />
-                </IconButton>
-              ))}
-              <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
-              <IconButton label={t.filterOutline} side="bottom" onClick={focusFilter}>
-                <Search aria-hidden />
+    <SidebarShell sidebarRef={sidebarRef} narrowWindow={narrowWindow} setShowOutline={setShowOutline}>
+      <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-hidden border-b border-border px-2">
+        {/* As wide as the other side: the choices stay in the middle */}
+        <span className="flex-1" />
+        {(
+          [
+            ['files', workspaceFilesText().section, FolderOpen],
+            ['structure', t.sidebarOutline, ListTree],
+            ['data', t.sidebarData, Database],
+            ['resources', t.reportResources, Folder],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <IconButton
+            key={id}
+            label={label}
+            side="bottom"
+            pressed={openSections.includes(id)}
+            onClick={() => toggleSection(id)}
+            className={cn(
+              'relative aria-pressed:bg-transparent',
+              openSections.includes(id) && 'after:absolute after:inset-x-1 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary',
+            )}
+          >
+            <Icon aria-hidden />
+          </IconButton>
+        ))}
+        <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
+        <IconButton label={t.filterOutline} side="bottom" onClick={focusFilter}>
+          <Search aria-hidden />
+        </IconButton>
+        <span className="flex flex-1 justify-end">
+          <IconButton label={t.settings.openSidebar} side="bottom" onClick={() => onSettings('panels')}>
+            <Settings aria-hidden />
+          </IconButton>
+        </span>
+      </div>
+
+      {/* The canvas is closed: its bar comes here */}
+      {!shown && usageBar && <div className="flex shrink-0 justify-center border-b border-border p-1">{usageBar}</div>}
+      <SectionStack<SidebarSection>
+        open={openSections}
+        onToggle={toggleSection}
+        dividerLabel={t.sidebarDivider}
+        storageKey="birt-studio-sidebar-shares"
+        sections={[
+          {
+            id: 'files',
+            title: workspaceFilesText().section,
+            icon: <FolderOpen aria-hidden className="text-muted-foreground" />,
+            body: files,
+          },
+          {
+            id: 'structure',
+            title: t.sidebarOutline,
+            icon: <ListTree aria-hidden className="text-muted-foreground" />,
+            actions: structureActions.map((action) => (
+              <IconButton key={action.id} label={action.label} onClick={action.onSelect}>
+                {action.icon}
               </IconButton>
-              <span className="flex flex-1 justify-end">
-                <IconButton label={t.settings.openSidebar} side="bottom" onClick={() => onSettings('panels')}>
-                  <Settings aria-hidden />
-                </IconButton>
-              </span>
-            </div>
-
-            {/* The canvas is closed: its bar comes here */}
-            {!shown && usageBar && <div className="flex shrink-0 justify-center border-b border-border p-1">{usageBar}</div>}
-            <SectionStack<SidebarSection>
-              open={openSections}
-              onToggle={toggleSection}
-              dividerLabel={t.sidebarDivider}
-              storageKey="birt-studio-sidebar-shares"
-              sections={[
-                {
-                  id: 'files',
-                  title: workspaceFilesText().section,
-                  icon: <FolderOpen aria-hidden className="text-muted-foreground" />,
-                  body: files,
-                },
-                {
-                  id: 'structure',
-                  title: t.sidebarOutline,
-                  icon: <ListTree aria-hidden className="text-muted-foreground" />,
-                  actions: structureActions.map((action) => (
-                    <IconButton key={action.id} label={action.label} onClick={action.onSelect}>
-                      {action.icon}
-                    </IconButton>
-                  )),
-                  body: (
-                    <>
-                <SidebarFilter value={outlineFilter} onChange={setOutlineFilter} placeholder={t.filterOutline} title={withKeys({ label: t.renameHint, shortcut: keys('rename') })} />
-                {t.canvasBands.body && <h3 className="px-3 py-1 text-detail font-semibold text-muted-foreground">{t.canvasBands.body}</h3>}
-                <div
-                  role="tree"
-                  aria-label={t.canvasBands.body || t.sidebarOutline}
-                  aria-multiselectable
-                  onKeyDown={onTreeArrows}
-                  onClickCapture={(e) => takeClick(e, true)}
-                  onDoubleClickCapture={(e) => takeClick(e, true)}
-                  onPointerOver={(e) => setHovered(elementIdOf(e.target), 'outline')}
-                  onPointerLeave={() => setHovered(null, 'outline')}
-                  className={cn('min-h-0 flex-1 space-y-px overflow-y-auto py-0.5', annotating && 'cursor-crosshair [&_*]:cursor-crosshair')}
-                  onDragOver={(e) => {
-                    if (dragId != null && canDropOn(dragId, report.id)) {
-                      e.preventDefault();
-                    }
-                  }}
-                  onDrop={(e) => {
-                    if (e.defaultPrevented || dragId == null) return;
-                    e.preventDefault();
-                    handleDropTarget(dragId, report.id, 'body');
-                  }}
-                >
-                  {shownBody.map((n, idx) => (
-                      <BodyTreeNode
-                        key={n.id}
-                        {...resourceRows}
-                        node={n}
-                        parentId={report.id}
-                        parentSlotName="body"
-                        indexInParent={idx}
-                        tabbable={idx === 0 && !path.length}
-                        filter={filterLower}
-                        expandSignal={expandSignal}
-                        dragId={dragId}
-                        dropIndicator={dropIndicator}
-                        depth={0}
-                        onDragStartNode={setDragId}
-                        onDragEndNode={() => {
-                          setDragId(null);
-                          setDropIndicator(null);
-                        }}
-                        onSetDropIndicator={setDropIndicator}
-                        canDropOn={canDropOn}
-                        onDropMove={handleDropTarget}
-                      />
-                    ))}
-                  {shownBody.length === 0 && filterLower && (
-                    <EmptyState compact icon={<Search />} title={t.filterNoMatch}>
-                      <Button variant="outline" size="sm" onClick={() => setOutlineFilter('')}>{t.filterClear}</Button>
-                    </EmptyState>
-                  )}
-                </div>
-                    </>
-                  ),
-                },
-                {
-                  id: 'data',
-                  title: t.sidebarData,
-                  icon: <Database aria-hidden className="text-muted-foreground" />,
-                  count: report.dataSources.length + report.dataSets.length + report.cubes.length + report.parameters.length,
-                  body: (
-              <DataExplorer
-                report={report}
-                selectedId={selectedId}
-                t={t}
-                onSelect={onSelect}
-                onOpenScript={onOpenScript}
-                onPreviewDataSet={(ds) => setPreviewDataSetId(ds.id)}
-                onCreateDataSource={onCreateDataSource}
-                onCreateDataSet={onCreateDataSet}
-                onDataChanged={onDataChanged}
-                onFindUses={findUses}
-              />
-                  ),
-                },
-                {
-                  id: 'resources',
-                  title: t.canvasResources,
-                  icon: <Folder aria-hidden className="text-muted-foreground" />,
-                  count: resourceCount,
-                  body: (
-              <div role="tree" aria-label={t.reportResources} onKeyDown={onTreeArrows} className="min-h-0 flex-1 overflow-y-auto py-0.5">
-                <TreeRow
-                  depth={0}
-                  tabIndex={0}
-                  selected={selectedId === report.id}
-                  icon={<FileText className="text-muted-foreground" />}
-                  label={t.reportRoot}
-                  meta={`#${report.id}`}
-                  onClick={() => onSelect(report.id)}
-                />
-                <ResourceSubGroup {...resourceRows} title={t.dataSources} icon={<Server className="text-kind-data" />} nodes={report.dataSources} />
-                <ResourceSubGroup {...resourceRows} title={t.dataSets} icon={<Database className="text-kind-data" />} nodes={report.dataSets} />
-                {report.cubes.length > 0 && <ResourceSubGroup {...resourceRows} title={t.safety.cubes} icon={<Box className="text-kind-data" />} nodes={report.cubes} />}
-                <ResourceSubGroup {...resourceRows} title={t.parameters} icon={<SlidersHorizontal className="text-link" />} nodes={report.parameters} />
-                <div data-tour="resources-styles">
-                  <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} actions={
-                      <>
-                        <IconButton label={t.styling.newStyle} onClick={() => setStyleWindow({ style: null, target: null })}><Plus aria-hidden /></IconButton>
-                        <IconButton label={t.styling.importCss} onClick={() => setCssWindow(true)}><FileUp aria-hidden /></IconButton>
-                      </>
-                    } />
-                </div>
-                <ResourceSubGroup {...resourceRows} title={t.masterPages} icon={<FileText className="text-muted-foreground" />} nodes={report.masterPages} />
-              </div>
-                  ),
-                },
-              ]}
-            />
-          </div>
-
-          {/* Width of the sidebar */}
+            )),
+            body: (
+              <>
+          <SidebarFilter value={outlineFilter} onChange={setOutlineFilter} placeholder={t.filterOutline} title={withKeys({ label: t.renameHint, shortcut: keys('rename') })} />
+          {t.canvasBands.body && <h3 className="px-3 py-1 text-detail font-semibold text-muted-foreground">{t.canvasBands.body}</h3>}
           <div
-            onPointerDown={(e) => {
-              const startW = sidebarRef.current!.offsetWidth;
-              startDrag(e, (dx) => {
-                const next = Math.max(190, Math.min(460, startW + dx));
-                localStorage.setItem(SIDEBAR_WIDTH_KEY, String(next));
-                setOutlineWidth(next);
-              });
+            role="tree"
+            aria-label={t.canvasBands.body || t.sidebarOutline}
+            aria-multiselectable
+            onKeyDown={onTreeArrows}
+            onClickCapture={(e) => takeClick(e, true)}
+            onDoubleClickCapture={(e) => takeClick(e, true)}
+            onPointerOver={(e) => setHovered(elementIdOf(e.target), 'outline')}
+            onPointerLeave={() => setHovered(null, 'outline')}
+            className={cn('min-h-0 flex-1 space-y-px overflow-y-auto py-0.5', annotating && 'cursor-crosshair [&_*]:cursor-crosshair')}
+            onDragOver={(e) => {
+              if (dragId != null && canDropOn(dragId, report.id)) {
+                e.preventDefault();
+              }
             }}
-            className="relative z-10 w-px shrink-0 touch-none cursor-col-resize bg-border transition-colors after:absolute after:inset-y-0 after:-inset-x-[3px] after:content-[''] hover:bg-primary"
+            onDrop={(e) => {
+              if (e.defaultPrevented || dragId == null) return;
+              e.preventDefault();
+              handleDropTarget(dragId, report.id, 'body');
+            }}
+          >
+            {shownBody.map((n, idx) => (
+                <BodyTreeNode
+                  key={n.id}
+                  {...resourceRows}
+                  node={n}
+                  parentId={report.id}
+                  parentSlotName="body"
+                  indexInParent={idx}
+                  tabbable={idx === 0 && !path.length}
+                  filter={filterLower}
+                  expandSignal={expandSignal}
+                  dragId={dragId}
+                  dropIndicator={dropIndicator}
+                  depth={0}
+                  onDragStartNode={setDragId}
+                  onDragEndNode={() => {
+                    setDragId(null);
+                    setDropIndicator(null);
+                  }}
+                  onSetDropIndicator={setDropIndicator}
+                  canDropOn={canDropOn}
+                  onDropMove={handleDropTarget}
+                />
+              ))}
+            {shownBody.length === 0 && filterLower && (
+              <EmptyState compact icon={<Search />} title={t.filterNoMatch}>
+                <Button variant="outline" size="sm" onClick={() => setOutlineFilter('')}>{t.filterClear}</Button>
+              </EmptyState>
+            )}
+          </div>
+              </>
+            ),
+          },
+          {
+            id: 'data',
+            title: t.sidebarData,
+            icon: <Database aria-hidden className="text-muted-foreground" />,
+            count: report.dataSources.length + report.dataSets.length + report.cubes.length + report.parameters.length,
+            body: (
+        <DataExplorer
+          report={report}
+          selectedId={selectedId}
+          t={t}
+          onSelect={onSelect}
+          onOpenScript={onOpenScript}
+          onPreviewDataSet={(ds) => setPreviewDataSetId(ds.id)}
+          onCreateDataSource={onCreateDataSource}
+          onCreateDataSet={onCreateDataSet}
+          onDataChanged={onDataChanged}
+          onFindUses={findUses}
+        />
+            ),
+          },
+          {
+            id: 'resources',
+            title: t.canvasResources,
+            icon: <Folder aria-hidden className="text-muted-foreground" />,
+            count: resourceCount,
+            body: (
+        <div role="tree" aria-label={t.reportResources} onKeyDown={onTreeArrows} className="min-h-0 flex-1 overflow-y-auto py-0.5">
+          <TreeRow
+            depth={0}
+            tabIndex={0}
+            selected={selectedId === report.id}
+            icon={<FileText className="text-muted-foreground" />}
+            label={t.reportRoot}
+            meta={`#${report.id}`}
+            onClick={() => onSelect(report.id)}
           />
+          <ResourceSubGroup {...resourceRows} title={t.dataSources} icon={<Server className="text-kind-data" />} nodes={report.dataSources} />
+          <ResourceSubGroup {...resourceRows} title={t.dataSets} icon={<Database className="text-kind-data" />} nodes={report.dataSets} />
+          {report.cubes.length > 0 && <ResourceSubGroup {...resourceRows} title={t.safety.cubes} icon={<Box className="text-kind-data" />} nodes={report.cubes} />}
+          <ResourceSubGroup {...resourceRows} title={t.parameters} icon={<SlidersHorizontal className="text-link" />} nodes={report.parameters} />
+          <div data-tour="resources-styles">
+            <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} actions={
+                <>
+                  <IconButton label={t.styling.newStyle} onClick={() => setStyleWindow({ style: null, target: null })}><Plus aria-hidden /></IconButton>
+                  <IconButton label={t.styling.importCss} onClick={() => setCssWindow(true)}><FileUp aria-hidden /></IconButton>
+                </>
+              } />
+          </div>
+          <ResourceSubGroup {...resourceRows} title={t.masterPages} icon={<FileText className="text-muted-foreground" />} nodes={report.masterPages} />
         </div>
+            ),
+          },
+        ]}
+      />
+    </SidebarShell>
   ) : null;
 
   return (
@@ -1338,6 +1195,7 @@ export function VisualBuilder({
                 <Menu
                   align="start"
                   entries={inserts}
+                  focusAfter={focusCanvas}
                   trigger={
                     tinyCanvas ? (
                       <IconButton label={t.canvasInsert}>
@@ -1373,32 +1231,19 @@ export function VisualBuilder({
                   </div>
                 </>
               )}
-              {hasTableGroup && (
-                <>
-                  <span aria-hidden className="mx-1 h-4 w-px bg-border" />
-                  <div data-tour="visual-table" className="flex shrink-0 items-center gap-0.5">
-                  {folded(FOLD_TABLE) ? (
-                    <Popover label={t.fmt.table} icon={<Table aria-hidden />} text={tinyCanvas ? undefined : t.fmt.table}>
-                      {(close) => (
-                        <>
-                          {enclosingTable && (
-                            <Button variant="ghost" size="sm" className="justify-start" onClick={() => { setWorkbenchTableId(enclosingTable.id); close(); }}>
-                              <FolderTree aria-hidden />
-                              {t.dataAndGroups}
-                            </Button>
-                          )}
-                          {inTable && rowGroup(close)}
-                          {inTable && columnGroup(close)}
-                          {opList(cellOps, close)}
-                        </>
-                      )}
-                    </Popover>
-                  ) : (
-                    tableButtons
-                  )}
-                  </div>
-                </>
-              )}
+              <TableToolbar
+                report={report}
+                selectedId={selectedId}
+                selectedNode={selectedNode}
+                inspector={inspector}
+                format={format}
+                onSetProperty={onSetProperty}
+                onTableOp={onTableOp}
+                setWorkbenchTableId={setWorkbenchTableId}
+                collapsed={folded(FOLD_TABLE)}
+                tinyCanvas={tinyCanvas}
+                t={t}
+              />
             </div>
           }
           items={actions}
@@ -1460,7 +1305,8 @@ export function VisualBuilder({
           <div
             ref={canvasRef}
             data-testid="visual-canvas"
-            className="absolute inset-0 overflow-auto bg-desk p-4 pb-16 [scrollbar-gutter:stable]"
+            tabIndex={-1}
+            className="outline-none absolute inset-0 overflow-auto bg-desk p-4 pb-16 [scrollbar-gutter:stable]"
             onClick={() => onSelect(report.id)}
           >
           {selectionTag && selectedNode && (
@@ -1526,10 +1372,10 @@ export function VisualBuilder({
                       : 'border-border hover:border-muted-foreground'
                 }`}
               >
-                <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
-                  <span>{t.pageHeader}{pageModelName}</span>
+                <div className="flex select-none items-center justify-between gap-1 text-detail text-muted-foreground">
+                  <span className="min-w-0 truncate">{t.pageHeader}{pageModelName}</span>
                   {/* The zoom of the page is taken off: 24px at every zoom */}
-                  <div style={{ zoom: 1 / zoom }} className="flex items-center gap-1 text-detail">
+                  <div style={{ zoom: 1 / zoom }} className="flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-detail">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1708,10 +1554,10 @@ export function VisualBuilder({
                     : 'border-border hover:border-muted-foreground'
                 }`}
               >
-                <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
-                  <span>{t.pageFooter}{pageModelName}</span>
+                <div className="flex select-none items-center justify-between gap-1 text-detail text-muted-foreground">
+                  <span className="min-w-0 truncate">{t.pageFooter}{pageModelName}</span>
                   {/* The zoom of the page is taken off: 24px at every zoom */}
-                  <div style={{ zoom: 1 / zoom }} className="flex items-center gap-1 text-detail">
+                  <div style={{ zoom: 1 / zoom }} className="flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-detail">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();

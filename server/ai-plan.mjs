@@ -1,9 +1,10 @@
 // Pure builders for the AI chat: prompt text and CLI command line per provider and mode.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { maskText } from './redact.mjs';
 import { AFTER_WEB_RULE, CAREFUL_RULE, WEB_AGENTS, claudeWebArguments, codexWebArguments, globeRule, questionOnlyRules, webLimits } from './ai-web.mjs';
-
-export const READ_ONLY_TOOLS = ['birt_get_state', 'birt_get_element', 'birt_search_docs', 'birt_check_report'];
+import { READ_ONLY_TOOLS } from './mcp-tools.mjs';
+export { READ_ONLY_TOOLS };
 
 export const OPENCODE_SETUP_HINT = {
   fr: 'OpenCode ne propose aucun modèle. Pour les modèles gratuits : retirez la règle "provider.use" / "opencode" / "deny" de ~/.config/opencode/opencode.jsonc. Pour OpenCode Go : lancez "opencode auth login" dans un terminal. Cliquez ensuite sur Actualiser les modèles.',
@@ -85,7 +86,7 @@ export function classifyCliError(text) {
 
 export function explainCliError(stderr, code, lang) {
   const fr = lang === 'fr';
-  const text = stderr.trim();
+  const text = maskText(stderr.trim());
   if (!text) {
     return fr
       ? `Le CLI s'est arrêté sans message (code ${code}). Cliquez sur Tester pour vérifier la connexion.`

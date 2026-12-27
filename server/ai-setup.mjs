@@ -1,7 +1,7 @@
 // The AI for someone who has nothing installed: BIRT Studio puts OpenCode in its own folder, without administrator
 // rights. Without an account, OpenCode runs its free models only.
 import { execFile } from 'node:child_process';
-import { chmodSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { LOCKS } from './ai-locks.mjs';
 import { downloadFile } from './download.mjs';
@@ -25,7 +25,8 @@ export function createSetup({ folder, source = SOURCE, files = FILES, system = `
   const windows = system.startsWith('win32');
   const home = path.join(folder, `opencode-${VERSION}`);
   const program = path.join(home, windows ? 'opencode.exe' : 'opencode');
-  const isThere = () => Boolean(statSync(program, { throwIfNoEntry: false })?.isFile());
+  const isThere = () => Boolean(lstatSync(home, { throwIfNoEntry: false })?.isDirectory() &&
+    lstatSync(program, { throwIfNoEntry: false })?.isFile());
   let job = null;
   let failed = null;
 
@@ -46,10 +47,13 @@ export function createSetup({ folder, source = SOURCE, files = FILES, system = `
     failed = null;
     const own = { done: 0, step: 'download', stop: () => abort.abort(Object.assign(new Error('stopped'), { code: 'stopped' })) };
     job = own;
-    const archive = path.join(folder, file);
-    const next = `${home}.${process.pid}.new`;
+    let staging;
     own.end = (async () => {
       if (!isThere()) {
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        staging = mkdtempSync(path.join(folder, 'install-'));
+        const archive = path.join(staging, file);
+        const next = path.join(staging, 'unpacked');
         await downloadFile({ url: `${source}/${file}`, to: archive, size, sha256, abort, onBytes: (n) => { own.done += n; } });
         own.step = 'unpack';
         mkdirSync(next, { recursive: true, mode: 0o700 });
@@ -67,7 +71,7 @@ export function createSetup({ folder, source = SOURCE, files = FILES, system = `
         if (code !== 'stopped') failed = ['checksum', 'disk', 'stalled'].includes(code) ? code : 'network';
       })
       .finally(() => {
-        for (const left of [archive, next]) rmSync(left, { recursive: true, force: true, maxRetries: 5 });
+        if (staging) rmSync(staging, { recursive: true, force: true, maxRetries: 5 });
         job = null;
       });
     return own.end;

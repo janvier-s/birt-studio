@@ -20,13 +20,13 @@ final class ReportRender {
      * the data preview. `accepted` is the mark of the report as it was shown: after any change it asks again.
      */
     static void requireNothingWrites() {
-        List<Map<String, Object>> queries = DataService.writingQueries(currentDesign);
+        List<Map<String, Object>> queries = DataSqlGuard.writingQueries(currentDesign);
         if (!queries.isEmpty()) throw new References.Question("READ_ONLY_CONNECTION", "Not rendered: this report has SQL that may change the database ("
             + String.join(", ", queries.stream().map(q -> String.valueOf(q.get("name"))).toList()) + "), and the chosen connection only reads.", Map.of("queries", queries));
     }
 
     static void requireNoWriting(byte[] xml, Object accepted) throws Exception {
-        List<Map<String, Object>> queries = DataService.writingQueries(currentDesign);
+        List<Map<String, Object>> queries = DataSqlGuard.writingQueries(currentDesign);
         if (queries.isEmpty()) return;
         String mark = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(xml));
         if (mark.equals(accepted)) return;
@@ -124,9 +124,9 @@ final class ReportRender {
         } catch (EngineException e) {
             throw RenderProblems.explained(e, List.of(), xmlBytes);
         }
-        List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
         try {
-            if ("PDF".equals(format) && Boolean.TRUE.equals(body.get("pdfUa"))) makeAccessible(runnable, baseName, AxelorRender.language(xmlBytes, asked, body.get("locale")));
+            List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
+            if ("PDF".equals(format) && Boolean.TRUE.equals(body.get("pdfUa"))) makeAccessible(runnable, baseName, AxelorRender.language(xmlBytes, asked, body.get("locale")), body.get("appLocale"));
             Map<String, Object> params = new HashMap<>(asked);
             if (runnable.getDesignHandle() instanceof ReportDesignHandle copy) params.putAll(DataService.useConnection(copy, body.get("connection")));
             if (!params.isEmpty()) {
@@ -194,7 +194,7 @@ final class ReportRender {
                     Object err = errors.get(i);
                     sb.append(err instanceof Throwable t && t.getMessage() != null ? t.getMessage() : String.valueOf(err));
                 }
-                errSummary = sb.toString().replace('\n', ' ').replace('\r', ' ');
+                errSummary = DataService.redactAddress(sb.toString()).replace('\n', ' ').replace('\r', ' ');
                 if (errSummary.length() > 600) errSummary = errSummary.substring(0, 600) + "...";
             }
 
@@ -230,9 +230,9 @@ final class ReportRender {
 
     /**
      * Asks BIRT for a tagged PDF (PDF/UA-1), which screen readers can follow. It needs a language and a title: those the
-     * report does not have are filled in. This copy of the report is only for the render.
+     * report does not have are filled in, the language with that of the app when nothing else says it. This copy of the report is only for the render.
      */
-    private static void makeAccessible(IReportRunnable runnable, String path, Locale language) throws Exception {
+    private static void makeAccessible(IReportRunnable runnable, String path, Locale language, Object appLocale) throws Exception {
         if (!(runnable.getDesignHandle() instanceof ReportDesignHandle design)) return;
         try {
             // An older engine without it must say so, not give a plain PDF under this name
@@ -241,7 +241,8 @@ final class ReportRender {
             throw new IllegalArgumentException("This version of BIRT cannot make an accessible PDF (PDF/UA).");
         }
         if (language != null || design.getLocale() == null) {
-            design.setLocale(com.ibm.icu.util.ULocale.forLocale(language == null ? Locale.getDefault() : language));
+            design.setLocale(com.ibm.icu.util.ULocale.forLocale(language != null ? language
+                : ElementEdits.isBlank(appLocale) ? Locale.getDefault() : Locale.forLanguageTag(String.valueOf(appLocale).trim().replace('_', '-'))));
         }
         if (ElementEdits.isBlank(design.getStringProperty("title"))) {
             String name = ElementEdits.isBlank(design.getDisplayName()) ? new File(String.valueOf(path)).getName().replaceFirst("\\.[^.]+$", "") : design.getDisplayName();

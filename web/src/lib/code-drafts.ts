@@ -94,6 +94,45 @@ export function elementRange(xml: string, id: number): { start: number; end: num
   return null;
 }
 
+/** Entities as text. CDATA is kept as it is */
+const plainText = (inner: string) =>
+  inner.replace(/<!\[CDATA\[([\s\S]*?)\]\]>|&(?:#(\d+)|#x([\da-f]+)|(lt|gt|amp|quot|apos));/gi, (_, cdata, decimal, hex, name) =>
+    cdata ?? (name ? { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }[name.toLowerCase() as string]! : String.fromCodePoint(decimal ? Number(decimal) : parseInt(hex, 16))));
+
+/** The text of a script or of the query of an element, never that of an element inside it. '' when it has none, and
+ * undefined when the XML cannot tell: the element is not there, or it takes its code from a library. */
+export function elementCode(xml: string, id: number, name: string): string | undefined {
+  const block = elementRange(xml, id);
+  if (!block) return undefined;
+  const own = xml.slice(block.start, block.end);
+  let depth = 0;
+  let inherits = false;
+  let from = -1;
+  for (const match of own.matchAll(TAG)) {
+    const [whole, end, tag, attributes, empty] = match;
+    if (!tag) continue;
+    if (end) {
+      depth--;
+      if (depth === 1 && from >= 0) return plainText(own.slice(from, match.index));
+      continue;
+    }
+    if (depth === 0) inherits = /\sextends="/.test(attributes);
+    if (empty) continue;
+    if (depth === 1 && /^(method|xml-property)$/.test(tag) && /\sname="([^"]*)"/.exec(attributes)?.[1] === name) from = match.index + whole.length;
+    depth++;
+  }
+  return inherits ? undefined : '';
+}
+
+/** The line to bring back when the editor changes its width: the first one of the selected element on screen, or null */
+export function lineInView(block: { startLineNumber: number; endLineNumber: number }, views: { startLineNumber: number; endLineNumber: number }[]): number | null {
+  for (const view of views) {
+    const line = Math.max(block.startLineNumber, view.startLineNumber);
+    if (line <= Math.min(block.endLineNumber, view.endLineNumber)) return line;
+  }
+  return null;
+}
+
 type Span = { start: number; end: number };
 
 /** By element type, the names of the properties that hold what the element shows or reads */

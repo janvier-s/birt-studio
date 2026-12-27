@@ -5,7 +5,7 @@ import type { ChatRef } from '../lib/chat-refs';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { diagnosticsText, findingRef, fixPromptOf, messageOf } from '../lib/diagnostics-text';
 import type { DiagnosticsState } from '../lib/use-diagnostics';
-import type { Diagnostics, Severity } from '../types';
+import type { DiagnosticFinding, Severity, Diagnostics } from '../types';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { EmptyState, LoadingState } from './ui/empty';
@@ -54,6 +54,7 @@ export function DiagnosticsDrawer({ state, onClose, onSelect, nameOf, referenceO
   useEffect(() => void run(), []);
   const findings = result?.findings ?? [];
   const shown = findings.filter((f) => filter === 'all' || f.severity === filter);
+  const refOf = (finding: DiagnosticFinding) => findingRef(finding, lang, finding.elementId === undefined ? null : referenceOf(finding.elementId));
   return (
     <aside
       role="region"
@@ -96,6 +97,14 @@ export function DiagnosticsDrawer({ state, onClose, onSelect, nameOf, referenceO
           <EmptyState className="h-full [&>span]:border-success/40 [&>span]:bg-success/10 [&>span]:text-success" icon={<CircleCheck />} title={text.none} description={text.noneHint} />
         )}
         {findings.length > 0 && shown.length === 0 && <EmptyState compact title={text.noneHere} />}
+        {shown.length > 1 && (
+          <div className="border-b border-border px-4 py-2">
+            <Button variant="outline" size="sm" onClick={() => onFix(shown.map(refOf), text.fixAllPrompt)}>
+              <Sparkles aria-hidden className="text-link" />
+              {text.fixAll}
+            </Button>
+          </div>
+        )}
         <ul className="divide-y divide-border">
           {shown.map((finding) => {
             const { Icon, tone } = LOOKS[finding.severity];
@@ -114,7 +123,7 @@ export function DiagnosticsDrawer({ state, onClose, onSelect, nameOf, referenceO
                     )}
                   </div>
                   <p className="mt-1 select-text break-words">{messageOf(finding, lang)}</p>
-                  <Button variant="ghost" size="sm" className="-ml-2 mt-1 text-link" onClick={() => onFix([findingRef(finding, lang, id === undefined ? null : referenceOf(id))], fixPromptOf(finding, lang))}>
+                  <Button variant="ghost" size="sm" className="-ml-2 mt-1 text-link" onClick={() => onFix([refOf(finding)], fixPromptOf(finding, lang))}>
                     <Sparkles aria-hidden />
                     {text.fix}
                   </Button>

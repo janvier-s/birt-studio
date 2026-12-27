@@ -1,3 +1,4 @@
+import { afterMouseUp } from '../lib/mouse-selection';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
@@ -128,7 +129,11 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
       if (text) void navigator.clipboard?.writeText(text).catch(() => {});
     };
     const box = host.current!;
-    const picking = () => window.addEventListener('mouseup', () => setTimeout(copy), { once: true });
+    let cancelSelection: (() => void) | undefined;
+    const picking = () => {
+      cancelSelection?.();
+      cancelSelection = afterMouseUp(copy);
+    };
     box.addEventListener('mousedown', picking);
     const resized = screen.onResize(({ cols, rows }) => shell?.resize(cols, rows));
     const watch = new ResizeObserver(() => fit.fit());
@@ -136,6 +141,7 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
     return () => {
       live = false;
       watch.disconnect();
+      cancelSelection?.();
       box.removeEventListener('mousedown', picking);
       typed.dispose();
       resized.dispose();

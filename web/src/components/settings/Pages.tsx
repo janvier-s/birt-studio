@@ -4,6 +4,7 @@ import { Download, RotateCcw, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import type { Lang, Messages } from '../../i18n';
 import { fill } from '../../lib/data-text';
+import { knownProblem } from '../../lib/render-problems';
 import { clearLog, logText, useLog, type LogLevel } from '../../lib/log';
 import { chordOf, keysText } from '../../lib/keys';
 import { useSetting } from '../../lib/settings';
@@ -149,7 +150,13 @@ export function Journal({ lang, t }: { lang: Lang; t: Messages }) {
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState<'all' | LogLevel>('all');
   const [draft, setDraft] = useState<string | null>(null);
-  const shown = all.filter((e) => (level === 'all' || e.level === level) && `${e.text} ${e.detail ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
+  // In the language of the app, with the words of BIRT in the detail
+  const read = all.map((e) => {
+    const text = knownProblem(e.text, t.renderCauses);
+    const cause = !text && e.detail ? knownProblem(e.detail, t.renderCauses) : null;
+    return text ? { ...e, text, detail: e.detail ?? e.text } : cause ? { ...e, text: `${e.text} ${cause}` } : e;
+  });
+  const shown = read.filter((e) => (level === 'all' || e.level === level) && `${e.text} ${e.detail ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
   const time = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const tone = { info: 'text-muted-foreground', warning: 'text-warning', error: 'text-destructive' };
 

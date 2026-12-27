@@ -1,5 +1,5 @@
 import type { ElementNode } from '../types';
-import { shownText, translationKey } from './canvas.ts';
+import { shownText, translationKey, withoutTags } from './canvas.ts';
 
 /** The part of the messages that names the elements */
 interface Names {
@@ -20,7 +20,7 @@ export function elementName(t: Names, node: Named): string {
   const own = node.displayLabel || node.name;
   if (own) return own;
   const kind = typeName(t, node.type, node.extensionName);
-  const text = (translationKey(node) == null ? node.text : shownText(node))?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+  const text = (translationKey(node) == null ? withoutTags(node, ' ') : shownText(node)).replace(/\s+/g, ' ').trim().slice(0, 30);
   const detail = node.resultSetColumn || text || node.dataSet;
   return detail ? `${kind} · ${detail}` : `${kind} #${node.id}`;
 }
@@ -29,7 +29,7 @@ export function elementName(t: Names, node: Named): string {
 export function firstContent(node: ElementNode): string {
   for (const slot of node.slots || []) {
     for (const child of slot.children) {
-      const text = (translationKey(child) == null ? child.text : shownText(child))?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const text = (translationKey(child) == null ? withoutTags(child, ' ') : shownText(child)).replace(/\s+/g, ' ').trim();
       const own = child.displayLabel || text || (child.resultSetColumn && `[${child.resultSetColumn}]`) || child.imageName?.split(/[\\/]/).pop() || firstContent(child);
       if (own) return own.slice(0, 60);
     }
@@ -38,6 +38,17 @@ export function firstContent(node: ElementNode): string {
 }
 
 const HOLDERS = ['Row', 'Cell', 'Grid', 'Table', 'List', 'Column'];
+
+/** The kind of the first item inside that has no words of its own, such as a chart. '' when there is none */
+export function firstKind(t: Names, node: ElementNode): string {
+  for (const { children } of node.slots || []) {
+    for (const child of children) {
+      const kind = HOLDERS.includes(child.type) ? firstKind(t, child) : typeName(t, child.type, child.extensionName);
+      if (kind) return kind;
+    }
+  }
+  return '';
+}
 
 /** The name for a button on its own: what has no name of its own shows its kind and its first content */
 export function elementLabel(t: Names, node: ElementNode): string {

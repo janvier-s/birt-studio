@@ -32,7 +32,7 @@ export function useNotes(report: string | undefined) {
 const FIELD = 'block w-full resize-none rounded-control border border-border bg-field px-2 py-1.5 text-dense text-foreground placeholder:text-muted-foreground';
 
 /** Next to the zone, in the page */
-export function NoteComposer({ target, copies, initial = '', problem, tools, onSave, onCancel, t }: {
+export function NoteComposer({ target, copies, initial = '', problem, tools, onTyped, onSave, onCancel, t }: {
   target: string;
   copies: number;
   /** The words of a note already written */
@@ -40,6 +40,8 @@ export function NoteComposer({ target, copies, initial = '', problem, tools, onS
   /** Why the note could not be kept */
   problem?: string;
   tools?: ReactNode;
+  /** Whether it holds words that are not saved */
+  onTyped?: (unsaved: boolean) => void;
   onSave: (text: string, send: boolean) => void;
   onCancel: () => void;
   t: Messages;
@@ -59,7 +61,10 @@ export function NoteComposer({ target, copies, initial = '', problem, tools, onS
         placeholder={s.placeholder}
         value={text}
         maxLength={4000}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          onTyped?.(e.target.value.trim() !== initial.trim());
+        }}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === 'Escape') onCancel();
@@ -87,13 +92,17 @@ export const Pin = ({ n, state, by, className }: Pick<Note, 'n' | 'state' | 'by'
 );
 
 /** Every note of the report, over the right side of the preview */
-export function NotesPanel({ notes, active, missing, problem, empty, onGo, onChange, onSend, onClose, t }: {
+export function NotesPanel({ notes, active, missing, canShow, labelOf = (note) => note.label, problem, empty, onGo, onChange, onSend, onClose, t }: {
   notes: Note[];
   active: string | null;
   /** How to write the first note here, when it is not on the PDF */
   empty?: string;
   /** Their target is not there any more */
   missing: Set<string>;
+  /** Of a missing one: what it was in is still there. Without it, no */
+  canShow?: (note: Note) => boolean;
+  /** Its name now, when its lines have moved */
+  labelOf?: (note: Note) => string;
   problem: string;
   onGo: (note: Note) => void;
   onChange: (change: (notes: Note[]) => Note[]) => void;
@@ -120,9 +129,11 @@ export function NotesPanel({ notes, active, missing, problem, empty, onGo, onCha
     setEditing(null);
     if (text && text !== note.text) patch(note.id, { text, state: 'open', by: undefined });
   }
-  const item = (note: Note) => (
-    <li key={note.id} data-active={note.id === active || undefined} className={cn('rounded-card border p-2', note.id === active ? 'border-primary' : 'border-border')}>
-      <div className="flex items-center gap-1.5">
+  const item = (note: Note) => {
+    const name = missing.has(note.id) ? `${s.missing} · ${labelOf(note)}` : labelOf(note);
+    return (
+    <li key={note.id} data-active={note.id === active || undefined} className={cn('min-w-0 rounded-card border p-2', note.id === active ? 'border-primary' : 'border-border')}>
+      <div className="flex min-w-0 items-center gap-1.5">
         {note.state !== 'done' && (
           <input
             type="checkbox"
@@ -134,20 +145,23 @@ export function NotesPanel({ notes, active, missing, problem, empty, onGo, onCha
               if (!next.delete(note.id)) next.add(note.id);
               return next;
             })}
-            className="accent-primary"
+            className="shrink-0 accent-primary"
           />
         )}
-        <button type="button" onClick={() => onGo(note)} disabled={missing.has(note.id)} title={missing.has(note.id) ? (isPdfNote(note) ? s.missingHint : multiText().notes.missingHint) : isPdfNote(note) ? s.show : multiText().notes.show} className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left text-detail text-muted-foreground enabled:hover:text-foreground disabled:cursor-default', FOCUS_RING)}>
+        <button type="button" onClick={() => onGo(note)} disabled={missing.has(note.id) && !canShow?.(note)} title={missing.has(note.id) ? (isPdfNote(note) ? s.missingHint : multiText().notes.missingHint) : isPdfNote(note) ? s.show : multiText().notes.show} className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left text-detail text-muted-foreground enabled:hover:text-foreground disabled:cursor-default', FOCUS_RING)}>
           <Pin n={note.n} state={note.state} by={note.by} />
-          <span className="truncate">{missing.has(note.id) ? `${s.missing} · ${note.label}` : note.label}</span>
+          <span className="truncate">{name}</span>
         </button>
-        <Badge className="shrink-0">{multiText().notes.surfaces[surfaceOf(note)]}</Badge>
-        {note.by === 'ai' && <Badge title={reviewText().badgeHint} className="[&_svg]:size-3"><Sparkles aria-hidden />{reviewText().badge}</Badge>}
-        {note.state === 'sent' && <span className="shrink-0 rounded-full bg-fill px-1.5 text-detail text-muted-foreground">{s.sent}</span>}
         <IconButton label={note.state === 'done' ? s.reopen : s.finish} className="size-6 shrink-0" onClick={() => patch(note.id, { state: note.state === 'done' ? 'open' : 'done' })}>
           {note.state === 'done' ? <RotateCcw aria-hidden /> : <Check aria-hidden />}
         </IconButton>
         <IconButton label={s.remove} className="size-6 shrink-0" onClick={() => onChange((all) => all.filter((one) => one.id !== note.id))}><Trash2 aria-hidden /></IconButton>
+      </div>
+      {/* Under the name: a narrow card has no room beside it */}
+      <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
+        <Badge>{multiText().notes.surfaces[surfaceOf(note)]}</Badge>
+        {note.by === 'ai' && <Badge title={reviewText().badgeHint} className="[&_svg]:size-3"><Sparkles aria-hidden />{reviewText().badge}</Badge>}
+        {note.state === 'sent' && <span className="rounded-full bg-fill px-1.5 text-detail text-muted-foreground">{s.sent}</span>}
       </div>
       {editing === note.id ? (
         <textarea
@@ -169,14 +183,15 @@ export function NotesPanel({ notes, active, missing, problem, empty, onGo, onCha
           className={cn(FIELD, FOCUS_RING, 'mt-1.5')}
         />
       ) : (
-        <button type="button" title={s.edit} onClick={() => { setDraft(note.text); setEditing(note.id); }} className={cn('mt-1 block w-full cursor-text whitespace-pre-wrap break-words rounded px-0.5 text-left text-dense hover:bg-fill', note.state === 'done' && 'text-muted-foreground line-through', FOCUS_RING)}>
+        <button type="button" title={s.edit} onClick={() => { setDraft(note.text); setEditing(note.id); }} className={cn('mt-1 block w-full cursor-text whitespace-pre-wrap rounded px-0.5 [overflow-wrap:anywhere] text-left text-dense hover:bg-fill', note.state === 'done' && 'text-muted-foreground line-through', FOCUS_RING)}>
           {note.text}
         </button>
       )}
     </li>
-  );
+    );
+  };
   return (
-    <aside aria-label={s.title} className="absolute inset-y-0 right-0 z-20 flex w-72 max-w-full flex-col border-l border-border bg-background shadow-float">
+    <aside aria-label={s.title} className="absolute inset-y-0 right-0 z-20 flex w-72 max-w-[calc(100%-16px)] flex-col border-l border-border bg-background shadow-float">
       <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border pl-3 pr-1.5">
         <h2 className="text-dense font-medium">{s.title}</h2>
         <span className="flex-1" />

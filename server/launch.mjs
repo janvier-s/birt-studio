@@ -2,6 +2,8 @@
 // The window that starts it reads one line: {"url": "..."} or {"error": "..."}. When the window ends, even by a crash,
 // the pipe of its messages closes: this program ends too, and Java after it.
 //   node server/launch.mjs            what is next to it, made by scripts/package-runtime.mjs
+import { createInterface } from 'node:readline';
+import { maskText } from './redact.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -55,6 +57,12 @@ process.on('exit', () => {
   java?.kill('SIGKILL');
   clean();
 });
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    java?.kill('SIGKILL');
+    clean();
+  });
+}
 function clean() {
   try {
     rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
@@ -90,7 +98,14 @@ function startJava(port) {
   ], { cwd: temp, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   java = child;
   let last = '';
-  for (const out of [child.stdout, child.stderr]) out.setEncoding('utf8').on('data', (text) => { last = (last + text).slice(-1500); process.stderr.write(text); });
+  // A single credential can cross stream chunks. Redact before logging or keeping the startup error.
+  for (const input of [child.stdout, child.stderr]) {
+    createInterface({ input, crlfDelay: Infinity }).on('line', (line) => {
+      const text = maskText(line) + '\n';
+      last = (last + text).slice(-1500);
+      process.stderr.write(text);
+    });
+  }
   const stopped = new Promise((_, reject) => {
     child.on('error', (err) => reject(new Error(`Java: ${err.message}`)));
     child.on('exit', (code) => reject(new Error(`Java stopped (${code}). ${last.trim()}`)));

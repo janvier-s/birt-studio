@@ -1,5 +1,5 @@
 import { ProblemText } from './ProblemText';
-import { connectionText } from './Connections';
+import { readOnlyMessage } from './Connections';
 import { getSetting, useSetting } from '../lib/settings';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
@@ -73,6 +73,7 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<DataPreviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
 
   const typed = useRef(params);
   const runPreview = useCallback(
@@ -88,7 +89,9 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
         });
         setResult(res);
       } catch (e: unknown) {
-        const msg = (e as { code?: string }).code === 'READ_ONLY_CONNECTION' ? connectionText().readOnly : e instanceof Error ? e.message : 'Preview failed';
+        const readOnly = (e as { code?: string }).code === 'READ_ONLY_CONNECTION';
+        const msg = readOnly ? await readOnlyMessage() : e instanceof Error ? e.message : 'Preview failed';
+        setRefused(readOnly);
         setError(msg);
         setResult(null);
         askTrust(e, () => void runPreview(reqMode, reqMaxRows, allowDdl));
@@ -266,7 +269,6 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
               <div className="min-w-0 space-y-1">
                 <div className="text-ui font-semibold">{t.previewDdlTitle}</div>
                 <p className="text-dense">{t.previewDdlDesc}</p>
-                {result?.error && <div className="break-words rounded-control bg-field px-2 py-1 font-mono text-detail">{result.error}</div>}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 pl-8">
@@ -283,10 +285,12 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
         {/* Generic Error Banner */}
         {error && !isDdlBlocked && (
           <div role="alert" className="m-4 flex items-center justify-between gap-3 rounded-card border border-destructive/40 bg-destructive/10 p-3 text-dense text-destructive">
-            <span className="break-words"><ProblemText key={error} message={error} t={t} /></span>
-            <Button variant="outline" size="sm" onClick={() => runPreview(mode, maxRows, false)}>
-              {t.previewRetry}
-            </Button>
+            <span className="break-words">{refused ? error : <ProblemText key={error} message={error} t={t} />}</span>
+            {!refused && (
+              <Button variant="outline" size="sm" onClick={() => runPreview(mode, maxRows, false)}>
+                {t.previewRetry}
+              </Button>
+            )}
           </div>
         )}
 
@@ -299,7 +303,7 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
             </div>
           ) : isDdlBlocked || error || failed ? null : columns.length === 0 || allRows.length === 0 ? (
             <div className="flex h-64 items-center justify-center px-8 text-center text-dense text-muted-foreground">
-              {result?.mode === 'mock' && columns.length === 0 ? (database ? t.safety.noColumnsDatabase : t.safety.noColumns) : t.previewNoRows}
+              {result?.mode === 'mock' && columns.length === 0 ? (dataSet.hasDdlStatements ? t.safety.noColumnsWrites : database ? t.safety.noColumnsDatabase : t.safety.noColumns) : t.previewNoRows}
             </div>
           ) : filteredRows.length === 0 ? (
             <div className="flex items-center justify-center h-64 text-dense text-muted-foreground">

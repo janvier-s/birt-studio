@@ -1,4 +1,5 @@
 import type { ChatRef } from './lib/chat-refs';
+import type { ConnectionProblem } from './lib/connection-problem';
 import type { ChatFile } from './lib/chat-files';
 import type { TurnStep } from './lib/turn-work';
 
@@ -119,7 +120,6 @@ export interface CreateDataSourcePayload {
 }
 
 export type ConnectionLogin = Pick<CreateDataSourcePayload, 'odaDriverClass' | 'odaURL' | 'odaUser' | 'odaPassword'>;
-export type ConnectionProblem = 'INCOMPLETE' | 'NO_DRIVER' | 'BAD_ADDRESS' | 'LOGIN' | 'NO_DATABASE' | 'UNREACHABLE' | 'TIMEOUT' | 'CALCULATED' | 'FAILED';
 export type ConnectionAnswer = { connected: true; database: string } | { connected: false; code: ConnectionProblem; detail: string };
 
 export interface CreateDataSetPayload {
@@ -289,6 +289,8 @@ export interface ReportSnapshot {
   title?: string | null;
   units?: string | null;
   needsSave?: boolean;
+  /** The file on disk has XML comments: BIRT does not keep them, the next save removes them */
+  hadXmlComments?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   undoLabel?: string | null;

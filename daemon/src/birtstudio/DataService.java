@@ -1,85 +1,17 @@
 package birtstudio;
 
+import static birtstudio.DataPreviewService.*;
 import com.ibm.icu.util.ULocale;
-import org.eclipse.birt.core.data.DataType;
-import org.eclipse.birt.core.data.ExpressionUtil;
-import org.eclipse.birt.core.data.IColumnBinding;
-import org.eclipse.birt.data.engine.api.IPreparedQuery;
-import org.eclipse.birt.data.engine.api.IQueryResults;
-import org.eclipse.birt.data.engine.api.IResultIterator;
-import org.eclipse.birt.data.engine.api.IResultMetaData;
-import org.eclipse.birt.data.engine.api.querydefn.Binding;
-import org.eclipse.birt.data.engine.api.querydefn.InputParameterBinding;
-import org.eclipse.birt.data.engine.api.querydefn.QueryDefinition;
-import org.eclipse.birt.data.engine.api.querydefn.ScriptExpression;
-import org.eclipse.birt.report.data.adapter.api.DataAdapterUtil;
-import org.eclipse.birt.report.data.adapter.api.DataRequestSession;
-import org.eclipse.birt.report.data.adapter.api.DataSessionContext;
-import org.eclipse.birt.report.data.adapter.api.IModelAdapter;
 import org.eclipse.birt.report.model.api.*;
 import org.eclipse.birt.report.model.api.elements.structures.*;
 
 import java.io.ByteArrayInputStream;
-import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.Callable;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class DataService {
-    private static final Pattern DDL_PATTERN = Pattern.compile(
-        // The words of the AI permissions (server/ai-permissions.mjs)
-        "\\b(INSERT|UPDATE|DELETE|MERGE|UPSERT|INTO|DROP|CREATE|ALTER|TRUNCATE|CALL|EXEC|EXECUTE|GRANT|REVOKE|DENY|LOCK|BACKUP|RESTORE"
-            + "|SHUTDOWN|KILL|DBCC|BULK|RECONFIGURE|OPENROWSET|OPENQUERY|OPENDATASOURCE|WAITFOR|HANDLER|DECLARE|BEGIN|COMMIT|ROLLBACK)\\b",
-        Pattern.CASE_INSENSITIVE
-    );
-
-    private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
-
     private DataService() {}
-
-    record PreviewResult(int status, Map<String, Object> payload) {}
-    record BindResult(String bindingName, Long dataItemId, Long headerLabelId) {}
-
-    static boolean hasDdlStatements(String queryText) {
-        return queryText != null && !queryText.isBlank() && DDL_PATTERN.matcher(queryText).find();
-    }
-
-    static boolean hasDdlStatements(DataSetHandle dsh) {
-        // They run the queries of others
-        if (dsh instanceof JointDataSetHandle || dsh instanceof DerivedDataSetHandle) {
-            return !writingQueries((ReportDesignHandle) dsh.getModuleHandle()).isEmpty();
-        }
-        return writingQuery(dsh) != null;
-    }
-
-    /** The query, or the code that makes it, when it may change the database. Null when it only reads. */
-    private static String writingQuery(DataSetHandle dsh) {
-        if (!(dsh instanceof OdaDataSetHandle odsh)) return null;
-        String script = odsh.getBeforeOpen();
-        for (String text : new String[] {odsh.getQueryText(), odsh.getPropertyBinding("queryText"), script != null && script.contains("queryText") ? script : null}) {
-            if (hasDdlStatements(text)) return text;
-        }
-        return null;
-    }
-
-    /** What a render would run and that may change the database: {name, source, text}. */
-    static List<Map<String, Object>> writingQueries(ReportDesignHandle design) {
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Object o : design.getAllDataSets()) {
-            if (!(o instanceof DataSetHandle dsh)) continue;
-            String text = writingQuery(dsh);
-            if (text != null) out.add(Map.of("name", String.valueOf(dsh.getName()), "source", str(dsh.getDataSourceName(), ""), "text", text));
-        }
-        for (String name : List.of("initialize", "beforeFactory")) {
-            String script = design.getStringProperty(name);
-            if (script != null && script.contains("queryText") && hasDdlStatements(script)) out.add(Map.of("name", name, "source", "", "text", script));
-        }
-        return out;
-    }
 
     static final String JDBC = "org.eclipse.birt.report.data.oda.jdbc";
     private static final Pattern BOUND_TO = Pattern.compile("\\s*params\\[\\s*[\"']([^\"']+)[\"']\\s*\\](?:\\.value)?\\s*;?\\s*");
@@ -205,7 +137,7 @@ final class DataService {
                 if (obj instanceof ComputedColumnHandle cch) {
                     String name = cch.getName();
                     if (name == null || name.isBlank()) continue;
-                    if (byName.containsKey(name)) continue;
+                    // Eclipse also lists it with the columns of the query: it stays a computed one
                     Map<String, Object> col = new LinkedHashMap<>();
                     col.put("name", name);
                     col.put("dataType", normalizeDataType(cch.getDataType()));
@@ -220,6 +152,14 @@ final class DataService {
         } catch (Exception ignored) {}
 
         return new ArrayList<>(byName.values());
+    }
+
+    static Set<String> computedNames(DataSetHandle dsh) {
+        Set<String> names = new HashSet<>();
+        for (Iterator<?> it = dsh.computedColumnsIterator(); it != null && it.hasNext();) {
+            if (it.next() instanceof ComputedColumnHandle c && c.getName() != null) names.add(c.getName());
+        }
+        return names;
     }
 
     private static void addResultSetCol(
@@ -524,7 +464,7 @@ final class DataService {
     static List<Map<String, Object>> readColumns(
         IDesignEngine designEngine, byte[] designXmlBytes, String baseName, boolean trusted, Map<String, Object> body
     ) throws Exception {
-        if (hasDdlStatements(str(body.get("queryText"), null))) throw new Unread("This query changes the database: it was not run.");
+        if (DataSqlGuard.hasDdlStatements(str(body.get("queryText"), null))) throw new Unread("This query changes the database: it was not run.");
         ReportDesignHandle copy = designEngine.newSessionHandle(ULocale.ENGLISH)
             .openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
         try {
@@ -565,13 +505,21 @@ final class DataService {
 
     /** Replaces the known columns by those a preview read. Titles, aliases and computed columns stay. */
     static void keepColumns(ReportDesignHandle design, DataSetHandle dsh, Object columns) throws Exception {
-        List<Map<?, ?>> read = new ArrayList<>();
+        List<Map<String, Object>> read = new ArrayList<>();
         Set<String> names = new HashSet<>();
+        Set<String> computed = computedNames(dsh);
+        Map<String, Object> known = new HashMap<>();
+        for (Map<String, Object> c : extractDataSetColumns(dsh)) known.put(str(c.get("name"), ""), c.get("dataType"));
         if (columns instanceof List<?> l) {
             for (Object o : l) {
                 if (!(o instanceof Map<?, ?> c) || Boolean.TRUE.equals(c.get("isComputed"))) continue;
-                read.add(c);
-                names.add(str(c.get("name"), ""));
+                String name = str(c.get("name"), "");
+                if (computed.contains(name)) continue;
+                String type = str(c.get("dataType"), "string");
+                // A driver reads a small DECIMAL as a float: the exact type of the report is not lost for that
+                if ("float".equals(normalizeDataType(type)) && "decimal".equals(known.get(name))) type = "decimal";
+                read.add(Map.of("name", name, "dataType", type));
+                names.add(name);
             }
         }
         if (read.isEmpty()) throw new IllegalArgumentException("No column to keep.");
@@ -665,7 +613,9 @@ final class DataService {
                 String code = state.startsWith("28") || "08004".equals(state) ? "LOGIN"
                     : state.startsWith("3D") ? "NO_DATABASE"
                     : state.startsWith("08") ? "UNREACHABLE" : "FAILED";
-                answer.complete(connectionProblem(code, e.getMessage() == null ? e.toString() : e.getMessage()));
+                String detail = e.getMessage() == null ? e.toString() : e.getMessage();
+                if (password != null && !password.isEmpty()) detail = detail.replace(password, "***");
+                answer.complete(connectionProblem(code, redactAddress(detail)));
             }
         }, "database-question");
         thread.setDaemon(true);
@@ -684,826 +634,16 @@ final class DataService {
         }
     }
 
+    private static final Pattern SECRET = Pattern.compile(
+        "(?i)([?;&]\\s*(?:password|pwd|sslpassword|accessToken)\\s*=)[^;&]*|((?:[a-z]+://)[^/@\\s:]+:)[^/@\\s]*@");
+
+    static String redactAddress(String value) {
+        if (value == null) return null;
+        return SECRET.matcher(value).replaceAll(m -> Matcher.quoteReplacement(m.group(1) != null ? m.group(1) + "***" : m.group(2) + "***@"));
+    }
+
     private static Map<String, Object> connectionProblem(String code, String detail) {
         return Map.of("connected", false, "code", code, "detail", detail);
-    }
-
-    @SuppressWarnings("unchecked")
-    static PreviewResult previewDataSet(
-        IDesignEngine designEngine,
-        byte[] designXmlBytes,
-        String baseName,
-        long dataSetId,
-        String dataSetName,
-        boolean hasDdl,
-        List<Map<String, Object>> cachedColumns,
-        Map<String, Object> body,
-        ReportTrust.Guard guard
-    ) {
-        long t0 = System.currentTimeMillis();
-        String mode = str(body.get("mode"), "auto").toLowerCase(Locale.ROOT);
-        if (!mode.equals("auto") && !mode.equals("live") && !mode.equals("mock")) {
-            mode = "auto";
-        }
-        int maxRows = body.get("maxRows") instanceof Number n ? n.intValue() : 50;
-        maxRows = Math.max(1, Math.min(500, maxRows));
-        boolean allowDdl = Boolean.TRUE.equals(body.get("allowDdl"));
-        Map<String, Object> params = body.get("params") instanceof Map<?, ?> m
-            ? (Map<String, Object>) m : Collections.emptyMap();
-
-        List<String> warnings = new ArrayList<>();
-
-        // DDL Safety Guard
-        if (hasDdl && !allowDdl) {
-            if ("live".equals(mode) && readsOnly(body)) {
-                return new PreviewResult(409, new LinkedHashMap<>(Map.of("ok", false, "code", "READ_ONLY_CONNECTION",
-                    "error", "Not run: this query may change the database, and the chosen connection only reads.")));
-            }
-            if ("live".equals(mode)) {
-                Map<String, Object> err = new LinkedHashMap<>();
-                err.put("ok", false);
-                err.put("error", "DDL/write SQL blocked by DDL Safety Guard. Pass allowDdl=true or switch to mock mode.");
-                err.put("code", "DDL_BLOCKED");
-                return new PreviewResult(400, err);
-            }
-            if ("auto".equals(mode)) {
-                String reason = "DDL/write SQL blocked by DDL Safety Guard; switched to mock preview.";
-                warnings.add(reason);
-                return buildMockPreview(dataSetId, dataSetName, cachedColumns, maxRows, t0, reason, warnings);
-            }
-        }
-
-        if ("mock".equals(mode)) {
-            return buildMockPreview(dataSetId, dataSetName, cachedColumns, maxRows, t0, null, warnings);
-        }
-
-        // Try live execution via BIRT DataRequestSession
-        try {
-            int rows = maxRows;
-            Callable<PreviewResult> live = () -> runLivePreview(
-                designEngine, designXmlBytes, baseName, dataSetId, dataSetName,
-                cachedColumns, rows, params, t0, warnings, body
-            );
-            return body.get("expression") == null ? ScriptLimit.run(guard, live) : ComputeRunner.run(guard, live);
-        } catch (Exception e) {
-            String msg = rootErrorMessage(e);
-            if ("live".equals(mode)) {
-                Map<String, Object> err = new LinkedHashMap<>();
-                err.put("ok", false);
-                err.put("error", "Live preview failed: " + msg);
-                if (e instanceof ComputeRunner.GaveUp gaveUp) err.put("code", gaveUp.code);
-                return new PreviewResult(400, err);
-            }
-            String reason = "Live preview unavailable (" + msg + "); using mock data.";
-            warnings.add(reason);
-            return buildMockPreview(dataSetId, dataSetName, cachedColumns, maxRows, t0, reason, warnings);
-        }
-    }
-
-    private static PreviewResult runLivePreview(
-        IDesignEngine designEngine,
-        byte[] designXmlBytes,
-        String baseName,
-        long dataSetId,
-        String dataSetName,
-        List<Map<String, Object>> cachedColumns,
-        int maxRows,
-        Map<String, Object> params,
-        long t0,
-        List<String> warnings,
-        Map<String, Object> body
-    ) throws Exception {
-        SessionHandle tmpSession = designEngine.newSessionHandle(ULocale.ENGLISH);
-        ReportDesignHandle tmpDesign = tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
-        try {
-            Map<String, Object> login = useConnection(tmpDesign, body.get("connection"));
-            if (!login.isEmpty()) {
-                login.putAll(params == null ? Map.of() : params.entrySet().stream()
-                    .filter(e -> !login.containsKey(e.getKey()) && e.getValue() != null)
-                    .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
-                params = login;
-            }
-            if (params != null) ParameterList.answer(tmpDesign, params);
-            DataSetHandle dsh = tmpDesign.findDataSet(dataSetName);
-            if (dsh == null) {
-                throw new IllegalArgumentException("DataSet not found in design: " + dataSetName);
-            }
-
-            DataSessionContext dsc = new DataSessionContext(DataSessionContext.MODE_DIRECT_PRESENTATION, tmpDesign);
-            if (params != null && !params.isEmpty()) {
-                Map<String, Object> appCtx = new HashMap<>();
-                if (dsc.getAppContext() != null) {
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> existing = (Map<String, Object>) dsc.getAppContext();
-                    appCtx.putAll(existing);
-                }
-                appCtx.putAll(params);
-                dsc.setAppContext(appCtx);
-            }
-
-            DataRequestSession drs = DataRequestSession.newSession(dsc);
-            try {
-                IModelAdapter adapter = drs.getModelAdaptor();
-                DataSourceHandle src = dsh.getDataSource();
-                if (src == null && dsh.getDataSourceName() != null) {
-                    src = tmpDesign.findDataSource(dsh.getDataSourceName());
-                }
-                if (src != null) {
-                    drs.defineDataSource(adapter.adaptDataSource(src));
-                }
-                drs.defineDataSet(adapter.adaptDataSet(dsh));
-
-                QueryDefinition qd = new QueryDefinition(true);
-                qd.setDataSetName(dsh.getName());
-                qd.setMaxRows(maxRows);
-
-                // Bind input parameters if provided
-                if (params != null && !params.isEmpty()) {
-                    Iterator<?> pit = dsh.parametersIterator();
-                    while (pit != null && pit.hasNext()) {
-                        Object pObj = pit.next();
-                        if (pObj instanceof DataSetParameterHandle pHandle && pHandle.isInput()) {
-                            String pName = pHandle.getName();
-                            // A value of the report reaches the query under the name the query gave it
-                            String asked = pName != null && !params.containsKey(pName) && pHandle instanceof OdaDataSetParameterHandle linked
-                                ? linked.getParamName() : pName;
-                            if (pName != null && asked != null && params.containsKey(asked)) {
-                                Object val = params.get(asked);
-                                String jsLiteral = toJsLiteral(val);
-                                qd.addInputParamBinding(
-                                    new InputParameterBinding(pName, new ScriptExpression(jsLiteral))
-                                );
-                            }
-                        }
-                    }
-                }
-
-                String expression = str(body.get("expression"), null);
-                if (expression != null) bindExpression(tmpDesign, qd, expression, body);
-
-                IPreparedQuery pq = drs.prepare(qd);
-                IQueryResults qr = pq.execute(dsc.getTopScope());
-                try {
-                    IResultIterator ri = qr.getResultIterator();
-                    try {
-                        if (expression != null) {
-                            Map<String, Object> out = new LinkedHashMap<>();
-                            out.put("ok", true);
-                            out.put("mode", "live");
-                            out.put("rowCount", ri.next() ? 1 : 0);
-                            out.put("value", ri.getRowIndex() < 0 ? null : toJsonSafeValue(ri.getValue(VALUE_BINDING)));
-                            return new PreviewResult(200, out);
-                        }
-                        IResultMetaData meta = ri.getResultMetaData();
-                        if (meta == null) meta = qr.getResultMetaData();
-
-                        Map<String, String> hintDisplayByName = new HashMap<>();
-                        for (Map<String, Object> c : cachedColumns) {
-                            String cn = str(c.get("name"), null);
-                            String dn = str(c.get("displayName"), null);
-                            if (cn != null && dn != null) hintDisplayByName.put(cn, dn);
-                        }
-
-                        List<Map<String, Object>> liveColumns = new ArrayList<>();
-                        List<String> colNames = new ArrayList<>();
-                        if (meta != null) {
-                            int count = meta.getColumnCount();
-                            for (int i = 1; i <= count; i++) {
-                                String colName = meta.getColumnName(i);
-                                if (colName == null || colName.isBlank()) {
-                                    colName = meta.getColumnAlias(i);
-                                }
-                                if (colName == null || colName.isBlank()) {
-                                    colName = "col_" + i;
-                                }
-                                String colType = birtDataTypeName(meta.getColumnType(i));
-                                String label = meta.getColumnLabel(i);
-                                if (label == null || label.isBlank()) {
-                                    label = hintDisplayByName.getOrDefault(colName, colName);
-                                }
-                                Map<String, Object> cm = new LinkedHashMap<>();
-                                cm.put("name", colName);
-                                cm.put("dataType", colType);
-                                cm.put("displayName", label);
-                                cm.put("isComputed", meta.isComputedColumn(i));
-                                cm.put("expression", null);
-                                liveColumns.add(cm);
-                                colNames.add(colName);
-                            }
-                        }
-
-                        List<Map<String, Object>> rows = new ArrayList<>();
-                        while (rows.size() < maxRows && ri.next()) {
-                            Map<String, Object> row = new LinkedHashMap<>();
-                            for (String cn : colNames) {
-                                Object val = ri.getValue(cn);
-                                row.put(cn, toJsonSafeValue(val));
-                            }
-                            rows.add(row);
-                        }
-
-                        long elapsedMs = System.currentTimeMillis() - t0;
-                        Map<String, Object> out = new LinkedHashMap<>();
-                        out.put("ok", true);
-                        out.put("mode", "live");
-                        out.put("dataSetId", dataSetId);
-                        out.put("dataSetName", dataSetName);
-                        out.put("columns", liveColumns);
-                        out.put("rows", rows);
-                        out.put("rowCount", rows.size());
-                        out.put("elapsedMs", elapsedMs);
-                        out.put("fallbackReason", null);
-                        out.put("warnings", warnings);
-                        return new PreviewResult(200, out);
-                    } finally {
-                        if (ri != null) {
-                            try { ri.close(); } catch (Exception ignored) {}
-                        }
-                    }
-                } finally {
-                    if (qr != null) {
-                        try { qr.close(); } catch (Exception ignored) {}
-                    }
-                }
-            } finally {
-                try { drs.shutdown(); } catch (Exception ignored) {}
-            }
-        } finally {
-            try { tmpDesign.close(); } catch (Exception ignored) {}
-        }
-    }
-
-    private static final String VALUE_BINDING = "__birtStudioValue";
-
-    /** Adds the expression to the query, with the bindings it reads: the others may not work outside their table. */
-    private static void bindExpression(
-        ReportDesignHandle design, QueryDefinition query, String expression, Map<String, Object> body
-    ) throws Exception {
-        Long elementId = parseOptionalLong(body.get("elementId"));
-        DesignElementHandle element = elementId == null ? null : design.getElementByID(elementId);
-        ReportItemHandle item = element == null ? null
-            : ExpressionService.scopeOf(element, str(body.get("property"), "")).item();
-        Map<String, ComputedColumnHandle> known = item == null ? Map.of() : ExpressionService.bindingsOf(item);
-        query.addBinding(new Binding(VALUE_BINDING, new ScriptExpression(expression)));
-        Deque<String> toRead = new ArrayDeque<>(List.of(expression));
-        Set<String> added = new HashSet<>();
-        while (!toRead.isEmpty()) {
-            for (Object o : ExpressionUtil.extractColumnExpressions(toRead.pop(), ExpressionUtil.ROW_INDICATOR)) {
-                IColumnBinding used = (IColumnBinding) o;
-                String name = used.getResultSetColumnName();
-                if (used.getOuterLevel() > 0 || !added.add(name)) continue;
-                ComputedColumnHandle c = known.get(name);
-                if (c == null) {
-                    // Inside a data set, `row` reads the columns directly
-                    query.addBinding(new Binding(name, new ScriptExpression("dataSetRow[\"" + escapeJsString(name) + "\"]")));
-                    continue;
-                }
-                // An aggregation is computed over the whole preview: its group does not exist here
-                Binding binding = new Binding(name, c.getExpression() == null ? null : new ScriptExpression(c.getExpression()));
-                if (c.getAggregateFunction() != null) binding.setAggrFunction(DataAdapterUtil.adaptModelAggregationType(c.getAggregateFunction()));
-                if (c.getFilterExpression() != null) binding.setFilter(new ScriptExpression(c.getFilterExpression()));
-                if (c.getExpression() != null) toRead.push(c.getExpression());
-                if (c.getFilterExpression() != null) toRead.push(c.getFilterExpression());
-                for (Iterator<?> it = c.argumentsIterator(); it.hasNext();) {
-                    if (it.next() instanceof AggregationArgumentHandle arg && arg.getValue() != null) {
-                        binding.addArgument(arg.getName(), new ScriptExpression(arg.getValue()));
-                        toRead.push(arg.getValue());
-                    }
-                }
-                query.addBinding(binding);
-            }
-        }
-    }
-
-    private static PreviewResult buildMockPreview(
-        long dataSetId,
-        String dataSetName,
-        List<Map<String, Object>> cachedColumns,
-        int maxRows,
-        long t0,
-        String fallbackReason,
-        List<String> warnings
-    ) {
-        // Without known columns there is nothing to make up: the page says so
-        List<Map<String, Object>> cols = cachedColumns == null ? List.of() : cachedColumns;
-        int count = cols.isEmpty() ? 0 : Math.min(maxRows, 15);
-        List<Map<String, Object>> rows = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            for (Map<String, Object> c : cols) {
-                String colName = str(c.get("name"), "col");
-                String dataType = normalizeDataType(str(c.get("dataType"), "string"));
-                row.put(colName, generateMockValue(colName, dataType, i));
-            }
-            rows.add(row);
-        }
-
-        long elapsedMs = System.currentTimeMillis() - t0;
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("ok", true);
-        out.put("mode", "mock");
-        out.put("dataSetId", dataSetId);
-        out.put("dataSetName", dataSetName);
-        out.put("columns", cols);
-        out.put("rows", rows);
-        out.put("rowCount", rows.size());
-        out.put("elapsedMs", elapsedMs);
-        out.put("fallbackReason", fallbackReason);
-        out.put("warnings", warnings);
-        return new PreviewResult(200, out);
-    }
-
-    private static Object generateMockValue(String colName, String dataType, int i) {
-        return switch (dataType) {
-            case "integer" -> 1001 + i;
-            case "decimal", "float" -> Math.round(125.50 * (i + 1) * 100.0) / 100.0;
-            case "boolean" -> (i % 2 == 0);
-            case "date" -> String.format("2026-01-%02d", (i % 28) + 1);
-            case "date-time" -> String.format("2026-01-%02dT09:%02d:00Z", (i % 28) + 1, (i * 5) % 60);
-            case "time" -> String.format("09:%02d:00", (i * 5) % 60);
-            default -> generateSmartMockString(colName, i);
-        };
-    }
-
-    private static final List<String> SAMPLE_LINES = List.of("Classic Cars", "Motorcycles", "Planes", "Ships", "Trains");
-    private static final List<String> SAMPLE_COUNTRIES = List.of("USA", "France", "Germany", "Japan", "UK");
-    private static final List<String> SAMPLE_CITIES = List.of("San Francisco", "Paris", "Berlin", "Tokyo", "London");
-    private static final List<String> SAMPLE_STATUSES = List.of("Active", "Pending", "Completed");
-
-    private static String generateSmartMockString(String colName, int i) {
-        String lower = colName.toLowerCase(Locale.ROOT);
-        if (lower.contains("email")) return "user" + (i + 1) + "@example.com";
-        if (lower.contains("invoice") || lower.contains("inv")) return String.format("INV-2026-%03d", i + 1);
-        if (lower.contains("order")) return String.format("ORD-2026-%03d", i + 1);
-        if (lower.contains("customer") || lower.contains("client")) return "Customer " + (i + 1);
-        if (lower.contains("productline") || lower.contains("category")) return SAMPLE_LINES.get(i % SAMPLE_LINES.size());
-        if (lower.contains("product") || lower.contains("item")) return "Product " + (i + 1);
-        if (lower.contains("country")) return SAMPLE_COUNTRIES.get(i % SAMPLE_COUNTRIES.size());
-        if (lower.contains("city")) return SAMPLE_CITIES.get(i % SAMPLE_CITIES.size());
-        if (lower.contains("status") || lower.contains("state")) return SAMPLE_STATUSES.get(i % SAMPLE_STATUSES.size());
-        if (lower.contains("code") || lower.contains("sku")) return String.format("CODE-%04d", 100 + i);
-        return colName + " " + (i + 1);
-    }
-
-    static BindResult bindTableColumn(ReportDesignHandle design, long id, Map<String, Object> body) throws Exception {
-        Long targetCellId = parseOptionalLong(body.get("targetCellId"));
-        Long targetParentId = parseOptionalLong(body.get("targetParentId"));
-        ListingHandle table = findEnclosingTable(design, id, targetCellId);
-
-        String columnName = str(body.get("columnName"), "").trim();
-        String bindingName = str(body.get("bindingName"), "").trim();
-        if (bindingName.isBlank()) bindingName = columnName;
-        if (bindingName.isBlank()) {
-            throw new IllegalArgumentException("columnName or bindingName is required.");
-        }
-
-        String displayName = str(body.get("displayName"), null);
-        if (displayName != null && displayName.isBlank()) displayName = null;
-        String dataType = str(body.get("dataType"), null);
-        if (dataType != null && !dataType.isBlank()) {
-            dataType = normalizeDataType(dataType);
-        } else {
-            dataType = null;
-        }
-        String expression = str(body.get("expression"), null);
-        boolean dropped = expression == null || expression.isBlank();
-        if (dropped) {
-            String refCol = !columnName.isBlank() ? columnName : bindingName;
-            expression = "dataSetRow[\"" + escapeJsString(refCol) + "\"]";
-        }
-        String aggregateFunction = str(body.get("aggregateFunction"), null);
-        if (aggregateFunction != null && aggregateFunction.isBlank()) aggregateFunction = null;
-        // The usual name of the average, which BIRT does not know
-        if ("AVG".equalsIgnoreCase(aggregateFunction)) aggregateFunction = "AVE";
-        String aggregateOn = str(body.get("aggregateOn"), null);
-        if (aggregateOn != null && aggregateOn.isBlank()) aggregateOn = null;
-        String filterExpr = str(body.get("filterExpr"), null);
-        if (filterExpr != null && filterExpr.isBlank()) filterExpr = null;
-        String dataSetName = str(body.get("dataSetName"), null);
-        if (dataSetName != null && dataSetName.isBlank()) dataSetName = null;
-
-        boolean createHeaderLabel = body.containsKey("createHeaderLabel") && body.get("createHeaderLabel") != null
-            ? Boolean.TRUE.equals(body.get("createHeaderLabel"))
-            : (targetCellId != null);
-
-        ElementFactory factory = design.getElementFactory();
-        CommandStack cs = design.getCommandStack();
-        cs.startTrans("Bind column " + bindingName);
-        try {
-            if (dataSetName != null && table.getDataSet() == null) {
-                DataSetHandle dsh = design.findDataSet(dataSetName);
-                if (dsh != null) {
-                    table.setDataSet(dsh);
-                } else {
-                    table.setProperty("dataSet", dataSetName);
-                }
-            }
-
-            ComputedColumnHandle existing = table.findColumnBinding(bindingName);
-            // A column dropped on the table must not change a binding of the same name that computes something else
-            if (dropped && aggregateFunction == null) {
-                String base = bindingName;
-                for (int n = 1; existing != null && !isPlain(existing, expression); n++) {
-                    bindingName = base + "_" + n;
-                    existing = table.findColumnBinding(bindingName);
-                }
-            }
-            if (dropped && existing != null && aggregateFunction == null) {
-                // Already there: use it as it is
-            } else if (existing != null) {
-                ExpressionService.Place aggregated = ExpressionService.find(existing, "arguments.Expression");
-                ExpressionService.write(aggregated != null ? aggregated : ExpressionService.find(existing, "expression"), expression);
-                if (dataType != null) existing.setDataType(dataType);
-                if (displayName != null) existing.setDisplayName(displayName);
-                if (aggregateFunction != null) existing.setAggregateFunction(aggregateFunction);
-                if (aggregateOn != null) existing.setAggregateOn(aggregateOn);
-                if (filterExpr != null) ExpressionService.write(ExpressionService.find(existing, "filterExpr"), filterExpr);
-            } else {
-                ComputedColumn cc = StructureFactory.createComputedColumn();
-                cc.setName(bindingName);
-                cc.setExpression(expression);
-                if (dataType != null) cc.setDataType(dataType);
-                if (displayName != null) cc.setDisplayName(displayName);
-                if (aggregateFunction != null) cc.setAggregateFunction(aggregateFunction);
-                if (aggregateOn != null) cc.setAggregateOn(aggregateOn);
-                if (filterExpr != null) cc.setFilterExpression(filterExpr);
-                // Forced: BIRT would otherwise keep only a binding of another name that computes the same, and the cell would stay empty
-                table.addColumnBinding(cc, true);
-            }
-            Calculations.setOptions(table.findColumnBinding(bindingName), body);
-            Calculations.settle(table.findColumnBinding(bindingName));
-
-            Long dataItemId = null;
-            Long headerLabelId = null;
-
-            // Asked to show the column without saying where: the first empty cell of the repeated rows
-            // A running total changes on each row: it goes there too
-            boolean onEachRow = aggregateFunction == null || Calculations.onEachRow(aggregateFunction);
-            if (targetCellId == null && !onEachRow && Boolean.TRUE.equals(body.get("showTotal"))) {
-                Long[] placed = placeTotal(table, bindingName, columnName, aggregateOn, str(body.get("totalLabel"), ""));
-                dataItemId = placed[0];
-                headerLabelId = placed[1];
-            }
-            if (targetCellId == null && targetParentId == null && createHeaderLabel && onEachRow && table instanceof ListHandle) {
-                targetParentId = table.getID();
-            }
-            if (targetParentId != null) {
-                SlotHandle band = bandOf(design.getElementByID(targetParentId), str(body.get("targetSlotName"), "detail"));
-                DataItemHandle dataItem = factory.newDataItem(null);
-                dataItem.setResultSetColumn(bindingName);
-                band.add(dataItem);
-                dataItemId = dataItem.getID();
-            } else if (targetCellId == null && createHeaderLabel && onEachRow) {
-                targetCellId = new TableGrid(table.getDetail()).spots.stream()
-                    .filter(s -> s.cell().getContent().getCount() == 0)
-                    .min(Comparator.comparingInt(TableGrid.Spot::row).thenComparingInt(TableGrid.Spot::col))
-                    .map(s -> s.cell().getID()).orElse(null);
-            }
-
-            if (targetCellId != null) {
-                DesignElementHandle cellObj = design.getElementByID(targetCellId);
-                if (!(cellObj instanceof CellHandle targetCell)) {
-                    throw new IllegalArgumentException("targetCellId #" + targetCellId + " is not a Cell.");
-                }
-                DataItemHandle dataItem = factory.newDataItem(null);
-                dataItem.setResultSetColumn(bindingName);
-                targetCell.getContent().add(dataItem);
-                dataItemId = dataItem.getID();
-
-                if (createHeaderLabel
-                    && targetCell.getContainer() instanceof RowHandle detailRow
-                    && detailRow.getContainer() != null
-                    && detailRow.getContainer().getID() == table.getID()
-                    && detailRow.getContainerSlotHandle() != null
-                    && detailRow.getContainerSlotHandle().getSlotID() == TableHandle.DETAIL_SLOT
-                    && table.getHeader() != null
-                    && table.getHeader().getCount() > 0) {
-                    TableGrid.Spot header = new TableGrid(table.getHeader()).at(0, TableGrid.around(targetCell).of(targetCell).col());
-                    if (header != null) {
-                        CellHandle headerCell = header.cell();
-                        if (headerCell.getContent().getCount() == 0) {
-                            LabelHandle lbl = factory.newLabel(null);
-                            String labelText = displayName != null
-                                ? displayName
-                                : (!columnName.isBlank() ? columnName : bindingName);
-                            lbl.setText(labelText);
-                            headerCell.getContent().add(lbl);
-                            headerLabelId = lbl.getID();
-                        }
-                    }
-                }
-            }
-
-            cs.commit();
-            return new BindResult(bindingName, dataItemId, headerLabelId);
-        } catch (Exception e) {
-            cs.rollback();
-            throw e;
-        }
-    }
-
-    /**
-     * Shows a total in the last row of the table, or of its group, under the column it adds up, with its text on the
-     * left. A row is added when the last one has no room. Gives the new item, then the label if any.
-     */
-    private static Long[] placeTotal(ListingHandle table, String binding, String column, String group, String text) throws Exception {
-        SlotHandle section = table.getFooter();
-        if (group != null) {
-            section = null;
-            for (DesignElementHandle h : table.getGroups().getContents()) {
-                if (h instanceof GroupHandle g && group.equals(g.getName())) section = g.getFooter();
-            }
-            if (section == null) throw new IllegalArgumentException("This table has no group named " + group + ".");
-        }
-        ElementFactory factory = table.getModuleHandle().getElementFactory();
-        if (table instanceof ListHandle) return placeInBand(section, binding, text);
-        int width = Math.max(1, ((TableHandle) table).getColumnCount());
-        int col = column.isBlank() ? 0 : Math.min(shownAt(table, column, width - 1), width - 1);
-        boolean labelled = !text.isBlank();
-
-        TableGrid grid = new TableGrid(section);
-        int row = grid.rows.size() - 1;
-        if (row < 0 || !isFree(grid, row, col) || (labelled && col > 0 && !isFree(grid, row, col - 1))) {
-            section.add(factory.newTableRow(width));
-            grid = new TableGrid(section);
-            row = grid.rows.size() - 1;
-        }
-        CellHandle cell = grid.at(row, col).cell();
-        LabelHandle label = null;
-        if (labelled) {
-            label = factory.newLabel(null);
-            label.setText(text.strip());
-            (col > 0 ? grid.at(row, col - 1).cell() : cell).getContent().add(label);
-        }
-        DataItemHandle item = factory.newDataItem(null);
-        item.setResultSetColumn(binding);
-        cell.getContent().add(item);
-        return new Long[] {item.getID(), label == null ? null : label.getID()};
-    }
-
-    /** A list has no cells: the text and the total follow each other on one line. */
-    private static Long[] placeInBand(SlotHandle band, String binding, String text) throws Exception {
-        ElementFactory factory = band.getElementHandle().getModuleHandle().getElementFactory();
-        LabelHandle label = null;
-        if (!text.isBlank()) {
-            label = factory.newLabel(null);
-            label.setText(text.strip() + " ");
-            label.setProperty("display", "inline");
-            band.add(label);
-        }
-        DataItemHandle item = factory.newDataItem(null);
-        item.setResultSetColumn(binding);
-        if (label != null) item.setProperty("display", "inline");
-        band.add(item);
-        return new Long[] {item.getID(), label == null ? null : label.getID()};
-    }
-
-    /** The header, the repeated part or the footer of a list or of one of its groups. */
-    static SlotHandle bandOf(DesignElementHandle owner, String name) {
-        String band = name == null || name.isBlank() ? "detail" : name.toLowerCase(Locale.ROOT);
-        if (owner instanceof ListHandle list) {
-            switch (band) {
-                case "header": return list.getHeader();
-                case "footer": return list.getFooter();
-                case "detail": return list.getDetail();
-                default: break;
-            }
-        } else if (owner instanceof ListGroupHandle group) {
-            if ("footer".equals(band)) return group.getFooter();
-            if ("header".equals(band) || "detail".equals(band)) return group.getHeader();
-        }
-        throw new IllegalArgumentException("Not a part of a list: " + name);
-    }
-
-    private static boolean isFree(TableGrid grid, int row, int col) {
-        TableGrid.Spot spot = grid.at(row, col);
-        return spot != null && spot.row() == row && spot.cell().getContent().getCount() == 0;
-    }
-
-    /** The place, from 0, where the repeated rows show a column of the data set. */
-    private static int shownAt(ListingHandle table, String column, int otherwise) {
-        String formula = "dataSetRow[\"" + escapeJsString(column) + "\"]";
-        for (TableGrid.Spot spot : new TableGrid(table.getDetail()).spots) {
-            for (DesignElementHandle h : spot.cell().getContent().getContents()) {
-                if (!(h instanceof DataItemHandle item) || item.getResultSetColumn() == null) continue;
-                ComputedColumnHandle shown = table.findColumnBinding(item.getResultSetColumn());
-                if (shown != null && isPlain(shown, formula)) return spot.col();
-            }
-        }
-        return otherwise;
-    }
-
-    private static boolean isPlain(ComputedColumnHandle binding, String expression) {
-        return binding.getAggregateFunction() == null && expression.equals(binding.getExpression());
-    }
-
-    /** Totals name the group they are computed on: BIRT refuses the whole table when that group is gone. */
-    static void renameGroup(GroupHandle group, String name) throws Exception {
-        String old = group.getName();
-        CommandStack cs = group.getModuleHandle().getCommandStack();
-        cs.startTrans("Rename group");
-        try {
-            group.setName(name);
-            if (old != null && !old.equals(name)) {
-                for (DesignElementHandle h : inScope(group.getContainer(), old)) renameInTotals(h, old, name);
-            }
-            cs.commit();
-        } catch (Exception e) {
-            cs.rollback();
-            throw e;
-        }
-    }
-
-    private static void renameInTotals(DesignElementHandle h, String old, String name) throws Exception {
-        if (h instanceof ReportItemHandle item) {
-            for (Iterator<?> it = item.columnBindingsIterator(); it.hasNext();) {
-                if (it.next() instanceof ComputedColumnHandle c && c.getAggregateOnList().contains(old)) {
-                    List<Object> groups = new ArrayList<>(c.getAggregateOnList());
-                    groups.replaceAll(g -> old.equals(g) ? name : g);
-                    c.clearAggregateOnList();
-                    for (Object g : groups) c.addAggregateOn(String.valueOf(g));
-                }
-            }
-        }
-        ExpressionService.renameGroup(h, old, name);
-    }
-
-    /** The element and all it holds, where `group` means the same group. */
-    private static List<DesignElementHandle> inScope(DesignElementHandle h, String group) {
-        List<DesignElementHandle> out = new ArrayList<>(List.of(h));
-        for (int i = 0; i < h.getDefn().getSlotCount(); i++) {
-            for (DesignElementHandle child : h.getSlot(i).getContents()) {
-                // A table inside this one may have a group of the same name
-                if (child instanceof ListingHandle inner && hasGroup(inner, group)) continue;
-                out.addAll(inScope(child, group));
-            }
-        }
-        return out;
-    }
-
-    /** Without its group, a total makes BIRT refuse the whole table. What the group holds goes with it. */
-    static void requireUnused(GroupHandle group) {
-        String name = group.getName();
-        if (name == null) return;
-        Set<String> users = new LinkedHashSet<>();
-        Set<Long> own = new HashSet<>();
-        for (DesignElementHandle h : inScope(group, name)) own.add(h.getID());
-        for (DesignElementHandle h : inScope(group.getContainer(), name)) {
-            if (own.contains(h.getID())) continue;
-            if (h instanceof ReportItemHandle item) {
-                for (Iterator<?> it = item.columnBindingsIterator(); it.hasNext();) {
-                    if (it.next() instanceof ComputedColumnHandle c && c.getAggregateOnList().contains(name)) {
-                        users.add(ExpressionService.label(c));
-                    }
-                }
-            }
-            users.addAll(ExpressionService.groupUsers(h, name));
-        }
-        if (users.isEmpty()) return;
-        String list = String.join(", ", users);
-        throw new ExpressionService.Conflict("GROUP_USED",
-            "The group \"" + name + "\" was not removed: totals use it: " + list + ". Change or remove them first.", list);
-    }
-
-    private static boolean hasGroup(ListingHandle list, String name) {
-        for (DesignElementHandle g : list.getGroups().getContents()) {
-            if (g instanceof GroupHandle group && name.equals(group.getName())) return true;
-        }
-        return false;
-    }
-
-    static long mutateTableGroup(ReportDesignHandle design, long id, Map<String, Object> body) throws Exception {
-        ListingHandle table = findEnclosingTable(design, id, null);
-        String action = str(body.get("action"), "").toLowerCase(Locale.ROOT);
-        Long groupId = parseOptionalLong(body.get("groupId"));
-        String name = str(body.get("name"), null);
-        String keyExpr = str(body.get("keyExpr"), null);
-        String sortDirection = str(body.get("sortDirection"), null);
-        String pageBreakBefore = str(body.get("pageBreakBefore"), null);
-        String pageBreakAfter = str(body.get("pageBreakAfter"), null);
-
-        ElementFactory factory = design.getElementFactory();
-        CommandStack cs = design.getCommandStack();
-
-        switch (action) {
-            case "add" -> {
-                boolean addHeaderRow = !Boolean.FALSE.equals(body.get("addHeaderRow"));
-                boolean addFooterRow = Boolean.TRUE.equals(body.get("addFooterRow"));
-                cs.startTrans("Add table group");
-                try {
-                    GroupHandle grp = table instanceof TableHandle ? factory.newTableGroup() : factory.newListGroup();
-                    if (name != null && !name.isBlank()) grp.setName(name);
-                    if (keyExpr != null && !keyExpr.isBlank()) grp.setKeyExpr(keyExpr);
-                    if (sortDirection != null && !sortDirection.isBlank()) grp.setSortDirection(sortDirection);
-                    if (pageBreakBefore != null && !pageBreakBefore.isBlank()) grp.setPageBreakBefore(pageBreakBefore);
-                    if (pageBreakAfter != null && !pageBreakAfter.isBlank()) grp.setPageBreakAfter(pageBreakAfter);
-                    if (body.containsKey("repeatHeader") && body.get("repeatHeader") != null) {
-                        grp.setRepeatHeader(Boolean.TRUE.equals(body.get("repeatHeader")));
-                    }
-                    // A list has no rows: its bands are simply there
-                    int cols = table instanceof TableHandle t ? Math.max(1, t.getColumnCount()) : 0;
-                    if (addHeaderRow && cols > 0) {
-                        grp.getHeader().add(factory.newTableRow(cols));
-                    }
-                    if (addFooterRow && cols > 0) {
-                        grp.getFooter().add(factory.newTableRow(cols));
-                    }
-                    table.getGroups().add(grp);
-                    cs.commit();
-                    return grp.getID();
-                } catch (Exception e) {
-                    cs.rollback();
-                    throw e;
-                }
-            }
-            case "update" -> {
-                GroupHandle grp = findTableGroup(design, table, groupId, name);
-                cs.startTrans("Update table group");
-                try {
-                    if (name != null && !name.isBlank() && !name.equals(grp.getName())) {
-                        renameGroup(grp, name);
-                    }
-                    if (body.containsKey("keyExpr") && keyExpr != null) {
-                        ExpressionService.write(ExpressionService.find(grp, "keyExpr"), body.get("keyExpr"));
-                    }
-                    if (sortDirection != null && !sortDirection.isBlank()) {
-                        grp.setSortDirection(sortDirection);
-                    }
-                    if (body.containsKey("pageBreakBefore") && pageBreakBefore != null) {
-                        if (pageBreakBefore.isBlank()) grp.clearProperty("pageBreakBefore");
-                        else grp.setPageBreakBefore(pageBreakBefore);
-                    }
-                    if (body.containsKey("pageBreakAfter") && pageBreakAfter != null) {
-                        if (pageBreakAfter.isBlank()) grp.clearProperty("pageBreakAfter");
-                        else grp.setPageBreakAfter(pageBreakAfter);
-                    }
-                    if (body.containsKey("repeatHeader") && body.get("repeatHeader") != null) {
-                        grp.setRepeatHeader(Boolean.TRUE.equals(body.get("repeatHeader")));
-                    }
-                    cs.commit();
-                    return grp.getID();
-                } catch (Exception e) {
-                    cs.rollback();
-                    throw e;
-                }
-            }
-            case "remove" -> {
-                GroupHandle grp = findTableGroup(design, table, groupId, name);
-                requireUnused(grp);
-                long removedId = grp.getID();
-                cs.startTrans("Remove table group");
-                try {
-                    grp.drop();
-                    cs.commit();
-                    return removedId;
-                } catch (Exception e) {
-                    cs.rollback();
-                    throw e;
-                }
-            }
-            default -> throw new IllegalArgumentException("Unsupported group action: " + action);
-        }
-    }
-
-    private static GroupHandle findTableGroup(
-        ReportDesignHandle design,
-        ListingHandle table,
-        Long groupId,
-        String name
-    ) {
-        if (groupId != null) {
-            DesignElementHandle h = design.getElementByID(groupId);
-            if (h instanceof GroupHandle tgh) return tgh;
-        }
-        SlotHandle groups = table.getGroups();
-        if (groups != null) {
-            for (DesignElementHandle g : groups.getContents()) {
-                if (g instanceof GroupHandle tgh) {
-                    if (groupId != null && tgh.getID() == groupId) return tgh;
-                    if (name != null && !name.isBlank() && name.equals(tgh.getName())) return tgh;
-                }
-            }
-        }
-        throw new IllegalArgumentException("Table group not found (groupId=" + groupId + ", name=" + name + ").");
-    }
-
-    private static ListingHandle findEnclosingTable(ReportDesignHandle design, long id, Long fallbackCellId) {
-        ListingHandle th = walkToTable(design.getElementByID(id));
-        if (th != null) return th;
-        if (fallbackCellId != null) {
-            th = walkToTable(design.getElementByID(fallbackCellId));
-            if (th != null) return th;
-        }
-        throw new IllegalArgumentException("Element #" + id + " is not a Table or a List, nor inside one.");
-    }
-
-    private static ListingHandle walkToTable(DesignElementHandle h) {
-        DesignElementHandle cur = h;
-        while (cur != null) {
-            if (cur instanceof ListingHandle th) return th;
-            cur = cur.getContainer();
-        }
-        return null;
     }
 
     static String normalizeDataType(String raw) {
@@ -1524,92 +664,18 @@ final class DataService {
         };
     }
 
-    private static String birtDataTypeName(int code) {
-        return switch (code) {
-            case DataType.INTEGER_TYPE -> "integer";
-            case DataType.DECIMAL_TYPE -> "decimal";
-            case DataType.DOUBLE_TYPE -> "float";
-            case DataType.BOOLEAN_TYPE -> "boolean";
-            case DataType.DATE_TYPE -> "date-time";
-            case DataType.SQL_DATE_TYPE -> "date";
-            case DataType.SQL_TIME_TYPE -> "time";
-            case DataType.BLOB_TYPE, DataType.BINARY_TYPE -> "blob";
-            case DataType.JAVA_OBJECT_TYPE -> "javaObject";
-            default -> "string";
-        };
-    }
-
-    /** The browser reads a JSON number as a double, so a value past 2^53 keeps its digits only as a string. */
-    private static final long JS_SAFE = 9007199254740991L;
-
-    private static Object toJsonSafeValue(Object val) {
-        if (val == null) return null;
-        if (val instanceof Boolean || val instanceof Integer || val instanceof Short || val instanceof Byte) {
-            return val;
-        }
-        if (val instanceof Long l) {
-            return (l > JS_SAFE || l < -JS_SAFE) ? l.toString() : l;
-        }
-        if (val instanceof java.math.BigInteger bi) {
-            return bi.bitLength() > 52 ? bi.toString() : bi;
-        }
-        if (val instanceof Double d) {
-            return Double.isFinite(d) ? d : null;
-        }
-        if (val instanceof Float f) {
-            return Float.isFinite(f) ? f : null;
-        }
-        if (val instanceof BigDecimal bd) {
-            double asDouble = bd.doubleValue();
-            // A decimal that does not fit a double exactly would be rounded in the browser: keep every digit
-            return !Double.isFinite(asDouble) || new BigDecimal(asDouble).compareTo(bd) != 0 ? bd.toString() : bd;
-        }
-        if (val instanceof java.sql.Date sd) {
-            return sd.toString();
-        }
-        if (val instanceof java.sql.Time st) {
-            return st.toString();
-        }
-        if (val instanceof Date d) {
-            // The hour the report prints: in UTC, midnight shows as the day before
-            return DATE_TIME_FMT.format(Instant.ofEpochMilli(d.getTime()).atZone(ZoneId.systemDefault()));
-        }
-        if (val instanceof byte[] bytes) {
-            return "[binary " + bytes.length + " bytes]";
-        }
-        return val.toString();
-    }
-
-    private static String toJsLiteral(Object val) {
-        if (val == null) return "null";
-        if (val instanceof Number || val instanceof Boolean) return val.toString();
-        return "\"" + escapeJsString(String.valueOf(val)) + "\"";
-    }
-
     static String escapeJsString(String s) {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
     }
 
-    private static String str(Object obj, String def) {
+    static String str(Object obj, String def) {
         return obj != null ? String.valueOf(obj) : def;
     }
 
-    private static Long parseOptionalLong(Object obj) {
+    static Long parseOptionalLong(Object obj) {
         if (obj == null) return null;
         if (obj instanceof Number n) return n.longValue();
         String s = String.valueOf(obj).replaceAll("[^0-9]", "");
         return s.isEmpty() ? null : Long.parseLong(s);
-    }
-
-    private static String rootErrorMessage(Throwable t) {
-        Throwable cur = t;
-        String lastMsg = t.getMessage();
-        while (cur.getCause() != null && cur.getCause() != cur) {
-            cur = cur.getCause();
-            if (cur.getMessage() != null && !cur.getMessage().isBlank()) {
-                lastMsg = cur.getMessage();
-            }
-        }
-        return (lastMsg != null && !lastMsg.isBlank()) ? lastMsg : t.getClass().getSimpleName();
     }
 }

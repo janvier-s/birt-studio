@@ -52,7 +52,7 @@ import { api, type ApiError } from '../api';
 import { isJdbc } from '../lib/database';
 import { comfortText } from '../lib/data-comfort-text';
 import { fill } from '../lib/data-text';
-import { parameterText, valueTypeName } from '../lib/parameter-text';
+import { parameterText, shortTypeName, valueTypeName } from '../lib/parameter-text';
 import { formText, isAxelorReport } from '../lib/form-text';
 import { MoreOptions } from './TableColumnForm';
 import { multiText } from '../lib/multi-annot-text';
@@ -252,6 +252,8 @@ export function DataExplorer({
       <Compass aria-hidden className="size-3.5" />
     </button>
   );
+  // With a filter, there may be some that it hides
+  const none = (text: string) => empty(filter.trim() ? t.shortcuts.none : text);
   const empty = (text: string) => <p className="px-3 py-1 text-detail italic text-muted-foreground">{text}</p>;
 
   return (
@@ -271,7 +273,7 @@ export function DataExplorer({
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {heading(t.dataSources, addButton(t.newDataSource, () => setCreateSourceOpen(true)), 'data-sources')}
         {filteredSources.length === 0 ? (
-          empty(t.noDataSources)
+          none(t.noDataSources)
         ) : (
           <div role="tree" aria-label={t.dataSources} className="space-y-px">
             {filteredSources.map((ds, i) => (
@@ -299,7 +301,7 @@ export function DataExplorer({
 
         {heading(t.dataSets, addButton(t.newDataSet, () => setCreateDataSetOpen(true)), 'data-sets')}
         {filteredDataSets.length === 0 ? (
-          empty(t.noDataSets)
+          none(t.noDataSets)
         ) : (
           <div role="tree" aria-label={t.dataSets} className="space-y-px">
             {filteredDataSets.map((ds, i) => {
@@ -388,6 +390,7 @@ export function DataExplorer({
                             depth={1}
                             icon={columnIcon(col.dataType)}
                             label={col.name}
+                            labelFirst
                             draggable
                             onDragStart={(e) => {
                               e.stopPropagation();
@@ -401,11 +404,11 @@ export function DataExplorer({
                               <span className="flex items-center gap-1">
                                 {usesButton({ kind: 'column', name: col.name, dataSet: ds.name ?? undefined })}
                                 {col.isComputed && (
-                                  <span title={col.expression || t.computed} className="mr-1 text-link">
+                                  <span title={col.expression || t.computed} className="min-w-0 truncate text-link">
                                     {t.computed}
                                   </span>
                                 )}
-                                {valueTypeName(col.dataType)}
+                                <span className="min-w-0 truncate">{shortTypeName(col.dataType)}</span>
                               </span>
                             }
                           />
@@ -442,7 +445,7 @@ export function DataExplorer({
 
         {heading(t.parameters, addButton(parameterText().newParameter, () => setCreateParameterOpen(true)), 'data-parameters')}
         {filteredParams.length === 0 ? (
-          empty(t.noParameters)
+          none(t.noParameters)
         ) : (
           <div role="tree" aria-label={t.parameters} className="space-y-px">
             {filteredParams.map((param, i) => (
@@ -464,7 +467,7 @@ export function DataExplorer({
                 meta={
                   <span className="flex items-center gap-1">
                     {param.name && usesButton({ kind: 'parameter', name: param.name })}
-                    {valueTypeName(param.dataType)}
+                    <span title={valueTypeName(param.dataType)}>{shortTypeName(param.dataType)}</span>
                     {param.type === 'ScalarParameter' && (
                       <button
                         type="button"
@@ -491,7 +494,7 @@ export function DataExplorer({
         {heading(comfort.variables.title, addButton(comfort.variables.add, () => setVariableOpen({})), 'data-variables')}
         {variableError && <InlineAlert className="mx-2" title={variableError} />}
         {variables.length === 0 ? (
-          empty(comfort.variables.none)
+          none(comfort.variables.none)
         ) : (
           <div role="tree" aria-label={comfort.variables.title} className="space-y-px">
             {variables.filter((v) => !q || `${v.name} ${v.value ?? ''}`.toLowerCase().includes(q)).map((v, i) => {
@@ -586,7 +589,6 @@ export function DataExplorer({
       {/* Create Data Set Modal */}
       {createDataSetOpen && (
         <CreateDataSetModal
-          taken={report.dataSets.map((d) => d.name ?? '')}
           dataSources={report.dataSources}
           t={t}
           onClose={() => setCreateDataSetOpen(false)}
@@ -771,13 +773,11 @@ const SCRIPT_COLUMNS = [
 ];
 
 function CreateDataSetModal({
-  taken,
   dataSources,
   t,
   onClose,
   onSubmit,
 }: {
-  taken: string[];
   dataSources: ElementNode[];
   t: Messages;
   onClose: () => void;

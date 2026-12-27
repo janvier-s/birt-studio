@@ -107,7 +107,7 @@ export function RemoveVariableDialog({ name, count, t, onClose, onChanged }: Pro
         </>
       }
     >
-      <p>{fill(text.used, { name, count: String(count) })}</p>
+      <p>{fill(text.used, { name, places: count === 1 ? text.onePlace : fill(text.places, { count: String(count) }) })}</p>
       {error && <InlineAlert className="mt-3" title={error} />}
     </Dialog>
   );

@@ -38,7 +38,8 @@ export function DbSchemaBrowser({ source, t, className }: { source: ElementNode;
   const asked = partial ? search.trim() : '';
 
   const failed = (e: unknown, again: () => void) => {
-    askTrust(e, again);
+    const mine = run.current;
+    askTrust(e, () => { if (mine === run.current) again(); });
     const { code = 'FAILED', message = String(e) } = e as { code?: string; message?: string };
     setProblem({ code, detail: message });
   };
@@ -99,13 +100,14 @@ export function DbSchemaBrowser({ source, t, className }: { source: ElementNode;
   }
 
   async function use(value: string) {
+    const mine = run.current;
     const short = value.replace(/\s+/g, ' ');
     if (insertInQuery(source.name ?? '', value)) return setNote(fill(text.inserted, { text: short }));
     try {
       await navigator.clipboard.writeText(value);
-      setNote(fill(text.copied, { text: short }));
+      if (mine === run.current) setNote(fill(text.copied, { text: short }));
     } catch {
-      setNote(text.notCopied);
+      if (mine === run.current) setNote(text.notCopied);
     }
   }
 

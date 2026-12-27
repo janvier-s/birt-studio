@@ -55,7 +55,7 @@ final class ElementPlaces {
             // Grids/Tables/Rows cannot directly host report items; add into Report Body
             targetSlot = currentDesign.getBody();
         } else if (parent instanceof ListHandle || parent instanceof ListGroupHandle) {
-            targetSlot = hasExplicitSlot ? parent.getSlot(slotId) : DataService.bandOf(parent, slotName);
+            targetSlot = hasExplicitSlot ? parent.getSlot(slotId) : DataBindings.bandOf(parent, slotName);
         } else {
             targetSlot = parent.getSlot(slotId);
         }
@@ -66,7 +66,23 @@ final class ElementPlaces {
         // These two names are the ones the page translates in its undo button
         cs.startTrans(parent instanceof SimpleMasterPageHandle ? "Add to master page" : "Add Element");
         try {
-        DesignElementHandle created = switch (elemType) {
+            DesignElementHandle created = newElement(factory, elemType, text, body, defaultRowCols);
+            if (parent instanceof SimpleMasterPageHandle && targetSlot.getCount() >= 1) {
+                appendToMaster(factory, targetSlot, created);
+            } else {
+                targetSlot.add(created);
+            }
+            cs.commit();
+            return created.getID();
+        } catch (Exception e) {
+            cs.rollback();
+            throw e;
+        }
+    }
+
+    private static DesignElementHandle newElement(ElementFactory factory, String elemType, String text,
+            Map<String, Object> body, int defaultRowCols) throws Exception {
+        return switch (elemType) {
             case "Label" -> {
                 LabelHandle lh = factory.newLabel(null);
                 lh.setText(text != null ? text : "New Label");
@@ -112,42 +128,42 @@ final class ElementPlaces {
             }
             default -> throw new IllegalArgumentException("Unsupported element type: " + elemType);
         };
+    }
 
-        if (parent instanceof SimpleMasterPageHandle && targetSlot.getCount() >= 1) {
-            // SimpleMasterPage header/footer slots have cardinality 1 in BIRT ROM.
-            // If already occupied, append inside an existing Grid's cell or auto-wrap into a 1x2 Grid.
-            DesignElementHandle existing = targetSlot.get(0);
-            if (existing instanceof GridHandle gh && gh.getRows().getCount() > 0) {
-                RowHandle r = (RowHandle) gh.getRows().get(0);
-                SlotHandle cells = r.getCells();
-                CellHandle targetCell = cells.getCount() > 0
-                    ? (CellHandle) cells.get(cells.getCount() - 1)
-                    : null;
-                if (targetCell == null) {
-                    targetCell = factory.newCell();
-                    cells.add(targetCell);
-                }
-                targetCell.getContent().add(created);
-            } else {
-                GridHandle wrapper = factory.newGridItem(null, 2, 1);
-                RowHandle r = (RowHandle) wrapper.getRows().get(0);
-                CellHandle c0 = (CellHandle) r.getCells().get(0);
-                CellHandle c1 = (CellHandle) r.getCells().get(1);
-                existing.moveTo(c0, CellHandle.CONTENT_SLOT);
-                c1.getContent().add(created);
-                targetSlot.add(wrapper);
+    private static void appendToMaster(ElementFactory factory, SlotHandle targetSlot, DesignElementHandle created) throws Exception {
+        // SimpleMasterPage header/footer slots have cardinality 1 in BIRT ROM.
+        // If already occupied, append inside an existing Grid's cell or auto-wrap into a 1x2 Grid.
+        DesignElementHandle existing = targetSlot.get(0);
+        if (existing instanceof GridHandle gh && gh.getRows().getCount() > 0) {
+            RowHandle r = (RowHandle) gh.getRows().get(0);
+            SlotHandle cells = r.getCells();
+            CellHandle targetCell = cells.getCount() > 0
+                ? (CellHandle) cells.get(cells.getCount() - 1)
+                : null;
+            if (targetCell == null) {
+                targetCell = factory.newCell();
+                cells.add(targetCell);
             }
-            cs.commit();
-            return created.getID();
+            sideBySide(targetCell.getContent(), created);
+            targetCell.getContent().add(created);
+        } else {
+            GridHandle wrapper = factory.newGridItem(null, 2, 1);
+            RowHandle r = (RowHandle) wrapper.getRows().get(0);
+            CellHandle c0 = (CellHandle) r.getCells().get(0);
+            CellHandle c1 = (CellHandle) r.getCells().get(1);
+            existing.moveTo(c0, CellHandle.CONTENT_SLOT);
+            c1.getContent().add(created);
+            targetSlot.add(wrapper);
         }
+    }
 
-        targetSlot.add(created);
-        cs.commit();
-        return created.getID();
-        } catch (Exception e) {
-            cs.rollback();
-            throw e;
+    /** "Page 1" then "3": two page numbers that share a cell stay on one line, as on the canvas. BIRT puts them one below the other. */
+    private static void sideBySide(SlotHandle cell, DesignElementHandle created) throws Exception {
+        if (!(created instanceof AutoTextHandle) || cell.getCount() == 0 || !(cell.get(cell.getCount() - 1) instanceof AutoTextHandle before)) return;
+        for (DesignElementHandle number : List.of(before, created)) {
+            if (!number.getPropertyHandle(StyleHandle.DISPLAY_PROP).isLocal()) number.setProperty(StyleHandle.DISPLAY_PROP, DesignChoiceConstants.DISPLAY_INLINE);
         }
+        if (!before.getPropertyHandle(StyleHandle.PADDING_RIGHT_PROP).isLocal()) before.setProperty(StyleHandle.PADDING_RIGHT_PROP, "6pt");
     }
 
     private static SlotHandle resolveTargetSlot(DesignElementHandle targetParent, String slotName, Integer slotId) {
@@ -175,7 +191,7 @@ final class ElementPlaces {
             return gh.getRows();
         }
         if (targetParent instanceof ListHandle || targetParent instanceof ListGroupHandle) {
-            return slotName == null && slotId != null ? targetParent.getSlot(slotId) : DataService.bandOf(targetParent, slotName);
+            return slotName == null && slotId != null ? targetParent.getSlot(slotId) : DataBindings.bandOf(targetParent, slotName);
         }
         return targetParent.getSlot(slotId != null ? slotId : 0);
     }
@@ -225,7 +241,7 @@ final class ElementPlaces {
         } else {
             int dest = Math.max(0, Math.min(count, requested));
             if (el instanceof RowHandle) requireNoMerge(targetSlot, dest);
-            if (el instanceof GroupHandle group) DataService.requireUnused(group);
+            if (el instanceof GroupHandle group) DataBindings.requireUnused(group);
             sourceSlot.move(el, targetParent, targetSlot.getSlotID(), dest);
         }
     }
@@ -283,7 +299,7 @@ final class ElementPlaces {
                 ? Math.max(0, Math.min(targetSlot.getCount(), n.intValue()))
                 : targetSlot.getCount();
         } else if (slotName != null && (targetParent instanceof ListHandle || targetParent instanceof ListGroupHandle)) {
-            targetSlot = DataService.bandOf(targetParent, slotName);
+            targetSlot = DataBindings.bandOf(targetParent, slotName);
             insertPos = targetSlot.getCount();
         } else if (targetParent.getContainerSlotHandle() != null) {
             targetSlot = targetParent.getContainerSlotHandle();
@@ -354,7 +370,7 @@ final class ElementPlaces {
                 throw e;
             }
         } else {
-            if (h instanceof GroupHandle group) DataService.requireUnused(group);
+            if (h instanceof GroupHandle group) DataBindings.requireUnused(group);
             h.drop();
         }
     }

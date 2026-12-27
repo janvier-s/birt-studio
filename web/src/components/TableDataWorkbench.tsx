@@ -41,10 +41,9 @@ import { Modal } from './Modal';
 import { cn } from '../lib/cn';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { CONTROL_CLASS, Field, Input } from './ui/field';
+import { Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
 import { InlineAlert } from './ui/inline-alert';
-import { SegmentedControl } from './ui/segmented-control';
 import { Select } from './ui/select';
 import { Tabs } from './ui/tabs';
 
@@ -401,7 +400,7 @@ export function TableDataWorkbench({
             </Select>
           )}
           <span className="flex-1" />
-          <IconButton label={t.cancel} onClick={onClose}>
+          <IconButton label={t.closeDialog} onClick={onClose}>
             <X aria-hidden />
           </IconButton>
         </div>

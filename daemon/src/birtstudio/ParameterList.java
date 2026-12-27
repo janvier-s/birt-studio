@@ -336,6 +336,10 @@ final class ParameterList {
     /** The preview form sends text, but BIRT refuses a string for a typed parameter such as an integer. Several values are an array. */
     static Object typed(DesignElementHandle design, String name, Object value) {
         if (!(design instanceof ReportDesignHandle report) || !(report.findParameter(name) instanceof ScalarParameterHandle p)) return value;
+        return typedAnswer(p, value);
+    }
+
+    private static Object typedAnswer(ScalarParameterHandle p, Object value) {
         if (!multiple(p)) return typed(p, value instanceof List<?> l ? (l.isEmpty() ? null : l.get(0)) : value);
         return (value instanceof List<?> l ? l : Collections.singletonList(value)).stream().map(v -> typed(p, v)).toArray();
     }
@@ -367,7 +371,7 @@ final class ParameterList {
             if (!(o instanceof ScalarParameterHandle p)) continue;
             Object value = given.get(p.getName());
             if (!given(value)) value = defaults(p);
-            if (given(value)) out.put(p.getName(), typed(design, p.getName(), value));
+            if (given(value)) out.put(p.getName(), typedAnswer(p, value));
         }
         return out;
     }
@@ -428,7 +432,7 @@ final class ParameterList {
             one.put("error", "The data set \"" + p.getDataSetName() + "\" is not in the report.");
             return one;
         }
-        if (DataService.hasDdlStatements(ds)) {
+        if (DataSqlGuard.hasDdlStatements(ds)) {
             one.put("code", "DDL_BLOCKED");
             one.put("error", "The query of this list may change the database: it was not run.");
             return one;
@@ -452,29 +456,49 @@ final class ParameterList {
             found = ScriptLimit.run(guard, () -> chain == null ? task.getSelectionList(p.getName())
                 : task.getSelectionListForCascadingGroup(chain.getName(), before.toArray()));
         } catch (Exception e) {
-            one.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
+            one.put("error", DataService.redactAddress(e.getMessage() == null ? e.toString() : e.getMessage()));
             return one;
         }
         if (task.getErrors().size() > errors) {
             Object problem = task.getErrors().get(errors);
             Throwable cause = problem instanceof Throwable t ? t : null;
             while (cause != null && cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
-            one.put("error", cause == null || cause.getMessage() == null ? String.valueOf(problem) : cause.getMessage());
+            one.put("error", DataService.redactAddress(cause == null || cause.getMessage() == null ? String.valueOf(problem) : cause.getMessage()));
             return one;
         }
         Set<String> seen = new HashSet<>();
+        List<Map<String, Object>> all = new ArrayList<>();
         for (Object o : found == null ? List.of() : found) {
             if (!(o instanceof IParameterSelectionChoice c) || c.getValue() == null) continue;
             String value = written(c.getValue());
             if (value.isEmpty() || !seen.add(value)) continue;
-            if (choices.size() == MOST) {
-                one.put("more", true);
-                break;
-            }
             // A database fills up some texts with spaces: the value keeps them, for it is compared
             String label = c.getLabel() == null || c.getLabel().isBlank() ? value : c.getLabel();
-            choices.add(Map.of("value", value, "label", label.strip()));
+            all.add(Map.of("value", value, "label", label.strip()));
         }
+        if (!isSorted(p, ds)) sortByLabel(all);
+        if (all.size() > MOST) one.put("more", true);
+        choices.addAll(all.subList(0, Math.min(MOST, all.size())));
         return one;
+    }
+
+    private static final Pattern ORDER_BY = Pattern.compile("\\border\\s+by\\b", Pattern.CASE_INSENSITIVE);
+
+    /** Does the report say in which order the list comes? Only plain SQL without ORDER BY surely does not. */
+    private static boolean isSorted(ScalarParameterHandle p, DataSetHandle ds) {
+        if (!ElementEdits.isBlank(p.getSortByColumn()) || !ElementEdits.isBlank(p.getSortBy()) && !"none".equalsIgnoreCase(p.getSortBy())) return true;
+        if (!(ds instanceof OdaDataSetHandle sql) || !String.valueOf(sql.getExtensionID()).startsWith(DataService.JDBC)) return true;
+        String script = sql.getBeforeOpen();
+        return sql.getPropertyBinding("queryText") != null || script != null && script.contains("queryText")
+            || sql.getQueryText() == null || ORDER_BY.matcher(sql.getQueryText()).find();
+    }
+
+    private static void sortByLabel(List<Map<String, Object>> choices) {
+        if (choices.stream().allMatch(c -> String.valueOf(c.get("label")).matches("-?\\d+(\\.\\d+)?"))) {
+            choices.sort(Comparator.comparing(c -> new BigDecimal(String.valueOf(c.get("label")))));
+            return;
+        }
+        java.text.Collator words = java.text.Collator.getInstance(Locale.FRENCH);
+        choices.sort((a, b) -> words.compare(a.get("label"), b.get("label")));
     }
 }

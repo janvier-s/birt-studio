@@ -27,10 +27,10 @@ import type { Messages } from '../../i18n';
 import { shownText } from '../../lib/canvas';
 import { canMove, findNodeInList, slotChildEntries } from '../../lib/report-tree';
 import { Input } from '../ui/field';
-import { firstContent, typeName } from '../../lib/element-name';
+import { firstContent, firstKind, typeName } from '../../lib/element-name';
 import { TreeRow } from '../ui/tree-row';
 import { cn } from '../../lib/cn';
-import type { DropIndicator } from './CanvasNode';
+import type { DropIndicator } from './drop-indicator';
 import { useIsHovered } from '../../lib/hover';
 import type { Note } from '../../lib/annotations';
 import { Pin } from '../PdfNotes';
@@ -194,7 +194,7 @@ export function BodyTreeNode({
   const isDraggable = canMove(node) && Boolean(onDragStartNode);
   const { custom, fallback } = getNodeLabel(node);
   // Rows and cells look alike: their first content tells them apart
-  const hint = custom ? '' : node.type === 'Row' || node.type === 'Cell' ? firstContent(node) || t.emptyCell : !fallback && node.type !== 'Chart' ? node.dataSet : '';
+  const hint = custom ? '' : node.type === 'Row' || node.type === 'Cell' ? firstContent(node) || firstKind(t, node) || t.emptyCell : !fallback && node.type !== 'Chart' ? node.dataSet : '';
   const columnEntries = childEntries.filter((entry) => entry.child.type === 'Column');
   const [columnsOpen, setColumnsOpen] = useState(false);
   useEffect(() => {

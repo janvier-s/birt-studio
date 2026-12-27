@@ -1,7 +1,7 @@
 // Files of BIRT Studio on this computer: the AI permissions, and the keys the programs use to recognise each other.
 // Everything is readable by the user only.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -22,12 +22,22 @@ export function sameSecret(a, b) {
   return Boolean(a) && Boolean(b) && timingSafeEqual(x, y);
 }
 
+// A private store may be absent, but never follow a link planted under the configured home.
+export function checkStore(dir) {
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Linked storage folder refused');
+  return dir;
+}
+
 export function writePrivate(file, text) {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const next = `${file}.${process.pid}.tmp`;
-  writeFileSync(next, text, { mode: 0o600 });
-  chmodSync(next, 0o600);
-  renameSync(next, file);
+  const next = `${file}.${randomBytes(12).toString('hex')}.tmp`;
+  try {
+    writeFileSync(next, text, { flag: 'wx', mode: 0o600 });
+    renameSync(next, file);
+  } catch (err) {
+    if (err.code !== 'EEXIST') rmSync(next, { force: true });
+    throw err;
+  }
 }
 
 /** { reportLevel, externalLevel, appMode, problem }: `problem` is set when the file is damaged. */

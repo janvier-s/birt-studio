@@ -1,5 +1,7 @@
-import { ChevronDown, ChevronUp, Pencil, X } from 'lucide-react';
+import { useState } from 'react';
+import { Check, ChevronDown, ChevronUp, Pencil, X } from 'lucide-react';
 import type { ChatQueue as Queue } from '../lib/chat-queue';
+import { cn, FOCUS_RING } from '../lib/cn';
 import { previewExtrasText } from '../lib/preview-extras-text';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
@@ -9,13 +11,46 @@ interface Props {
   /** False while an answer is coming, or when nobody can answer */
   canResume: boolean;
   onResume: () => void;
-  onEdit: (id: string) => void;
+  /** The message being rewritten, in its place */
+  editing: string | null;
+  onEdit: (id: string | null) => void;
+  onSave: (id: string, text: string) => void;
+  cancelLabel: string;
   onRemove: (id: string) => void;
   onMove: (id: string, by: 1 | -1) => void;
 }
 
+function Rewrite({ text, onSave, onCancel, cancelLabel }: { text: string; onSave: (text: string) => void; onCancel: () => void; cancelLabel: string }) {
+  const s = previewExtrasText().queue;
+  const [draft, setDraft] = useState(text);
+  const ready = draft.trim().length > 0;
+  return (
+    <li className="flex items-start rounded-card bg-fill p-0.5 text-dense text-foreground">
+      <textarea
+        autoFocus
+        rows={1}
+        aria-label={s.edit}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.target.setSelectionRange(text.length, text.length)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') onCancel();
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (ready) onSave(draft);
+          }
+        }}
+        className={cn('max-h-24 min-h-7 min-w-0 flex-1 resize-none rounded-control border border-border bg-field px-1.5 py-1 [field-sizing:content]', FOCUS_RING)}
+      />
+      <IconButton label={s.save} className="size-7 shrink-0" disabled={!ready} onClick={() => onSave(draft)}><Check aria-hidden /></IconButton>
+      <IconButton label={cancelLabel} className="size-7 shrink-0" onClick={onCancel}><X aria-hidden /></IconButton>
+    </li>
+  );
+}
+
 /** The messages that wait for the end of the answer, above the message box */
-export function ChatQueue({ queue: { items, paused }, canResume, onResume, onEdit, onRemove, onMove }: Props) {
+export function ChatQueue({ queue: { items, paused }, canResume, onResume, editing, onEdit, onSave, cancelLabel, onRemove, onMove }: Props) {
   const s = previewExtrasText().queue;
   if (!items.length) return null;
   return (
@@ -26,7 +61,7 @@ export function ChatQueue({ queue: { items, paused }, canResume, onResume, onEdi
         {paused && <Button variant="outline" size="sm" disabled={!canResume} onClick={onResume}>{s.resume}</Button>}
       </div>
       <ol className="max-h-32 space-y-1 overflow-y-auto">
-        {items.map((m, i) => (
+        {items.map((m, i) => (m.id === editing ? <Rewrite key={m.id} text={m.text} onSave={(text) => onSave(m.id, text)} onCancel={() => onEdit(null)} cancelLabel={cancelLabel} /> : (
           <li key={m.id} className="flex h-7 items-center rounded-card bg-fill pl-2 pr-0.5 text-dense text-foreground">
             <span className="min-w-0 flex-1 truncate" title={m.text}>{m.text}</span>
             {(m.refs.length > 0 || m.files.length > 0) && (
@@ -43,7 +78,7 @@ export function ChatQueue({ queue: { items, paused }, canResume, onResume, onEdi
             <IconButton label={s.edit} className="size-6 shrink-0" onClick={() => onEdit(m.id)}><Pencil aria-hidden /></IconButton>
             <IconButton label={s.remove} className="size-6 shrink-0" onClick={() => onRemove(m.id)}><X aria-hidden /></IconButton>
           </li>
-        ))}
+        )))}
       </ol>
     </section>
   );

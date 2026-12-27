@@ -24,12 +24,7 @@ import { Menu, type MenuEntry } from '../ui/menu';
 import { cn } from '../../lib/cn';
 import { bandName, kindOf } from './OutlineTree';
 import { WidthWarning } from './WidthWarning';
-
-export interface DropIndicator {
-  targetId: number;
-  mode: 'before' | 'after' | 'inside';
-  slotName?: string;
-}
+import type { DropIndicator } from './drop-indicator';
 
 /** What the parts of a list on the canvas can do: insert an item, take a column */
 export const ListParts = createContext<{
@@ -646,12 +641,13 @@ export function CanvasNode({
                   onSelect(node.id);
                   onOpenTableWorkbench(node.id);
                 }}
+                data-table-badge
                 title={t.workbenchTitle}
                 aria-label={t.dataAndGroups}
-                className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-primary px-2.5 font-sans text-detail font-semibold text-primary-foreground shadow-float hover:brightness-110"
+                className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-primary px-1.5 @[24rem]:px-2.5 font-sans text-detail font-semibold text-primary-foreground shadow-float hover:brightness-110"
               >
                 <FolderTree className="size-3.5" />
-                <span className="hidden @[15rem]:inline">{t.dataAndGroups}</span>
+                <span className="hidden @[24rem]:inline">{t.dataAndGroups}</span>
               </button>
             )}
           </div>

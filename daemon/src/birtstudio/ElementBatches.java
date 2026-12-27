@@ -1,6 +1,5 @@
 package birtstudio;
 
-import static birtstudio.Http.*;
 import static birtstudio.OpenReport.*;
 
 import org.eclipse.birt.report.model.api.*;

@@ -21,62 +21,16 @@ mkdir -p "$OUT_DIR"
 CP=$(printf '%s:' "$BIRT_ENGINE"/lib/*.jar)
 CP="${CP%:}"
 
+# Every class, in a fixed order, as in package-runtime.mjs
+SOURCES=()
+while IFS= read -r file; do SOURCES+=("$file"); done < <(find "$ROOT/daemon/src" -name '*.java' | LC_ALL=C sort)
+
 echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
 "$ECLIPSE_JAVA" -jar "$ECJ_JAR" \
   -21 -nowarn \
   -cp "$CP" \
   -d "$OUT_DIR" \
-  "$ROOT/daemon/src/com/axelor/report/tool/ImageTool.java" \
-  "$ROOT/daemon/src/com/axelor/i18n/I18n.java" \
-  "$ROOT/daemon/src/birtstudio/Json.java" \
-  "$ROOT/daemon/src/birtstudio/TableGrid.java" \
-  "$ROOT/daemon/src/birtstudio/DataService.java" \
-  "$ROOT/daemon/src/birtstudio/ExpressionService.java" \
-  "$ROOT/daemon/src/birtstudio/StructureService.java" \
-  "$ROOT/daemon/src/birtstudio/FontService.java" \
-  "$ROOT/daemon/src/birtstudio/ComputeRunner.java" \
-  "$ROOT/daemon/src/birtstudio/ScriptLimit.java" \
-  "$ROOT/daemon/src/birtstudio/RenderProblems.java" \
-  "$ROOT/daemon/src/birtstudio/AxelorRender.java" \
-  "$ROOT/daemon/src/birtstudio/AxelorCredentials.java" \
-  "$ROOT/daemon/src/birtstudio/RenderJob.java" \
-  "$ROOT/daemon/src/birtstudio/ReportVersion.java" \
-  "$ROOT/daemon/src/birtstudio/ReportTrust.java" \
-  "$ROOT/daemon/src/birtstudio/References.java" \
-  "$ROOT/daemon/src/birtstudio/Renames.java" \
-  "$ROOT/daemon/src/birtstudio/StyleService.java" \
-  "$ROOT/daemon/src/birtstudio/StyleOrigin.java" \
-  "$ROOT/daemon/src/birtstudio/Clipboard.java" \
-  "$ROOT/daemon/src/birtstudio/PageModels.java" \
-  "$ROOT/daemon/src/birtstudio/Calculations.java" \
-  "$ROOT/daemon/src/birtstudio/FileWatch.java" \
-  "$ROOT/daemon/src/birtstudio/ParameterService.java" \
-  "$ROOT/daemon/src/birtstudio/ParameterList.java" \
-  "$ROOT/daemon/src/birtstudio/MappedPdfEmitter.java" \
-  "$ROOT/daemon/src/birtstudio/Engines.java" \
-  "$ROOT/daemon/src/birtstudio/LocalAccess.java" \
-  "$ROOT/daemon/src/birtstudio/Http.java" \
-  "$ROOT/daemon/src/birtstudio/OpenReport.java" \
-  "$ROOT/daemon/src/birtstudio/ReportFiles.java" \
-  "$ROOT/daemon/src/birtstudio/SlowWork.java" \
-  "$ROOT/daemon/src/birtstudio/ReportSnapshot.java" \
-  "$ROOT/daemon/src/birtstudio/DiagnosticsService.java" \
-  "$ROOT/daemon/src/birtstudio/ElementInspector.java" \
-  "$ROOT/daemon/src/birtstudio/ElementBatches.java" \
-  "$ROOT/daemon/src/birtstudio/ElementEdits.java" \
-  "$ROOT/daemon/src/birtstudio/ElementPlaces.java" \
-  "$ROOT/daemon/src/birtstudio/TableOps.java" \
-  "$ROOT/daemon/src/birtstudio/ElementImage.java" \
-  "$ROOT/daemon/src/birtstudio/ReportRender.java" \
-  "$ROOT/daemon/src/birtstudio/ReportRoutes.java" \
-  "$ROOT/daemon/src/birtstudio/ElementRoutes.java" \
-  "$ROOT/daemon/src/birtstudio/DesignRoutes.java" \
-  "$ROOT/daemon/src/birtstudio/DatabaseSchemaService.java" \
-  "$ROOT/daemon/src/birtstudio/DatasetRules.java" \
-  "$ROOT/daemon/src/birtstudio/PageVariableService.java" \
-  "$ROOT/daemon/src/birtstudio/DataRoutes.java" \
-  "$ROOT/daemon/src/birtstudio/RenderRoutes.java" \
-  "$ROOT/daemon/src/birtstudio/BirtDaemon.java"
+  "${SOURCES[@]}"
 
 # Registers the PDF emitter with the BIRT engine
 cp -R "$ROOT/daemon/resources/." "$OUT_DIR/"

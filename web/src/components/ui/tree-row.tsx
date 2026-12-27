@@ -13,10 +13,12 @@ type Props = Omit<ComponentProps<'div'>, 'onToggle'> & {
   icon?: ReactNode;
   label: ReactNode;
   meta?: ReactNode;
+  /** In a narrow panel the end of the row gives way, not the name */
+  labelFirst?: boolean;
 };
 
 /** One row of a tree (`role="tree"` on the parent). Enter and space click it, left and right fold it. */
-export function TreeRow({ depth, selected, expanded, onToggle, icon, label, meta, className, onKeyDown, ...props }: Props) {
+export function TreeRow({ depth, selected, expanded, onToggle, icon, label, meta, labelFirst, className, onKeyDown, ...props }: Props) {
   const foldable = expanded !== undefined;
   return (
     <div
@@ -57,8 +59,8 @@ export function TreeRow({ depth, selected, expanded, onToggle, icon, label, meta
         {foldable && (expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />)}
       </span>
       {icon && <span aria-hidden className="shrink-0 [&_svg]:size-4">{icon}</span>}
-      <span className="min-w-0 flex-1 truncate overflow-clip">{label}</span>
-      {meta && <span className={cn('shrink-0 font-mono text-detail', selected ? 'text-foreground' : 'text-muted-foreground')}>{meta}</span>}
+      <span className={cn('min-w-0 truncate overflow-clip', labelFirst ? 'flex-auto' : 'flex-1')}>{label}</span>
+      {meta && <span className={cn('font-mono text-detail', labelFirst ? 'min-w-6 shrink-[99] overflow-hidden' : 'shrink-0', selected ? 'text-foreground' : 'text-muted-foreground')}>{meta}</span>}
     </div>
   );
 }

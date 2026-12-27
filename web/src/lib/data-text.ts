@@ -1,5 +1,5 @@
 /** Texts of the data, format, font and expression tools. `{x}` parts are filled in by `fill`. */
-import type { ConnectionProblem } from '../types';
+import type { ConnectionProblem } from './connection-problem';
 
 const en = {
   columnsUnread: 'The data set is created, but its columns could not be read from the query: {reason}',

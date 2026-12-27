@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written for the BIRT Studio tests, with invented data. The tests rely on the names and on IDs 29, 46, 49 and 54. -->
+<report xmlns="http://www.eclipse.org/birt/2005/design" version="3.2.28" id="1">
+    <property name="author">BIRT Studio</property>
+    <text-property name="title">Sample sales report</text-property>
+    <property name="units">in</property>
+    <property name="layoutPreference">auto layout</property>
+    <data-sources>
+        <oda-data-source extensionID="org.eclipse.birt.report.data.oda.jdbc" name="Classic Models" id="5">
+            <property name="odaDriverClass">org.apache.derby.jdbc.EmbeddedDriver</property>
+            <property name="odaURL">jdbc:derby:memory:birt-studio-sample;create=true</property>
+        </oda-data-source>
+    </data-sources>
+    <data-sets>
+        <oda-data-set extensionID="org.eclipse.birt.report.data.oda.jdbc.JdbcSelectDataSet" name="Total Sales By Product Line" id="6">
+            <structure name="cachedMetaData">
+                <list-property name="resultSet">
+                    <structure>
+                        <property name="position">1</property>
+                        <property name="name">PRODUCTLINE</property>
+                        <property name="nativeName">PRODUCTLINE</property>
+                        <property name="dataType">string</property>
+                    </structure>
+                    <structure>
+                        <property name="position">2</property>
+                        <property name="name">TOTALREVENUE</property>
+                        <property name="nativeName">TOTALREVENUE</property>
+                        <property name="dataType">float</property>
+                    </structure>
+                </list-property>
+            </structure>
+            <property name="dataSource">Classic Models</property>
+            <list-property name="resultSet">
+                    <structure>
+                        <property name="position">1</property>
+                        <property name="name">PRODUCTLINE</property>
+                        <property name="nativeName">PRODUCTLINE</property>
+                        <property name="dataType">string</property>
+                    </structure>
+                    <structure>
+                        <property name="position">2</property>
+                        <property name="name">TOTALREVENUE</property>
+                        <property name="nativeName">TOTALREVENUE</property>
+                        <property name="dataType">float</property>
+                    </structure>
+            </list-property>
+            <xml-property name="queryText"><![CDATA[SELECT PRODUCTLINE, CAST(AMOUNT AS DOUBLE) AS TOTALREVENUE
+FROM (VALUES
+  ('Boats', 48200.5),
+  ('Trains', 31750.25),
+  ('Kites', 12990)
+) AS SALES(PRODUCTLINE, AMOUNT)
+ORDER BY 2 DESC]]></xml-property>
+        </oda-data-set>
+        <oda-data-set extensionID="org.eclipse.birt.report.data.oda.jdbc.JdbcSelectDataSet" name="Total Sales By Product" id="7">
+            <structure name="cachedMetaData">
+                <list-property name="resultSet">
+                    <structure>
+                        <property name="position">1</property>
+                        <property name="name">PRODUCTNAME</property>
+                        <property name="nativeName">PRODUCTNAME</property>
+                        <property name="dataType">string</property>
+                    </structure>
+                    <structure>
+                        <property name="position">2</property>
+                        <property name="name">TOTALREVENUE</property>
+                        <property name="nativeName">TOTALREVENUE</property>
+                        <property name="dataType">float</property>
+                    </structure>
+                </list-property>
+            </structure>
+            <property name="dataSource">Classic Models</property>
+            <list-property name="resultSet">
+                    <structure>
+                        <property name="position">1</property>
+                        <property name="name">PRODUCTNAME</property>
+                        <property name="nativeName">PRODUCTNAME</property>
+                        <property name="dataType">string</property>
+                    </structure>
+                    <structure>
+                        <property name="position">2</property>
+                        <property name="name">TOTALREVENUE</property>
+                        <property name="nativeName">TOTALREVENUE</property>
+                        <property name="dataType">float</property>
+                    </structure>
+            </list-property>
+            <xml-property name="queryText"><![CDATA[SELECT PRODUCTNAME, CAST(AMOUNT AS DOUBLE) AS TOTALREVENUE
+FROM (VALUES
+  ('Harbour Sailboat', 30100.5),
+  ('Night Express', 21750.25),
+  ('River Barge', 18100),
+  ('Mountain Tram', 10000),
+  ('Red Box Kite', 12990)
+) AS SALES(PRODUCTNAME, AMOUNT)
+ORDER BY 2 DESC]]></xml-property>
+        </oda-data-set>
+    </data-sets>
+    <styles>
+        <style name="HeaderBand" id="2">
+            <property name="backgroundColor">#4B6987</property>
+        </style>
+        <style name="ColumnTitle" id="3">
+            <property name="backgroundColor">#EAEAEA</property>
+            <property name="fontWeight">bold</property>
+        </style>
+    </styles>
+    <page-setup>
+        <simple-master-page name="Simple MasterPage" id="8">
+            <property name="type">us-letter</property>
+            <property name="topMargin">1in</property>
+            <property name="leftMargin">1in</property>
+            <property name="bottomMargin">1in</property>
+            <property name="rightMargin">1in</property>
+            <page-footer>
+                <text id="9">
+                    <property name="contentType">html</property>
+                    <text-property name="content"><![CDATA[<value-of>new Date()</value-of>]]></text-property>
+                </text>
+            </page-footer>
+        </simple-master-page>
+    </page-setup>
+    <body>
+        <grid id="23">
+            <property name="width">100%</property>
+            <column id="24">
+                <property name="width">1in</property>
+            </column>
+            <column id="25"/>
+            <row id="26">
+                <cell id="27">
+                    <image id="30">
+                        <property name="source">embed</property>
+                        <property name="imageName">sample-bars.png</property>
+                    </image>
+                </cell>
+                <cell id="28">
+                    <label id="29">
+                        <property name="fontFamily">sans-serif</property>
+                        <property name="fontSize">x-large</property>
+                        <text-property name="text">Best Selling Product</text-property>
+                    </label>
+                </cell>
+            </row>
+        </grid>
+        <table id="46">
+            <property name="width">100%</property>
+            <property name="dataSet">Total Sales By Product</property>
+            <list-property name="boundDataColumns">
+                    <structure>
+                        <property name="name">PRODUCTNAME</property>
+                        <expression name="expression">dataSetRow["PRODUCTNAME"]</expression>
+                        <property name="dataType">string</property>
+                    </structure>
+                    <structure>
+                        <property name="name">TOTALREVENUE</property>
+                        <expression name="expression">dataSetRow["TOTALREVENUE"]</expression>
+                        <property name="dataType">float</property>
+                    </structure>
+            </list-property>
+            <column id="57"/>
+            <column id="58"/>
+            <header>
+                <row id="47">
+                    <property name="style">ColumnTitle</property>
+                    <cell id="48">
+                        <label id="49">
+                            <text-property name="text">Product</text-property>
+                        </label>
+                    </cell>
+                    <cell id="50">
+                        <label id="51">
+                            <property name="textAlign">right</property>
+                            <text-property name="text">Revenue</text-property>
+                        </label>
+                    </cell>
+                </row>
+            </header>
+            <detail>
+                <row id="52">
+                    <cell id="53">
+                        <data id="54">
+                            <property name="resultSetColumn">PRODUCTNAME</property>
+                        </data>
+                    </cell>
+                    <cell id="55">
+                        <data id="56">
+                            <property name="textAlign">right</property>
+                            <property name="resultSetColumn">TOTALREVENUE</property>
+                        </data>
+                    </cell>
+                </row>
+            </detail>
+        </table>
+        <label id="59">
+            <property name="style">HeaderBand</property>
+            <property name="color">white</property>
+            <text-property name="text">Classic Models, Inc.</text-property>
+        </label>
+    </body>
+    <list-property name="images">
+        <structure>
+            <property name="name">sample-bars.png</property>
+            <property name="type">image/png</property>
+            <property name="data">
+                iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAYUlEQVR42u3YoQ2AMBCG0e5XU43B
+                YGq6BhswDmuwCwYs4kxJICS8P5859/Sl42NLQEBAQI9sHUoYEBAQUA9o36YwICCgd0Dj0sKAgICu
+                R65zGBAQEBAQEBDQX0C+sEA3dgJirHTL5zH4EgAAAABJRU5ErkJggg==
+            </property>
+        </structure>
+    </list-property>
+</report>

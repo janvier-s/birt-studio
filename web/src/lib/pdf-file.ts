@@ -1,7 +1,7 @@
 // Reads a PDF joined to a message: its first pages as pictures, and its text. Loaded only when a PDF is added.
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
-import { FILE_LIMITS, FileError } from './chat-files';
+import { FILE_LIMITS, FileError } from './file-limits';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
