@@ -424,10 +424,13 @@ Les versions locales sont pour vous. Git garde l'historique d'un dossier, que vo
 3. Cliquez sur **Commit**, ou sur **Enregistrer et commit** si le BIRT n'est pas encore enregistré.
 
 - Le commit ne contient que ce BIRT. Vos autres fichiers, même déjà préparés (staged), restent comme ils sont. Seul un contrôle du dépôt pourrait en ajouter.
-- Votre nom, votre signature et les contrôles de l'équipe (hooks) s'appliquent, comme dans un terminal. Si le dépôt lance ses propres programmes, BIRT Studio donne leurs noms et demande votre accord une fois, puis de nouveau s'ils changent.
+- Votre nom, votre signature et les contrôles de l'équipe (hooks) s'appliquent, comme dans un terminal. Si le dépôt lance ses propres programmes, BIRT Studio donne leurs noms et demande votre accord une fois, puis de nouveau si l'un d'eux est modifié. Un autre fichier appelé par ces programmes peut changer sans que la question revienne.
 - Si le BIRT contient un mot de passe qui n'est pas encore dans Git, vous êtes prévenu avant : Git le garderait pour toujours. Seul l'endroit est dit, jamais la valeur.
-- Si Git ou un contrôle refuse, sa réponse s'affiche et votre message reste. Après 60 secondes sans fin, tout est arrêté.
+- Si Git ou un contrôle refuse, sa réponse s'affiche et votre message reste. Après 60 secondes, le contrôle est arrêté. Il a encore jusqu'à 15 secondes pour remettre en place les fichiers qu'il avait mis de côté. S'il faut l'arrêter de force (toujours le cas sous Windows), un message vous demande de vérifier vos autres fichiers avec `git status`.
 - Si Git ne connaît pas votre nom, deux commandes sont proposées, avec **Lancer dans le terminal**.
+- Votre message reste jusqu'au commit, même si vous fermez la fenêtre, tant que BIRT Studio est ouvert.
+- Si Git garde le BIRT sous une autre forme (Git LFS, par exemple), BIRT Studio ne peut pas savoir s'il a changé. Un commit qui ne contient pas le BIRT lui-même ne peut être ni comparé ni restauré.
+- Si seules les majuscules du nom ont changé, faites d'abord ce changement dans le terminal avec `git mv`.
 - Rien n'est envoyé ni reçu (ni push, ni pull). Les branches et les fusions se font dans le terminal. L'IA ne peut pas faire de commit.
 
 Dans **Réglages > Versions**, vous pouvez désactiver les versions automatiques et choisir leur durée de conservation (90 jours par défaut). Après 24 heures, seule la dernière version automatique de chaque heure est conservée. Les versions manuelles, les versions nommées et la plus récente échappent au nettoyage. Chaque version locale contient le BIRT entier, y compris les mots de passe des bases de données.

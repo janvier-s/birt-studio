@@ -423,6 +423,11 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 | [ ] | **4.163** | **Commit impossible** | Essayez sans nom dans Git, avec un fichier ignoré, pendant une fusion, puis sans branche (`git checkout --detach`). | Le bouton est désactivé et une phrase dit pourquoi. Sans nom, deux commandes sont proposées. |
 | [ ] | **4.164** | **Revenir à un commit** | À côté d'un ancien commit, cliquez sur **Restaurer**, confirmez, puis cliquez sur **Annuler** dans la barre. | L'ancien contenu s'affiche sans être enregistré. L'état d'avant est dans **Versions locales**. **Annuler** le remet. |
 | [ ] | **4.165** | **Tuto Git** | Menu **Aide**, thème **Expert**, puis **Tuto Git**. | Quatre étapes, chacune montre le bouton **Versions et Git**. |
+| [ ] | **4.166** | **Contrôle trop long** | Dans `.git/hooks/pre-commit`, écrivez `#!/bin/sh` puis `sleep 200`, et rendez-le exécutable. Faites un commit et attendez. | Après 4 secondes, une phrase dit que Git attend. Après 60 secondes, tout est arrêté, aucun commit n'est fait et le message reste. |
+| [ ] | **4.167** | **Texte tapé, non appliqué** | Tapez un script dans le panneau Code sans l'appliquer, puis ouvrez **Versions et Git > Git**. | Le bouton dit **Enregistrer et commit**. Un seul clic applique, enregistre et fait le commit. |
+| [ ] | **4.168** | **Message gardé** | Écrivez un message, fermez la fenêtre, puis rouvrez l'onglet **Git**. | Le message est toujours là. Il disparaît après le commit. |
+| [ ] | **4.169** | **Git LFS** | Dans un dépôt où Git LFS garde les `.rptdesign`, ouvrez un BIRT, puis cliquez sur **Comparer**. | L'état dit que BIRT Studio ne peut pas savoir si le fichier a changé. La comparaison est refusée avec une explication. |
+| [ ] | **4.170** | **Majuscules** | Sur Mac, renommez `a.rptdesign`, déjà dans Git, en `A.rptdesign`, puis ouvrez-le. | Le commit est désactivé, et la phrase parle des majuscules et de `git mv`. |
 
 ---
 

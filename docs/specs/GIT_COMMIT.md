@@ -29,7 +29,7 @@ In **Versions et Git**, tab **Git**:
 **The user's own Git setup** (chosen by the user, 2026-12-27): their name, signature, filters and the checks of the team (hooks) apply, as in a terminal.
 
 - Only a click on **Commit** or **Start using Git** uses that setup. The status and the history keep the isolated reading of today, which runs nothing from the repository.
-- A check can run a program of the repository. If this repository would run some, the user is asked first, once for each repository, with their names. If they change, it asks again. (Changed while planning: the existing trust question is about the Java code of a report, and would not show for a harmless report in a harmful repository.)
+- A check can run a program of the repository. If this repository would run some, the user is asked first, once for each repository, with their names. If one of these programs, or a script of Husky (`.husky/*`), is changed, it asks again. What they call in turn (another script, a package, a settings file) cannot all be followed, and the question says so. (Changed while planning: the existing trust question is about the Java code of a report, and would not show for a harmless report in a harmful repository.)
 - No push, no pull, no network. No amend, no forced action, no change to the settings of Git.
 - Other files are never committed, and what the user has already prepared (staged) stays as it is.
 - The AI cannot commit: no tool and no route for it.
@@ -41,7 +41,7 @@ In **Versions et Git**, tab **Git**:
 **When Git refuses**, the message stays in its box and the app shows what Git or the check of the team said (passwords masked), for example "no ticket number". Two cases get their own help:
 
 - No name or email in Git: the two commands to set them, with **Run in terminal**.
-- A signature or a check that waits for an answer: stopped after 60 seconds, with the advice to commit from the terminal.
+- A signature or a check that waits for an answer: stopped after 60 seconds, with the advice to commit from the terminal. It is interrupted first, as with Ctrl+C, and has 10 seconds to put back the files it had set aside, then 5 seconds after a second signal. If the interrupt was not enough, the user is told that other files may have been left changed.
 
 ## Approaches
 
@@ -55,7 +55,7 @@ In **Versions et Git**, tab **Git**:
 
 - `server/user-git.mjs` (new): `commitReport`, `startRepository`, `commitState`. It runs Git with the user's environment, without the variables of BIRT Studio, and without a terminal prompt. `versions.mjs` keeps its isolated `runGit`.
 - Commit: `git commit --only -F - -- <file>`. A new file first gets `git add --intent-to-add`, undone if the commit fails. Checked by hand on Git 2.54: the other staged files stay staged.
-- Before the commit, the server checks that the file on disk is the one the page showed. Else it refuses and the page reloads the state.
+- Before the commit, the server checks that the file on disk is the one the page showed, and again, by its hash, when its turn comes. Else it refuses and the page reloads the state.
 - `versions-routes.mjs`: `POST git/commit`, `POST git/start`, `POST git/<commit>/restore`, with the checks of its neighbours and `X-Birt-Report`.
 - Suggested message: `summarize` between the last commit and now, then `summaryLines`, in the language of the app, 72 characters at most. New file: "Add <name>".
 - `VersionsDialog.tsx` is already long: the Git tab moves to `GitTab.tsx`.
@@ -66,6 +66,12 @@ Changed while building:
 - Git 2.54 also runs checks written in the settings (`hook.<name>.command`): they are asked about too, as are `gpg.ssh.defaultKeyCommand` and `gc.recentObjectsHook`. Hooks that never run at a commit, such as `pre-push`, are not.
 - A password asks again when its value is not in the last commit, also under the same name.
 - A name is given to Git as `:(literal)<name>`, not through `GIT_LITERAL_PATHSPECS`: the checks of the team would inherit that variable.
+- Hooks are the user's own only when their global or system `core.hooksPath` names the folder and the way to it, links included, never goes through the repository.
+- The bytes checked for passwords are the ones committed: if the file changes while a commit waits its turn, it is refused.
+- A file renamed only by its capital letters, on a disk that ignores them, is refused with its own sentence.
+- Behind a filter (Git LFS), the state is "unknown", never "changed", and a commit that does not hold a report is neither compared nor restored. The filter itself never runs to know.
+- "Not saved" includes what is typed and not applied yet. The message is kept for each report until its commit, while the app is open.
+- Windows has no interrupt to send to another program: a slow check is stopped by force there, always with the warning.
 - A check of the repository, once accepted, can itself add other files to the commit, as in a terminal.
 
 ## Done when
