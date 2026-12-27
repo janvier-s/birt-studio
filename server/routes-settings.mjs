@@ -45,7 +45,7 @@ export async function handleSettings(req, res, url, {
   if (req.method === 'GET' && pathname === '/api/settings/context') {
     const { searchParams } = url;
     const mode = ['help', 'app'].includes(searchParams.get('mode')) ? searchParams.get('mode') : 'report';
-    return sendJson(res, 200, { ok: true, ...(await describeContext(mode, searchParams.get('lang') === 'fr' ? 'fr' : 'en', searchParams.get('eclipseTerms') !== 'off')) });
+    return sendJson(res, 200, { ok: true, ...(await describeContext(mode, searchParams.get('lang') === 'fr' ? 'fr' : 'en', { eclipseTerms: searchParams.get('eclipseTerms') !== 'off', nextSteps: searchParams.get('nextSteps') === 'on' })) });
   }
   if (pathname === '/api/settings/ai') {
     if (req.method === 'POST') {

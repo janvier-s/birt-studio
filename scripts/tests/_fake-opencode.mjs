@@ -69,6 +69,8 @@ if (args[0] === '--version') {
       });
       console.log(`${name} ${res.status} ${(await res.text()).slice(0, 300)}`);
     }
+  } else if (request.includes('CASE_NEXT')) {
+    console.log('Voici.\n[[next:Sous-total|Ajoute un sous-total.]]');
   } else if (request.includes('CASE_NOTHING')) {
     console.error('re-run with --dangerously-skip-permissions');
   } else if (request.includes('CASE_KEY')) {

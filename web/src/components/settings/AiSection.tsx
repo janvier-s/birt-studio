@@ -67,6 +67,7 @@ function Assistant({ t, save }: { t: Messages; save: Save }) {
   const [keep, setKeep] = useSetting('aiKeepHistory');
   const [join, setJoin] = useSetting('aiJoinSelection');
   const [share, setShare] = useSetting('aiShareChats');
+  const [nextSteps, setNextSteps] = useSetting('aiNextSteps');
   const [text, setText] = useState(settings.instructions);
   const [clearing, setClearing] = useState<'no' | 'ask' | 'done'>('no');
   useEffect(() => setText(settings.instructions), [settings.instructions]);
@@ -94,6 +95,7 @@ function Assistant({ t, save }: { t: Messages; save: Save }) {
       </SettingGroup>
       <SettingGroup title={s.parts.messages}>
         <SettingRow title={s.join} hint={s.joinHint} control={<Switch label={s.join} checked={join === 'on'} onChange={(on) => setJoin(on ? 'on' : 'off')} />} />
+        <SettingRow title={s.nextSteps} hint={s.nextStepsHint} control={<Switch label={s.nextSteps} checked={nextSteps === 'on'} onChange={(on) => setNextSteps(on ? 'on' : 'off')} />} />
         <SettingRow title={s.share} hint={s.shareHint} control={<Switch label={s.share} checked={share === 'on'} onChange={(on) => setShare(on ? 'on' : 'off')} />} />
       </SettingGroup>
       <SettingGroup title={s.parts.history}>

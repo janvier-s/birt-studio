@@ -8,6 +8,7 @@ import { pictureNote, readPictures } from './annotations.mjs';
 import { readFindings, readPages, reviewPrompt } from './pdf-review.mjs';
 import { answerReader } from './ai-live.mjs';
 import { FileRefusal, MAX_BODY, createAttachments } from './attachments.mjs';
+import { nextReader } from './ai-next.mjs';
 import { WEB_AGENTS, createWebChats, markReader, reportMark, structureOnly, webReader } from './ai-web.mjs';
 import { maskText } from './redact.mjs';
 import { hideSecrets } from './ai-permissions.mjs';
@@ -156,10 +157,11 @@ export function chatRoutes({
       : `${prov.label} only works in a terminal and cannot answer in this panel.`;
 
   /** Everything the prompt is made of */
-  const promptRequest = async (mode, lang, { message, history, others, afterWeb, eclipseTerms }, { web = null, careful = false, globe = false, files = '' } = {}) => ({
+  const promptRequest = async (mode, lang, { message, history, others, afterWeb, eclipseTerms, nextSteps }, { web = null, careful = false, globe = false, files = '' } = {}) => ({
     mode,
     lang,
     eclipseTerms: eclipseTerms !== false,
+    nextSteps: nextSteps === true,
     message,
     history: Array.isArray(history) ? history : [],
     others: (Array.isArray(others) ? others : []).filter((o) => Array.isArray(o?.messages)).slice(0, 5).map((o) => ({
@@ -176,8 +178,8 @@ export function chatRoutes({
   });
 
   /** For the settings: the same parts as in a message, and the tools */
-  async function describeContext(mode, lang, eclipseTerms) {
-    const parts = promptParts(await promptRequest(mode, lang, { message: '', eclipseTerms })).filter((part) => !['request', 'files', 'history', 'others'].includes(part.id));
+  async function describeContext(mode, lang, { eclipseTerms, nextSteps }) {
+    const parts = promptParts(await promptRequest(mode, lang, { message: '', eclipseTerms, nextSteps })).filter((part) => !['request', 'files', 'history', 'others'].includes(part.id));
     const read = mode === 'help' || settings().reportLevel === 'read';
     const tools = mode === 'app' ? [] : TOOLS.filter((tool) => !read || READ_ONLY_TOOLS.includes(tool.name));
     return { parts, tools: tools.map(({ name, description }) => ({ name, description })), toolsSize: tools.length && JSON.stringify(tools).length };
@@ -240,7 +242,7 @@ export function chatRoutes({
       const prompt =
         rawPrompt ||
         (review && reviewPrompt(review, { sees: seesPictures, lang })) ||
-        buildPrompt(await promptRequest(mode, lang, { ...online.body, eclipseTerms: body.eclipseTerms, message: `${online.body.message}${pictureNote(pictures)}` }, {
+        buildPrompt(await promptRequest(mode, lang, { ...online.body, eclipseTerms: body.eclipseTerms, nextSteps: body.nextSteps, message: `${online.body.message}${pictureNote(pictures)}` }, {
           web, careful: online.careful, globe: WEB_AGENTS.includes(prov.id) && mode !== 'app', files: joined.text,
         }));
       pictures.forEach((picture, i) => {
@@ -411,11 +413,12 @@ export function chatRoutes({
       if (clean) emit('chunk', { text: clean });
       if (clean.trim()) answered = true;
     };
+    const nexts = plan.mode !== 'app' && body.nextSteps === true ? nextReader(say, (steps) => emit('next-steps', { steps })) : { push: say, end() {} };
     // The AI asks for the globe, or for the report after a search, with a mark at the end of its answer
-    const marks = WEB_AGENTS.includes(plan.prov.id) && plan.mode !== 'app' ? markReader(say, (mark) => {
+    const marks = WEB_AGENTS.includes(plan.prov.id) && plan.mode !== 'app' ? markReader(nexts.push, (mark) => {
       answered = true;
       if (mark === (plan.web ? 'next' : 'wanted') && (!plan.web || plan.web.share === 'question')) emit('web-mark', { mark });
-    }) : { push: say, end() {} };
+    }) : { push: nexts.push, end() {} };
     const fail = (text) => { stderrBuf += text; };
     const usual = answerReader(plan.prov.id, marks.push, fail);
     const reader = plan.web ? webReader(plan.prov.id, usual, marks.push, fail, (seen) => emit('web', seen)) : usual;
@@ -430,6 +433,7 @@ export function chatRoutes({
       finished = true;
       reader.end();
       marks.end();
+      nexts.end();
       runningTurns.delete(turnId);
       plan.release();
       try {
