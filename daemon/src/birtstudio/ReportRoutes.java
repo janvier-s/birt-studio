@@ -2,6 +2,7 @@ package birtstudio;
 
 import static birtstudio.Http.*;
 import static birtstudio.OpenReport.*;
+import static birtstudio.RouteSupport.*;
 
 import com.sun.net.httpserver.HttpExchange;
 import org.eclipse.birt.report.model.api.*;
@@ -14,175 +15,160 @@ import java.util.*;
 
 /** Calls about the report as a whole: open, close, save, undo, XML, trust, and the fonts and files around it. */
 final class ReportRoutes {
+    private static final Routes ROUTES = new Routes()
+        .on("GET", "/api/fonts", ex -> sendJson(ex, 200, FontService.describe()))
+        .on("POST", "/api/fonts/refresh", ex -> sendJson(ex, 200, FontService.refresh()))
+        .on("GET", "/api/files", ex -> sendJson(ex, 200, ReportFiles.listDesignFiles(queryOf(ex).getOrDefault("dir", ReportFiles.DEFAULT_WORKSPACE_DIR))))
+        .on("POST", "/api/open", ReportRoutes::open)
+        .on("POST", "/api/close", ReportRoutes::close)
+        .on("GET", "/api/report", ex -> reading(() -> sendReport(ex)))
+        .on("GET", "/api/file-state", ReportRoutes::fileState)
+        .on("POST", "/api/undo", ReportRoutes::undo)
+        .on("POST", "/api/redo", ReportRoutes::redo)
+        .on("POST", "/api/xml", ReportRoutes::applyXml)
+        .on("POST", "/api/save", ReportRoutes::save)
+        .on("POST", "/api/trust", ReportRoutes::trust);
+
     /** False when the address is not one of these. */
     static boolean handle(HttpExchange ex, String method, String path) throws Exception {
-        if ("GET".equals(method) && "/api/fonts".equals(path)) {
-            sendJson(ex, 200, FontService.describe());
-            return true;
+        return ROUTES.handle(ex, method, path);
+    }
+
+    private static void sendReport(HttpExchange ex) throws Exception {
+        sendJson(ex, 200, ReportSnapshot.buildReportSnapshot());
+    }
+
+    private static void open(HttpExchange ex) throws Exception {
+        String filePath = String.valueOf(readJsonBody(ex).getOrDefault("path", ""));
+        synchronized (LOCK) {
+            openFile(filePath);
+            sendReport(ex);
         }
-        if ("POST".equals(method) && "/api/fonts/refresh".equals(path)) {
-            sendJson(ex, 200, FontService.refresh());
-            return true;
-        }
-        if ("GET".equals(method) && "/api/files".equals(path)) {
-            Map<String, String> q = parseQuery(ex.getRequestURI().getRawQuery());
-            String dir = q.getOrDefault("dir", ReportFiles.DEFAULT_WORKSPACE_DIR);
-            sendJson(ex, 200, ReportFiles.listDesignFiles(dir));
-            return true;
-        }
-        if ("POST".equals(method) && "/api/open".equals(path)) {
-            Map<String, Object> body = readJsonBody(ex);
-            String filePath = String.valueOf(body.getOrDefault("path", ""));
-            synchronized (LOCK) {
-                openFile(filePath);
-                sendJson(ex, 200, ReportSnapshot.buildReportSnapshot());
+    }
+
+    private static void close(HttpExchange ex) throws Exception {
+        Map<String, Object> body = readJsonBody(ex);
+        changing(ex, () -> {
+            if (!currentPath.equals(body.get("path"))) {
+                throw new ExpressionService.Conflict("REPORT_CHANGED", "Another report is open.");
             }
-            return true;
-        }
-        if ("POST".equals(method) && "/api/close".equals(path)) {
-            Map<String, Object> body = readJsonBody(ex);
-            synchronized (LOCK) {
-                requireOpen();
-                requireReport(ex);
-                if (!currentPath.equals(body.get("path"))) {
-                    throw new ExpressionService.Conflict("REPORT_CHANGED", "Another report is open.");
-                }
-                // Discard only the exact revision the user agreed to lose.
-                byte[] xml = serializeDesignBytes();
-                if (!Arrays.equals(xml, savedXml) && !new String(xml, StandardCharsets.UTF_8).equals(body.get("discardXml"))) {
-                    throw new ExpressionService.Conflict("UNSAVED", "The report has unsaved changes.");
-                }
-                currentDesign.close();
-                currentDesign = null;
-                currentPath = null;
-                explicitlyClosed = true;
-                trusted = false;
-                fileVersion = null;
-                fileAtOpen = savedXml = new byte[0];
-                XML_UNDO.clear();
-                XML_REDO.clear();
+            // Discard only the exact revision the user agreed to lose.
+            byte[] xml = serializeDesignBytes();
+            if (!Arrays.equals(xml, savedXml) && !new String(xml, StandardCharsets.UTF_8).equals(body.get("discardXml"))) {
+                throw new ExpressionService.Conflict("UNSAVED", "The report has unsaved changes.");
             }
-            sendJson(ex, 200, Map.of("ok", true));
-            return true;
+            currentDesign.close();
+            currentDesign = null;
+            currentPath = null;
+            explicitlyClosed = true;
+            trusted = false;
+            fileVersion = null;
+            fileAtOpen = savedXml = new byte[0];
+            XML_UNDO.clear();
+            XML_REDO.clear();
+        });
+        sendJson(ex, 200, Map.of("ok", true));
+    }
+
+    private static void fileState(HttpExchange ex) throws Exception {
+        Map<String, Object> state;
+        synchronized (LOCK) {
+            state = FileWatch.state(currentPath, fileAtOpen);
         }
-        if ("GET".equals(method) && "/api/report".equals(path)) {
-            synchronized (LOCK) {
-                requireOpen();
-                sendJson(ex, 200, ReportSnapshot.buildReportSnapshot());
+        sendJson(ex, 200, state);
+    }
+
+    private static void undo(HttpExchange ex) throws Exception {
+        changing(ex, () -> {
+            CommandStack cs = currentDesign.getCommandStack();
+            if (cs.canUndo()) {
+                cs.undo();
+            } else if (!XML_UNDO.isEmpty()) {
+                XML_REDO.push(serializeDesignBytes());
+                reloadFromXmlBytes(XML_UNDO.pop());
             }
-            return true;
-        }
-        if ("GET".equals(method) && "/api/file-state".equals(path)) {
-            Map<String, Object> state;
-            synchronized (LOCK) {
-                state = FileWatch.state(currentPath, fileAtOpen);
+            sendReport(ex);
+        });
+    }
+
+    private static void redo(HttpExchange ex) throws Exception {
+        changing(ex, () -> {
+            CommandStack cs = currentDesign.getCommandStack();
+            if (cs.canRedo()) {
+                cs.redo();
+            } else if (canRedoXml()) {
+                XML_UNDO.push(serializeDesignBytes());
+                reloadFromXmlBytes(XML_REDO.pop());
             }
-            sendJson(ex, 200, state);
-            return true;
-        }
-        if ("POST".equals(method) && "/api/undo".equals(path)) {
-            synchronized (LOCK) {
-                requireOpen();
-                requireReport(ex);
-                CommandStack cs = currentDesign.getCommandStack();
-                if (cs.canUndo()) {
-                    cs.undo();
-                } else if (!XML_UNDO.isEmpty()) {
-                    XML_REDO.push(serializeDesignBytes());
-                    reloadFromXmlBytes(XML_UNDO.pop());
-                }
-                sendJson(ex, 200, ReportSnapshot.buildReportSnapshot());
+            sendReport(ex);
+        });
+    }
+
+    private static void applyXml(HttpExchange ex) throws Exception {
+        Map<String, Object> body = readJsonBody(ex);
+        changing(ex, () -> {
+            // Typed for a report that another client has closed since
+            if (body.get("report") != null && !currentPath.equals(body.get("report"))) {
+                throw new IllegalStateException("Another report is open now. The XML was not applied.");
             }
-            return true;
-        }
-        if ("POST".equals(method) && "/api/redo".equals(path)) {
-            synchronized (LOCK) {
-                requireOpen();
-                requireReport(ex);
-                CommandStack cs = currentDesign.getCommandStack();
-                if (cs.canRedo()) {
-                    cs.redo();
-                } else if (canRedoXml()) {
-                    XML_UNDO.push(serializeDesignBytes());
-                    reloadFromXmlBytes(XML_REDO.pop());
-                }
-                sendJson(ex, 200, ReportSnapshot.buildReportSnapshot());
+            applyRawXml(String.valueOf(body.getOrDefault("xml", "")));
+            sendReport(ex);
+        });
+    }
+
+    private static void save(HttpExchange ex) throws Exception {
+        Map<String, Object> body = readJsonBody(ex);
+        String saveAs = body.get("path") != null ? String.valueOf(body.get("path")) : null;
+        changing(ex, () -> {
+            boolean force = Boolean.TRUE.equals(body.get("force"));
+            if (saveAs != null && !saveAs.isBlank()) {
+                saveUnder(saveAs, force, body.get("version"));
+            } else {
+                if (!force) ReportFiles.requireNothingLost(Path.of(currentPath));
+                fileAtOpen = ReportFiles.writeReport(Path.of(currentPath), body.get("version"));
             }
-            return true;
+            if (trusted) ReportTrust.remember(currentPath, fileAtOpen);
+            savedXml = serializeDesignBytes();
+            ex.getResponseHeaders().set("X-Save-Source", ReportRender.rememberSource(currentPath, savedXml));
+            sendJson(ex, 200, fields("ok", true, "path", currentPath));
+        });
+    }
+
+    /** The open report becomes the new file. */
+    private static void saveUnder(String name, boolean force, Object version) throws Exception {
+        if (!ReportFiles.REPORT_FILE.matcher(name).matches()) {
+            throw new IllegalArgumentException("The file name must end in .rptdesign or .rpttemplate.");
         }
-        if ("POST".equals(method) && "/api/xml".equals(path)) {
-            Map<String, Object> body = readJsonBody(ex);
-            String xml = String.valueOf(body.getOrDefault("xml", ""));
-            synchronized (LOCK) {
-                requireOpen();
-                requireReport(ex);
-                // Typed for a report that another client has closed since
-                if (body.get("report") != null && !currentPath.equals(body.get("report"))) {
-                    throw new IllegalStateException("Another report is open now. The XML was not applied.");
-                }
-                applyRawXml(xml);
-                sendJson(ex, 200, ReportSnapshot.buildReportSnapshot());
-            }
-            return true;
+        // A bare name goes next to the open report, not into the folder of the daemon
+        String target = Path.of(currentPath).resolveSibling(name).normalize().toString();
+        if (!force) ReportFiles.requireNothingLost(Path.of(target));
+        String before = currentDesign.getFileName();
+        Map<IncludedLibrary, String> links = new IdentityHashMap<>();
+        try {
+            Map<IncludedLibrary, URL> libraries = ReportFiles.librariesFor(Path.of(target));
+            currentDesign.setFileName(target);
+            ReportFiles.relinkLibraries(libraries, Path.of(target), links);
+            fileAtOpen = ReportFiles.writeReport(Path.of(target), version);
+        } catch (Exception e) {
+            // BIRT keeps the refused name: every later save would fail too
+            currentDesign.setFileName(before);
+            links.forEach(IncludedLibrary::setFileName);
+            throw e;
         }
-        if ("POST".equals(method) && "/api/save".equals(path)) {
-            Map<String, Object> body = readJsonBody(ex);
-            String saveAs = body.get("path") != null ? String.valueOf(body.get("path")) : null;
-            synchronized (LOCK) {
-                requireOpen();
-                requireReport(ex);
-                boolean force = Boolean.TRUE.equals(body.get("force"));
-                if (saveAs != null && !saveAs.isBlank()) {
-                    if (!ReportFiles.REPORT_FILE.matcher(saveAs).matches()) {
-                        throw new IllegalArgumentException("The file name must end in .rptdesign or .rpttemplate.");
-                    }
-                    // A bare name goes next to the open report, not into the folder of the daemon
-                    String target = Path.of(currentPath).resolveSibling(saveAs).normalize().toString();
-                    if (!force) ReportFiles.requireNothingLost(Path.of(target));
-                    String before = currentDesign.getFileName();
-                    Map<IncludedLibrary, String> links = new IdentityHashMap<>();
-                    try {
-                        Map<IncludedLibrary, URL> libraries = ReportFiles.librariesFor(Path.of(target));
-                        currentDesign.setFileName(target);
-                        ReportFiles.relinkLibraries(libraries, Path.of(target), links);
-                        fileAtOpen = ReportFiles.writeReport(Path.of(target), body.get("version"));
-                    } catch (Exception e) {
-                        // BIRT keeps the refused name: every later save would fail too
-                        currentDesign.setFileName(before);
-                        links.forEach(IncludedLibrary::setFileName);
-                        throw e;
-                    }
-                    // The earlier texts hold the old links: going back to one would lose the libraries
-                    if (!links.isEmpty()) {
-                        XML_UNDO.clear();
-                        XML_REDO.clear();
-                    }
-                    currentPath = target;
-                } else {
-                    if (!force) ReportFiles.requireNothingLost(Path.of(currentPath));
-                    fileAtOpen = ReportFiles.writeReport(Path.of(currentPath), body.get("version"));
-                }
-                if (trusted) ReportTrust.remember(currentPath, fileAtOpen);
-                savedXml = serializeDesignBytes();
-                ex.getResponseHeaders().set("X-Save-Source", ReportRender.rememberSource(currentPath, savedXml));
-                Map<String, Object> out = new LinkedHashMap<>();
-                out.put("ok", true);
-                out.put("path", currentPath);
-                sendJson(ex, 200, out);
-            }
-            return true;
+        // The earlier texts hold the old links: going back to one would lose the libraries
+        if (!links.isEmpty()) {
+            XML_UNDO.clear();
+            XML_REDO.clear();
         }
-        if ("POST".equals(method) && "/api/trust".equals(path)) {
-            // From the page only: no tool of the AI leads here
-            synchronized (LOCK) {
-                requireOpen();
-                requireReport(ex);
-                ReportTrust.remember(currentPath, fileAtOpen);
-                trusted = true;
-            }
-            sendJson(ex, 200, Map.of("ok", true));
-            return true;
-        }
-        return false;
+        currentPath = target;
+    }
+
+    private static void trust(HttpExchange ex) throws Exception {
+        // From the page only: no tool of the AI leads here
+        changing(ex, () -> {
+            ReportTrust.remember(currentPath, fileAtOpen);
+            trusted = true;
+        });
+        sendJson(ex, 200, Map.of("ok", true));
     }
 }

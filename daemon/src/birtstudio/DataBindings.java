@@ -9,161 +9,158 @@ import java.util.*;
 final class DataBindings {
     record BindResult(String bindingName, Long dataItemId, Long headerLabelId) {}
 
+    /** What is asked about a column. Texts left empty are null, except the two names. */
+    private record Wanted(String column, String binding, String displayName, String dataType, String expression, boolean dropped,
+                          String function, String group, String filter, String dataSet) {
+        static Wanted of(Map<String, Object> body) {
+            String column = str(body.get("columnName"), "").trim();
+            String binding = str(body.get("bindingName"), "").trim();
+            if (binding.isBlank()) binding = column;
+            if (binding.isBlank()) throw new IllegalArgumentException("columnName or bindingName is required.");
+            String dataType = filled(body, "dataType");
+            String expression = filled(body, "expression");
+            boolean dropped = expression == null;
+            if (dropped) expression = "dataSetRow[\"" + escapeJsString(!column.isBlank() ? column : binding) + "\"]";
+            String function = filled(body, "aggregateFunction");
+            // The usual name of the average, which BIRT does not know
+            if ("AVG".equalsIgnoreCase(function)) function = "AVE";
+            return new Wanted(column, binding, filled(body, "displayName"), dataType == null ? null : normalizeDataType(dataType), expression, dropped,
+                function, filled(body, "aggregateOn"), filled(body, "filterExpr"), filled(body, "dataSetName"));
+        }
+
+        private static String filled(Map<String, Object> body, String key) {
+            String text = str(body.get(key), null);
+            return text == null || text.isBlank() ? null : text;
+        }
+
+        /** A running total changes on each row, as a plain column does. */
+        boolean onEachRow() {
+            return function == null || Calculations.onEachRow(function);
+        }
+    }
+
     static BindResult bindTableColumn(ReportDesignHandle design, long id, Map<String, Object> body) throws Exception {
         Long targetCellId = parseOptionalLong(body.get("targetCellId"));
         Long targetParentId = parseOptionalLong(body.get("targetParentId"));
         ListingHandle table = findEnclosingTable(design, id, targetCellId);
+        Wanted wanted = Wanted.of(body);
+        boolean shown = body.get("createHeaderLabel") != null ? Boolean.TRUE.equals(body.get("createHeaderLabel")) : targetCellId != null;
 
-        String columnName = str(body.get("columnName"), "").trim();
-        String bindingName = str(body.get("bindingName"), "").trim();
-        if (bindingName.isBlank()) bindingName = columnName;
-        if (bindingName.isBlank()) {
-            throw new IllegalArgumentException("columnName or bindingName is required.");
-        }
+        return RouteSupport.inTransaction(design.getCommandStack(), "Bind column " + wanted.binding(), () -> {
+            if (wanted.dataSet() != null && table.getDataSet() == null) connectDataSet(design, table, wanted.dataSet());
+            String binding = writeBinding(table, wanted);
+            Calculations.setOptions(table.findColumnBinding(binding), body);
+            Calculations.settle(table.findColumnBinding(binding));
+            return place(design, table, wanted, binding, body, targetCellId, targetParentId, shown);
+        });
+    }
 
-        String displayName = str(body.get("displayName"), null);
-        if (displayName != null && displayName.isBlank()) displayName = null;
-        String dataType = str(body.get("dataType"), null);
-        if (dataType != null && !dataType.isBlank()) {
-            dataType = normalizeDataType(dataType);
-        } else {
-            dataType = null;
-        }
-        String expression = str(body.get("expression"), null);
-        boolean dropped = expression == null || expression.isBlank();
-        if (dropped) {
-            String refCol = !columnName.isBlank() ? columnName : bindingName;
-            expression = "dataSetRow[\"" + escapeJsString(refCol) + "\"]";
-        }
-        String aggregateFunction = str(body.get("aggregateFunction"), null);
-        if (aggregateFunction != null && aggregateFunction.isBlank()) aggregateFunction = null;
-        // The usual name of the average, which BIRT does not know
-        if ("AVG".equalsIgnoreCase(aggregateFunction)) aggregateFunction = "AVE";
-        String aggregateOn = str(body.get("aggregateOn"), null);
-        if (aggregateOn != null && aggregateOn.isBlank()) aggregateOn = null;
-        String filterExpr = str(body.get("filterExpr"), null);
-        if (filterExpr != null && filterExpr.isBlank()) filterExpr = null;
-        String dataSetName = str(body.get("dataSetName"), null);
-        if (dataSetName != null && dataSetName.isBlank()) dataSetName = null;
+    private static void connectDataSet(ReportDesignHandle design, ListingHandle table, String name) throws Exception {
+        DataSetHandle dataSet = design.findDataSet(name);
+        if (dataSet != null) table.setDataSet(dataSet);
+        else table.setProperty("dataSet", name);
+    }
 
-        boolean createHeaderLabel = body.containsKey("createHeaderLabel") && body.get("createHeaderLabel") != null
-            ? Boolean.TRUE.equals(body.get("createHeaderLabel"))
-            : (targetCellId != null);
-
-        ElementFactory factory = design.getElementFactory();
-        CommandStack cs = design.getCommandStack();
-        cs.startTrans("Bind column " + bindingName);
-        try {
-            if (dataSetName != null && table.getDataSet() == null) {
-                DataSetHandle dsh = design.findDataSet(dataSetName);
-                if (dsh != null) {
-                    table.setDataSet(dsh);
-                } else {
-                    table.setProperty("dataSet", dataSetName);
-                }
-            }
-
-            ComputedColumnHandle existing = table.findColumnBinding(bindingName);
+    /** Adds the binding, or changes the one of that name. Gives its name, which may have had to differ. */
+    private static String writeBinding(ListingHandle table, Wanted wanted) throws Exception {
+        String name = wanted.binding();
+        ComputedColumnHandle existing = table.findColumnBinding(name);
+        if (wanted.dropped() && wanted.function() == null) {
             // A column dropped on the table must not change a binding of the same name that computes something else
-            if (dropped && aggregateFunction == null) {
-                String base = bindingName;
-                for (int n = 1; existing != null && !isPlain(existing, expression); n++) {
-                    bindingName = base + "_" + n;
-                    existing = table.findColumnBinding(bindingName);
-                }
+            for (int n = 1; existing != null && !isPlain(existing, wanted.expression()); n++) {
+                name = wanted.binding() + "_" + n;
+                existing = table.findColumnBinding(name);
             }
-            if (dropped && existing != null && aggregateFunction == null) {
-                // Already there: use it as it is
-            } else if (existing != null) {
-                ExpressionService.Place aggregated = ExpressionService.find(existing, "arguments.Expression");
-                ExpressionService.write(aggregated != null ? aggregated : ExpressionService.find(existing, "expression"), expression);
-                if (dataType != null) existing.setDataType(dataType);
-                if (displayName != null) existing.setDisplayName(displayName);
-                if (aggregateFunction != null) existing.setAggregateFunction(aggregateFunction);
-                if (aggregateOn != null) existing.setAggregateOn(aggregateOn);
-                if (filterExpr != null) ExpressionService.write(ExpressionService.find(existing, "filterExpr"), filterExpr);
-            } else {
-                ComputedColumn cc = StructureFactory.createComputedColumn();
-                cc.setName(bindingName);
-                cc.setExpression(expression);
-                if (dataType != null) cc.setDataType(dataType);
-                if (displayName != null) cc.setDisplayName(displayName);
-                if (aggregateFunction != null) cc.setAggregateFunction(aggregateFunction);
-                if (aggregateOn != null) cc.setAggregateOn(aggregateOn);
-                if (filterExpr != null) cc.setFilterExpression(filterExpr);
-                // Forced: BIRT would otherwise keep only a binding of another name that computes the same, and the cell would stay empty
-                table.addColumnBinding(cc, true);
-            }
-            Calculations.setOptions(table.findColumnBinding(bindingName), body);
-            Calculations.settle(table.findColumnBinding(bindingName));
-
-            Long dataItemId = null;
-            Long headerLabelId = null;
-
-            // Asked to show the column without saying where: the first empty cell of the repeated rows
-            // A running total changes on each row: it goes there too
-            boolean onEachRow = aggregateFunction == null || Calculations.onEachRow(aggregateFunction);
-            if (targetCellId == null && !onEachRow && Boolean.TRUE.equals(body.get("showTotal"))) {
-                Long[] placed = placeTotal(table, bindingName, columnName, aggregateOn, str(body.get("totalLabel"), ""));
-                dataItemId = placed[0];
-                headerLabelId = placed[1];
-            }
-            if (targetCellId == null && targetParentId == null && createHeaderLabel && onEachRow && table instanceof ListHandle) {
-                targetParentId = table.getID();
-            }
-            if (targetParentId != null) {
-                SlotHandle band = bandOf(design.getElementByID(targetParentId), str(body.get("targetSlotName"), "detail"));
-                DataItemHandle dataItem = factory.newDataItem(null);
-                dataItem.setResultSetColumn(bindingName);
-                band.add(dataItem);
-                dataItemId = dataItem.getID();
-            } else if (targetCellId == null && createHeaderLabel && onEachRow) {
-                targetCellId = new TableGrid(table.getDetail()).spots.stream()
-                    .filter(s -> s.cell().getContent().getCount() == 0)
-                    .min(Comparator.comparingInt(TableGrid.Spot::row).thenComparingInt(TableGrid.Spot::col))
-                    .map(s -> s.cell().getID()).orElse(null);
-            }
-
-            if (targetCellId != null) {
-                DesignElementHandle cellObj = design.getElementByID(targetCellId);
-                if (!(cellObj instanceof CellHandle targetCell)) {
-                    throw new IllegalArgumentException("targetCellId #" + targetCellId + " is not a Cell.");
-                }
-                DataItemHandle dataItem = factory.newDataItem(null);
-                dataItem.setResultSetColumn(bindingName);
-                targetCell.getContent().add(dataItem);
-                dataItemId = dataItem.getID();
-
-                if (createHeaderLabel
-                    && targetCell.getContainer() instanceof RowHandle detailRow
-                    && detailRow.getContainer() != null
-                    && detailRow.getContainer().getID() == table.getID()
-                    && detailRow.getContainerSlotHandle() != null
-                    && detailRow.getContainerSlotHandle().getSlotID() == TableHandle.DETAIL_SLOT
-                    && table.getHeader() != null
-                    && table.getHeader().getCount() > 0) {
-                    TableGrid.Spot header = new TableGrid(table.getHeader()).at(0, TableGrid.around(targetCell).of(targetCell).col());
-                    if (header != null) {
-                        CellHandle headerCell = header.cell();
-                        if (headerCell.getContent().getCount() == 0) {
-                            LabelHandle lbl = factory.newLabel(null);
-                            String labelText = displayName != null
-                                ? displayName
-                                : (!columnName.isBlank() ? columnName : bindingName);
-                            lbl.setText(labelText);
-                            headerCell.getContent().add(lbl);
-                            headerLabelId = lbl.getID();
-                        }
-                    }
-                }
-            }
-
-            cs.commit();
-            return new BindResult(bindingName, dataItemId, headerLabelId);
-        } catch (Exception e) {
-            cs.rollback();
-            throw e;
+            // Already there: use it as it is
+            if (existing != null) return name;
         }
+        if (existing != null) changeBinding(existing, wanted);
+        else addBinding(table, name, wanted);
+        return name;
+    }
+
+    private static void changeBinding(ComputedColumnHandle existing, Wanted wanted) throws Exception {
+        ExpressionService.Place aggregated = ExpressionService.find(existing, "arguments.Expression");
+        ExpressionService.write(aggregated != null ? aggregated : ExpressionService.find(existing, "expression"), wanted.expression());
+        if (wanted.dataType() != null) existing.setDataType(wanted.dataType());
+        if (wanted.displayName() != null) existing.setDisplayName(wanted.displayName());
+        if (wanted.function() != null) existing.setAggregateFunction(wanted.function());
+        if (wanted.group() != null) existing.setAggregateOn(wanted.group());
+        if (wanted.filter() != null) ExpressionService.write(ExpressionService.find(existing, "filterExpr"), wanted.filter());
+    }
+
+    private static void addBinding(ListingHandle table, String name, Wanted wanted) throws Exception {
+        ComputedColumn cc = StructureFactory.createComputedColumn();
+        cc.setName(name);
+        cc.setExpression(wanted.expression());
+        if (wanted.dataType() != null) cc.setDataType(wanted.dataType());
+        if (wanted.displayName() != null) cc.setDisplayName(wanted.displayName());
+        if (wanted.function() != null) cc.setAggregateFunction(wanted.function());
+        if (wanted.group() != null) cc.setAggregateOn(wanted.group());
+        if (wanted.filter() != null) cc.setFilterExpression(wanted.filter());
+        // Forced: BIRT would otherwise keep only a binding of another name that computes the same, and the cell would stay empty
+        table.addColumnBinding(cc, true);
+    }
+
+    /** Shows the binding where asked. */
+    private static BindResult place(ReportDesignHandle design, ListingHandle table, Wanted wanted, String binding, Map<String, Object> body,
+                                    Long cellId, Long parentId, boolean shown) throws Exception {
+        Long item = null;
+        Long label = null;
+        if (cellId == null && !wanted.onEachRow() && Boolean.TRUE.equals(body.get("showTotal"))) {
+            Long[] placed = placeTotal(table, binding, wanted.column(), wanted.group(), str(body.get("totalLabel"), ""));
+            item = placed[0];
+            label = placed[1];
+        }
+        // Asked to show the column without saying where: the first empty cell of the repeated rows
+        boolean anywhere = cellId == null && parentId == null && shown && wanted.onEachRow();
+        Long band = anywhere && table instanceof ListHandle ? Long.valueOf(table.getID()) : parentId;
+        if (band != null) item = addItem(bandOf(design.getElementByID(band), str(body.get("targetSlotName"), "detail")), binding);
+
+        Long target = anywhere && band == null ? firstEmptyCell(table) : cellId;
+        if (target != null) {
+            if (!(design.getElementByID(target) instanceof CellHandle cell)) {
+                throw new IllegalArgumentException("targetCellId #" + target + " is not a Cell.");
+            }
+            item = addItem(cell.getContent(), binding);
+            CellHandle header = shown ? emptyHeaderOver(table, cell) : null;
+            if (header != null) label = addHeaderLabel(header, wanted, binding);
+        }
+        return new BindResult(binding, item, label);
+    }
+
+    private static Long firstEmptyCell(ListingHandle table) {
+        return new TableGrid(table.getDetail()).spots.stream()
+            .filter(s -> s.cell().getContent().getCount() == 0)
+            .min(Comparator.comparingInt(TableGrid.Spot::row).thenComparingInt(TableGrid.Spot::col))
+            .map(s -> s.cell().getID()).orElse(null);
+    }
+
+    private static Long addItem(SlotHandle slot, String binding) throws Exception {
+        DataItemHandle item = slot.getElementHandle().getModuleHandle().getElementFactory().newDataItem(null);
+        item.setResultSetColumn(binding);
+        slot.add(item);
+        return item.getID();
+    }
+
+    /** The header cell over a cell of the repeated rows. Null when there is none, or when it already holds something. */
+    private static CellHandle emptyHeaderOver(ListingHandle table, CellHandle cell) {
+        if (!(cell.getContainer() instanceof RowHandle row)
+            || row.getContainer() == null
+            || row.getContainer().getID() != table.getID()
+            || row.getContainerSlotHandle() == null
+            || row.getContainerSlotHandle().getSlotID() != TableHandle.DETAIL_SLOT
+            || table.getHeader() == null
+            || table.getHeader().getCount() == 0) return null;
+        TableGrid.Spot header = new TableGrid(table.getHeader()).at(0, TableGrid.around(cell).of(cell).col());
+        return header != null && header.cell().getContent().getCount() == 0 ? header.cell() : null;
+    }
+
+    private static Long addHeaderLabel(CellHandle header, Wanted wanted, String binding) throws Exception {
+        LabelHandle label = header.getModuleHandle().getElementFactory().newLabel(null);
+        label.setText(wanted.displayName() != null ? wanted.displayName() : !wanted.column().isBlank() ? wanted.column() : binding);
+        header.getContent().add(label);
+        return label.getID();
     }
 
     /**
