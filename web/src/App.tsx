@@ -43,7 +43,7 @@ import {
 import { DocumentPdf, FileCodeCorner } from './components/ui/extra-icons';
 import { meanReport, REPORT_CHANGED } from './lib/page-key';
 import { api, type ApiError, type InUse, type PasteMissing, type WorkspaceMatch, type WorkspaceSearchFile } from './api';
-import { databasesOf } from './lib/database';
+import { databasesOf, isJdbc } from './lib/database';
 import type { VersionChoice, VersionNeed } from './api';
 import { getMessages, type Lang } from './i18n';
 import type {
@@ -1695,6 +1695,7 @@ export default function App() {
                     }}
                     report={report.path}
                     xml={report.xml}
+                    databases={report.dataSources.filter(isJdbc)}
                     selectedId={selectedId}
                     inspector={inspector}
                     scriptAsked={scriptAsked}

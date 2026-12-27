@@ -29,6 +29,8 @@ export const TOOL_CLASSES = {
   birt_create_parameter: 'change',
   birt_change_parameter: 'change',
   birt_connect_query: 'change',
+  birt_manage_dataset_rule: 'change',
+  birt_manage_page_variable: 'change',
   birt_bind_column: 'change',
   birt_manage_table_group: 'change',
   birt_undo: 'change',
@@ -491,6 +493,35 @@ export async function describeAction(name, args, ctx) {
           }
         }
       }
+      return out;
+    }
+
+    case 'birt_manage_dataset_rule': {
+      const el = await target(args.id);
+      const kept = propertyOf(el, args.rule === 'filter' ? 'filter' : 'computedColumns')?.value;
+      const entry = Array.isArray(kept) ? kept[args.index ?? -1] : undefined;
+      if (args.op === 'remove') {
+        out.reasons.push({ kind: 'delete', text: `${args.rule} [${args.index}] · ${el.type} #${el.id}\n${show('', entry)}` });
+        return out;
+      }
+      const stored = { filterExpression: 'filterExpr' };
+      for (const [key, value] of Object.entries(args)) if (!['id', 'rule', 'op', 'index'].includes(key)) change(key, args.op === 'update' ? entry?.[stored[key] ?? key] : '', value);
+      for (const key of ['expression', 'filterExpression', 'expr', 'value1', 'value2']) check(key, 'expression', args[key]);
+      // The new name is written inside the expressions that read the column
+      if (args.op === 'update' && /["'\\\]\n;]/.test(args.name || '')) out.reasons.push({ kind: 'script', text: args.name, source: 'name' });
+      return out;
+    }
+
+    case 'birt_manage_page_variable': {
+      const known = (report.pageVariables || []).find((v) => v.name === (args.oldName ?? args.name));
+      out.target = { id: report.id, type: 'Variable', name: known?.name ?? args.name ?? '' };
+      if (args.op === 'remove') {
+        out.reasons.push({ kind: 'delete', text: `Variable · ${out.target.name}` });
+        return out;
+      }
+      for (const key of ['name', 'type', 'value']) if (args[key] !== undefined) change(key, args.op === 'update' ? known?.[key] : '', args[key]);
+      check('value', 'expression', args.value);
+      if (args.op === 'update' && /["'\\\]\n;]/.test(args.name || '')) out.reasons.push({ kind: 'script', text: args.name, source: 'name' });
       return out;
     }
 

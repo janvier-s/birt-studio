@@ -53,6 +53,7 @@ final class ReportSnapshot {
         out.put("dataSets", serializeSlot(currentDesign.getDataSets()));
         out.put("cubes", serializeSlot(currentDesign.getCubes()));
         out.put("parameters", serializeParameters(currentDesign.getParameters()));
+        out.put("pageVariables", PageVariableService.list(currentDesign));
         out.put("styles", serializeSlot(currentDesign.getStyles()));
         out.put("cssStyles", StyleService.linked(currentDesign));
         String text = new String(xml, StandardCharsets.UTF_8);
@@ -171,6 +172,8 @@ final class ReportSnapshot {
                 node.put("extensionId", "script");
             }
             node.put("columns", DataService.extractDataSetColumns(dsh));
+            node.put("computedColumns", DatasetRules.computedColumns(dsh));
+            node.put("filters", DatasetRules.filters(dsh));
             node.put("inputCount", ParameterService.count(dsh));
             node.put("missingInputs", ParameterService.missing(dsh));
             node.put("inputParameters", ParameterService.parametersOf(dsh));

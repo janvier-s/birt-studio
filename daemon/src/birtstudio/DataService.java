@@ -81,7 +81,7 @@ final class DataService {
         return out;
     }
 
-    private static final String JDBC = "org.eclipse.birt.report.data.oda.jdbc";
+    static final String JDBC = "org.eclipse.birt.report.data.oda.jdbc";
     private static final Pattern BOUND_TO = Pattern.compile("\\s*params\\[\\s*[\"']([^\"']+)[\"']\\s*\\](?:\\.value)?\\s*;?\\s*");
 
     static boolean readsOnly(Map<String, Object> body) {
@@ -117,7 +117,7 @@ final class DataService {
     }
 
     /** PostgreSQL then refuses every change itself, whatever the SQL or its functions do */
-    private static String readOnlyAddress(String url) {
+    static String readOnlyAddress(String url) {
         if (!url.startsWith("jdbc:postgresql:")) return url;
         String option = "-c%20default_transaction_read_only=on";
         Matcher m = Pattern.compile("([?&]options=)([^&]*)").matcher(url);
@@ -622,6 +622,21 @@ final class DataService {
 
     /** Opens a connection to a database and closes it at once: nothing is read, nothing is written. */
     static Map<String, Object> testConnection(String driverClass, String url, String user, String password) {
+        return ask(driverClass, url, user, password, CONNECT_SECONDS, CONNECT_SECONDS, connection -> {
+            var about = connection.getMetaData();
+            return Map.of("connected", true,
+                "database", (about.getDatabaseProductName() + " " + about.getDatabaseProductVersion()).lines().findFirst().orElse("").trim());
+        });
+    }
+
+    interface Reading {
+        Map<String, Object> read(java.sql.Connection connection) throws java.sql.SQLException;
+    }
+
+    /** What `reading` answers, or the problem met: {connected: false, code, detail}. `seconds` counts from the start. */
+    static Map<String, Object> ask(
+        String driverClass, String url, String user, String password, int connectSeconds, int seconds, Reading reading
+    ) {
         if (driverClass == null || driverClass.isBlank() || url == null || url.isBlank()) return connectionProblem("INCOMPLETE", "");
         java.sql.Driver driver;
         try {
@@ -635,6 +650,7 @@ final class DataService {
         if (user != null && !user.isBlank()) login.setProperty("user", user);
         if (password != null && !password.isEmpty()) login.setProperty("password", password);
         // Some drivers wait for minutes: the answer does not, and a connection that comes too late is closed
+        var opened = new java.util.concurrent.CompletableFuture<Object>();
         var answer = new java.util.concurrent.CompletableFuture<Map<String, Object>>();
         Thread thread = new Thread(() -> {
             try (java.sql.Connection connection = driver.connect(url, login)) {
@@ -642,9 +658,8 @@ final class DataService {
                     answer.complete(connectionProblem("BAD_ADDRESS", ""));
                     return;
                 }
-                var about = connection.getMetaData();
-                answer.complete(Map.of("connected", true,
-                    "database", (about.getDatabaseProductName() + " " + about.getDatabaseProductVersion()).lines().findFirst().orElse("").trim()));
+                opened.complete(true);
+                if (!answer.isDone()) answer.complete(reading.read(connection));
             } catch (Throwable e) {
                 String state = e instanceof java.sql.SQLException sql && sql.getSQLState() != null ? sql.getSQLState() : "";
                 String code = state.startsWith("28") || "08004".equals(state) ? "LOGIN"
@@ -652,14 +667,18 @@ final class DataService {
                     : state.startsWith("08") ? "UNREACHABLE" : "FAILED";
                 answer.complete(connectionProblem(code, e.getMessage() == null ? e.toString() : e.getMessage()));
             }
-        }, "connection-test");
+        }, "database-question");
         thread.setDaemon(true);
         thread.start();
+        long end = System.nanoTime() + seconds * 1_000_000_000L;
         try {
-            return answer.get(CONNECT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+            java.util.concurrent.CompletableFuture.anyOf(opened, answer).get(connectSeconds, java.util.concurrent.TimeUnit.SECONDS);
+            return answer.get(Math.max(0, end - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS);
         } catch (java.util.concurrent.TimeoutException e) {
+            Map<String, Object> late = connectionProblem("TIMEOUT", "");
+            answer.complete(late);
             thread.interrupt();
-            return connectionProblem("TIMEOUT", "");
+            return late;
         } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
             return connectionProblem("FAILED", String.valueOf(e.getMessage()));
         }

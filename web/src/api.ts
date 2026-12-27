@@ -38,6 +38,9 @@ import type {
   ParamValue,
   PreviewDataSetPayload,
   ReportSnapshot,
+  ComputedColumnInfo,
+  DatabaseSchema,
+  FilterCondInfo,
 } from './types';
 
 /** `code` names the errors that the page explains itself, with `detail` in its message */
@@ -85,6 +88,10 @@ async function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T>
   }
   return data as T;
 }
+
+type RuleOp = { op: 'add' | 'update' | 'remove'; index?: number };
+export type DatasetColumnRule = RuleOp & Partial<ComputedColumnInfo>;
+export type DatasetFilterRule = RuleOp & Partial<FilterCondInfo>;
 
 export interface NewParameter {
   name: string;
@@ -208,6 +215,16 @@ export const api = {
   storage: () => jsonReq<{ folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web' | 'attachments' | 'voice' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] }>('/api/settings/storage'),
   testConnection: (source: { id: number } | ConnectionLogin) =>
     jsonReq<ConnectionAnswer>('/api/data/connection-test', { method: 'POST', body: JSON.stringify(source) }),
+  /** `table`: the columns of this one. `connectionId`: a saved connection instead of the one of the report */
+  databaseSchema: (id: number, asked: { search?: string; schema?: string; table?: string; connectionId?: string }) =>
+    jsonReq<DatabaseSchema | { ok: false; code: string; detail: string; error: string }>(`/api/data/source/${id}/schema`, { method: 'POST', body: JSON.stringify(asked) }),
+  changeComputedColumn: (id: number, rule: DatasetColumnRule) =>
+    editReq<{ ok: boolean; index: number; report: ReportSnapshot }>(`/api/data/dataset/${id}/computed-column`, rule),
+  changeDatasetFilter: (id: number, rule: DatasetFilterRule) =>
+    editReq<{ ok: boolean; index: number; report: ReportSnapshot }>(`/api/data/dataset/${id}/filter`, rule),
+  /** `agreed`: delete it although formulas read it */
+  changeVariable: (change: { op: 'add' | 'update' | 'remove'; oldName?: string; name?: string; type?: 'page' | 'report'; value?: string; agreed?: boolean }) =>
+    editReq<{ ok: boolean; report: ReportSnapshot }>('/api/variables', change),
   /** Writes the columns of a preview in the report. The notice makes the window read the report again. */
   keepColumns: async (id: number, columns: unknown[]) => {
     await editReq(`/api/data/dataset/${id}/columns`, { columns });
