@@ -12,7 +12,7 @@ import { getProvider, INSTALL } from './routes-chat.mjs';
 /** What is kept in the folder of BIRT Studio: names and sizes, never the content. The keys of `run` are not shown. */
 function storedFiles() {
   const sizeOf = (file) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', connections: 'connections.json', web: 'web-chats.json', attachments: 'attachments', tools: 'tools', voice: 'voice', versions: 'versions', fonts: 'fonts', templates: 'templates' }).map(([name, entry]) => {
+  return Object.entries({ settings: 'settings.json', annotations: 'annotations', usage: 'usage.json', trusted: 'trusted-reports.json', repositories: 'trusted-repositories.json', connections: 'connections.json', web: 'web-chats.json', attachments: 'attachments', tools: 'tools', voice: 'voice', versions: 'versions', fonts: 'fonts', templates: 'templates' }).map(([name, entry]) => {
     const at = path.join(HOME, entry);
     const files = statSync(at, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(at, { recursive: true }).map((f) => path.join(at, f)).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()) : existsSync(at) ? [at] : [];
     return { name, count: files.length, bytes: files.reduce((sum, f) => sum + sizeOf(f), 0) };

@@ -216,7 +216,7 @@ export const api = {
   removeTemplate: (id: string) => jsonReq<TemplateList>('/api/templates/remove', { method: 'POST', body: JSON.stringify({ id }) }),
   dataDriver: (className: string) =>
     jsonReq<{ installed: boolean; folder: string }>(`/api/data/drivers?class=${encodeURIComponent(className)}`),
-  storage: () => jsonReq<{ folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'web' | 'attachments' | 'voice' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] }>('/api/settings/storage'),
+  storage: () => jsonReq<{ folder: string; items: { name: 'settings' | 'annotations' | 'usage' | 'trusted' | 'repositories' | 'web' | 'attachments' | 'voice' | 'versions' | 'fonts' | 'templates'; bytes: number; count: number }[] }>('/api/settings/storage'),
   testConnection: (source: { id: number } | ConnectionLogin) =>
     jsonReq<ConnectionAnswer>('/api/data/connection-test', { method: 'POST', body: JSON.stringify(source) }),
   /** `table`: the columns of this one. `connectionId`: a saved connection instead of the one of the report */

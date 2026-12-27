@@ -1,6 +1,6 @@
 // Timeline adapted from Oleafly (src/components/editor/VersioningModal.tsx and CheckpointsPanel.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bookmark, Check, ExternalLink, Files, GitBranch, Waypoints, GitCommitHorizontal, GitCompare, HardDrive, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Save, Search, Settings, Trash2, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, Bookmark, Check, ExternalLink, Files, GitBranch, GitCommitHorizontal, Waypoints, GitCompare, HardDrive, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Save, Search, Settings, Trash2, TriangleAlert, X } from 'lucide-react';
 import { api, type ApiError } from '../api';
 import type { Lang, Messages } from '../i18n';
 import type { ReportSnapshot } from '../types';
@@ -10,6 +10,7 @@ import { fill } from '../lib/data-text';
 import { useCodeTheme } from '../lib/look';
 import { agoText, blobOf, byDay, clock, problemText, sizeText, summaryLines, VERSIONS_CHANGED, versionTitle, type ReportCommit, type SavedVersion, type VersionList, type VersionSummary } from '../lib/versions';
 import { CodeDiff } from './CodeDiff';
+import { GitTab, NO_DRAFT, type CommitDraft } from './GitTab';
 import { Modal } from './Modal';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -23,13 +24,17 @@ import { SegmentedControl } from './ui/segmented-control';
 import { Spinner } from './ui/spinner';
 
 interface Props {
-  report: Pick<ReportSnapshot, 'path' | 'fileName' | 'xml'>;
+  report: Pick<ReportSnapshot, 'path' | 'fileName' | 'xml' | 'needsSave'>;
   lang: Lang;
   t: Messages;
   /** Applies what is typed and not in the BIRT yet. False when something could not be: nothing may be replaced then. */
   onReady: () => Promise<boolean>;
   /** Puts this text in the place of the BIRT on screen, as an edit that can be undone */
   onRestore: (xml: string) => Promise<void>;
+  /** Writes the file. False when it could not, or when the user has a question to answer first */
+  onSave: () => Promise<boolean>;
+  /** Types a command in the terminal, for the user to run */
+  onCommand: (command: string) => void;
   onSettings: () => void;
   onClose: () => void;
 }
@@ -37,7 +42,7 @@ interface Props {
 type Asked = { id: string; what: 'restore' | 'remove' | 'name' } | null;
 type Compared = { version: SavedVersion | ReportCommit; seen: { xml: string; current: string; summary: VersionSummary } | null };
 
-export default function VersionsDialog({ report, lang, t, onReady, onRestore, onSettings, onClose }: Props) {
+export default function VersionsDialog({ report, lang, t, onReady, onRestore, onSave, onCommand, onSettings, onClose }: Props) {
   const own = t.versions;
   const [all, setAll] = useState<VersionList | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -48,7 +53,7 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
   const [naming, setNaming] = useState<string | null>(null); // The name of the version to save, while it is typed
   const [compared, setCompared] = useState<Compared | null>(null);
   const [source, setSource] = useState<'local' | 'git'>('local');
-  const [commits, setCommits] = useState<ReportCommit[] | null>(null);
+  const [draft, setDraft] = useState<CommitDraft>(NO_DRAFT); // Kept here: a comparison takes the place of the tab
   const [query, setQuery] = useState('');
   const [named, setNamed] = useState(false);
   const [notice, setNotice] = useState('');
@@ -70,17 +75,6 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
   }, [path, t]);
   useEffect(() => void load(), [load]);
   const repository = all?.repository;
-  useEffect(() => {
-    if (local || !repository || repository.state === 'new') return;
-    let active = true;
-    setCommits(null);
-    void api.reportCommits(path).then(({ commits }) => {
-      if (active) setCommits(commits);
-    }).catch((e) => {
-      if (active) setFailed(problemText(t, e.code));
-    });
-    return () => { active = false; };
-  }, [local, path, repository, t]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 3500);
@@ -137,8 +131,8 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
     setNaming(null);
     await load();
   }));
-  const restore = (v: SavedVersion) => run(`restore ${v.id}`, () => whenReady(async () => {
-    const { xml } = await api.restoreVersion(v.id);
+  const restore = (v: SavedVersion | ReportCommit) => run(`restore ${v.id}`, () => whenReady(async () => {
+    const { xml } = await ('kind' in v ? api.restoreVersion : api.restoreCommit)(v.id);
     await onRestore(xml);
     onClose();
   }));
@@ -173,11 +167,12 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
 
   /** Escape leaves the smallest thing first: a question, a name, the comparison, and only then the window */
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || !(asked || naming !== null || compared || query || busy)) return false;
+    if (e.key !== 'Escape' || !(asked || draft.question || naming !== null || compared || query || busy)) return false;
     e.preventDefault();
     e.stopPropagation();
     if (busy) return true;
     if (asked) setAsked(null);
+    else if (draft.question && !compared) setDraft({ ...draft, question: null });
     else if (naming !== null) setNaming(null);
     else if (compared) setCompared(null);
     else setQuery('');
@@ -185,7 +180,7 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
     return true;
   };
 
-  const restoreQuestion = (v: SavedVersion) => (
+  const restoreQuestion = (v: SavedVersion | ReportCommit) => (
     <div role="status" className="mt-2 rounded-control border border-border bg-fill px-3 py-2">
       <p>{own.restoreAsk}</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -260,46 +255,6 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
     </EmptyState>
   );
 
-  const gitBody = () => {
-    if (!repository) return <EmptyState className="h-full" icon={<GitBranch />} title={own.noRepo} description={own.noRepoHint} />;
-    const rows = repository.state === 'new' ? [] : commits?.filter((v) => matches(v.id, v.subject, v.author));
-    return (
-      <>
-        <div className="mb-4 rounded-card border border-border bg-background px-3 py-2.5">
-          <div className="flex items-center gap-2">
-            <GitBranch aria-hidden className="size-4 shrink-0 text-link" />
-            <span className="min-w-0 flex-1 select-text truncate font-mono font-medium" title={repository.branch}>{repository.branch || own.noBranch}</span>
-            <Badge>{own.readOnly}</Badge>
-          </div>
-          <p className="mt-1.5 flex items-center gap-2"><span aria-hidden className={cn('ml-1 size-2 shrink-0 rounded-full', repository.state === 'same' ? 'bg-success' : 'bg-warning')} />{own.states[repository.state]}</p>
-        </div>
-        <h3 className="font-semibold">{own.commits}</h3>
-        <p className="mb-3 mt-0.5 text-detail text-muted-foreground">{own.gitHint}</p>
-        {!rows && !failed && <LoadingState className="h-40" label={own.loading} />}
-        {rows?.length === 0 && (search ? noMatches : <EmptyState icon={<GitCommitHorizontal />} title={own.noCommits} />)}
-        {rows && byDay(rows, now, lang, t).map(({ day, versions }) => (
-          <section key={day} aria-label={day} className="mb-3">
-            <h4 className={cn(SECTION_TITLE_CLASS, 'mb-1 text-muted-foreground')}>{day}</h4>
-            <ol>
-              {versions.map((v) => (
-                <li key={v.id} className="flex flex-wrap items-center gap-2 rounded-control px-2 py-2.5 hover:bg-fill">
-                  <GitCommitHorizontal aria-hidden className="size-4 text-link" />
-                  <div className="min-w-40 flex-1 break-words">
-                    <p className="font-medium">{v.subject || v.id.slice(0, 8)}</p>
-                    <p className="mt-0.5 text-detail text-muted-foreground">
-                      <code title={v.id} className="select-text text-link">{v.id.slice(0, 8)}</code> · {v.author} · {clock(v.at, lang)}
-                    </p>
-                  </div>
-                  <Button variant="outline" size="sm" aria-label={fill(own.compareFor, { name: v.subject || v.id })} onClick={() => void compare(v)}><GitCompare aria-hidden />{own.compare}</Button>
-                </li>
-              ))}
-            </ol>
-          </section>
-        ))}
-      </>
-    );
-  };
-
   const body = () => {
     if (!all) return failed ? null : <LoadingState className="h-40" label={own.loading} />;
     if (!all.git) return (
@@ -310,7 +265,11 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
         </div>
       </EmptyState>
     );
-    if (!local) return gitBody();
+    if (!local) return (
+      <GitTab report={report} list={all} lang={lang} t={t} now={now} busy={busy} draft={draft} setDraft={setDraft} matches={matches} noMatches={search ? noMatches : null}
+        run={run} whenReady={whenReady} onFailed={setFailed} onNotice={setNotice} onChanged={load} onSave={onSave} onCommand={onCommand} onCompare={(v) => void compare(v)}
+        asked={asked?.what === 'restore' ? asked.id : null} onAsk={(v) => setAsked({ id: v.id, what: 'restore' })} question={restoreQuestion} />
+    );
     const rows = all.versions.filter((v) => (!named || v.name) && (!search || matches(
       versionTitle(v, lang, t), fill(own.kinds[v.kind], { from: v.from }), ...(v.summary ? summaryLines(v.summary, lang, t).flat() : []),
     )));
@@ -346,13 +305,13 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
     );
   };
 
-  const shown = compared && 'kind' in compared.version ? compared.version : null;
+  const isVersion = compared && 'kind' in compared.version;
   const heading = !compared ? own.title : 'kind' in compared.version
     ? fill(own.compareTitle, { name: versionTitle(compared.version, lang, t) })
     : fill(own.gitTitle, { name: compared.version.id.slice(0, 8) });
   const placeholder = local ? own.search : own.searchGit;
   return (
-    <Modal label={own.open} onClose={onClose} onKey={onKey} closeOnBackdrop={!busy && naming === null && asked === null}>
+    <Modal label={own.open} onClose={onClose} onKey={onKey} closeOnBackdrop={!busy && naming === null && asked === null && draft.message === null && !draft.question}>
       <div ref={root} tabIndex={-1} className={cn('flex h-[min(44rem,100%)] w-full flex-col overflow-hidden rounded-dialog border border-border bg-raised text-dense text-foreground shadow-float outline-none', compared ? 'max-w-5xl' : 'max-w-3xl')}>
         <header className="flex shrink-0 items-center gap-2.5 border-b border-border py-2.5 pl-3 pr-2">
           {compared ? (
@@ -408,11 +367,11 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
               <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-border px-4 py-3">
                 {compared.seen.xml === compared.seen.current ? <p>{own.compareSame}</p> : (
                   <>
-                    <Summary summary={compared.seen.summary} lang={lang} t={t} would={!!shown} />
-                    <p className="mt-1 text-detail text-muted-foreground">{shown ? own.compareLegend : own.gitLegend}</p>
-                    {shown && (asked?.what === 'restore' ? restoreQuestion(shown) : (
+                    <Summary summary={compared.seen.summary} lang={lang} t={t} would />
+                    <p className="mt-1 text-detail text-muted-foreground">{isVersion ? own.compareLegend : own.gitLegend}</p>
+                    {asked?.what === 'restore' ? restoreQuestion(compared.version) : (
                       <Button className="mt-2" variant="outline" size="sm" disabled={!!busy} onClick={() => setAsked({ id: compared.version.id, what: 'restore' })}><RotateCcw aria-hidden />{own.restore}</Button>
-                    ))}
+                    )}
                   </>
                 )}
               </div>

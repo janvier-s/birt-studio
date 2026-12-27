@@ -421,6 +421,11 @@ export default function App() {
             t={t}
             onReady={applyTyped}
             onRestore={restoreVersion}
+            onSave={() => handleSave()}
+            onCommand={(command) => {
+              setVersionsOpen(false);
+              void typeCommand(command);
+            }}
             onSettings={() => {
               setVersionsOpen(false);
               openSettings({ page: 'versions' });
