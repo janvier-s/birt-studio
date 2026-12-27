@@ -28,6 +28,9 @@ describe('Answers of the AI', () => {
     for (const mode of ['report', 'help']) {
       assert.match(buildPrompt({ ...args, mode }), /You cannot run commands[^]*can turn on a Terminal/);
       assert.match(buildPrompt({ ...args, mode, terminal: true }), /has a Terminal panel/);
+      assert.match(buildPrompt({ ...args, mode, terminal: true }), /one command on one line per block[^]*Lancer dans le terminal/);
+      assert.match(buildPrompt({ ...args, lang: 'en', mode, terminal: true }), /Run in terminal/);
+      assert.doesNotMatch(buildPrompt({ ...args, mode }), /Lancer dans le terminal/);
     }
     assert.doesNotMatch(buildPrompt({ ...args, mode: 'app' }), /You cannot run commands/);
   });

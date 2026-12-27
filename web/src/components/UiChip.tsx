@@ -12,6 +12,8 @@ export const UiActions = createContext<{
   elementName: (id: number) => string | null;
   elementType: (id: number) => string;
   showElement: (id: number) => void;
+  /** Types a command of the AI in the terminal, without Enter */
+  runCommand?: (command: string) => void;
 } | null>(null);
 
 const CHIP = 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-1.5 align-baseline font-medium text-foreground hover:bg-primary/25 [&>svg]:size-3.5 [&>svg]:shrink-0';

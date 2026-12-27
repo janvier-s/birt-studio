@@ -1236,7 +1236,7 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
               <TurnWork message={m} rows={turn.work} live={live} t={t} />
               {live && m.phase && m.agent && !turn.answer && !m.approvals?.length && m.steps?.at(-1)?.state !== 'running' && <AgentActivity agent={m.agent} phase={m.phase} t={t} />}
               {m.status && <div className="animate-pulse text-dense text-muted-foreground">{m.status}</div>}
-              {turn.answer && (typing === m.id ? <TypedText text={m.content} onDone={() => setTyping('')} t={t} /> : <ChatText text={turn.answer} t={t} />)}
+              {turn.answer && (typing === m.id ? <TypedText text={m.content} onDone={() => setTyping('')} t={t} /> : <ChatText text={turn.answer} finished={!live} t={t} />)}
               {m.web && !m.error && <WebTrace web={m.web} busy={streaming && messages.at(-1) === m} t={t} />}
               {m.webMark && messages.at(-1) === m && !streaming && canWeb && m.webMark === 'wanted' && !m.error && (
                 <p className="text-dense text-link">{t.webSearch.wanted}</p>

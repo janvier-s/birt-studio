@@ -1,17 +1,19 @@
 import { isOwnAddress } from '../lib/page-key';
 import { memo, useContext, useEffect, useRef, useState } from 'react';
-import { Check, Copy, WrapText } from 'lucide-react';
+import { Check, Copy, Play, WrapText } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { parseBlocks, parseInline } from '../lib/markdown';
+import { onWindows } from '../lib/run-in-terminal';
+import { typeable } from '../lib/terminal-command';
 import { UiActions, UiChip } from './UiChip';
 import { IconButton } from './ui/icon-button';
 
-/** An answer of the AI: text, lists and code. Never HTML. */
-export const ChatText = memo(function ChatText({ text, t }: { text: string; t: Messages }) {
+/** An answer of the AI: text, lists and code. Never HTML. `finished`: nothing more arrives, so its commands are whole. */
+export const ChatText = memo(function ChatText({ text, finished = false, t }: { text: string; finished?: boolean; t: Messages }) {
   return (
     <div className="min-w-0 space-y-2.5 [overflow-wrap:anywhere]">
       {parseBlocks(text).map((b, i) => {
-        if (b.type === 'code') return <CodeBox key={i} lang={b.lang} code={b.text} t={t} />;
+        if (b.type === 'code') return <CodeBox key={i} lang={b.lang} code={b.text} finished={finished} t={t} />;
         if (b.type === 'heading') return <h3 key={i} className="pt-1 font-semibold"><Inline text={b.text} /></h3>;
         if (b.type === 'text') return <p key={i} className="whitespace-pre-wrap"><Inline text={b.text} /></p>;
         const items = b.items.map((item, n) => <li key={n} className="whitespace-pre-wrap pl-1"><Inline text={item} /></li>);
@@ -44,7 +46,9 @@ function Inline({ text }: { text: string }) {
 const NAMES: Record<string, string> = { bash: 'Terminal', sh: 'Terminal', zsh: 'Terminal', shell: 'Terminal', console: 'Terminal', js: 'JavaScript', javascript: 'JavaScript', xml: 'XML', sql: 'SQL', json: 'JSON', java: 'Java', css: 'CSS', html: 'HTML' };
 
 /** The bar with the buttons stays in sight while any line of the box is. */
-function CodeBox({ lang, code, t }: { lang: string; code: string; t: Messages }) {
+function CodeBox({ lang, code, finished, t }: { lang: string; code: string; finished: boolean; t: Messages }) {
+  const run = useContext(UiActions)?.runCommand;
+  const command = finished && run ? typeable(lang, code, onWindows()) : null;
   const [wrap, setWrap] = useState(true);
   const [copied, setCopied] = useState(false);
   const reset = useRef<number | undefined>(undefined);
@@ -71,6 +75,7 @@ function CodeBox({ lang, code, t }: { lang: string; code: string; t: Messages })
         <span className="min-w-0 flex-1 truncate text-detail font-medium text-muted-foreground">{NAMES[lang] ?? (lang || t.codeBox.code)}</span>
         <IconButton label={t.codeBox.wrap} pressed={wrap} onClick={() => setWrap(!wrap)}><WrapText aria-hidden /></IconButton>
         <IconButton label={copied ? t.codeBox.copied : t.codeBox.copy} onClick={() => void copy()}>{copied ? <Check aria-hidden className="text-success" /> : <Copy aria-hidden />}</IconButton>
+        {run && command && <IconButton label={t.codeBox.run} onClick={() => run(command)}><Play aria-hidden /></IconButton>}
       </div>
       <pre tabIndex={0} className={`select-text px-3 py-2.5 font-mono text-dense leading-relaxed ${wrap ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'overflow-x-auto whitespace-pre'}`}>{code}</pre>
     </div>

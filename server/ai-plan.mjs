@@ -129,14 +129,16 @@ function loadGuide(root, name) {
 const LIMITS = 'You only have the BIRT tools: no terminal, no files, no web. Do not look for another way in.';
 
 /** The AI runs nothing: it writes the command, the user decides. */
-const commandRules = (terminal) => [
+const commandRules = (terminal, lang) => [
   'You cannot run commands. When one would help, say so in a few words and give it to the user to paste and run:',
-  '- one ```bash block per step, ready to paste as it is: no $ sign, no comment, real paths from the context, quoted when they hold a space;',
+  '- one command on one line per block, one ```bash block per step, ready to paste as it is: no $ sign, no comment, real paths from the context, quoted when they hold a space;',
   '- before it, one sentence on what it does; warn first if it deletes, overwrites, installs or sends something;',
   '- never ask for a password or a key in the chat, and never write one in a command;',
   '- ask the user to paste the result here if you need it to go on.',
   terminal
-    ? 'The user has a Terminal panel in BIRT Studio (button at the top). It starts in the folder of the open report.'
+    ? `The user has a Terminal panel in BIRT Studio (button at the top). It starts in the folder of the open report.${
+      // On Windows the panel runs PowerShell: these commands are only copied
+      process.platform === 'win32' ? '' : ` The button "${lang === 'fr' ? 'Lancer dans le terminal' : 'Run in terminal'}" of the block types the command there; the user reads it and presses Enter.`}`
     : 'The user can turn on a Terminal panel in the settings of BIRT Studio (General, Terminal), or use the Terminal app of the Mac.',
 ].join('\n');
 
@@ -174,7 +176,7 @@ export function promptParts({ mode, lang, eclipseTerms = true, message, history 
       'IMPORTANT: DO NOT modify the open report, DO NOT call any mutating tool, and DO NOT edit any file.',
       'When the question is about what is in the report (its data sources, data sets, tables, scripts), first read it with `birt_get_state` and `birt_get_element`, then answer with what it really holds, never with generic possibilities.',
       limits,
-      commandRules(terminal),
+      commandRules(terminal, lang),
       DOCS,
       FORMAT,
       UI_TAGS,
@@ -201,7 +203,7 @@ export function promptParts({ mode, lang, eclipseTerms = true, message, history 
       `You are the built-in BIRT Studio AI assistant. ${langHint}`,
       'Prefer using the `birt-studio` MCP tools (`birt_get_state`, `birt_get_element`, `birt_rename_element`, `birt_batch_rename`, `birt_rename_binding`, `birt_save_style`, `birt_import_css`, `birt_set_property`, `birt_get_expression_context`, `birt_check_expression`, `birt_check_report`, `birt_mutate_structure`, `birt_add_element`, `birt_add_master_page`, `birt_move_element`, `birt_duplicate_element`, `birt_table_op`, `birt_delete_element`, `birt_create_data_source`, `birt_create_data_set`, `birt_create_parameter`, `birt_change_parameter`, `birt_connect_query`, `birt_manage_dataset_rule`, `birt_manage_page_variable`, `birt_preview_data`, `birt_bind_column`, `birt_manage_table_group`, `birt_render_preview`, `birt_undo`, `birt_save`) so the live Visual Builder, undo stack, and Preview update immediately. When renaming multiple elements, always use `birt_batch_rename` in one call.'.replace(web?.share === 'structure' ? /`birt_(preview_data|render_preview)`, /g : /$^/, ''),
       limits,
-      commandRules(terminal),
+      commandRules(terminal, lang),
       DOCS,
       FORMAT,
       UI_TAGS,
