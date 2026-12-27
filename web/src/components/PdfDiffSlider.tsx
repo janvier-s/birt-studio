@@ -17,6 +17,8 @@ interface Props {
   after: PDFDocumentProxy;
   scale: number;
   page: number;
+  /** The bar of the preview shows the same page */
+  onPage: (page: number) => void;
   dark?: boolean;
   onClose: () => void;
   t: Messages;
@@ -31,10 +33,9 @@ interface Drawn {
 }
 
 /** The same page of two PDFs, one over the other, with a line to drag between them */
-export function PdfDiffSlider({ before, after, scale, page: first, dark, onClose, t }: Props) {
+export function PdfDiffSlider({ before, after, scale, page, onPage, dark, onClose, t }: Props) {
   const s = previewExtrasText().compare;
   const [old, setOld] = useState<PDFDocumentProxy | null>(null);
-  const [page, setPage] = useState(first);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [failed, setFailed] = useState(false);
   const [at, setAt] = useState(50);
@@ -138,7 +139,7 @@ export function PdfDiffSlider({ before, after, scale, page: first, dark, onClose
     const r = box.current!.getBoundingClientRect();
     moveTo(((e.clientX - r.left) / r.width) * 100);
   }
-  const go = (to: number) => setPage(Math.min(total, Math.max(1, to)));
+  const go = (to: number) => onPage(Math.min(total, Math.max(1, to)));
   const news = !drawn ? s.working : !drawn.before ? s.onlyAfter : !drawn.after ? s.onlyBefore : changed === null ? s.working : changed ? s.changed : s.same;
   const paper = cn('absolute inset-0 overflow-hidden bg-paper', dark && '[filter:invert(1)_hue-rotate(180deg)]');
 

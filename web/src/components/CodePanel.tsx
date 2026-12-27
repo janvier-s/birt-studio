@@ -1,7 +1,7 @@
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
 import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, MessageSquarePlus, MessageSquareText, RotateCcw, Search, Settings, Table2, WrapText, Zap } from 'lucide-react';
-import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
+import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, lineInView, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import type { ElementInspector, ElementNode } from '../types';
 import type { Messages } from '../i18n';
 import { checkXml } from '../lib/xml-problem';
@@ -17,7 +17,7 @@ import { AskAi } from './AskAi';
 import { CodeMenu, type ReportActions } from './CodeMenu';
 import { ScriptList } from './ScriptList';
 import { openCount, ReportNotesPanel, useReportNotes } from './ReportNotes';
-import { codePlace, codeTarget } from '../lib/annotations';
+import { codePlace, codeTarget, type Note } from '../lib/annotations';
 import { multiText } from '../lib/multi-annot-text';
 import { definitionAt, nameAt } from '../lib/code-links';
 import type { CodeSelection } from '../lib/chat-refs';
@@ -132,7 +132,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const [finding, setFinding] = useState<'find' | 'replace' | null>(null);
   // After Escape, Tab leaves the editor
   const [tabLeaves, setTabLeaves] = useState(false);
-  const markRef = useRef<{ clear: () => void } | null>(null);
+  const markRef = useRef<{ clear: () => void; getRange: (index: number) => { startLineNumber: number; endLineNumber: number } | null } | null>(null);
+  // The line of the selected element that is on screen, and the width of the editor it was seen at
+  const inView = useRef<number | null>(null);
+  const seenWidth = useRef(0);
 
   const sqlProp = inspector?.properties.find((p) => p.name === 'queryText');
   const scripts = codeFirst(inspector?.scripts || []);
@@ -247,8 +250,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const applyRef = useRef(() => {});
   const [fontSize, setFontSize] = useSetting('codeFontSize');
   const resizeText = (step: number) => setFontSize(codeFontSize(fontSize + step));
-  // A narrow panel has no room for the indentation of wrapped lines
-  const layout = { wrappingIndent: width > 500 ? ('same' as const) : ('none' as const), ariaLabel: t.codeEditorLabel };
+  const layout = { ariaLabel: t.codeEditorLabel };
 
   function selectAtCursor() {
     const editor = editorRef.current;
@@ -336,8 +338,34 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     editor.setPosition(from);
   }
 
+  function noteView() {
+    const block = markRef.current?.getRange(0);
+    inView.current = block ? lineInView(block, editorRef.current.getVisibleRanges()) : null;
+  }
+
+  /** A new width wraps the lines anew, and the same scroll shows others: the selected element comes back when it was in view */
+  function keepInView(ed: any) {
+    let waiting = 0;
+    seenWidth.current = ed.getLayoutInfo().width;
+    const isResized = () => ed.getLayoutInfo().width !== seenWidth.current;
+    ed.onDidScrollChange((e: any) => e.scrollTopChanged && !isResized() && noteView());
+    ed.onDidLayoutChange(() => {
+      if (!isResized() || waiting) return;
+      waiting = requestAnimationFrame(() => {
+        waiting = 0;
+        const { width } = ed.getLayoutInfo();
+        // The editor is gone, or its panel is hidden: its line waits
+        if (editorRef.current !== ed || !ed.getModel() || width < 40) return;
+        seenWidth.current = width;
+        if (inView.current !== null) ed.revealLineInCenterIfOutsideViewport(inView.current);
+        noteView();
+      });
+    });
+  }
+
   useEffect(() => {
     showSelected();
+    if (tab === 'xml' && editorRef.current?.getModel?.()) noteView();
     // The editor gets the new text one render after `xml`
   }, [selectedId, tab, xml, draftXml]);
 
@@ -456,11 +484,12 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const { notes, write, edit, writing, asked, taken } = useReportNotes();
   const [listing, setListing] = useState(false);
   const shownCode = tab === 'xml' ? draftXml : codeDraft?.text ?? savedCode;
+  /** The note is about the text on screen */
+  const isOnScreen = (note: Note) =>
+    note.surface === 'code' && note.codeKind === tab && (tab === 'xml' || note.elementId === inspector?.id) && (tab !== 'script' || note.scriptName === activeScript);
   /** The notes about the text on screen, at the lines where that text is now */
   const codeNotes = notes.flatMap((note) => {
-    if (note.surface !== 'code' || note.state === 'done' || note.codeKind !== tab) return [];
-    if (tab !== 'xml' && note.elementId !== inspector?.id) return [];
-    if (tab === 'script' && note.scriptName !== activeScript) return [];
+    if (note.surface !== 'code' || note.state === 'done' || !isOnScreen(note)) return [];
     const place = codePlace(note, shownCode);
     return place ? [{ note, ...place }] : [];
   });
@@ -818,7 +847,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
       <div className="flex min-h-0 flex-1">
       <div className="relative min-h-0 min-w-0 flex-1">
-        {listing && <ReportNotesPanel onClose={() => setListing(false)} t={t} />}
+        {listing && <ReportNotesPanel codeOf={(note) => (isOnScreen(note) ? shownCode : undefined)} onClose={() => setListing(false)} t={t} />}
         {finding && editor && hasEditor && (
           <CodeFind
             editor={editor}
@@ -863,6 +892,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             onMount={(ed) => {
               onMount(ed);
               showSelected();
+              noteView();
+              keepInView(ed);
             }}
             onChange={(val) => {
               setDraftXml(val ?? '');

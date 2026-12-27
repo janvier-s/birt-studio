@@ -30,6 +30,25 @@ monaco.languages.registerColorProvider(['xml', 'javascript'], {
   ],
 });
 
+// Monaco opens the picker on the press, then its hover closes it in the same event: nothing opens, and the cancelled
+// search throws "reject is not a function". Its own click is off (see EDITOR_OPTIONS): the picker opens after the press.
+interface HoverController extends monaco.editor.IEditorContribution {
+  isColorPickerVisible: boolean;
+  showContentHover: (range: monaco.Range, mode: 0 | 1, source: 0 | 1, focus: boolean, byColorClick: boolean) => void;
+}
+monaco.editor.onDidCreateEditor((editor) => {
+  editor.onMouseDown(({ target }) => {
+    if (!target.range || !target.element?.classList.contains('colorpicker-color-decoration')) return;
+    const { startLineNumber, startColumn, endLineNumber, endColumn } = target.range;
+    setTimeout(() => {
+      const hover = editor.getModel() && editor.getContribution<HoverController>('editor.contrib.contentHover');
+      if (!hover || hover.isColorPickerVisible) return;
+      // The sample sits before the code: one column further is in it. 1: at once, 0: asked with the mouse
+      hover.showContentHover(new monaco.Range(startLineNumber, startColumn + 1, endLineNumber, endColumn + 1), 1, 0, false, true);
+    });
+  });
+});
+
 const { typescript } = monaco.languages;
 // Reports run in BIRT, not in a browser: do not offer window or document
 typescript.javascriptDefaults.setCompilerOptions({
@@ -112,8 +131,10 @@ subscribeSettings(() => {
 
 /** Shared by the editors and the comparison */
 export const EDITOR_OPTIONS = {
-  // A wrapped line starts at the left: deep XML stays readable in a narrow panel. CodePanel keeps the indent of a wide one.
-  wrappingIndent: 'none' as const,
+  // A wrapped line keeps the indent of its line, so that it does not cross the indentation lines
+  wrappingIndent: 'same' as const,
+  // The click on a colour is handled above
+  colorDecoratorsActivatedOn: 'hover' as const,
   minimap: { enabled: false },
   fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace",
   fontSize: 13,

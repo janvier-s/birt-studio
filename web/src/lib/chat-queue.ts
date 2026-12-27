@@ -43,11 +43,19 @@ export function dequeue(all: ChatQueues, tab: string): { next: QueuedMessage | n
   return { next: items[0], all: put(all, tab, { items: items.slice(1), paused }) };
 }
 
-/** Takes one message out, to edit it or to drop it */
+/** Takes one message out */
 export function take(all: ChatQueues, tab: string, id: string): { taken: QueuedMessage | null; all: ChatQueues } {
   const { items, paused } = queueOf(all, tab);
   const taken = items.find((m) => m.id === id) ?? null;
   return { taken, all: taken ? put(all, tab, { items: items.filter((m) => m !== taken), paused }) : all };
+}
+
+/** Other words for a message that waits, in its place. Its references and files stay. */
+export function reword(all: ChatQueues, tab: string, id: string, text: string): ChatQueues {
+  const { items, paused } = queueOf(all, tab);
+  const said = text.trim();
+  if (!said || !items.some((m) => m.id === id && m.text !== said)) return all;
+  return put(all, tab, { items: items.map((m) => (m.id === id ? { ...m, text: said } : m)), paused });
 }
 
 export const cancel = (all: ChatQueues, tab: string, id: string): ChatQueues => take(all, tab, id).all;

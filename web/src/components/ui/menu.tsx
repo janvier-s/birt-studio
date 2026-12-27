@@ -1,4 +1,5 @@
 // Adapted from Oleafly (src/components/ui/dropdown-menu.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
+import { useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import * as Primitive from '@radix-ui/react-dropdown-menu';
 import { Check } from 'lucide-react';
@@ -34,13 +35,22 @@ const ITEM =
   'flex min-h-7 cursor-pointer select-none items-center gap-2 rounded-control px-2 py-1 text-dense text-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 data-[highlighted]:bg-selected data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0';
 
 /** `trigger` is one button, for example an IconButton. */
-export function Menu({ trigger, entries, align = 'end', side }: { trigger: ReactElement; entries: readonly MenuEntry[]; align?: 'start' | 'end'; side?: 'top' | 'bottom' }) {
+export function Menu({ trigger, entries, align = 'end', side, focusAfter }: { trigger: ReactElement; entries: readonly MenuEntry[]; align?: 'start' | 'end'; side?: 'top' | 'bottom'; /** Where the focus goes once an entry is chosen. Without it, back to the button */ focusAfter?: () => void }) {
+  const chosen = useRef(false);
   const container = usePortalContainer();
   return (
     <Primitive.Root modal={false}>
       <Primitive.Trigger asChild>{trigger}</Primitive.Trigger>
       <Primitive.Portal container={container}>
-        <Primitive.Content align={align} side={side} sideOffset={4} collisionPadding={8} className={cn('z-[60] max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto rounded-card p-1', FROSTED)}>
+        <Primitive.Content
+          onCloseAutoFocus={(e) => {
+            if (chosen.current && focusAfter) {
+              e.preventDefault();
+              focusAfter();
+            }
+            chosen.current = false;
+          }}
+          align={align} side={side} sideOffset={4} collisionPadding={8} className={cn('z-[60] max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto rounded-card p-1', FROSTED)}>
           {entries.map((entry) => {
             const body = (
               <>
@@ -58,7 +68,7 @@ export function Menu({ trigger, entries, align = 'end', side }: { trigger: React
                 {entry.dividerBefore && <Primitive.Separator className="my-1 h-px bg-border" />}
                 {entry.group && <Primitive.Label className="px-2 py-1 text-detail font-semibold text-muted-foreground">{entry.group}</Primitive.Label>}
                 {entry.checked === undefined ? (
-                  <Primitive.Item disabled={entry.disabled} onSelect={entry.onSelect} className={cn(ITEM, entry.danger && 'text-destructive')}>
+                  <Primitive.Item disabled={entry.disabled} onSelect={() => { chosen.current = true; entry.onSelect(); }} className={cn(ITEM, entry.danger && 'text-destructive')}>
                     {body}
                   </Primitive.Item>
                 ) : (

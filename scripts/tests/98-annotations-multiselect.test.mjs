@@ -6,7 +6,8 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { CLASSIC_MODELS_REPORT, startTestStack } from './_harness.mjs';
-import { codePlace, codeTarget, noteRef, notesByElement, propertyTarget, surfaceOf } from '../../web/src/lib/annotations.ts';
+import { atLines, codeOfNote, codePlace, codeTarget, noteRef, notesByElement, pinPlaces, propertyTarget, surfaceOf } from '../../web/src/lib/annotations.ts';
+import { elementCode, lineInView } from '../../web/src/lib/code-drafts.ts';
 import { MULTI_ANNOT_TEXT } from '../../web/src/lib/multi-annot-text.ts';
 import { ranged, toggled } from '../../web/src/lib/multi-select.ts';
 import { findUsages } from '../../web/src/lib/where-used.ts';
@@ -70,6 +71,58 @@ test('a code note follows its text, the closest one when there are several', () 
   assert.equal(codePlace(note, 'nothing'), null);
   const secret = 'x\n<encrypted-property name="p">c2Vj</encrypted-property>';
   assert.equal(codePlace(codeTarget({ codeKind: 'xml', startLine: 2, endLine: 2, text: secret.split('\n')[1] }), secret)?.startLine, 2);
+});
+
+describe('A note on a script or a query finds its text in the report', () => {
+  const xml = (script, sql) => `<report id="1">
+  <data-sets><oda-data-set name="Q" id="7"><xml-property name="queryText"><![CDATA[${sql}]]></xml-property></oda-data-set></data-sets>
+  <body><grid id="8"><method name="onCreate"><![CDATA[outer();]]></method><row id="9"><cell id="10"><label id="11"><method name="onCreate">${script}</method></label><label id="12"/></cell></row></grid>
+  <label id="13" extends="lib.Title"/></body></report>`;
+  const report = xml('a &lt; b;\nthis.x = 1;', 'select 1\nfrom t');
+  const script = { ...NOTES.script, elementId: 11 };
+
+  test('the text of its own element, with its entities', () => {
+    assert.equal(elementCode(report, 11, 'onCreate'), 'a < b;\nthis.x = 1;');
+    assert.equal(elementCode(report, 8, 'onCreate'), 'outer();');
+    assert.equal(elementCode(report, 7, 'queryText'), 'select 1\nfrom t');
+    assert.equal(elementCode(report, 12, 'onCreate'), '', 'the script was removed');
+    assert.equal(elementCode(report, 9, 'onCreate'), '', 'never that of an element inside');
+    assert.equal(elementCode(report, 99, 'onCreate'), undefined);
+    assert.equal(elementCode(report, 13, 'onCreate'), undefined, 'it may come from the library');
+  });
+
+  test('gone when its lines are rewritten, there while they only move', () => {
+    const there = (note, code) => codePlace(note, codeOfNote(note, code)) !== null;
+    assert.ok(there(script, report) && there(NOTES.sql, report));
+    assert.ok(!there(script, xml('this.x = 2;', 'select 1')));
+    assert.ok(!there(NOTES.sql, xml('this.x = 1;', 'select 2')));
+    assert.equal(codeOfNote(NOTES.xml, report), report);
+  });
+
+  test('its lines are those of now', () => {
+    const moved = atLines(script, 'x\ny\nz\nthis.x = 1;');
+    assert.deepEqual([moved.startLine, moved.endLine], [4, 4]);
+    assert.match(textOf(moved), /on the script onCreate, line 4\]/);
+    assert.equal(atLines(script, 'other'), script);
+    assert.equal(atLines(script, undefined), script);
+    assert.equal(atLines(NOTES.canvas, 'x'), NOTES.canvas);
+  });
+});
+
+test('after a new width, the line to bring back is the first one of the element that was in view', () => {
+  const block = { startLineNumber: 10, endLineNumber: 40 };
+  assert.equal(lineInView(block, [{ startLineNumber: 5, endLineNumber: 20 }]), 10);
+  assert.equal(lineInView(block, [{ startLineNumber: 25, endLineNumber: 60 }]), 25);
+  assert.equal(lineInView(block, [{ startLineNumber: 1, endLineNumber: 3 }, { startLineNumber: 40, endLineNumber: 50 }]), 40);
+  assert.equal(lineInView(block, [{ startLineNumber: 41, endLineNumber: 60 }]), null);
+});
+
+test('the numbers on the canvas never cover each other, nor leave it', () => {
+  const at = (top, left, ...n) => ({ top, left, notes: n.map((one) => ({ n: one })) });
+  const [a, b, c, d] = pinPlaces([at(100, 100, 1), at(104, 102, 2), at(98, 100, 3, 14), at(0, 0, 5)]);
+  assert.ok(b.left >= a.left + 20 && c.left >= b.left + 20, JSON.stringify([a, b, c]));
+  assert.deepEqual(d, { top: 4, left: 4 });
+  assert.deepEqual(pinPlaces([at(100, 100, 1), at(300, 100, 2)]).map((p) => p.left), [81, 81]);
 });
 
 test('notes of every surface are kept, and read back the same', () => {

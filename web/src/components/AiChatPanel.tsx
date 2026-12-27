@@ -80,7 +80,7 @@ import { WebGlobe, WebQuestion, WebStatus, WebTrace } from './WebSearch';
 import { browserId, pastedFiles, type ChatFile } from '../lib/chat-files';
 import { insertText } from '../lib/voice';
 import { useVoice, VoiceBar, VoiceButton, VoiceNotice } from './Voice';
-import { cancel, chatQueues, clearQueue, dequeue, enqueue, move, pause, putBack, resume, setQueues, take, useChatQueue, type QueuedMessage } from '../lib/chat-queue';
+import { cancel, chatQueues, clearQueue, dequeue, enqueue, move, pause, putBack, queueOf, resume, reword, setQueues, useChatQueue, type QueuedMessage } from '../lib/chat-queue';
 import { previewExtrasText } from '../lib/preview-extras-text';
 import { ChatQueue } from './ChatQueue';
 import { AttachButton, DropHere, FileChips, FileNotes, fileProblem, useFileDrop, useMessageFiles } from './ChatFiles';
@@ -169,7 +169,7 @@ function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove
   return (
     <ul aria-label={t.aiRefs} className="flex flex-wrap gap-1.5">
       {refs.map((ref) => (
-        <li key={ref.text} title={ref.text} className={cn('flex h-7 min-w-0 items-center gap-1.5 rounded-card bg-fill pl-2 text-dense text-foreground', onRemove ? 'pr-0.5' : 'pr-2')}>
+        <li key={ref.text} title={ref.text} className={cn('flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-card bg-fill pl-2 text-dense text-foreground', onRemove ? 'pr-0.5' : 'pr-2')}>
           {ref.kind === 'code' ? <Code aria-hidden className="size-3.5 shrink-0 text-link" /> : ref.kind === 'note' ? <MessageSquareText aria-hidden className="size-3.5 shrink-0 text-link" /> : ref.kind === 'chat' ? <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" /> : <Tag aria-hidden className="size-3.5 shrink-0 text-link" />}
           <span className="truncate">{ref.label}</span>
           {onRemove && (
@@ -180,6 +180,27 @@ function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A short list that scrolls: its last line fades while there is more below */
+function MoreBelow({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const look = () => {
+    const el = box.current;
+    if (el) setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
+  };
+  useEffect(() => {
+    const watch = new ResizeObserver(look);
+    watch.observe(box.current!);
+    watch.observe(box.current!.firstElementChild!);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div ref={box} onScroll={look} className={cn('max-h-24 overflow-y-auto', more && '[mask-image:linear-gradient(to_bottom,black_60%,transparent)]')}>
+      <div className="px-1 pb-1 pt-0.5">{children}</div>
+    </div>
   );
 }
 
@@ -251,14 +272,19 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
     onInserted();
   }, [insert]);
 
+  // The same tabs are drawn in each conversation: only those on screen can scroll
+  useEffect(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('[data-chat-tab-open]')) if (el.offsetParent) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active, tabs.length]);
+
   const bar = (
     <div className="flex h-full min-w-0 flex-1 items-center gap-0.5">
-      <div role="tablist" aria-label={t.aiChats} className="flex h-full min-w-0 items-center gap-0.5 overflow-hidden">
+      <div role="tablist" aria-label={t.aiChats} className="flex h-full min-w-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
         {tabs.map((tab) => {
           const chosen = tab.id === active;
           const look = MODE_LOOKS[modeOf(tab)];
           return (
-            <div key={tab.id} className={cn('group/tab relative flex h-7 min-w-0 items-center rounded-control', chosen ? 'text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary' : 'text-muted-foreground hover:bg-fill hover:text-foreground')}>
+            <div key={tab.id} data-chat-tab-open={chosen || undefined} className={cn('group/tab relative flex h-7 min-w-16 items-center rounded-control', chosen ? 'text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary' : 'text-muted-foreground hover:bg-fill hover:text-foreground')}>
               <button
                 type="button"
                 aria-label={`${t.aiCloseTab} : ${titleOf(tab)}`}
@@ -787,6 +813,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     setRefs([]);
     setWebOn(false);
     attached.clear(files);
+    attached.setProblems([]);
     return message;
   }
 
@@ -854,8 +881,11 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       }
       if (!queued) attached.clear(withFiles);
     }
-    // What is being written keeps its globe
-    if (!queued) setWebOn(false);
+    // What is being written keeps its globe, and the refusal of its files
+    if (!queued) {
+      setWebOn(false);
+      attached.setProblems([]);
+    }
     const sentRefs = again ? (sentRef.current?.id === again.id ? sentRef.current.refs : again.refs ?? []) : own ?? (joining && selection && mode !== 'app' ? addRef(refs, selection) : refs);
     // A ready-made request leaves what is being written alone
     if (textOverride === undefined && !again) setInput('');
@@ -972,6 +1002,8 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   }, [streaming]);
 
   const queue = useChatQueue(tab.id);
+  /** The waiting message being rewritten: it does not leave meanwhile */
+  const [rewriting, setRewriting] = useState<string | null>(null);
   /** A message of the queue is on its way: its files are being kept, or its answer has not started */
   const leaving = useRef(false);
   const answering = useRef(false);
@@ -989,6 +1021,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       if (last?.error || last?.stopped) setQueues(pause(chatQueues(), tab.id));
     }
     if (leaving.current || turnIdRef.current || !canSend || requested || webAsk) return;
+    if (rewriting && queueOf(chatQueues(), tab.id).items[0]?.id === rewriting) return;
     const { next, all } = dequeue(chatQueues(), tab.id);
     if (!next) return;
     leaving.current = true;
@@ -999,7 +1032,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       leaving.current = false;
       setQueues(putBack(chatQueues(), tab.id, next));
     });
-  }, [streaming, queue, canSend, requested, webAsk]);
+  }, [streaming, queue, canSend, requested, webAsk, rewriting]);
 
   // The server ends the stream itself once the CLI has exited
   async function stopStreaming() {
@@ -1184,7 +1217,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
       )}
 
       {/* Messages */}
-      <div hidden={showHistory} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-chat leading-relaxed">
+      <div hidden={showHistory} className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 py-4 text-chat leading-relaxed">
         {needsSetup && (
           <AiSetup
             lang={lang}
@@ -1379,7 +1412,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
               {m.suggestions && typing !== m.id && messages.at(-1) === m && (
                 <div className="flex flex-col items-start gap-1.5 pt-1">
                   {m.suggestions.map((q) => (
-                    <Button key={q} variant="outline" size="sm" className="h-auto min-h-7 whitespace-normal rounded-full px-3 py-1 text-left" disabled={!canSend} onClick={() => send(q)}>{q}</Button>
+                    <Button key={q} variant="outline" size="sm" className="h-auto min-h-7 max-w-full whitespace-normal rounded-full px-3 py-1 text-left" disabled={!canSend} onClick={() => send(q)}>{q}</Button>
                   ))}
                   {mode === 'help' && (
                     <Button variant="primary" size="sm" className="mt-1.5" onClick={onChat}>
@@ -1390,7 +1423,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
                 </div>
               )}
               {mode !== 'app' && !m.suggestions && m.content && !streaming && messages.at(-1) === m && (
-                <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" title={t.aiContinueHint} onClick={() => continueThere(m)}>
+                <Button variant="ghost" size="sm" className="-ml-2 h-auto min-h-7 max-w-full whitespace-normal text-left text-muted-foreground" title={t.aiContinueHint} onClick={() => continueThere(m)}>
                   <MessageSquareShare aria-hidden />
                   {t.aiContinue(modeNames[otherMode])}
                 </Button>
@@ -1472,11 +1505,13 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
         queue={queue}
         canResume={canSend && !streaming}
         onResume={() => setQueues(resume(chatQueues(), tab.id))}
-        onEdit={(id) => {
-          const { taken, all } = take(chatQueues(), tab.id, id);
-          setQueues(all);
-          if (taken) toBox(taken);
+        editing={rewriting}
+        onEdit={setRewriting}
+        onSave={(id, text) => {
+          setQueues(reword(chatQueues(), tab.id, id, text));
+          setRewriting(null);
         }}
+        cancelLabel={t.cancel}
         onRemove={(id) => setQueues(cancel(chatQueues(), tab.id, id))}
         onMove={(id, by) => setQueues(move(chatQueues(), tab.id, id, by))}
       />
@@ -1512,7 +1547,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
         {webOn && webAnswer && !webAsk && <WebStatus answer={webAnswer} onChange={() => setWebAsk({ then: 'on' })} t={t} />}
         {!webOn && usedWeb && mode === 'report' && level === 'apply' && <p className="px-1.5 pb-1 pt-0.5 text-detail text-muted-foreground">{t.webSearch.careful}</p>}
         {refs.length > 0 && (
-          <div className="max-h-24 overflow-y-auto px-1 pb-1 pt-0.5">
+          <MoreBelow>
             <RefTags
               refs={refs}
               t={t}
@@ -1522,7 +1557,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
               }}
             />
             {refs.some((r) => r.picture) && activeProvider && !activeProvider.pictures && <p className="pt-1 text-detail text-muted-foreground">{t.notes.noPicture(activeProvider.label)}</p>}
-          </div>
+          </MoreBelow>
         )}
         {(attached.files.length > 0 || attached.reading.length > 0) && (
           <div className="max-h-32 overflow-y-auto px-1 pb-1 pt-0.5">
@@ -1585,8 +1620,9 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
 
         <VoiceNotice voice={voice} onSettings={() => onSettings('voice')} t={t} />
         {voice.phase !== 'idle' && <VoiceBar voice={voice} t={t} />}
-        <div hidden={voice.phase !== 'idle'} className={cn('flex items-center', voice.phase !== 'idle' && 'hidden')}>
-          <div className="flex min-w-0 flex-1 items-center">
+        <div hidden={voice.phase !== 'idle'} className={cn('flex flex-wrap items-center gap-y-1', voice.phase !== 'idle' && 'hidden')}>
+          {/* The buttons on the right go to a second line before they cover these */}
+          <div className="flex min-w-0 flex-1 basis-48 items-center">
             <AgentPicker
               open={picking}
               onOpenChange={setPicking}
@@ -1612,6 +1648,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             )}
           </div>
 
+          <div className="ml-auto flex shrink-0 items-center">
           <VoiceButton voice={voice} t={t} />
           {streaming && (input.trim() || refs.some((r) => r.note)) && (
             <Button variant="primary" size="icon" className="mr-1 size-8 rounded-full" onClick={submit} disabled={attached.reading.length > 0} aria-label={previewExtrasText().queue.add} title={previewExtrasText().queue.add}>
@@ -1635,6 +1672,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
               <ArrowUp aria-hidden />
             </Button>
           )}
+          </div>
         </div>
       </div>
 

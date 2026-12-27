@@ -143,7 +143,8 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
   }, [inspector, properties, effectiveGroup, search, onlyLocal, t]);
 
   // A note asked from the list: its property is brought into view
-  const { notes, asked, taken, write, edit } = useReportNotes();
+  const { notes, asked, taken, write, edit, dismiss } = useReportNotes();
+  useEffect(() => dismiss(inspector?.id ?? -1), [inspector?.id]);
   const rows = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (asked?.surface !== 'property' || inspector?.id !== asked.elementId || !open) return;

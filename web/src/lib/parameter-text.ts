@@ -11,6 +11,7 @@ const fr = {
   questionHint: 'Ce que lit la personne à côté de la case à remplir.',
   type: 'Quelle sorte de réponse ?',
   types: { string: 'Texte', integer: 'Nombre entier', decimal: 'Nombre décimal', float: 'Nombre à virgule flottante', boolean: 'Oui ou non', date: 'Date', dateTime: 'Date et heure', time: 'Heure' } as Record<string, string>,
+  shortTypes: { string: 'Texte', integer: 'Entier', decimal: 'Décimal', float: 'Décimal', boolean: 'Oui/non', date: 'Date', dateTime: 'Date', time: 'Heure' } as Record<string, string>,
   test: 'Réponse par défaut (facultatif)',
   testHint: 'Utilisée si personne ne donne de valeur. Pratique pour essayer le BIRT.',
   yes: 'Oui',
@@ -113,6 +114,7 @@ const en: typeof fr = {
   questionHint: 'What the person reads next to the box to fill in.',
   type: 'What kind of answer?',
   types: { string: 'Text', integer: 'Whole number', decimal: 'Decimal number', float: 'Floating point number', boolean: 'Yes or no', date: 'Date', dateTime: 'Date and time', time: 'Time' },
+  shortTypes: { string: 'Text', integer: 'Integer', decimal: 'Decimal', float: 'Decimal', boolean: 'Yes/no', date: 'Date', dateTime: 'Date', time: 'Time' },
   test: 'Default answer (optional)',
   testHint: 'Used when nobody gives a value. Handy to try the BIRT.',
   yes: 'Yes',
@@ -209,4 +211,10 @@ export const parameterText = () => (document.documentElement.lang === 'en' ? en 
 export function valueTypeName(dataType: string | null | undefined): string {
   if (!dataType) return '';
   return parameterText().types[dataType === 'date-time' ? 'dateTime' : dataType] ?? dataType;
+}
+
+/** For a narrow row, where the name comes first. The tooltip has the whole name of the type. */
+export function shortTypeName(dataType: string | null | undefined): string {
+  if (!dataType) return '';
+  return parameterText().shortTypes[dataType === 'date-time' ? 'dateTime' : dataType] ?? dataType;
 }

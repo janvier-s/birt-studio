@@ -52,7 +52,7 @@ import { api, type ApiError } from '../api';
 import { isJdbc } from '../lib/database';
 import { comfortText } from '../lib/data-comfort-text';
 import { fill } from '../lib/data-text';
-import { parameterText, valueTypeName } from '../lib/parameter-text';
+import { parameterText, shortTypeName, valueTypeName } from '../lib/parameter-text';
 import { formText, isAxelorReport } from '../lib/form-text';
 import { MoreOptions } from './TableColumnForm';
 import { multiText } from '../lib/multi-annot-text';
@@ -388,6 +388,7 @@ export function DataExplorer({
                             depth={1}
                             icon={columnIcon(col.dataType)}
                             label={col.name}
+                            labelFirst
                             draggable
                             onDragStart={(e) => {
                               e.stopPropagation();
@@ -401,11 +402,11 @@ export function DataExplorer({
                               <span className="flex items-center gap-1">
                                 {usesButton({ kind: 'column', name: col.name, dataSet: ds.name ?? undefined })}
                                 {col.isComputed && (
-                                  <span title={col.expression || t.computed} className="mr-1 text-link">
+                                  <span title={col.expression || t.computed} className="min-w-0 truncate text-link">
                                     {t.computed}
                                   </span>
                                 )}
-                                {valueTypeName(col.dataType)}
+                                <span className="min-w-0 truncate">{shortTypeName(col.dataType)}</span>
                               </span>
                             }
                           />
@@ -464,7 +465,7 @@ export function DataExplorer({
                 meta={
                   <span className="flex items-center gap-1">
                     {param.name && usesButton({ kind: 'parameter', name: param.name })}
-                    {valueTypeName(param.dataType)}
+                    <span title={valueTypeName(param.dataType)}>{shortTypeName(param.dataType)}</span>
                     {param.type === 'ScalarParameter' && (
                       <button
                         type="button"

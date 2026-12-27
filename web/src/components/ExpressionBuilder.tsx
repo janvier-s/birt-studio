@@ -22,7 +22,7 @@ const OpenReport = createContext('');
 export const useOpenReport = () => useContext(OpenReport);
 
 /** Holds the dialog above the panels: a field may disappear while its expression is being typed. */
-export function ExpressionBuilder({ report, t, children }: { report: string; t: Messages; children: ReactNode }) {
+export function ExpressionBuilder({ report, axelor, t, children }: { report: string; /** The open report is one of Axelor */ axelor: boolean; t: Messages; children: ReactNode }) {
   const [request, setRequest] = useState<(ExpressionRequest & { report: string }) | null>(null);
   const reportRef = useRef(report);
   reportRef.current = report;
@@ -31,7 +31,7 @@ export function ExpressionBuilder({ report, t, children }: { report: string; t: 
   return (
     <OpenBuilder.Provider value={open}>
       <OpenReport.Provider value={report}>{children}</OpenReport.Provider>
-      {request && <ExpressionDialog {...request} t={t} onClose={() => setRequest(null)} />}
+      {request && <ExpressionDialog {...request} axelor={axelor} t={t} onClose={() => setRequest(null)} />}
     </OpenBuilder.Provider>
   );
 }

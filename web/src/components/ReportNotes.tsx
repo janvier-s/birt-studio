@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { createPortal } from 'react-dom';
 import { Check, Trash2 } from 'lucide-react';
 import type { Messages } from '../i18n';
-import { codePlace, elementOf, isPdfNote, nextNumber, noteRef, type Note, type NoteTarget, type PdfNote } from '../lib/annotations';
+import { atLines, codeOfNote, codePlace, elementOf, isPdfNote, nextNumber, noteRef, type Note, type NoteTarget, type PdfNote } from '../lib/annotations';
 import type { ChatRef } from '../lib/chat-refs';
 import { multiText } from '../lib/multi-annot-text';
 import { changeNotes } from '../lib/notes-store';
@@ -22,6 +22,8 @@ interface ReportNotesValue {
   write: (target: NoteTarget, at: Anchor) => void;
   /** Opens the box of a note already written */
   edit: (note: Note, at: Anchor) => void;
+  /** Closes the box when the user turns to something else, never with words that are not saved. `except`: the element whose property note stays */
+  dismiss: (except?: number) => void;
   /** Resolves to null when the notes could not be kept */
   change: (change: (notes: Note[]) => Note[]) => Promise<Note[] | null>;
   problem: string;
@@ -33,13 +35,18 @@ interface ReportNotesValue {
   send: (notes: Note[]) => Promise<void>;
   /** Filled by the PDF preview while it is open */
   pdf: RefObject<PdfNoteReader | null>;
-  isMissing: (note: Note) => boolean;
+  /** `code`: the text on screen, when the note is about it. Without it, that of the report */
+  isMissing: (note: Note, code?: string) => boolean;
+  /** Its text is gone, but the element it was in can still be shown */
+  canShow: (note: Note) => boolean;
+  /** Its name with the lines of now */
+  labelNow: (note: Note, code?: string) => string;
   /** The note box is open: another click must not lose its words */
   writing: boolean;
 }
 
 const NONE: ReportNotesValue = {
-  notes: [], write: () => {}, edit: () => {}, change: async () => null, problem: '', go: () => {}, asked: null, taken: () => {}, send: async () => {}, pdf: { current: null }, isMissing: () => false, writing: false,
+  notes: [], write: () => {}, edit: () => {}, dismiss: () => {}, change: async () => null, problem: '', go: () => {}, asked: null, taken: () => {}, send: async () => {}, pdf: { current: null }, isMissing: () => false, canShow: () => true, labelNow: (note) => note.label, writing: false,
 };
 const Context = createContext<ReportNotesValue>(NONE);
 export const useReportNotes = () => useContext(Context);
@@ -63,6 +70,7 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
 }) {
   const notes = useNotes(report);
   const [box, setBox] = useState<Box | null>(null);
+  const unsaved = useRef(false);
   const [problem, setProblem] = useState('');
   const [asked, setAsked] = useState<Note | null>(null);
   const pdf = useRef<PdfNoteReader | null>(null);
@@ -95,11 +103,31 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
         return null;
       }
     };
+    const codeNow = (note: Note) => (note.surface === 'code' && now.current.xml !== undefined ? codeOfNote(note, now.current.xml) : undefined);
+    const isGone = (note: Note) => {
+      const id = elementOf(note);
+      return id != null && now.current.nameOf(id) === null;
+    };
+    const isMissing: ReportNotesValue['isMissing'] = (note, code = codeNow(note)) => isGone(note) || (note.surface === 'code' && code !== undefined && codePlace(note, code) === null);
     return {
       change,
-      write: (target: NoteTarget, at: Anchor) => setBox({ target, at }),
-      edit: (note: Note, at: Anchor) => setBox({ note, at }),
+      write: (target: NoteTarget, at: Anchor) => {
+        unsaved.current = false;
+        setBox({ target, at });
+      },
+      edit: (note: Note, at: Anchor) => {
+        unsaved.current = false;
+        setBox({ note, at });
+      },
+      dismiss: (except?: number) => setBox((open) => {
+        if (!open || unsaved.current) return open;
+        const about = 'note' in open ? open.note : open.target;
+        // The selection moves with the notes of the other surfaces: only that of a property stays behind
+        if (except !== undefined && (about.surface !== 'property' || about.elementId === except)) return open;
+        return null;
+      }),
       go: (note: Note) => {
+        if (!unsaved.current) setBox(null);
         now.current.onGo(note);
         setAsked(note);
       },
@@ -107,15 +135,16 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
       send: async (chosen: Note[]) => {
         const refs: ChatRef[] = [];
         for (const note of chosen) {
-          refs.push(isPdfNote(note) && pdf.current ? await pdf.current(note) : noteRef(note, { report: report!, reference: now.current.referenceOf }));
+          refs.push(isPdfNote(note) && pdf.current ? await pdf.current(note) : noteRef(atLines(note, codeNow(note)), { report: report!, reference: now.current.referenceOf }));
         }
         now.current.onSend(refs);
       },
+      isMissing,
       // A line of the XML may be outside every element
-      isMissing: (note: Note) => {
-        const id = elementOf(note);
-        if (id != null && now.current.nameOf(id) === null) return true;
-        return note.surface === 'code' && note.codeKind === 'xml' && now.current.xml !== undefined && codePlace(note, now.current.xml) === null;
+      canShow: (note: Note) => elementOf(note) != null && !isGone(note),
+      labelNow: (note: Note, code = codeNow(note)) => {
+        const live = atLines(note, code);
+        return live === note || live.surface !== 'code' || isGone(note) ? note.label : now.current.labelOf(live);
       },
     };
   }, [report]);
@@ -150,10 +179,11 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
         >
           <NoteComposer
             key={'note' in box ? box.note.id : JSON.stringify(box.target)}
-            target={'note' in box ? `${multiText().notes.editing(box.note.n)} · ${box.note.label}` : labelOf(box.target)}
+            target={'note' in box ? `${multiText().notes.editing(box.note.n)} · ${actions.labelNow(box.note)}` : labelOf(box.target)}
             copies={0}
             initial={'note' in box ? box.note.text : undefined}
             problem={problem}
+            onTyped={(typed) => { unsaved.current = typed; }}
             tools={'note' in box && (
               <>
                 <IconButton label={t.notes.finish} className="size-7" onClick={() => { void actions.change((all) => all.map((note) => (note.id === box.note.id ? { ...note, state: 'done' } : note))); setBox(null); }}><Check aria-hidden /></IconButton>
@@ -172,14 +202,21 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
 }
 
 /** The list of the notes, over the right side of a panel */
-export function ReportNotesPanel({ onClose, t }: { onClose: () => void; t: Messages }) {
-  const { notes, isMissing, problem, go, change, send } = useReportNotes();
+export function ReportNotesPanel({ codeOf, onClose, t }: {
+  /** The text on screen, not applied yet maybe, when the note is about it */
+  codeOf?: (note: Note) => string | undefined;
+  onClose: () => void;
+  t: Messages;
+}) {
+  const { notes, isMissing, canShow, labelNow, problem, go, change, send } = useReportNotes();
   const [active, setActive] = useState<string | null>(null);
   return (
     <NotesPanel
       notes={notes}
       active={active}
-      missing={new Set(notes.filter(isMissing).map((note) => note.id))}
+      missing={new Set(notes.filter((note) => isMissing(note, codeOf?.(note))).map((note) => note.id))}
+      canShow={canShow}
+      labelOf={(note) => labelNow(note, codeOf?.(note))}
       problem={problem}
       empty={multiText().notes.empty}
       onGo={(note) => {

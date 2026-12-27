@@ -217,6 +217,9 @@ const FOLD_TABLE = 780;
 const FOLD_FORMAT = 720;
 /** Under this one, the folded buttons lose their names */
 const TINY_CANVAS = 460;
+/** Of the tag beside the selected element, in pixels */
+const TAG_WIDTH = 110;
+const TAG_HEIGHT = 18;
 
 type SidebarSection = 'files' | 'structure' | 'data' | 'resources';
 
@@ -527,7 +530,10 @@ export function VisualBuilder({
       label: typeName(t, 'TextData'),
       onApply: (edit) => onSetProperty(id, 'valueExpr', edit),
     });
+  /** Not left on the button: Enter would insert again */
+  const focusCanvas = () => canvasRef.current?.focus({ preventScroll: true });
   async function insertElement(type: string, opts?: Parameters<typeof onAddElement>[1]) {
+    focusCanvas();
     const id = await onAddElement(type, opts);
     if (type === 'TextData' && typeof id === 'number') editDynamicText(id, '');
   }
@@ -900,7 +906,9 @@ export function VisualBuilder({
       if (!el) return setSelectionTag(null);
       const box = el.getBoundingClientRect();
       const view = scroller.getBoundingClientRect();
-      const top = box.top - view.top + scroller.scrollTop;
+      // The button of a narrow table is under the tag: the tag goes above it
+      const badge = [...sheet.querySelectorAll('[data-table-badge]')].map((one) => one.getBoundingClientRect()).find((b) => b.right > box.right - TAG_WIDTH && b.left < box.right && b.bottom > box.top - TAG_HEIGHT && b.top < box.top);
+      const top = (badge ? Math.min(box.top, badge.top) : box.top) - view.top + scroller.scrollTop;
       const left = box.right - view.left + scroller.scrollLeft;
       setSelectionTag((old) => (old && old.top === top && old.left === left ? old : { top, left }));
     };
@@ -1338,6 +1346,7 @@ export function VisualBuilder({
                 <Menu
                   align="start"
                   entries={inserts}
+                  focusAfter={focusCanvas}
                   trigger={
                     tinyCanvas ? (
                       <IconButton label={t.canvasInsert}>
@@ -1460,7 +1469,8 @@ export function VisualBuilder({
           <div
             ref={canvasRef}
             data-testid="visual-canvas"
-            className="absolute inset-0 overflow-auto bg-desk p-4 pb-16 [scrollbar-gutter:stable]"
+            tabIndex={-1}
+            className="outline-none absolute inset-0 overflow-auto bg-desk p-4 pb-16 [scrollbar-gutter:stable]"
             onClick={() => onSelect(report.id)}
           >
           {selectionTag && selectedNode && (
@@ -1526,10 +1536,10 @@ export function VisualBuilder({
                       : 'border-border hover:border-muted-foreground'
                 }`}
               >
-                <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
-                  <span>{t.pageHeader}{pageModelName}</span>
+                <div className="flex select-none items-center justify-between gap-1 text-detail text-muted-foreground">
+                  <span className="min-w-0 truncate">{t.pageHeader}{pageModelName}</span>
                   {/* The zoom of the page is taken off: 24px at every zoom */}
-                  <div style={{ zoom: 1 / zoom }} className="flex items-center gap-1 text-detail">
+                  <div style={{ zoom: 1 / zoom }} className="flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-detail">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1708,10 +1718,10 @@ export function VisualBuilder({
                     : 'border-border hover:border-muted-foreground'
                 }`}
               >
-                <div className="flex select-none items-center justify-between text-detail text-muted-foreground">
-                  <span>{t.pageFooter}{pageModelName}</span>
+                <div className="flex select-none items-center justify-between gap-1 text-detail text-muted-foreground">
+                  <span className="min-w-0 truncate">{t.pageFooter}{pageModelName}</span>
                   {/* The zoom of the page is taken off: 24px at every zoom */}
-                  <div style={{ zoom: 1 / zoom }} className="flex items-center gap-1 text-detail">
+                  <div style={{ zoom: 1 / zoom }} className="flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-detail">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();

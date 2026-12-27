@@ -1,6 +1,7 @@
 // The notes of a report, on its five surfaces. A note holds on to its element, or to its text in the code, so that it
 // follows them when they move.
 import { fenced, type ChatRef } from './chat-refs.ts';
+import { elementCode } from './code-drafts.ts';
 import { boxesOf, type PdfArea } from './pdf-areas.ts';
 
 /** x, y, width, height in points, from the top left */
@@ -100,6 +101,19 @@ export function codePlace(note: Pick<CodeTarget, 'startLine' | 'endLine' | 'snip
   return best === null ? null : { startLine: best, endLine: best + note.endLine - note.startLine };
 }
 
+/** The text a code note is about, in the XML of the report. Undefined when the XML cannot tell. */
+export function codeOfNote(note: Pick<CodeTarget, 'codeKind' | 'scriptName' | 'elementId'>, xml: string): string | undefined {
+  if (note.codeKind === 'xml') return xml;
+  const name = note.codeKind === 'sql' ? 'queryText' : note.scriptName;
+  return note.elementId == null || !name ? undefined : elementCode(xml, note.elementId, name);
+}
+
+/** The note with its lines of now. Unchanged when its text is not found, or when it is not on code. */
+export function atLines<T extends Note>(note: T, code: string | undefined): T {
+  const place = note.surface === 'code' && code !== undefined ? codePlace(note, code) : null;
+  return place ? { ...note, ...place } : note;
+}
+
 const shared = ([ax, ay, aw, ah]: Rect, [bx, by, bw, bh]: Rect) =>
   Math.max(0, Math.min(ax + aw, bx + bw) - Math.max(ax, bx)) * Math.max(0, Math.min(ay + ah, by + bh) - Math.max(ay, by));
 
@@ -136,6 +150,22 @@ export function notesByElement(notes: Note[]): { element: number; notes: Note[] 
     if (element != null && note.state !== 'done') groups.set(element, [...(groups.get(element) ?? []), note]);
   }
   return [...groups].map(([element, own]) => ({ element, notes: own }));
+}
+
+/** The width of the numbers of some notes, side by side */
+const pinWidth = (notes: Pick<Note, 'n' | 'by'>[]) => notes.reduce((sum, { n, by }) => sum + 1 + Math.max(20, 8 + 7 * String(n).length) + (by ? 12 : 0), -1);
+const PIN_HEIGHT = 20;
+
+/** Where to draw the numbers of each element: on its top left corner, inside the canvas, and beside those already there */
+export function pinPlaces(places: { top: number; left: number; notes: Pick<Note, 'n' | 'by'>[] }[]): { top: number; left: number }[] {
+  const drawn: { top: number; left: number; width: number }[] = [];
+  for (const { top, left, notes } of places) {
+    const width = pinWidth(notes);
+    const pin = { top: Math.max(4, top - 12), left: Math.max(4, left - width * 0.95), width };
+    for (let hit; (hit = drawn.find((o) => Math.abs(o.top - pin.top) < PIN_HEIGHT && pin.left < o.left + o.width && o.left < pin.left + pin.width)); ) pin.left = hit.left + hit.width + 2;
+    drawn.push(pin);
+  }
+  return drawn.map(({ top, left }) => ({ top, left }));
 }
 
 export const nextNumber = (notes: Note[]) => Math.max(0, ...notes.map((note) => note.n)) + 1;
