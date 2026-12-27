@@ -193,6 +193,7 @@ export const SETTINGS = {
   renderTimeZone: choice('render-time-zone', RENDER_ZONES, () => 'auto'),
   pdfDark: choice('pdf-dark', ['off', 'on', 'follow'] as const, () => 'off'),
   pdfStartZoom: choice('pdf-start-zoom', ['last', 'fit', 'page', '100'] as const, () => 'last'),
+  pdfAccessible: choice('pdf-accessible', ['off', 'on'] as const, () => 'off'),
   pdfThumbs: choice('pdf-thumbs', ['on', 'off'] as const, () => 'off'),
   startLayout: choice('start-layout', ['last', 'code+visual', 'visual+preview', 'code+preview', 'code+preview+ai', 'code+visual+preview+ai'] as const, () => 'last'),
   startSidebar: choice('start-sidebar', ['open', 'closed', 'last'] as const, () => 'open'),

@@ -13,7 +13,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Makes the PDF, HTML, Word or Excel file of a report, and keeps what the preview asks for afterwards. */
+/** Makes the PDF, HTML, Word, Excel or PowerPoint file of a report, and keeps what the preview asks for afterwards. */
 final class ReportRender {
     /**
      * A render runs every query of the report: those that may change the database need the agreement of the user, as in
@@ -109,7 +109,8 @@ final class ReportRender {
         "PDF", "application/pdf",
         "HTML", "text/html; charset=utf-8",
         "DOCX", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "XLSX", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        "XLSX", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "PPTX", "application/vnd.openxmlformats-officedocument.presentationml.presentation");
 
     static void renderReport(HttpExchange ex, byte[] xmlBytes, String baseName, String format, Map<String, Object> asked, Map<?, ?> body, ReportTrust.Guard guard, RenderJob job) throws Exception {
         long t0 = System.currentTimeMillis();
@@ -125,6 +126,7 @@ final class ReportRender {
         }
         List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
         try {
+            if ("PDF".equals(format) && Boolean.TRUE.equals(body.get("pdfUa"))) makeAccessible(runnable, baseName, AxelorRender.language(xmlBytes, asked, body.get("locale")));
             Map<String, Object> params = new HashMap<>(asked);
             if (runnable.getDesignHandle() instanceof ReportDesignHandle copy) params.putAll(DataService.useConnection(copy, body.get("connection")));
             if (!params.isEmpty()) {
@@ -223,6 +225,27 @@ final class ReportRender {
             }
         } finally {
             task.close();
+        }
+    }
+
+    /**
+     * Asks BIRT for a tagged PDF (PDF/UA-1), which screen readers can follow. It needs a language and a title: those the
+     * report does not have are filled in. This copy of the report is only for the render.
+     */
+    private static void makeAccessible(IReportRunnable runnable, String path, Locale language) throws Exception {
+        if (!(runnable.getDesignHandle() instanceof ReportDesignHandle design)) return;
+        try {
+            // An older engine without it must say so, not give a plain PDF under this name
+            design.getClass().getMethod("setPdfUAConformance", String.class).invoke(design, "PDF.UA-1");
+        } catch (NoSuchMethodException old) {
+            throw new IllegalArgumentException("This version of BIRT cannot make an accessible PDF (PDF/UA).");
+        }
+        if (language != null || design.getLocale() == null) {
+            design.setLocale(com.ibm.icu.util.ULocale.forLocale(language == null ? Locale.getDefault() : language));
+        }
+        if (ElementEdits.isBlank(design.getStringProperty("title"))) {
+            String name = ElementEdits.isBlank(design.getDisplayName()) ? new File(String.valueOf(path)).getName().replaceFirst("\\.[^.]+$", "") : design.getDisplayName();
+            design.setStringProperty("title", name);
         }
     }
 

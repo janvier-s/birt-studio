@@ -1,8 +1,11 @@
 import { getSetting, useSetting } from '../lib/settings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
-import { ChevronDown, ChevronUp, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast, Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet } from 'lucide-react';
+import { ChevronDown, ChevronUp, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast, Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet, Accessibility, AppWindow, ListTree, Presentation, SquareSplitHorizontal } from 'lucide-react';
 import { extraText } from '../lib/extra-text';
+import { previewExtrasText } from '../lib/preview-extras-text';
+import { usePreviewShare } from '../lib/preview-share';
+import type { PreviewSnapshot } from '../lib/preview-channel';
 import { tellDone } from '../lib/notify-done';
 import { ConnectionsDialog, connectionText, useConnections } from './Connections';
 import { Badge } from './ui/badge';
@@ -48,8 +51,8 @@ import { addDownloadedFonts } from '../lib/font-library';
 
 
 export type OutputFormat = 'PDF' | 'HTML';
-/** Made to be downloaded: the preview cannot show them */
-export type OfficeFormat = 'DOCX' | 'XLSX';
+/** Made to be downloaded, not shown. PDFUA: a PDF for screen readers, whatever the setting of the preview says */
+export type OfficeFormat = 'DOCX' | 'XLSX' | 'PPTX' | 'PDFUA';
 
 /** What the top bar and the status bar show of the preview */
 export interface PreviewState {
@@ -58,7 +61,7 @@ export interface PreviewState {
   rendered: boolean;
   hasPdf: boolean;
   download: (() => void) | null;
-  /** Makes a Word or an Excel file with the values of the preview, and downloads it */
+  /** Makes a Word, Excel, PowerPoint or accessible PDF file with the values of the preview, and downloads it */
   exportAs: (format: OfficeFormat) => void;
 }
 
@@ -139,6 +142,16 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [otherParams, setOtherParams] = useState(false);
   const [pdf, setPdf] = useState<{ url: string; areas: PdfArea[] } | null>(null);
   const pdfUrl = pdf?.url ?? null;
+  /** The last PDF of this report, and the one before it, to compare them */
+  const lastPdf = useRef<Blob | null>(null);
+  const [previousPdf, setPreviousPdf] = useState<Blob | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [outlineSize, setOutlineSize] = useState(0);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [snapshot, setSnapshot] = useState<PreviewSnapshot | null>(null);
+  const [popupBlocked, setPopupBlocked] = useState(false);
+  const [accessibleSetting] = useSetting('pdfAccessible');
+  const accessible = format === 'PDF' && accessibleSetting === 'on';
   const htmlFrame = useRef<HTMLIFrameElement>(null);
   const [htmlWidth, setHtmlWidth] = useState(0);
   const [html, setHtml] = useState<string | null>(null);
@@ -163,6 +176,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     setDraft(null);
     setActiveNote(null);
     setNoteProblem('');
+    setComparing(false);
   }, [reportPath, format]);
   // New pages while a note is being written: its zone follows
   useEffect(() => setDraft((old) => {
@@ -305,6 +319,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     stop(runningId.current);
     runningId.current = '';
     showPdf(null);
+    lastPdf.current = null;
+    setPreviousPdf(null);
+    setSnapshot(null);
     setHtml(null);
     setErrors('');
     setFailed(false);
@@ -386,7 +403,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   }
 
   async function runRender(targetFormat: OutputFormat | OfficeFormat = format, acceptWrites?: string, askedByUser = true) {
-    const office = targetFormat === 'DOCX' || targetFormat === 'XLSX';
+    const office = targetFormat !== 'PDF' && targetFormat !== 'HTML';
+    const engineFormat = targetFormat === 'PDFUA' ? 'PDF' : targetFormat;
     // The engine makes one file at a time: a preview on its way starts again after this one
     const interrupted = office && loading;
     const since = Date.now();
@@ -395,18 +413,19 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     stop(runningId.current);
     const id = crypto.randomUUID();
     runningId.current = id;
-    setRunning({ id, since: Date.now(), format: targetFormat });
+    setRunning({ id, since: Date.now(), format: engineFormat });
     setEnded(null);
     reached.current = 0;
     setLoading(true);
     setPaused(null);
     setWrites(null);
-    if (!office) rendered.current = `${targetFormat} ${renderVersion} ${renderLocale} ${renderTimeZone}`;
+    if (!office) rendered.current = `${targetFormat} ${renderVersion} ${renderLocale} ${renderTimeZone} ${accessible}`;
     try {
-      const res = await api.render(targetFormat, paramsRef.current, acceptWrites, id, {
+      const res = await api.render(engineFormat, paramsRef.current, acceptWrites, id, {
         ...(renderLocale !== 'auto' && { locale: renderLocale }),
         ...(renderTimeZone !== 'auto' && { timeZone: renderTimeZone }),
         ...(targetFormat === 'XLSX' && getSetting('excelSheets') === 'one' && { singleSheet: true }),
+        ...((targetFormat === 'PDFUA' || (targetFormat === 'PDF' && accessible)) && { pdfUa: true }),
       });
       // A newer render has started: ignore this late answer
       if (seq !== renderSeq.current) {
@@ -418,8 +437,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       logEvent(res.errors ? 'warning' : 'info', fill(res.errors ? t.journal.renderedErrors : t.journal.rendered, { format: res.format, ms: String(Math.round(res.renderMs)) }), res.errors || undefined);
       setErrors(res.errors);
       setProblems(res.problems);
-      if (res.file) {
-        saveFile(URL.createObjectURL(res.file), `${baseName}.${res.format.toLowerCase()}`, true);
+      const file = office ? res.file ?? res.pdf : null;
+      if (file) {
+        if (res.pdfUrl) URL.revokeObjectURL(res.pdfUrl);
+        saveFile(URL.createObjectURL(file), targetFormat === 'PDFUA' ? `${baseName}-accessible.pdf` : `${baseName}.${res.format.toLowerCase()}`, true);
         if (interrupted) void runRender(format, undefined, false);
         return;
       }
@@ -435,9 +456,14 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       if (targetFormat === 'PDF') {
         showPdf(res.pdfUrl, res.areas);
         setHtml(null);
+        setPreviousPdf(lastPdf.current);
+        lastPdf.current = res.pdf;
+        setSnapshot({ report: reportName ?? '', format: 'PDF', pdf: res.pdf ?? undefined, at: Date.now() });
       } else {
-        setHtml(res.html && chartsAsPictures(res.html));
+        const page = res.html && chartsAsPictures(res.html);
+        setHtml(page);
         showPdf(null);
+        setSnapshot({ report: reportName ?? '', format: 'HTML', html: page ?? undefined, at: Date.now() });
       }
     } catch (e: any) {
       if (seq !== renderSeq.current) return;
@@ -487,7 +513,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   useEffect(() => {
     if (renderVersion === 0) return;
     if (!autoRender) {
-      if (rendered.current && rendered.current !== `${format} ${renderVersion} ${renderLocale} ${renderTimeZone}`) setPaused('pausedOff');
+      if (rendered.current && rendered.current !== `${format} ${renderVersion} ${renderLocale} ${renderTimeZone} ${accessible}`) setPaused('pausedOff');
       return;
     }
     const why = dataSets.some((d) => d.hasDdlStatements) ? 'pausedWrites' : mayConnect(reportPath || '', databases) ? null : 'pausedDatabase';
@@ -495,7 +521,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     if (why) return;
     delayed.current = window.setTimeout(() => runRender(format, undefined, false), Number(getSetting('autoRenderDelay')));
     return () => clearTimeout(delayed.current);
-  }, [renderVersion, format, autoRender, renderLocale, renderTimeZone]);
+  }, [renderVersion, format, autoRender, renderLocale, renderTimeZone, accessible]);
 
   useEffect(() => {
     if (!renderAsked) return;
@@ -606,6 +632,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     });
   }
 
+  const openDetached = usePreviewShare({ report: reportName ?? '', status: loading ? 'rendering' : failed ? 'failed' : 'idle', snapshot });
+  const detach = () => setPopupBlocked(!openDetached());
+
   const baseName = (reportName || 'report').replace(/\.[^.]+$/, '');
 
   function handleDownload() {
@@ -620,19 +649,29 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   useEffect(() => {
     onState({ busy: loading, error: errors, rendered: Boolean(output), hasPdf: format === 'PDF' && Boolean(pdfUrl && output), download: output ? handleDownload : null, exportAs });
     // With the values and the languages of now
-  }, [loading, errors, output, pdfUrl, format, reportName, reportPath, renderVersion, renderLocale, renderTimeZone, databases]);
+  }, [loading, errors, output, pdfUrl, format, reportName, reportPath, renderVersion, renderLocale, renderTimeZone, accessible, databases]);
 
   useEffect(() => () => onState(null), []);
 
   const officeEntries: MenuEntry[] = [
     { id: 'docx', label: `${t.download} ${extraText().export.word}`, icon: <FileText aria-hidden />, onSelect: () => exportAs('DOCX') },
     { id: 'xlsx', label: `${t.download} ${extraText().export.excel}`, icon: <Sheet aria-hidden />, onSelect: () => exportAs('XLSX') },
+    { id: 'pptx', label: `${t.download} ${previewExtrasText().export.pptx}`, icon: <Presentation aria-hidden />, onSelect: () => exportAs('PPTX') },
+    { id: 'pdfua', label: `${t.download} ${previewExtrasText().export.accessible}`, icon: <Accessibility aria-hidden />, onSelect: () => exportAs('PDFUA') },
   ];
   const entries: MenuEntry[] = [];
   const usedConnection = saved.connections.find((c) => c.id === saved.chosen);
   const [thumbsSetting, setThumbnails] = useSetting('pdfThumbs');
-  const thumbnails = thumbsSetting === 'on';
-  const toggleThumbnails = () => setThumbnails(thumbnails ? 'off' : 'on');
+  // One strip at a time on the left of the pages
+  const outline = outlineOpen && outlineSize > 0;
+  const thumbnails = thumbsSetting === 'on' && !outline;
+  const toggleThumbnails = () => {
+    setOutlineOpen(false);
+    setThumbnails(thumbnails ? 'off' : 'on');
+  };
+  const toggleOutline = () => setOutlineOpen(!outline);
+  const outlineLabel = previewExtrasText().outline.toggle(outlineSize);
+  const compareLabel = previewExtrasText().compare.toggle;
   const paramsLabel = `${t.params} (${parameters.length})`;
   const openTab = () => window.open(pdfUrl!, '_blank', 'noopener');
   // A narrow panel moves the icons of the header into the menu, grouped by scope
@@ -649,6 +688,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     entries.push({ id: 'notes', label: `${t.notes.title} (${openNotes})`, icon: <MessageSquareText aria-hidden />, checked: listing, onSelect: () => setListing((v) => !v) });
     entries.push({ id: 'review', label: reviewText().open, icon: <Sparkles aria-hidden />, disabled: reviewing || !pages, onSelect: () => setReviewAsked(true) });
     entries.push({ id: 'thumbnails', label: t.pdfThumbnails, icon: <PanelLeft aria-hidden />, checked: thumbnails, dividerBefore: true, onSelect: toggleThumbnails });
+    if (outlineSize > 0) entries.push({ id: 'outline', label: outlineLabel, icon: <ListTree aria-hidden />, checked: outline, onSelect: toggleOutline });
+    entries.push({ id: 'compare', label: compareLabel, icon: <SquareSplitHorizontal aria-hidden />, checked: comparing, disabled: !previousPdf, onSelect: () => setComparing((v) => !v) });
     entries.push({ id: 'dark', label: t.pdfDark, icon: <Contrast aria-hidden />, checked: dark, onSelect: toggleDark });
   }
   if (output) {
@@ -667,6 +708,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       entries.push({ id: 'open', label: t.pdfOpenTab, icon: <ExternalLink aria-hidden />, dividerBefore: exportDivider(), onSelect: openTab });
     }
   }
+  entries.push({ id: 'detach', label: previewExtrasText().detached.open, icon: <AppWindow aria-hidden />, dividerBefore: !output, onSelect: detach });
   // Under 340px the arrows leave the bar, under 240px the total too
   if (format === 'PDF' && pdf && pages) {
     entries.push({ id: 'page', label: `${t.previewPage} ${pages.current} / ${pages.total}`, disabled: true, dividerBefore: true, onSelect: () => {} });
@@ -696,6 +738,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             <IconButton label={t.pdfThumbnails} pressed={thumbnails} className="hidden @min-[520px]:inline-flex" onClick={toggleThumbnails}>
               <PanelLeft aria-hidden />
             </IconButton>
+            {outlineSize > 0 && (
+              <IconButton label={outlineLabel} pressed={outline} className="hidden @min-[520px]:inline-flex" onClick={toggleOutline}>
+                <ListTree aria-hidden />
+              </IconButton>
+            )}
             {(renderMs !== null || parameters.length > 0) && (
               <span aria-hidden className="mx-0.5 hidden h-4 w-px shrink-0 bg-border @min-[520px]:block" />
             )}
@@ -775,6 +822,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             <IconButton label={t.pdfDark} pressed={dark} onClick={toggleDark}>
               <Contrast aria-hidden />
             </IconButton>
+            {previousPdf && (
+              <IconButton label={compareLabel} pressed={comparing} onClick={() => setComparing((v) => !v)}>
+                <SquareSplitHorizontal aria-hidden />
+              </IconButton>
+            )}
           </div>
         )}
         {format === 'PDF' && pdfUrl && output && (
@@ -793,6 +845,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         {format === 'PDF' && output && (
           <IconButton label={t.pdfOpenTab} className="hidden @min-[560px]:inline-flex" onClick={openTab}>
             <ExternalLink aria-hidden />
+          </IconButton>
+        )}
+        {shownOutput && (
+          <IconButton label={previewExtrasText().detached.open} className="hidden @min-[640px]:inline-flex" onClick={detach}>
+            <AppWindow aria-hidden />
           </IconButton>
         )}
         <Menu
@@ -825,6 +882,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
 
       {printNote && (
         <InlineAlert tone="warning" title={t.pdfPrintNotes[printNote]} actions={<Button variant="ghost" size="sm" onClick={() => setPrintNote(null)}>{t.closeDialog}</Button>} />
+      )}
+
+      {popupBlocked && (
+        <InlineAlert tone="warning" title={previewExtrasText().detached.blocked} actions={<Button variant="ghost" size="sm" onClick={() => setPopupBlocked(false)}>{t.closeDialog}</Button>} />
       )}
 
       {review.state && <ReviewStatus state={review.state} onStop={review.stop} onClose={review.close} t={t} />}
@@ -902,6 +963,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             dark={dark}
             searching={searching}
             thumbnails={thumbnails}
+            outline={outline}
+            onOutline={setOutlineSize}
+            compareWith={comparing ? previousPdf : null}
+            onCloseCompare={() => setComparing(false)}
             onCloseSearch={() => setSearching(false)}
             ref={viewer}
             url={pdf.url}

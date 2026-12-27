@@ -48,6 +48,7 @@ import { versionRoutes, watchDaemon } from './versions-routes.mjs';
 import { watchFile } from './file-watch.mjs';
 import { daemonReady } from './daemon-ready.mjs';
 import { openFile, startProgram, stopProgram } from './programs.mjs';
+import { describeChanges } from './app-changes.mjs';
 import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -523,19 +524,9 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-const PERMISSION_CODE = /^(server\/(ai-|index\.mjs|mcp-stdio|studio-home|open-link|terminal|opencode-live|node_modules)|daemon\/src\/|web\/src\/components\/(ApprovalCard|TrustDialog)|scripts\/)/;
-
 async function finishAppTurn(turnId, turn) {
   turn.after = await takeSnapshot(APP_ROOT);
-  const files = await diffSnapshots(turn.before, turn.after);
-  const touches = (dir) => files.some((f) => f.path.startsWith(dir));
-  return {
-    turnId,
-    files,
-    areas: { web: touches('web/'), server: touches('server/'), daemon: touches('daemon/') },
-    // The user must look at a change of the protections themselves
-    permissions: files.some((f) => PERMISSION_CODE.test(f.path)),
-  };
+  return { turnId, ...describeChanges(await diffSnapshots(turn.before, turn.after)) };
 }
 
 /** Stopped before the agent started: an answer without text */
@@ -982,7 +973,7 @@ async function handleRequest(req, res) {
       aiSettings = ownSettings(saveAiSettings(Object.fromEntries(Object.entries(change).filter(([k]) => allowed.includes(k)))));
       gate.levelChanged();
     }
-    return sendJson(res, 200, { ok: true, ...aiSettings, instructions: readInstructions() });
+    return sendJson(res, 200, { ok: true, ...aiSettings, ...(aiSettings.appMode && { appFolder: APP_ROOT }), instructions: readInstructions() });
   }
   // What is left of the subscriptions, asked to each program of the agent. `?agent=` for one, `?fresh=1` to ask again.
   if (req.method === 'GET' && pathname === '/api/settings/quota') {

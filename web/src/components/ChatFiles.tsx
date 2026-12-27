@@ -56,6 +56,11 @@ export function useMessageFiles(t: Messages, lang: Lang) {
       setProblems([]);
       count(-1);
     },
+    /** From a message that comes back to the box */
+    restore(list: readonly ReadyFile[]) {
+      setFiles((old) => [...old, ...list]);
+      count(list.length);
+    },
     /** Those that were sent: one added meanwhile stays */
     clear(sent: readonly ReadyFile[]) {
       setFiles((old) => old.filter((f) => !sent.includes(f)));

@@ -1,3 +1,4 @@
+import { PREVIEW_EXTRAS_TEXT } from './lib/preview-extras-text';
 import { FR_ROM_CHOICES, FR_ROM_LABELS } from './lib/rom-labels';
 import { DATA_TEXT } from './lib/data-text';
 import { STYLE_TEXT } from './lib/style-text';
@@ -701,6 +702,7 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
       renderTimeZone: { title: 'Time zone', hint: 'Automatic: that of the computer, or of the parameters for an Axelor BIRT.', options: ['Automatic', 'Paris', 'London', 'UTC', 'New York', 'Montreal', 'Réunion', 'Dakar', 'Casablanca', 'Kinshasa'] },
       pdfDark: { title: 'Dark pages', hint: 'The PDF file does not change.', options: ['No', 'Yes', 'As the app'] },
       pdfStartZoom: { title: 'Zoom at opening', hint: '', options: ['Last', 'Width', 'Page', '100%'] },
+      pdfAccessible: PREVIEW_EXTRAS_TEXT.en.setting,
       pdfThumbs: { title: 'Thumbnails', hint: 'The small pages on the left.' },
       startLayout: { title: 'Panels at startup', hint: '', options: ['As last time', 'Code + Visual', 'Visual + Preview', 'Code + Preview', 'Code + Preview + AI', 'All'] },
       paneLabels: { title: 'Names of the panels', hint: 'Shows the name next to each icon at the top. A narrow window shows the icons only.' },
@@ -1722,6 +1724,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       renderTimeZone: { title: 'Fuseau horaire', hint: 'Automatique : celui de l’ordinateur, ou des paramètres pour un BIRT d’Axelor.', options: ['Automatique', 'Paris', 'Londres', 'UTC', 'New York', 'Montréal', 'La Réunion', 'Dakar', 'Casablanca', 'Kinshasa'] },
       pdfDark: { title: 'Pages sombres', hint: 'Le fichier PDF ne change pas.', options: ['Non', 'Oui', 'Comme l’application'] },
       pdfStartZoom: { title: 'Zoom à l’ouverture', hint: '', options: ['Dernier', 'Largeur', 'Page', '100 %'] },
+      pdfAccessible: PREVIEW_EXTRAS_TEXT.fr.setting,
       pdfThumbs: { title: 'Miniatures', hint: 'Les petites pages à gauche.' },
       startLayout: { title: 'Panneaux à l’ouverture', hint: '', options: ['Comme la dernière fois', 'Code + Visuel', 'Visuel + Aperçu', 'Code + Aperçu', 'Code + Aperçu + IA', 'Tous'] },
       paneLabels: { title: 'Noms des panneaux', hint: 'Affiche le nom à côté de chaque icône, en haut. Une fenêtre étroite ne montre que les icônes.' },

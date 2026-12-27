@@ -2,6 +2,7 @@ import { ProblemText } from './components/ProblemText';
 import { FILE_CHANGED, FileChangedBar } from './components/FileChangedBar';
 import { NewPageDialog, type NewPage } from './components/NewPageDialog';
 import { extraText } from './lib/extra-text';
+import { previewExtrasText } from './lib/preview-extras-text';
 import { AxelorLogins } from './components/AxelorLogins';
 import { isAxelorReport } from './lib/form-text';
 import { undeclaredParameters } from './lib/preview';
@@ -17,6 +18,8 @@ import {
   Download,
   FileText,
   Sheet,
+  Accessibility,
+  Presentation,
   FilePlus2,
   FolderOpen,
   Waypoints,
@@ -1288,6 +1291,8 @@ export default function App() {
   const officeEntries: MenuEntry[] = [
     { id: 'docx', label: `${t.download} ${extraText().export.word}`, icon: <FileText aria-hidden />, disabled: !preview?.exportAs, onSelect: () => preview?.exportAs?.('DOCX') },
     { id: 'xlsx', label: `${t.download} ${extraText().export.excel}`, icon: <Sheet aria-hidden />, disabled: !preview?.exportAs, onSelect: () => preview?.exportAs?.('XLSX') },
+    { id: 'pptx', label: `${t.download} ${previewExtrasText().export.pptx}`, icon: <Presentation aria-hidden />, disabled: !preview?.exportAs, onSelect: () => preview?.exportAs?.('PPTX') },
+    { id: 'pdfua', label: `${t.download} ${previewExtrasText().export.accessible}`, icon: <Accessibility aria-hidden />, disabled: !preview?.exportAs, onSelect: () => preview?.exportAs?.('PDFUA') },
   ];
   const layoutEntries: MenuEntry[] = [
     ...PRESETS.filter((keys) => !narrowWindow || keys.length <= NARROW_PANELS).map((keys, i) => ({

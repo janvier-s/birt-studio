@@ -31,7 +31,7 @@ final class RenderRoutes {
         if ("POST".equals(method) && "/api/render".equals(path)) {
             Map<String, Object> body = readJsonBody(ex);
             String format = String.valueOf(body.getOrDefault("format", "PDF")).toUpperCase(Locale.ROOT);
-            if (!ReportRender.RENDER_TYPES.containsKey(format)) throw new IllegalArgumentException("Unknown format: " + format + ". Use PDF, HTML, DOCX or XLSX.");
+            if (!ReportRender.RENDER_TYPES.containsKey(format)) throw new IllegalArgumentException("Unknown format: " + format + ". Use PDF, HTML, DOCX, XLSX or PPTX.");
             @SuppressWarnings("unchecked")
             Map<String, Object> params = body.get("params") instanceof Map<?, ?> m
                 ? (Map<String, Object>) m : Collections.emptyMap();

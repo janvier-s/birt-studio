@@ -73,6 +73,7 @@ export const SETTING_ROWS = [
   { name: 'renderTimeZone', tab: 'preview', group: 'render', control: { type: 'choice', values: RENDER_ZONES } },
   { name: 'pdfDark', tab: 'preview', group: 'pdf', control: { type: 'choice', values: ['off', 'on', 'follow'] } },
   { name: 'pdfStartZoom', tab: 'preview', group: 'pdf', control: { type: 'choice', values: ['last', 'fit', 'page', '100'] } },
+  { name: 'pdfAccessible', tab: 'preview', group: 'pdf', control: { type: 'switch' } },
   { name: 'pdfThumbs', tab: 'preview', group: 'pdf', control: { type: 'switch' } },
   { name: 'paneLabels', tab: 'panels', group: 'display', control: { type: 'switch' } },
   { name: 'startLayout', tab: 'panels', group: 'start', control: { type: 'choice', values: ['last', 'code+visual', 'visual+preview', 'code+preview', 'code+preview+ai', 'code+visual+preview+ai'] } },

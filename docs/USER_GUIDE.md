@@ -101,7 +101,7 @@ Cliquez sur **Aperçu** dans la barre supérieure dès que vous souhaitez vérif
 - En bas à droite du PDF : page, zoom (cliquez sur le pourcentage pour ajuster à la largeur) et ouverture dans un nouvel onglet pour imprimer ou rechercher.
 - Si le rapport comporte des paramètres, cliquez sur **Paramètres** pour tester différentes valeurs en direct. Les listes et les cases à cocher sont celles du BIRT.
 - Vous travaillez sur un rapport relié à une requête SQL lente ? Décochez **Auto** pour mettre en pause l'aperçu automatique le temps d'enchaîner vos modifications, puis cliquez sur **Générer**.
-- Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré, ou pour créer un fichier **Word** (`.docx`) ou **Excel** (`.xlsx`) avec les mêmes paramètres.
+- Cliquez sur l'icône **Télécharger** pour récupérer le fichier `.pdf` ou `.html` généré, ou pour créer un fichier **Word** (`.docx`), **Excel** (`.xlsx`), **PowerPoint** (`.pptx`) ou un **PDF accessible** (PDF/UA, pour les lecteurs d’écran) avec les mêmes paramètres.
 - Un aperçu trop fréquent sur un BIRT lourd ? **Réglages > Apparence > Aperçu > Pause avant l'aperçu automatique**.
 
 #### Word et Excel : ce qui change par rapport au PDF

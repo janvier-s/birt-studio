@@ -2,9 +2,10 @@ import { getSetting } from '../lib/settings';
 import { ZoomBar } from './ui/zoom-bar';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 // The legacy build also runs in browsers that are a few versions old
-import { getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/display/api';
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import { openPdf } from '../lib/pdf-open';
+import { countEntries, outlineEntries, placeOfDest, type OutlineEntry } from '../lib/pdf-outline';
 import { boxesOf, elementAt, type PdfArea } from '../lib/pdf-areas';
 import type { Messages } from '../i18n';
 import { PdfSearch, type Mark } from './PdfSearch';
@@ -16,8 +17,8 @@ import { reviewText } from '../lib/review-text';
 import { joinPieces, type PageLine, type ReviewPage } from '../lib/pdf-review';
 import { Pin } from './PdfNotes';
 import { PdfThumbnails } from './PdfThumbnails';
-
-GlobalWorkerOptions.workerSrc = workerUrl;
+import { PdfOutline } from './PdfOutline';
+import { PdfDiffSlider } from './PdfDiffSlider';
 
 /** CSS pixels per PDF point at 100% */
 const POINT = 96 / 72;
@@ -37,6 +38,7 @@ function savedZoom(): Zoom {
 interface Loaded {
   doc: PDFDocumentProxy;
   areas: PdfArea[];
+  outline: OutlineEntry[];
   width: number;
   height: number;
 }
@@ -80,6 +82,13 @@ interface Props {
   dark?: boolean;
   /** The strip of small pages on the left */
   thumbnails?: boolean;
+  /** The table of contents on the left, in place of the small pages */
+  outline?: boolean;
+  /** How many entries the table of contents has, 0 for none */
+  onOutline?: (entries: number) => void;
+  /** The PDF of the render before, shown over this one */
+  compareWith?: Blob | null;
+  onCloseCompare?: () => void;
   searching: boolean;
   onCloseSearch: () => void;
 }
@@ -95,7 +104,7 @@ export interface PdfHandle {
   reveal: () => void;
 }
 
-export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, onPage, t, ref, dark, searching, onCloseSearch, thumbnails, notes, activeNote, onNote, annotating, onZone, draft }: Props) {
+export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, onPage, t, ref, dark, searching, onCloseSearch, thumbnails, outline, onOutline, compareWith, onCloseCompare, notes, activeNote, onNote, annotating, onZone, draft }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -116,24 +125,25 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
     if (loaded) onPage(Math.min(current, loaded.doc.numPages), loaded.doc.numPages);
   }, [current, loaded]);
 
+  useEffect(() => {
+    if (loaded) onOutline?.(countEntries(loaded.outline));
+  }, [loaded]);
+
   // The previous pages stay on screen until the new ones are ready
   useEffect(() => {
     let cancelled = false;
-    let task: ReturnType<typeof getDocument> | null = null;
+    let task: ReturnType<typeof openPdf> | null = null;
     (async () => {
       const data = await (await fetch(url)).arrayBuffer();
       if (cancelled) return;
-      task = getDocument({
-        data,
-        standardFontDataUrl: '/pdfjs/standard_fonts/',
-        cMapUrl: '/pdfjs/cmaps/',
-        wasmUrl: '/pdfjs/wasm/',
-      });
+      task = openPdf(data);
       const doc = await task.promise;
       const first = (await doc.getPage(1)).getViewport({ scale: 1 });
+      // A damaged table of contents must not hide the pages
+      const outline = outlineEntries(await doc.getOutline().catch(() => null));
       if (cancelled) return;
       setFailed(false);
-      setLoaded({ doc, areas, width: first.width, height: first.height });
+      setLoaded({ doc, areas, outline, width: first.width, height: first.height });
     })().catch(() => {
       if (!cancelled) setFailed(true);
     });
@@ -253,12 +263,15 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
 
   useImperativeHandle(ref, () => ({ goTo, reveal, showZone, picture, sheet }));
 
-  async function follow(dest: unknown) {
-    const doc = loaded?.doc;
-    if (!doc) return;
-    const target = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
-    if (!Array.isArray(target)) return;
-    goTo(typeof target[0] === 'number' ? target[0] + 1 : (await doc.getPageIndex(target[0])) + 1);
+  /** `smooth`: from the table of contents, so that the eye can follow */
+  async function follow(dest: unknown, smooth = false) {
+    const place = loaded && (await placeOfDest(loaded.doc, dest).catch(() => null));
+    const el = scroller.current;
+    const sheet = place && el?.querySelector<HTMLElement>(`[data-page="${place.page}"]`);
+    if (!el || !sheet) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const top = sheet.getBoundingClientRect().top - el.getBoundingClientRect().top + (place.top ?? 0) * scale;
+    el.scrollBy({ top: top - (place.top ? MARGIN : 0), behavior: smooth && !calm ? 'smooth' : 'auto' });
   }
 
   function step(direction: 1 | -1) {
@@ -302,7 +315,9 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
 
   return (
     <div className="absolute inset-0 flex">
-      {thumbnails && loaded && (
+      {/* The comparison needs the whole width */}
+      {outline && !compareWith && loaded && loaded.outline.length > 0 && <PdfOutline entries={loaded.outline} onGo={(dest) => void follow(dest, true)} />}
+      {thumbnails && !outline && !compareWith && loaded && (
         <PdfThumbnails doc={loaded.doc} size={loaded} current={Math.min(current, loaded.doc.numPages)} dark={dark} onGo={goTo} t={t} />
       )}
       <div className="relative min-w-0 flex-1">
@@ -335,7 +350,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
                 current={found.current}
                 onSelect={select}
                 onMenu={onMenu}
-                onFollow={follow}
+                onFollow={(dest) => void follow(dest)}
                 notes={notes.filter((note) => note.page === i + 1)}
                 activeNote={activeNote}
                 onNote={onNote}
@@ -352,13 +367,16 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
       {searching && loaded && (
         <PdfSearch doc={loaded.doc} t={t} onFound={(marks, current) => setFound({ marks, current })} onClose={onCloseSearch} />
       )}
+      {compareWith && loaded && (
+        <PdfDiffSlider before={compareWith} after={loaded.doc} scale={scale} page={Math.min(current, loaded.doc.numPages)} dark={dark} onClose={() => onCloseCompare?.()} t={t} />
+      )}
       <ZoomBar
         menu={[
           { id: 'fit', label: t.fmt.zoomWidth, checked: zoom === 'fit', onSelect: () => setZoom('fit') },
           { id: 'page', label: t.fmt.zoomPage, checked: zoom === 'page', onSelect: () => setZoom('page') },
           ...ZOOMS.map((z) => ({ id: String(z), label: `${z * 100} %`, checked: zoom === z, onSelect: () => setZoom(z) })),
         ]}
-        className="absolute bottom-3 right-4"
+        className="absolute bottom-3 right-4 z-20"
         value={percent}
         onStep={step}
         onReset={() => setZoom('fit')}
