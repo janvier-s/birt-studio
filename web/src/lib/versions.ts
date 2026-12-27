@@ -66,6 +66,36 @@ export type GitChanges = {
   outside: { path: string; usedBy: string; reason: 'outside' | 'ignored' | 'nested' }[];
 };
 export type ChosenFile = Pick<GitChange, 'path' | 'mark' | 'from'>;
+/** `reports`: those it changes. `others`: how many other files */
+export type ShareCommit = { id: string; subject: string; author: string; at: number; reports: string[]; others: number };
+/** A report changed here and by the team. `authors`: who changed it there */
+export type BothSides = { path: string; mine: 'changed' | 'deleted'; theirs: 'changed' | 'deleted'; authors: string[] };
+/** Where the branch stands with the server of the team. Nothing here asks the server but a Check. */
+export type Share = {
+  server: { name: string; address: string } | null;
+  branch: string;
+  /** The branch of the server */
+  to: string;
+  /** A mark of the server and the two branches: a yes is about them too */
+  place: string;
+  /** False: the server does not have this branch from here yet */
+  isPublished: boolean;
+  /** Null: not since BIRT Studio started */
+  checkedAt: number | null;
+  head: string | null;
+  theirs: string | null;
+  receive: ShareCommit[];
+  send: ShareCommit[];
+  moreReceive: number;
+  moreSend: number;
+  both: BothSides[];
+  /** The open report, from the root of the repository */
+  open: string;
+  /** Why nothing is possible, as a code */
+  blocked: string | null;
+};
+/** What the user saw, and that they say yes to */
+export type ShareSeen = Pick<Share, 'head' | 'theirs' | 'place'>;
 export type LostVersions = { id: string; name: string; path: string; count: number; latest: number };
 export type VersionList = {
   git: boolean;

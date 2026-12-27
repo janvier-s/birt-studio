@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chosenFiles, compareChange, folderMarks, lastOf, listChanges, textsOf } from './git-changes.mjs';
+import { check, compareSides, receive, shareState, stopNetwork } from './git-share.mjs';
 import { folderToShow } from './report-files.mjs';
 import { secretsIn } from './template-secrets.mjs';
 import { commitFiles, commitReport, gitState, repositoryOf, startRepository } from './user-git.mjs';
@@ -114,6 +115,24 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
     return made;
   }
 
+  /** Brings in the commits that the page showed */
+  async function receiveShown(req) {
+    const { head, theirs, place, choices, lang, allowPrograms } = await readJson(req);
+    const { report } = await openReport(req);
+    const beforeMove = async ({ isOpenChanged }) => {
+      if (!isOpenChanged) return;
+      // Again: it may have been edited while Git was working
+      const now = await openReport(req);
+      if (now.report !== report) throw refuse('REPORT_CHANGED', 'Another report is open now.');
+      if (now.unsaved) throw refuse('UNSAVED', 'This report has changes that are not saved.');
+      await versions.save({ report, xml: now.xml, kind: 'restore' });
+    };
+    const done = await receive(report, { head, theirs, place, choices, lang, allowPrograms, beforeMove, whenOver: () => changed(report) });
+    if (done.isOpenChanged) await versions.fileSaved(report).catch(() => {});
+    changed(report);
+    return done;
+  }
+
   /** The history of the user's own repository. Only a click in the page leads here: the AI has no route and no tool for it. */
   async function changeGit(req, [action, step]) {
     if (action === 'commit' && !step) {
@@ -130,6 +149,15 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
       const made = await commitReport(report, { message, allowPrograms, content: createHash('sha256').update(bytes).digest('hex') });
       changed(report);
       return made;
+    }
+    if (action === 'check' && !step) {
+      const { allowPrograms } = await readJson(req);
+      return check((await openReport(req)).report, { allowPrograms });
+    }
+    if (action === 'receive' && !step) return receiveShown(req);
+    if (action === 'stop' && !step) {
+      await stopNetwork((await openReport(req)).report);
+      return {};
     }
     if (action === 'start' && !step) {
       const { report } = await openReport(req);
@@ -196,6 +224,7 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
         if (!state.repository) return state;
         return { ...state, summary: last === null || state.state === 'unknown' ? null : summarize(last, current.xml), secrets: newSecrets([current.xml], last) };
       }
+      if (action === 'share') return rest[0] === 'compare' ? compareSides(report, searchParams.get('path')) : shareState(report);
       if (action === 'changes') {
         if (rest[0] === 'compare') return compareChange(report, searchParams.get('path'), { xml: current.xml });
         return listChanges(report, { whole: searchParams.get('whole') === '1', xml: current.xml });
@@ -228,7 +257,7 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
     try {
       sendJson(res, 200, { ok: true, ...(await answer(req, url)) });
     } catch (err) {
-      sendJson(res, err.status ?? (err.code ? 409 : 400), { ok: false, error: err.message, code: err.code, said: err.said, programs: err.programs, secrets: err.secrets, paths: err.paths });
+      sendJson(res, err.status ?? (err.code ? 409 : 400), { ok: false, error: err.message, code: err.code, said: err.said, programs: err.programs, secrets: err.secrets, paths: err.paths, both: err.both, address: err.address, branch: err.branch });
     }
     return true;
   };

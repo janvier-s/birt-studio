@@ -14,7 +14,7 @@ const own = path.join(ALL, 'home');
 for (const name of Object.keys(process.env)) if (/^(GIT_|SSH_|EMAIL$|XDG_CONFIG)/.test(name)) delete process.env[name];
 Object.assign(process.env, { HOME: own, USERPROFILE: own, GIT_CONFIG_NOSYSTEM: '1', BIRT_STUDIO_HOME: path.join(ALL, 'studio') });
 const share = await import('../../server/git-share.mjs');
-const { buildMerge, check, incoming, plainAddress, shareState, stopNetwork } = share;
+const { buildMerge, check, incoming, plainAddress, receive, shareState, stopNetwork } = share;
 const { commitReport } = await import('../../server/user-git.mjs');
 
 let count = 0;
@@ -61,6 +61,9 @@ const everything = (cwd = work) => JSON.stringify([
   head(cwd), gitIn(cwd, 'symbolic-ref', 'HEAD'), gitIn(cwd, 'ls-files', '--stage'), gitIn(cwd, 'status', '--porcelain', '--ignored', '-uall'), gitIn(cwd, 'diff'), gitIn(cwd, 'diff', '--cached'), gitIn(cwd, 'for-each-ref', 'refs/heads'),
 ]);
 const design = (text, more = '') => `<report id="1">\n  <body>\n    <label id="9"><text-property name="text">${text}</text-property></label>\n${more}  </body>\n</report>\n`;
+const until = async (isTrue) => {
+  for (const end = Date.now() + 30_000; !isTrue(); await sleep(20)) if (Date.now() > end) throw new Error('Not in time');
+};
 const refused = (promise, code, more = () => {}) => assert.rejects(promise, (err) => {
   assert.equal(err.code, code, `${err.code} ${err.message} ${err.said ?? ''}`);
   more(err);
@@ -270,7 +273,7 @@ describe('The server and its address', () => {
       const waiting = check(report);
       const next = check(report); // Its turn has not come
       const both = Promise.all([refused(waiting, 'STOPPED'), refused(next, 'STOPPED')]);
-      while (sockets.size < 2) await sleep(20);
+      await until(() => sockets.size >= 2);
       const from = Date.now();
       await stopNetwork(report);
       assert.ok(Date.now() - from < 8000);
@@ -514,5 +517,233 @@ describe('Two sides that both moved', () => {
     } finally {
       delete process.env.BIRT_GIT;
     }
+  });
+});
+
+describe('Receive', () => {
+  const order = ({ head: from, theirs: to, place }, more) => ({ head: from, theirs: to, place, ...more });
+  const go = async (more) => receive(report, order(await check(report), more));
+  const nothingMoves = async (action) => {
+    const before = everything();
+    await action();
+    assert.equal(everything(), before);
+  };
+
+  test('nothing was committed here: the branch goes forward, and other work stays as it is', async () => {
+    const id = theirs('Theirs', { 'invoice.rptdesign': design('two'), 'new/a.rptdesign': design('new'), 'sub/order.rptdesign': null });
+    put('mine', 'notes.txt', 'edited');
+    put('mine', 'staged.txt', 'staged');
+    git('add', 'staged.txt');
+    put('mine', 'staged.txt', 'and edited');
+    put('mine', 'loose.txt', 'x');
+    const work_ = () => [git('diff'), git('diff', '--cached'), git('status', '--porcelain')];
+    const before = work_();
+    assert.deepEqual(await go(), { id, paths: ['invoice.rptdesign', 'new/a.rptdesign', 'sub/order.rptdesign'], isOpenChanged: true });
+    assert.deepEqual(work_(), before);
+    assert.deepEqual([head(), read('invoice.rptdesign'), read('new/a.rptdesign'), fs.existsSync(path.join(work, 'sub'))], [id, design('two'), design('new'), false]);
+    await refused(go(), 'NOTHING_TO_RECEIVE');
+  });
+
+  test('both sides: the chosen report is there, and the other one stays in the history', async () => {
+    const mine = commit('mine', 'Mine', { 'invoice.rptdesign': design('mine') });
+    const id = theirs('Theirs', { 'invoice.rptdesign': design('theirs'), 'a.txt': '1' });
+    await nothingMoves(() => refused(go(), 'ASK_SIDES', (err) => assert.deepEqual(err.both, [{ path: 'invoice.rptdesign', mine: 'changed', theirs: 'changed', authors: ['Marie'] }])));
+    assert.deepEqual((await shareState(report)).both.map((b) => b.path), ['invoice.rptdesign']);
+    put('mine', 'staged.txt', 'x');
+    git('add', 'staged.txt');
+    const done = await go({ choices: { 'invoice.rptdesign': 'mine' } });
+    assert.deepEqual([done.paths, done.isOpenChanged, read('invoice.rptdesign'), read('a.txt')], [['a.txt'], false, design('mine'), '1']);
+    assert.equal(git('log', '-1', '--format=%P').trim(), `${mine} ${id}`);
+    assert.equal(git('show', `${id}:invoice.rptdesign`), design('theirs'));
+    assert.equal(git('status', '--porcelain'), 'A  staged.txt\n');
+    assert.equal((await shareState(report)).receive.length, 0);
+  });
+
+  test('a new or an ignored file of here is never replaced: named, and nothing moves', async () => {
+    fs.appendFileSync(path.join(work, '.git', 'info', 'exclude'), 'ignored.*\nhidden/\n');
+    theirs('Theirs', { 'new.rptdesign': design('t'), 'ignored.rptdesign': design('t'), 'hidden/x.txt': 't', 'way/in.txt': 't', 'fine.txt': 't' });
+    const files = { 'new.rptdesign': 'mine', 'ignored.rptdesign': 'mine', 'hidden/x.txt': 'mine', way: 'a file' };
+    for (const [name, text] of Object.entries(files)) put('mine', name, text);
+    await nothingMoves(() => refused(go(), 'WOULD_REPLACE', (err) => assert.deepEqual(err.paths, ['hidden/x.txt', 'ignored.rptdesign', 'new.rptdesign', 'way'])));
+    for (const [name, text] of Object.entries(files)) assert.equal(read(name), text);
+  });
+
+  test('changed, staged, deleted here, and also received: all are named, and nothing moves', async () => {
+    commit('mine', 'more', { 'a.txt': '1', 'b.txt': '1', 'c.txt': '1', 'd.txt': '1' });
+    git('push', '-q');
+    gitIn(at('marie'), 'pull', '-q');
+    theirs('Theirs', { 'a.txt': '2', 'b.txt': '2', 'c.txt': '2', 'd.txt': '2', 'e.txt': '2' });
+    put('mine', 'a.txt', 'edited');
+    put('mine', 'b.txt', 'staged');
+    git('add', 'b.txt');
+    put('mine', 'b.txt', '1'); // As in the last commit on the disk, not in what is staged
+    fs.rmSync(path.join(work, 'c.txt'));
+    git('update-index', '--assume-unchanged', 'a.txt');
+    await nothingMoves(() => refused(go(), 'WOULD_REPLACE', (err) => assert.deepEqual(err.paths, ['a.txt', 'b.txt', 'c.txt'])));
+  });
+
+  test('a name that differs only by its capital letters', async (t) => {
+    if (!fs.existsSync(path.join(work, 'INVOICE.rptdesign'))) return t.skip('capital letters make another file here');
+    theirs('Theirs', { 'New.rptdesign': design('t') });
+    put('mine', 'new.rptdesign', 'mine');
+    await nothingMoves(() => refused(go(), 'WOULD_REPLACE', (err) => assert.deepEqual(err.paths, ['New.rptdesign'])));
+    assert.equal(read('new.rptdesign'), 'mine');
+  });
+
+  test('only what was shown is received: anything else since, or nothing', async () => {
+    theirs('Theirs', { 'a.txt': '1' });
+    const seen = order(await check(report));
+    // The team sends again: not known here, so not received
+    const later = theirs('Later', { 'b.txt': '1' });
+    const other = order(await check(report));
+    await nothingMoves(() => refused(receive(report, seen), 'MOVED'));
+    // A commit in a terminal
+    commit('mine', 'Mine', { 'm.txt': '1' });
+    await nothingMoves(() => refused(receive(report, other), 'MOVED'));
+    // Another branch with the same commit, and another server
+    const now = order(await shareState(report));
+    git('checkout', '-q', '-b', 'same');
+    git('branch', '-q', '--set-upstream-to=origin/main');
+    await nothingMoves(() => refused(receive(report, now), 'MOVED'));
+    git('checkout', '-q', 'main');
+    git('remote', 'set-url', 'origin', at('marie'));
+    await nothingMoves(() => refused(receive(report, now), 'MOVED'));
+    git('remote', 'set-url', 'origin', at('server.git'));
+    for (const missing of ['head', 'theirs', 'place']) await refused(receive(report, { ...now, [missing]: undefined }), 'MOVED');
+    await receive(report, now);
+    assert.equal(git('log', '-1', '--format=%P').trim().split(' ')[1], later);
+  });
+
+  test('a commit made at the last moment, in a terminal', async () => {
+    theirs('Theirs', { 'invoice.rptdesign': design('two') });
+    let mine;
+    await refused(go({ beforeMove: async () => { mine = commit('mine', 'Mine', { 'm.txt': '1' }); } }), 'MOVED');
+    assert.deepEqual([head(), read('invoice.rptdesign')], [mine, design('one')]);
+    // Or a change of a file
+    await refused(go({ beforeMove: async () => put('mine', 'invoice.rptdesign', 'late') }), 'WOULD_REPLACE', (err) => assert.deepEqual(err.paths, ['invoice.rptdesign']));
+    assert.deepEqual([head(), read('invoice.rptdesign')], [mine, 'late']);
+    put('mine', 'invoice.rptdesign', design('one'));
+    // Or a file that Git ignores, in the place of one that arrives: only Git itself can see it now
+    fs.appendFileSync(path.join(work, '.git', 'info', 'exclude'), 'ignored.*\n');
+    theirs('Theirs', { 'ignored.txt': 't' });
+    await refused(go({ beforeMove: async () => put('mine', 'ignored.txt', 'late') }), 'WOULD_REPLACE', (err) => assert.deepEqual(err.paths, ['ignored.txt']));
+    assert.deepEqual([head(), read('ignored.txt'), read('invoice.rptdesign')], [mine, 'late', design('one')]);
+  });
+
+  test('the open report: told before it changes, and never taken away', async () => {
+    theirs('Theirs', { 'a.txt': '1' });
+    const told = [];
+    await go({ beforeMove: async (what) => told.push([what, read('invoice.rptdesign')]) });
+    theirs('Theirs', { 'invoice.rptdesign': design('two') });
+    await go({ beforeMove: async (what) => told.push([what, read('invoice.rptdesign')]) });
+    assert.deepEqual(told, [[{ isOpenChanged: false }, design('one')], [{ isOpenChanged: true }, design('one')]]);
+    theirs('Theirs', { 'invoice.rptdesign': design('three') });
+    await nothingMoves(() => assert.rejects(go({ beforeMove: async () => { throw new Error('no space'); } }), /no space/));
+    theirs('Gone', { 'invoice.rptdesign': null });
+    await nothingMoves(() => refused(go(), 'OPEN_DELETED'));
+  });
+
+  test('a program that runs after a merge asks first', async () => {
+    const trap = at('trap');
+    theirs('Theirs', { 'a.txt': '1' });
+    const seen = order(await check(report));
+    hook('post-merge', `touch "${trap}"`);
+    await nothingMoves(() => refused(receive(report, seen), 'ASK_PROGRAMS', (err) => assert.deepEqual(err.programs, ['post-merge'])));
+    assert.equal(fs.existsSync(trap), false);
+    await receive(report, { ...seen, allowPrograms: true });
+    assert.equal(fs.existsSync(trap), true);
+  });
+
+  test('settings of the user that change a merge do not change this one', async () => {
+    const id = theirs('Theirs', { 'invoice.rptdesign': design('two') });
+    git('config', 'branch.main.mergeOptions', '--squash --no-ff --autostash');
+    git('config', 'merge.ff', 'false');
+    git('config', 'merge.verifySignatures', 'true');
+    git('config', 'merge.autoStash', 'true');
+    assert.equal((await go()).id, id);
+    assert.deepEqual([head(), git('status', '--porcelain')], [id, '']);
+  });
+
+  test('a filter that fails, as Git LFS without a network: nothing moves at all', async () => {
+    theirs('Theirs', { 'a1.txt': '1', '.gitattributes': '*.bin filter=x\n', 'z.bin': 'z', 'invoice.rptdesign': design('two') });
+    const flag = path.join(own, 'online');
+    fs.appendFileSync(path.join(own, '.gitconfig'), `[filter "x"]\nclean = cat\nsmudge = ${script(path.join(own, 'smudge'), `test -f "${flag}" && exec cat; echo "no network password=hunter2" >&2; exit 1`)}\nrequired = true\n`);
+    await nothingMoves(() => refused(go(), 'REFUSED', (err) => {
+      assert.match(err.said, /no network/);
+      assert.doesNotMatch(err.said, /hunter2/);
+    }));
+    fs.writeFileSync(flag, '');
+    await go();
+    assert.deepEqual([read('z.bin'), read('a1.txt'), git('status', '--porcelain')], ['z', '1', '']);
+  });
+
+  test('while files are put in place, nothing is stopped: neither by Stop nor by a time limit', async () => {
+    const id = theirs('Theirs', { 'a.txt': '1', 'z.txt': '2' });
+    // Slow, and it would fail when stopped. The first use is the trial
+    const [seen, slow] = [at('seen'), at('slow')];
+    fs.appendFileSync(path.join(own, '.gitconfig'), `[filter "x"]\nclean = cat\nsmudge = "if test -f ${slow}; then touch ${seen}; sleep 3; fi; cat"\nrequired = true\n`);
+    fs.writeFileSync(path.join(work, '.git', 'info', 'attributes'), 'z.txt filter=x\n');
+    const running = go({ limit: 60_000, beforeMove: async () => fs.writeFileSync(slow, '') });
+    await until(() => fs.existsSync(seen));
+    await stopNetwork(report);
+    assert.equal(head() === id, false); // Still at work
+    assert.equal((await running).id, id);
+    assert.deepEqual([read('a.txt'), read('z.txt'), git('status', '--porcelain')], ['1', '2', '']);
+    // Too long: it goes on, this is said, and nothing else starts
+    fs.rmSync(seen);
+    fs.rmSync(slow);
+    const next = theirs('Next', { 'b.txt': '1', 'z.txt': '3' });
+    let isOver = false;
+    await refused(go({ placing: 700, beforeMove: async () => fs.writeFileSync(slow, ''), whenOver: () => { isOver = true; } }), 'STILL_WORKING');
+    await refused(check(report), 'STILL_WORKING');
+    await until(() => isOver);
+    assert.deepEqual([head(), read('b.txt'), read('z.txt'), git('status', '--porcelain')], [next, '1', '3', '']);
+    assert.equal((await check(report)).receive.length, 0);
+  });
+
+  test('a program that never ends after the merge is stopped, and the commits are received', async () => {
+    const id = theirs('Theirs', { 'a.txt': '1' });
+    hook('post-merge', 'sleep 60');
+    await check(report, { allowPrograms: true });
+    assert.equal((await go({ placing: 1500, grace: [500, 500] })).id, id);
+    assert.deepEqual([head(), read('a.txt'), git('status', '--porcelain')], [id, '1', '']);
+  });
+
+  test('stopped before the files are touched: all is as before', async () => {
+    commit('mine', 'Mine', { 'm.txt': '1' });
+    theirs('Theirs', { 'a.txt': '1' });
+    const gpg = script(path.join(own, 'gpg'), `touch "${at('signing')}"; sleep 30`);
+    fs.appendFileSync(path.join(own, '.gitconfig'), `[commit]\ngpgSign = true\n[gpg]\nprogram = ${gpg}\n`);
+    await nothingMoves(async () => {
+      const running = refused(go(), 'STOPPED');
+      await until(() => fs.existsSync(at('signing')));
+      await stopNetwork(report);
+      await running;
+    });
+    await nothingMoves(() => refused(go({ limit: 1500 }), 'TOO_SLOW'));
+  });
+
+  test('the content of a file that is not on this computer: said before anything moves', async () => {
+    const id = theirs('Theirs', { 'a.txt': 'only there', 'b.txt': '2' });
+    await check(report);
+    const blob = head(work, `${id}:a.txt`);
+    fs.rmSync(path.join(work, '.git', 'objects', blob.slice(0, 2), blob.slice(2)));
+    const seen = order(await shareState(report));
+    await nothingMoves(() => refused(receive(report, seen), 'NOT_COMPLETE'));
+  });
+});
+
+describe('The comparison of the two sides', () => {
+  test('only for a report changed on both, without its passwords', async () => {
+    const secret = (value) => `    <property name="odaPassword">${value}</property>\n`;
+    commit('mine', 'Mine', { 'invoice.rptdesign': design('mine', secret('hunterone')), 'sub/order.rptdesign': null });
+    theirs('Theirs', { 'invoice.rptdesign': design('theirs', secret('huntertwo')), 'sub/order.rptdesign': design('kept'), 'a.txt': '1' });
+    await check(report);
+    const seen = await share.compareSides(report, 'invoice.rptdesign');
+    assert.deepEqual([seen.mine.includes('mine'), seen.theirs.includes('theirs'), seen.hidden, seen.summary.changed.items.some((i) => i.name === 'theirs')], [true, true, true, true]);
+    assert.doesNotMatch(JSON.stringify(seen), /hunter/);
+    const gone = await share.compareSides(report, 'sub/order.rptdesign');
+    assert.deepEqual([gone.mine, gone.theirs.includes('kept'), gone.summary], ['', true, null]);
+    for (const name of ['a.txt', '../x', 'notes.txt', undefined]) await refused(share.compareSides(report, name), 'NOT_IN_LIST');
   });
 });

@@ -1,17 +1,20 @@
 // Receives the commits of the team and sends those of the user: the only place that uses the network with Git, and only after
 // a click. With their own setup, as in user-git.mjs. Nothing set by the repository runs before their yes, and no file of theirs
 // changes before the last command of `receive`.
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inTurn, isReportName, same } from './git-changes.mjs';
+import { atRisk, inTurn, isReportName, readBlobs, same, textIn } from './git-changes.mjs';
 import { maskText } from './redact.mjs';
 import { hashOf } from './studio-home.mjs';
 import { checkPrograms, contentOf, heard, isActive, last, oneAtATime, problem, readSettings, repositoryOf, repositoryPrograms, RUNS, userGit } from './user-git.mjs';
-import { EXACT, readGit } from './versions.mjs';
+import { secretsIn, withoutSecrets } from './template-secrets.mjs';
+import { EXACT, isReport, MAX_BYTES, readGit } from './versions.mjs';
+import { summarize } from './version-summary.mjs';
 
 const LIMIT = 120_000; // A window to sign in may be open
+const PLACING = 600_000; // Git LFS can download while the files are put in place
 const SHOWN = 50;
 // Never a download from another address, nor work left behind
 const QUIET = ['fetch.bundleURI=', 'gc.auto=0', 'maintenance.auto=false', 'submodule.recurse=false'].flatMap((setting) => ['-c', setting]);
@@ -189,6 +192,7 @@ async function askPrograms({ own: { root, settings, name, raw } }, allowed) {
 
 // ---- The network ----
 
+const placing = new Set(); // Where the files are still being put in place, long after the user was told
 const working = new Map(); // root -> what can be stopped: { control, ended }
 
 /**
@@ -196,6 +200,7 @@ const working = new Map(); // root -> what can be stopped: { control, ended }
  * gives a new time after a stop, and `task.keep()` says that from here nothing may stop it.
  */
 async function stoppable(root, { limit = LIMIT, grace }, work) {
+  if (placing.has(root)) throw problem('STILL_WORKING', 'Git is still working');
   const task = { control: new AbortController(), until: 0 };
   const all = working.get(root) ?? new Set();
   working.set(root, all.add(task));
@@ -256,6 +261,11 @@ async function fetchNow(share, task) {
   const isGone = code !== 0 && /couldn't find remote ref refs\/heads\//i.test(said);
   if (code !== 0 && !isGone) throw refusal(said, share);
   remember(share, isGone);
+}
+
+/** What the user saw is still so. If not, their yes was for something else */
+function checkSeen(share, seen, names) {
+  if (names.some((name) => !share[name] || share[name] !== seen[name])) throw problem('MOVED', 'This is not what was shown any more');
 }
 
 const blocks = (code) => problem(code, `Not possible now: ${code}`);
@@ -364,8 +374,183 @@ export async function buildMerge(root, { head, theirs, choices = {}, lang = 'en'
   if (wrong.length) throw problem('OTHER_CONFLICTS', 'Git mixed these reports', { paths: wrong });
 
   const settings = await readSettings(root);
-  const message = `${MERGED[lang] ?? MERGED.en}${from && ` (${from})`}\n`;
+  const message = `${MERGED[lang === 'fr' ? 'fr' : 'en']}${from && ` (${from})`}\n`;
   const made = await run(['commit-tree', ...(isYes(last(settings, 'commit.gpgsign')) ? ['-S'] : []), '-p', head, '-p', theirs, '-F', '-', tree], { input: message });
   if (made.code !== 0) throw refusal(made.said, share, 'REFUSED');
   return trimmed(made.out);
+}
+
+// ---- What the files hold ----
+
+const PIECE = 8_000_000;
+/**
+ * Gives the text of each of these files of Git, { path, id }, to `each(name, text)`. Never more in memory than one group of small
+ * files, or one large file. Returns the names of those that could not be read, too large or not on this computer. Pictures have no text.
+ */
+async function eachText(git, files, each, between = () => {}) {
+  const names = Map.groupBy(files, ({ id }) => id);
+  if (!names.size) return [];
+  const sizes = (await git.feed(`${[...names.keys()].join('\n')}\n`, 'cat-file', '--batch-check=%(objectname) %(objectsize)')).toString('latin1').split('\n').filter(Boolean).map((line) => line.split(' '));
+  const unread = [];
+  let [group, bytes] = [[], 0];
+  const readGroup = async () => {
+    between();
+    for (const [id, data] of await readBlobs(git, group)) {
+      for (const { path: name } of names.get(id)) {
+        const text = textIn(data, name);
+        if (text !== null) await each(name, text);
+      }
+    }
+    [group, bytes] = [[], 0];
+  };
+  for (const [id, size] of sizes) {
+    if (!(Number(size) <= MAX_BYTES)) {
+      unread.push(...names.get(id).map((f) => f.path));
+      continue;
+    }
+    if (group.length && bytes + Number(size) > PIECE) await readGroup();
+    group.push(id);
+    bytes += Number(size);
+  }
+  if (group.length) await readGroup();
+  return unread;
+}
+
+/** The passwords in these files, to hide them in what a program says */
+async function valuesIn(git, files) {
+  const values = new Set();
+  await eachText(git, files, (name, text) => secretsIn(text, name, (value) => values.add(value))).catch(() => {});
+  return values;
+}
+
+// ---- Receive ----
+
+const LINK_TO_REPOSITORY = '160000';
+const headOf = async (git) => trimmed(await git('rev-parse', '-q', '--verify', 'HEAD').catch(() => ''));
+
+/** Those that this computer does not have: without them Git would stop in the middle */
+async function areAllHere(git, ids) {
+  if (!ids.length) return true;
+  return !/ missing$/m.test((await git.feed(`${ids.join('\n')}\n`, 'cat-file', '--batch-check')).toString('latin1'));
+}
+
+/**
+ * With a filter such as Git LFS, writing a file can fail, and Git then leaves half of them in place. So all of them are first
+ * written in a folder apart: what must be downloaded is, and a failure changes nothing.
+ */
+async function rehearse({ own: { root, git, settings, secrets } }, target, names, task) {
+  if (!names.length || !settings.some((s) => /^filter\..+\.(smudge|process)$/s.test(s.name) && s.value)) return;
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'birt-git-'));
+  try {
+    const files = path.join(folder, 'files');
+    mkdirSync(files);
+    const env = { GIT_INDEX_FILE: path.join(folder, 'index') };
+    const apart = [`--git-dir=${trimmed(await git('rev-parse', '--absolute-git-dir'))}`, `--work-tree=${files}`, ...EXACT, ...[`core.hooksPath=${os.devNull}`, 'core.fsmonitor=false', 'core.splitIndex=false', 'core.sparseCheckout=false', 'index.sparse=false'].flatMap((one) => ['-c', one])];
+    for (const [args, input] of [[['read-tree', target]], [['checkout-index', '--force', '-z', '--stdin'], names.map((name) => `${name}\0`).join('')]]) {
+      const { code, said } = await task.run([...apart, ...args], { cwd: root, env, input });
+      if (code !== 0) throw refusal(said, { own: { secrets } }, 'REFUSED');
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** The last command of `receive`, and the only one that changes the files: all of them or none. Nothing stops it before its end. */
+async function putInPlace({ own: { root, git, secrets } }, { head, target, names, removed }, { limit, grace, onLate }) {
+  const isThere = async () => (await headOf(git)) === target;
+  let said = '';
+  try {
+    ({ said } = await userGit([...QUIET, 'merge', '--ff-only', '--no-squash', '--no-overwrite-ignore', '--no-autostash', '--no-verify-signatures', '--no-stat', target], {
+      // Once the branch has moved, only the programs that run after it are left: these can be stopped
+      cwd: root, env: { LC_ALL: 'C' }, until: Date.now() + limit, mayStop: () => isThere().catch(() => false), ...(grace && { grace }),
+    }));
+  } catch (err) {
+    if (err.code === 'STILL_WORKING') {
+      onLate(err);
+      await err.ended;
+    } else if (!['TOO_SLOW', 'FORCED'].includes(err.code)) throw err;
+  }
+  const now = await headOf(git);
+  if (now === target) return;
+  if (now !== head) throw problem('MOVED', 'A commit was made in the meantime');
+  // Git refused. The files are looked at again: they must be as before
+  const left = await atRisk(root, names, removed);
+  if (left.length) throw problem(/would be (overwritten|removed)/.test(said) ? 'WOULD_REPLACE' : 'LEFT_CHANGED', 'Files are not as in the last commit', { paths: left, said: heard(said, [], secrets) });
+  throw refusal(said, { own: { secrets } }, 'REFUSED');
+}
+
+/**
+ * Brings in what the last Check showed, all of it or nothing, without asking the server: { id, paths, isOpenChanged }. `head`,
+ * `theirs` and `place`: as the user saw them. `choices`: 'mine' or 'theirs' for each report changed on both sides.
+ * `beforeMove({ isOpenChanged })`: just before the files change; if it throws, nothing does. `whenOver`: the end of a work so
+ * long that the user was told STILL_WORKING before it. `placing`, `limit` and `grace`: for the tests.
+ */
+export async function receive(report, { head, theirs, place, choices, lang, allowPrograms, beforeMove = async () => {}, whenOver = () => {}, placing: longest = PLACING, ...times } = {}) {
+  const { root } = await repositoryOf(report);
+  let tellLate;
+  const late = new Promise((_, reject) => { tellLate = reject; });
+  const work = stoppable(root, times, async (task) => {
+    const share = await readShare(report);
+    const { branch, to, open, own: { git, name, secrets } } = share;
+    if (share.blocked) throw blocks(share.blocked);
+    checkSeen(share, { head, theirs, place }, ['head', 'theirs', 'place']);
+    if (!share.receive.length) throw problem('NOTHING_TO_RECEIVE', 'Nothing to receive');
+    await askPrograms(share, allowPrograms);
+    try {
+      const target = await buildMerge(root, { head, theirs, choices: choices && typeof choices === 'object' ? choices : {}, lang, from: `${name}/${to}`, run: task.run, secrets });
+      const changes = await changesBetween(git, head, target);
+      // Another repository inside this one: only its number changes, never its files
+      const files = [...changes].filter(([, c]) => ![c.mode, c.oldMode].includes(LINK_TO_REPOSITORY));
+      const names = files.map(([one]) => one);
+      const arriving = files.filter(([, c]) => c.mode !== NO_FILE);
+      const removed = new Set(files.filter(([, c]) => c.mode === NO_FILE).map(([one]) => one));
+      if (!(await areAllHere(git, arriving.map(([, c]) => c.id)))) throw problem('NOT_COMPLETE', 'Some contents are not on this computer');
+      const taken = await atRisk(root, names, removed);
+      if (taken.length) throw problem('WOULD_REPLACE', 'Files of here would be replaced', { paths: taken });
+      const openName = names.find((one) => same(one) === open);
+      if (removed.has(openName)) throw problem('OPEN_DELETED', 'The open report would go away', { paths: [openName] });
+      await rehearse(share, target, arriving.map(([one]) => one), task);
+      task.check();
+      const isOpenChanged = openName !== undefined;
+      await beforeMove({ isOpenChanged });
+      const now = trimmed(await git('symbolic-ref', '-q', 'HEAD').catch(() => ''));
+      if (now !== `refs/heads/${branch}` || (await headOf(git)) !== head) throw problem('MOVED', 'A commit was made in the meantime');
+      task.check();
+      task.keep();
+      const onLate = (err) => {
+        placing.add(root);
+        tellLate(err);
+      };
+      await putInPlace(share, { head, target, names, removed }, { limit: longest, grace: times.grace, onLate });
+      return { id: target, paths: [...changes.keys()], isOpenChanged };
+    } catch (err) {
+      // A program can print the files it was given
+      if (err.said) err.said = heard(err.said, [], await valuesIn(git, [...(await changesBetween(git, head, theirs))].flatMap(([one, c]) => [c.old, c.id].filter((id) => /[^0]/.test(id)).map((id) => ({ path: one, id })))));
+      throw err;
+    } finally {
+      if (placing.delete(root)) whenOver();
+    }
+  });
+  return Promise.race([work, late]);
+}
+
+/** A report changed on both sides, as it is on each, without its passwords: { mine, theirs, summary, hidden }. '' where it was deleted. */
+export async function compareSides(report, name) {
+  const { head, theirs, both, own: { git } } = await readShare(report);
+  if (!both.some((one) => one.path === name)) throw problem('NOT_IN_LIST', 'This report was not changed on both sides', { paths: [String(name)] });
+  const { old, oldMode, id, mode } = (await changesBetween(git, head, theirs)).get(name);
+  const texts = await inTurn([[old, oldMode], [id, mode]], async ([blob, how]) => {
+    if (how === NO_FILE) return '';
+    let text = null;
+    const unread = await eachText(git, [{ path: name, id: blob }], (_, one) => { text = one; });
+    if (unread.length) throw problem('TOO_LARGE', 'This BIRT is too large');
+    if (!isReport(text ?? '')) throw problem('NOT_A_REPORT', 'Git does not store the report itself');
+    return text;
+  });
+  const [mine, other] = texts.map((text) => {
+    const values = [];
+    return { xml: withoutSecrets(text, (value) => values.push(value)).xml, values: JSON.stringify(values) };
+  });
+  const isWhole = texts.every(Boolean);
+  return { mine: mine.xml, theirs: other.xml, summary: isWhole ? summarize(...texts) : null, hidden: isWhole && mine.values !== other.values };
 }
