@@ -1,3 +1,4 @@
+import { afterMouseUp } from '../lib/mouse-selection';
 import { getSetting } from '../lib/settings';
 import { ZoomBar } from './ui/zoom-bar';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
@@ -291,11 +292,15 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
     onSelect(id);
   }
 
+  const cancelSelection = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelSelection.current?.(), [loaded]);
+
   /** The mouse may be released outside the pages */
   function watchText() {
     onText(null);
     // Once the browser has the final selection
-    window.addEventListener('mouseup', () => setTimeout(() => {
+    cancelSelection.current?.();
+    cancelSelection.current = afterMouseUp(() => {
       const selection = window.getSelection();
       const text = selection?.toString().replace(/\s+/g, ' ').trim();
       if (!selection?.rangeCount || !text) return;
@@ -308,7 +313,7 @@ export function PdfViewer({ url, areas, selectedId, onSelect, onMenu, onText, on
       if (id != null && id !== selectedId) select(id);
       const { left, top, bottom, width } = range.getBoundingClientRect();
       onText({ text, id: id ?? null, box: { left, top, bottom, width } });
-    }), { once: true });
+    });
   }
 
   function trackPage() {

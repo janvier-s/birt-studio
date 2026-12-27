@@ -131,7 +131,7 @@ describe('Birtie', () => {
 
 test('the sizes counted from the window follow the zoom', () => {
   // `vh` and `vw` ignore it: use var(--vh) and var(--vw)
-  for (const file of ['App', 'components/VisualBuilder', 'components/visual/CanvasNode', 'components/visual/OutlineTree', 'components/ExpressionDialog', 'components/QuotaMeter', 'components/TourGuide', 'components/ui/popover']) {
+  for (const file of ['App', 'components/TopBar', 'components/OpenReportDialog', 'components/SaveAsDialog', 'components/VisualBuilder', 'components/visual/SidebarShell', 'components/visual/TableToolbar', 'components/visual/CanvasNode', 'components/visual/OutlineTree', 'components/ExpressionDialog', 'components/QuotaMeter', 'components/TourGuide', 'components/ui/popover']) {
     const text = readFileSync(new URL(`../../web/src/${file}.tsx`, import.meta.url), 'utf8');
     assert.doesNotMatch(text, /\d(vh|vw)\b|h-screen|w-screen/, file);
   }

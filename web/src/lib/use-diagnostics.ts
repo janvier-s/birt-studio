@@ -31,6 +31,9 @@ export function useDiagnostics(path: string | undefined, xml: string | undefined
     }
   }, [path, axelor]);
 
+  // Invalidate immediately, including during the debounce before the next check.
+  useEffect(() => () => { asked.current++; }, [xml, run]);
+
   const checked = state.path !== '' && state.path === path;
   useEffect(() => {
     if (!checked) return;

@@ -8,8 +8,6 @@ import {
   AlertTriangle,
   ArrowUp,
   Bot,
-  Building2,
-  ClipboardCheck,
   Check,
   CheckCircle2,
   CircleHelp,
@@ -18,22 +16,17 @@ import {
   FileText,
   History,
   MessageSquareShare,
-  MessagesSquare, MessageSquareText,
+  MessagesSquare,
   MoreHorizontal,
-  Pencil,
   Plus,
   RefreshCw,
-  Search,
   Settings,
   ShieldCheck,
   ShieldOff,
   ShieldQuestion,
   Sparkles,
   Square,
-  Tag,
   Terminal,
-  Undo2,
-  Wrench,
   X,
   Wifi,
 } from 'lucide-react';
@@ -53,27 +46,16 @@ import { TypedText } from './TypedText';
 import { QuotaMeter } from './QuotaMeter';
 import { SegmentedControl } from './ui/segmented-control';
 import { ApprovalCard, PermissionList } from './ApprovalCard';
-import type {
-  AiLevel,
-  AiSettings,
-  AppChanges,
-  ApprovalDecision,
-  ChatMessage,
-  ChatProvider,
-  ChatSource,
-  ChatTestResult,
-} from '../types';
+import type { AiLevel, AiSettings, ApprovalDecision, ChatMessage, ChatProvider, ChatSource, ChatTestResult } from '../types';
 import type { Lang, Messages } from '../i18n';
 import { addRef, keepRefs, MAX_CODE, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
-import { axelorText } from '../lib/axelor-mode';
-import { COMMANDS, matchCommands, parseCommand, type ChatCommandId, type ChatMode, type CommandId, type RequestId } from '../lib/slash-commands';
+import { matchCommands, parseCommand, type ChatCommandId, type ChatMode, type CommandId, type RequestId } from '../lib/slash-commands';
 import { saveAiSettings, useAiSettings } from '../lib/ai-settings';
 import { useSetting } from '../lib/settings';
 import { forget, HISTORY_CLEARED, loadHistory, remember, saveHistory, togglePin, type Conversation } from '../lib/chat-history';
 import { closeTab, MAX_TABS, readTabs, saveTabs, seedTab, tabKey, type ChatTab, type ChatTabs, type OtherChat, type TabNews, numbered } from '../lib/chat-tabs';
 import { AgentPicker } from './AgentPicker';
 import { AiSetup } from './AiSetup';
-import { Mascot } from './Mascot';
 import { ChatHistory } from './ChatHistory';
 import { requestToRepeat, type WebAnswer } from '../lib/web-search';
 import { WebGlobe, WebQuestion, WebStatus, WebTrace } from './WebSearch';
@@ -85,6 +67,11 @@ import { previewExtrasText } from '../lib/preview-extras-text';
 import { ChatQueue } from './ChatQueue';
 import { AttachButton, DropHere, FileChips, FileNotes, fileProblem, useFileDrop, useMessageFiles } from './ChatFiles';
 import { openForAgent } from '../lib/run-in-terminal';
+import { ChatWelcome } from './chat/ChatWelcome';
+import { AppChangesCard } from './chat/AppChangesCard';
+import { PickMenu } from './chat/PickMenu';
+import { RefTags } from './chat/RefTags';
+import { MoreBelow } from './chat/MoreBelow';
 
 interface Props {
   onSettings: (tab?: 'assistant' | 'usage' | 'voice') => void;
@@ -131,29 +118,6 @@ interface ViewProps extends Omit<Props, 'reportXml'> {
 
 const LEVELS: AiLevel[] = ['read', 'ask', 'apply'];
 
-/** A picker of the message box: a button that says what it holds, and a menu that opens upward. */
-function PickMenu({ icon, label, title, entries, className }: {
-  icon?: ReactNode;
-  label: string;
-  title: string;
-  entries: MenuEntry[];
-  className?: string;
-}) {
-  return (
-    <Menu
-      side="top"
-      align="start"
-      entries={entries}
-      trigger={
-        <Button variant="ghost" size="sm" title={title} aria-label={title} className={cn('min-w-0 shrink gap-1 px-1.5', className)}>
-          {icon}
-          <span className="truncate">{label}</span>
-        </Button>
-      }
-    />
-  );
-}
-
 // Editing BIRT Studio itself can reload the page, so the conversation survives a reload
 function savedMessages(tab: string): ChatMessage[] {
   try {
@@ -162,46 +126,6 @@ function savedMessages(tab: string): ChatMessage[] {
   } catch {
     return [];
   }
-}
-
-/** What a message points at. Without `onRemove`, it is already sent. */
-function RefTags({ refs, t, onRemove }: { refs: ChatRef[]; t: Messages; onRemove?: (ref: ChatRef) => void }) {
-  return (
-    <ul aria-label={t.aiRefs} className="flex flex-wrap gap-1.5">
-      {refs.map((ref) => (
-        <li key={ref.text} title={ref.text} className={cn('flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-card bg-fill pl-2 text-dense text-foreground', onRemove ? 'pr-0.5' : 'pr-2')}>
-          {ref.kind === 'code' ? <Code aria-hidden className="size-3.5 shrink-0 text-link" /> : ref.kind === 'note' ? <MessageSquareText aria-hidden className="size-3.5 shrink-0 text-link" /> : ref.kind === 'chat' ? <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" /> : <Tag aria-hidden className="size-3.5 shrink-0 text-link" />}
-          <span className="truncate">{ref.label}</span>
-          {onRemove && (
-            <IconButton label={`${t.aiRefRemove} ${ref.label}`} className="size-6 shrink-0" onClick={() => onRemove(ref)}>
-              <X aria-hidden />
-            </IconButton>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** A short list that scrolls: its last line fades while there is more below */
-function MoreBelow({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
-  const look = () => {
-    const el = box.current;
-    if (el) setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
-  };
-  useEffect(() => {
-    const watch = new ResizeObserver(look);
-    watch.observe(box.current!);
-    watch.observe(box.current!.firstElementChild!);
-    return () => watch.disconnect();
-  }, []);
-  return (
-    <div ref={box} onScroll={look} className={cn('max-h-24 overflow-y-auto', more && '[mask-image:linear-gradient(to_bottom,black_60%,transparent)]')}>
-      <div className="px-1 pb-1 pt-0.5">{children}</div>
-    </div>
-  );
 }
 
 const MODE_LOOKS = {
@@ -476,10 +400,13 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     setEffort(validEfforts.includes(savedEffort) ? savedEffort : '');
   }
 
+  const providersSeq = useRef(0);
   async function fetchProviders(refresh = false) {
+    const mine = ++providersSeq.current;
     if (refresh) setRefreshingModels(true);
     try {
       const res = await api.chatProviders(refresh);
+      if (mine !== providersSeq.current) return false;
       setProviders(res.providers);
       if (!refresh) {
         const saved = localStorage.getItem('birt-studio-ai-provider');
@@ -495,12 +422,13 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     } catch {
       return false;
     } finally {
-      if (refresh) setRefreshingModels(false);
+      if (mine === providersSeq.current) setRefreshingModels(false);
     }
   }
 
   useEffect(() => {
     fetchProviders(false);
+    return () => { providersSeq.current++; };
   }, []);
 
   async function saveSettings(change: Partial<Omit<AiSettings, 'problem'>>) {
@@ -619,14 +547,16 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
 
   // The page reloaded during a Developer turn: collect its result once the agent is done
   useEffect(() => {
+    let live = true;
     for (const m of messages) {
       if (!m.awaitingChanges || !m.turnId) continue;
       patchMessage(m.id, () => ({ status: '...' }));
       api
         .chatAppChanges(m.turnId)
-        .then((changes) => patchMessage(m.id, () => ({ changes, awaitingChanges: false, status: undefined })))
-        .catch(() => patchMessage(m.id, () => ({ awaitingChanges: false, status: undefined })));
+        .then((changes) => live && patchMessage(m.id, () => ({ changes, awaitingChanges: false, status: undefined })))
+        .catch(() => live && patchMessage(m.id, () => ({ awaitingChanges: false, status: undefined })));
     }
+    return () => { live = false; };
   }, []);
 
   async function testConnection() {
@@ -1112,7 +1042,6 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   const modes: ChatMode[] = ['report', 'help', ...(settings.appMode ? (['app'] as const) : [])];
   /** What the AI may do to the report. The other modes leave no choice. */
   const levelEntries: MenuEntry[] = headed(t.aiLevel, LEVELS.map((l) => ({ id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, onSelect: () => void saveSettings({ reportLevel: l }) })));
-  const welcome = mode === 'help' ? t.aiWelcomeHelp : t.aiWelcome;
   const canTest = Boolean(activeProvider?.available && !activeProvider.terminalOnly);
   const moreEntries: MenuEntry[] = [
     {
@@ -1131,7 +1060,6 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     { id: 'settings', label: t.settings.openAi, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: () => onSettings() },
   ];
   const statusOk = testResult?.ok && !testing;
-  const { audit } = axelorText(lang);
   const typedCommand = parseCommand(input, mode, axelor);
   const matchesChatCommand = typedCommand !== null && !(typedCommand.id in t.aiRequests);
 
@@ -1226,117 +1154,11 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
         )}
         {!needsSetup && messages.length === 0 && (
           // Centred in the empty conversation, and scrollable when the panel is short
-          <div className="flex min-h-full flex-col justify-center gap-3">
-            <div className="space-y-1.5 text-center">
-              <Mascot className="mx-auto mb-3 w-[90px] [@media(max-height:700px)]:w-16" />
-              <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground">
-                {welcome.start}{' '}
-                <span className="bg-gradient-to-r from-foreground via-link to-link bg-clip-text text-transparent">{welcome.accent}</span>
-              </h2>
-              <p className="mx-auto max-w-80 text-balance text-dense text-muted-foreground">{mode === 'app' ? modeHints[mode] : mode === 'help' ? t.aiWelcomeHelpHint : t.aiWelcomeHint}</p>
-              {mode !== 'app' && sharing && tabCount > 1 && (
-                <p className="mx-auto max-w-80 text-balance text-dense text-muted-foreground">{t.aiTabsTalk}</p>
-              )}
-            </div>
-            {mode === 'help' && (
-              <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-kind-text/25 bg-kind-text/10 px-2.5 py-1 text-detail font-medium text-kind-text">
-                <ShieldOff aria-hidden className="size-3.5 shrink-0" />
-                <span>{t.aiWelcomeHelpBadge}</span>
-              </div>
-            )}
-            {mode !== 'app' && (
-              <Button variant="outline" size="sm" className="mx-auto rounded-full px-3" onClick={showAbilities}>
-                <Sparkles aria-hidden className="text-link" />
-                {t.aiAbilities.button}
-              </Button>
-            )}
-            {mode !== 'app' ? (
-              <div className="space-y-2.5" data-tour="ai-welcome">
-                <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border bg-surface/60">
-                  {(mode === 'report'
-                    ? ([
-                        ['explain', refs.length ? t.aiWelcomeCards.explainThisTitle : t.aiWelcomeCards.explainTitle, t.aiWelcomeCards.explainHint, Search, () => send(`/${COMMANDS.find((c) => c.id === 'explain')![lang]}`), t.aiRequests.explain],
-                        ['rename', t.aiWelcomeCards.bulkTitle, t.aiWelcomeCards.bulkHint, Pencil, () => send(`/${COMMANDS.find((c) => c.id === 'rename')![lang]}`), t.aiRequests.rename],
-                        ['fix', t.aiWelcomeCards.fixTitle, t.aiWelcomeCards.fixHint, Wrench, () => send(`/${COMMANDS.find((c) => c.id === 'fix')![lang]}`), t.aiRequests.fix],
-                      ] as const)
-                    : ([
-                        ['explain', refs.length ? t.aiWelcomeCards.helpExplainThisTitle : t.aiWelcomeCards.helpExplainTitle, t.aiWelcomeCards.helpExplainHint, Search, () => send(`/${COMMANDS.find((c) => c.id === 'explain')![lang]}`), t.aiRequests.explain],
-                        axelor
-                          ? ['axelor', t.aiWelcomeCards.helpAxelorTitle, t.aiWelcomeCards.helpAxelorHint, Building2, () => send(`/${COMMANDS.find((c) => c.id === 'axelor')![lang]}`), t.aiRequests.axelor] as const
-                          : ['audit', audit.title, audit.hint, ClipboardCheck, () => send(audit.request), audit.request] as const,
-                        ['how', t.aiWelcomeCards.helpHowTitle, t.aiWelcomeCards.helpHowHint, CircleHelp, () => send(t.aiHelpQuick4), t.aiHelpQuick4],
-                      ] as const)
-                  ).map(([id, label, hint, Icon, run, tooltip]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      title={tooltip}
-                      onClick={run}
-                      disabled={!canSend}
-                      className={cn(
-                        'flex w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 text-left hover:bg-fill disabled:cursor-default disabled:opacity-50',
-                        FOCUS_RING,
-                        'focus-visible:-outline-offset-2',
-                      )}
-                    >
-                      <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', mode === 'help' ? 'text-kind-text' : 'text-link')} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-dense font-medium text-foreground">{label}</span>
-                        <span className="mt-0.5 block text-detail leading-snug text-muted-foreground">{hint}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap justify-center gap-1.5">
-                  {(mode === 'report'
-                    ? ([
-                        ['total', t.aiWelcomeCards.chipTotal, () => send(`/${COMMANDS.find((c) => c.id === 'total')![lang]}`), t.aiRequests.total],
-                        ['formats', t.aiWelcomeCards.chipFormats, () => send(`/${COMMANDS.find((c) => c.id === 'formats')![lang]}`), t.aiRequests.formats],
-                        axelor
-                          ? ['axelor', t.aiWelcomeCards.chipAxelor, () => send(`/${COMMANDS.find((c) => c.id === 'axelor')![lang]}`), t.aiRequests.axelor] as const
-                          : ['audit', audit.chip, () => send(audit.request), audit.request] as const,
-                      ] as const)
-                    : ([
-                        ['check', t.aiWelcomeCards.helpChipCheck, () => send(`/${COMMANDS.find((c) => c.id === 'check')![lang]}`), t.aiRequests.check],
-                        ['data', t.aiWelcomeCards.helpChipData, () => send(t.aiHelpQuick2), t.aiHelpQuick2],
-                      ] as const)
-                  ).map(([id, label, run, tooltip]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      title={tooltip}
-                      onClick={run}
-                      disabled={!canSend}
-                      className={cn(
-                        'cursor-pointer rounded-full border border-border bg-background px-2.5 py-1 text-detail font-medium text-foreground hover:bg-fill disabled:cursor-default disabled:opacity-50',
-                        FOCUS_RING,
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
-                {modeQuickPrompts.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => send(q)}
-                    disabled={!canSend}
-                    className={cn(
-                      'block w-full cursor-pointer px-3 py-2 text-left text-dense text-foreground hover:bg-fill disabled:cursor-default disabled:opacity-50',
-                      FOCUS_RING,
-                      'focus-visible:-outline-offset-2',
-                    )}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <ChatWelcome
+            mode={mode} t={t} lang={lang} sharing={sharing} tabCount={tabCount}
+            axelor={axelor} hasRefs={refs.length > 0} canSend={canSend}
+            send={send} showAbilities={showAbilities} modeQuickPrompts={modeQuickPrompts}
+          />
         )}
 
         {messages.map((m) => {
@@ -1706,73 +1528,6 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             </Button>
           ))}
       </div>
-    </div>
-  );
-}
-
-function AppChangesCard({
-  message,
-  changes,
-  t,
-  onRollback,
-}: {
-  message: ChatMessage;
-  changes: AppChanges;
-  t: Messages;
-  onRollback: () => void;
-}) {
-  if (changes.error) return <div className="text-dense text-destructive">{changes.error}</div>;
-  const made = changes.generated?.count ?? 0;
-  const s = previewExtrasText().developer;
-  if (changes.files.length === 0 && !made) {
-    return <div className="text-dense text-muted-foreground">{t.aiChangesNone}</div>;
-  }
-  const { rollback } = message;
-  return (
-    <div className="space-y-2">
-      <div className="divide-y divide-border-soft overflow-hidden rounded-card border border-border text-dense">
-        <div className="px-3 py-1.5 font-medium">{changes.files.length ? t.aiChangesTitle.replace('{n}', String(changes.files.length)) : s.onlyBuilt}</div>
-        <ul className="max-h-40 divide-y divide-border-soft overflow-y-auto">
-          {changes.files.map((f) => (
-            <li key={f.path} className="flex items-center gap-2 px-3 py-1.5">
-              <span className="w-3 shrink-0 font-mono text-detail text-muted-foreground">{f.status}</span>
-              <span className="truncate font-mono text-detail" title={f.path}>
-                {f.path}
-              </span>
-              <span className="ml-auto shrink-0 font-mono text-detail">
-                <span className="text-success">+{f.additions || 0}</span>{' '}
-                <span className="text-destructive">-{f.deletions || 0}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        {made > 0 && <div className="px-3 py-1.5 text-detail text-muted-foreground" title={changes.generated!.folders.join('\n')}>{s.built(made)}</div>}
-        <div className="space-y-0.5 px-3 py-1.5 text-muted-foreground">
-          {rollback ? (
-            <>
-              <div>{t.aiRollbackDone.replace('{n}', String(rollback.restored.length))}</div>
-              {rollback.conflicts.length > 0 && (
-                <div className="text-warning">
-                  {t.aiRollbackConflicts} {rollback.conflicts.join(', ')}
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              {changes.permissions && <div className="font-medium text-warning">{t.aiChangesPermissions}</div>}
-              {changes.areas.web && <div>{t.aiChangesWeb}</div>}
-              {changes.areas.server && <div>{t.aiChangesServer}</div>}
-              {changes.areas.daemon && <div>{t.aiChangesDaemon}</div>}
-            </>
-          )}
-        </div>
-      </div>
-      {!rollback && (
-        <Button variant="outline" size="sm" onClick={onRollback}>
-          <Undo2 aria-hidden />
-          {t.aiRollback}
-        </Button>
-      )}
     </div>
   );
 }

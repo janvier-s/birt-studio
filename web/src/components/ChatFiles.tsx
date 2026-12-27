@@ -74,8 +74,10 @@ function usePicture(file: Shown, part: number): string | null | undefined {
   const [url, setUrl] = useState<string | null>();
   const sent = isSent(file);
   const id = sent ? file.id : file.key;
+  const chat = sent ? file.chat : undefined;
   useEffect(() => {
     if (!sent) return;
+    setUrl(undefined);
     let made: string | undefined;
     let left = false;
     api.chatFilePart(file.chat, file.id, part).then((blob) => {
@@ -85,7 +87,7 @@ function usePicture(file: Shown, part: number): string | null | undefined {
       left = true;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [id, part]);
+  }, [sent, chat, id, part]);
   return sent ? url : file.pictures[part];
 }
 
@@ -148,8 +150,15 @@ function FilePreview({ file, onClose, t }: { file: Shown; onClose: () => void; t
   const [gone, setGone] = useState(false);
   useEffect(() => {
     if (!sent) return;
-    api.chatFilePart(file.chat, file.id, 'text').then((blob) => blob.text()).then(setText, () => setGone(true));
-  }, []);
+    let live = true;
+    setGone(false);
+    setText(null);
+    api.chatFilePart(file.chat, file.id, 'text').then((blob) => blob.text()).then(
+      (value) => { if (live) setText(value); },
+      () => { if (live) setGone(true); },
+    );
+    return () => { live = false; };
+  }, [file, sent]);
   const pictures = sent ? file.pictures : file.pictures.length;
   const cut = text !== null && text.length > FILE_LIMITS.text;
   return (

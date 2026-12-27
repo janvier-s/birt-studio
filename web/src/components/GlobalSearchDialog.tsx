@@ -72,7 +72,7 @@ export function GlobalSearchDialog({ folders, dir, onClose, onPick }: Props) {
     }
     const wait = setTimeout(() => void run(), TYPING_PAUSE);
     return () => clearTimeout(wait);
-  }, [query, kind, caseSensitive, everywhere]);
+  }, [query, kind, caseSensitive, everywhere, dir, folders]);
   useEffect(() => {
     field.current?.select();
     return () => running.current?.abort();
