@@ -64,10 +64,16 @@ describe('The suggested message for several files', () => {
 
 test('each refusal has its sentence, in both languages', () => {
   const codes = ['MERGING', 'NO_BRANCH', 'IGNORED', 'UNCHANGED', 'NO_IDENTITY', 'NO_GIT', 'EMPTY_MESSAGE', 'ASK_PROGRAMS', 'ASK_SECRETS', 'REFUSED', 'TOO_SLOW',
-    'ALREADY_GIT', 'BAD_FOLDER', 'NO_REPOSITORY', 'FILE_CHANGED', 'UNSAVED', 'REPORT_CHANGED', 'FORCED', 'CASE_RENAMED', 'NOT_A_REPORT', 'GONE', 'GIT_FAILED', 'NOT_IN_LIST', 'NOTHING_CHOSEN'];
+    'ALREADY_GIT', 'BAD_FOLDER', 'NO_REPOSITORY', 'FILE_CHANGED', 'UNSAVED', 'REPORT_CHANGED', 'FORCED', 'CASE_RENAMED', 'IS_FOLDER', 'NOT_A_REPORT', 'GONE', 'GIT_FAILED', 'NOT_IN_LIST', 'NOTHING_CHOSEN'];
   const [en, fr] = ['en', 'fr'].map(getMessages);
   for (const code of codes) {
     for (const t of [en, fr]) assert.notEqual(problemText(t, code), t.versions.problemOther, code);
     assert.notEqual(problemText(en, code), problemText(fr, code), code);
   }
+});
+
+test('why the team will not get a file: one sentence for each reason, in both languages', () => {
+  const texts = ['en', 'fr'].flatMap((lang) => ['outside', 'ignored', 'nested'].map((reason) => getMessages(lang).versions.outside[reason]));
+  assert.equal(new Set(texts).size, 6);
+  for (const text of texts) assert.ok(text.includes('{file}') && text.includes('{names}'), text);
 });

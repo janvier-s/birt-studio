@@ -12,6 +12,9 @@ type Listed = Pick<GitChanges, 'files' | 'open'>;
 /** The open report is the only change: the tab needs no list */
 export const isAlone = ({ files, open }: Listed) => files.every((f) => f.path === open);
 
+/** The user took the tick off the open report: it needs its checkbox, also when it is the only change left */
+export const isLeftOut = (choice: Choice, { files, open }: Listed) => files.some((f) => f.path === open && !f.blocked) && !chosen(choice, { files }).some((f) => f.path === open);
+
 /** The open report, and with it the files it uses */
 export function firstChoice(changes: Listed, openPath: string): Choice {
   const open = changes.files.find((f) => f.path === openPath);

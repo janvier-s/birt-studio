@@ -5,7 +5,8 @@ import { describe, test } from 'node:test';
 registerHooks({
   resolve: (name, context, next) => next(/^\.\.?\/[\w/.-]*$/.test(name) && context.parentURL?.includes('/web/src/') && !/\.\w+$/.test(name) ? `${name}.ts` : name, context),
 });
-const { chosen, firstChoice, isAlone, keepChoice, toggle, withOpen } = await import('../../web/src/lib/git-choice.ts');
+const { chosen, firstChoice, isAlone, isLeftOut, keepChoice, toggle, withOpen } = await import('../../web/src/lib/git-choice.ts');
+const { prepare, wanted } = await import('../../web/src/lib/git-commit.ts');
 
 const report = (path, more) => ({ path, state: 'changed', kind: 'report', usedBy: [], mark: `m ${path}`, blocked: null, summary: null, ...more });
 const used = (path, usedBy, more) => report(path, { kind: 'used', state: 'new', usedBy, ...more });
@@ -85,4 +86,56 @@ test('the open report as the only change', () => {
   assert.equal(isAlone(changes()), true);
   assert.equal(isAlone(changes(report('b'))), false);
   assert.equal(isAlone(changes(report('a'), used('logo', ['a']))), false);
+});
+
+describe('What a commit takes', () => {
+  const pair = changes(report('a'), report('b'));
+  const only = { reports: new Set(['b']), without: new Set() };
+  const never = () => assert.fail('not asked for');
+  const quiet = { needsSave: never, save: never, changes: never };
+  const sent = (...files) => files.map((f) => ({ path: f.path, mark: f.mark, from: f.from }));
+
+  test('the open report that is not ticked is neither saved nor sent', async () => {
+    const what = wanted({ changes: pair, choice: only });
+    assert.deepEqual([what.isList, what.hasOpen, what.files.map((f) => f.path)], [true, false, ['b']]);
+    assert.deepEqual(await prepare(what, 'x', quiet), { order: { message: 'x', isList: true, files: sent(report('b')) } });
+  });
+  test('without any list, the open report alone', async () => {
+    const what = wanted(null);
+    assert.deepEqual([what.isList, what.hasOpen, what.files], [false, true, []]);
+    let saved = 0;
+    const done = await prepare(what, 'x', { ...quiet, needsSave: async () => true, save: async () => ++saved > 0 });
+    assert.deepEqual([done, saved], [{ order: { message: 'x', isList: false, files: null } }, 1]);
+  });
+  test('the open report that was unticked keeps its box when it is the only change left', async () => {
+    const alone = changes(report('a'));
+    assert.equal(isLeftOut(only, alone), true);
+    const what = wanted({ changes: alone, choice: only });
+    assert.deepEqual([what.isList, what.hasOpen, what.files], [true, false, []]);
+    assert.equal(wanted({ changes: alone, choice: firstChoice(alone, 'a') }).isList, false);
+    // A line that cannot be ticked is not one that was unticked
+    assert.equal(isLeftOut(only, changes(report('a', { blocked: 'CASE_RENAMED' }))), false);
+  });
+  test('saving gives the open report a new mark, and the others go as they were seen', async () => {
+    const what = wanted({ changes: pair, choice: { reports: new Set(['a', 'b']), without: new Set() } });
+    const now = changes(report('a', { mark: 'new' }), report('b', { mark: 'other' }));
+    const done = await prepare(what, 'x', { needsSave: async () => true, save: async () => true, changes: async () => now });
+    assert.deepEqual(done.order.files, sent(report('a', { mark: 'new' }), report('b')));
+  });
+  test('it stops when saving fails, when it brings new used files, and when nothing is left', async () => {
+    const what = wanted({ changes: changes(report('a')), choice: firstChoice(changes(report('a')), 'a') });
+    const after = (now, save = true) => prepare(what, 'x', { needsSave: async () => true, save: async () => save, changes: async () => now });
+    assert.deepEqual(await after(null, false), { stop: 'notSaved' });
+    assert.deepEqual(await after(changes(report('a'), used('logo', ['a']))), { stop: 'listChanged' });
+    // Never sent without its files: that would mean the open report alone
+    assert.deepEqual(await after(changes()), { stop: 'UNCHANGED' });
+    // A used file that the user does not take changes nothing
+    const both = changes(report('a'), report('b'));
+    const some = wanted({ changes: both, choice: firstChoice(both, 'a') });
+    assert.ok((await prepare(some, 'x', { needsSave: async () => true, save: async () => true, changes: async () => changes(report('a'), report('b'), used('z', ['b'])) })).order);
+  });
+  test('the list that cannot be read after saving stops the commit', async () => {
+    const what = wanted({ changes: pair, choice: firstChoice(pair, 'a') });
+    await assert.rejects(prepare(what, 'x', { needsSave: async () => true, save: async () => true, changes: async () => { throw new Error('no'); } }), /no/);
+  });
 });

@@ -25,7 +25,7 @@ export type GitState =
     repository: { root: string; branch: string };
     /** 'unknown': Git stores another form of the file, through a filter */
     state: 'same' | 'changed' | 'new' | 'unknown';
-    blocked: 'MERGING' | 'NO_BRANCH' | 'CASE_RENAMED' | 'IGNORED' | 'UNCHANGED' | 'NO_IDENTITY' | null;
+    blocked: 'MERGING' | 'NO_BRANCH' | 'CASE_RENAMED' | 'IS_FOLDER' | 'IGNORED' | 'UNCHANGED' | 'NO_IDENTITY' | null;
     /** Why nothing of this repository can be committed now */
     repositoryBlocked: 'MERGING' | 'NO_BRANCH' | 'NO_IDENTITY' | null;
     /** What the repository runs at a commit */
@@ -47,7 +47,7 @@ export type GitChange = {
   usedBy: string[];
   /** The hash of what was seen. Null for a deleted file */
   mark: string | null;
-  blocked: 'CASE_RENAMED' | null;
+  blocked: 'CASE_RENAMED' | 'IS_FOLDER' | null;
   summary: VersionSummary | null;
 };
 export type GitChanges = {
@@ -62,8 +62,8 @@ export type GitChanges = {
   more: number;
   /** Changed files that are neither reports nor used by one */
   others: number;
-  /** Files used by a report, out of the repository */
-  outside: { path: string; usedBy: string }[];
+  /** Files used by a report that the team will not get: out of the repository, ignored by Git, or in another repository inside this one */
+  outside: { path: string; usedBy: string; reason: 'outside' | 'ignored' | 'nested' }[];
 };
 export type ChosenFile = Pick<GitChange, 'path' | 'mark' | 'from'>;
 export type LostVersions = { id: string; name: string; path: string; count: number; latest: number };

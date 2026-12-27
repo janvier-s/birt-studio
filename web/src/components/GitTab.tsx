@@ -7,7 +7,8 @@ import type { ReportSnapshot } from '../types';
 import { cn } from '../lib/cn';
 import { suggestForMany, suggestMessage } from '../lib/commit-message';
 import { fill } from '../lib/data-text';
-import { chosen, firstChoice, isAlone, keepChoice, withOpen, type Choice } from '../lib/git-choice';
+import { firstChoice, keepChoice, withOpen, type Choice } from '../lib/git-choice';
+import { prepare, wanted, type Order } from '../lib/git-commit';
 import { byDay, clock, problemText, type GitChange, type GitChanges as Changes, type GitState, type ReportCommit, type VersionList } from '../lib/versions';
 import { GitChanges } from './GitChanges';
 import { Button } from './ui/button';
@@ -20,16 +21,16 @@ import { Spinner } from './ui/spinner';
 
 /** A yes already given goes with the next question: each is asked once for one commit */
 type Allowed = { allowSecrets?: boolean; allowPrograms?: boolean };
-/** `names`: the programs, or where the passwords are in the open report. `files`: where they are in each file */
-type Question = { what: 'allowSecrets' | 'allowPrograms'; names: string[]; files?: { path: string; names: string[] }[]; allowed: Allowed };
+/** `names`: the programs, or where the passwords are in the open report. `files`: where they are in each file. `order`: the commit it is about */
+type Question = { what: 'allowSecrets' | 'allowPrograms'; names: string[]; files?: { path: string; names: string[] }[]; order: Order; allowed: Allowed };
 export type CommitDraft = {
   /** Null: the suggested one */
   message: string | null;
   question: Question | null;
   refusal: { code: string; said?: string; paths?: string[] } | null;
 };
-/** The list as it was read last, and what is ticked in it */
-export type Picked = { changes: Changes; choice: Choice };
+/** The list as it was read last for this report, and what is ticked in it. `whole`: of the whole repository */
+export type Picked = { path: string; whole: boolean; changes: Changes; choice: Choice };
 export const NO_DRAFT: CommitDraft = { message: null, question: null, refusal: null };
 
 /** The message of each report until it is committed, while the app is open: the window closes for the terminal */
@@ -42,7 +43,7 @@ export function keepMessage(path: string, message: string | null) {
 
 const WHOLE = 'birt-studio-git-whole';
 /** Refusals that name files */
-const NAMED = ['FILES_CHANGED', 'NOT_IN_LIST', 'CASE_RENAMED', 'TOO_LARGE'];
+const NAMED = ['FILES_CHANGED', 'NOT_IN_LIST', 'CASE_RENAMED', 'IS_FOLDER', 'TOO_LARGE'];
 
 const IDENTITY = ['git config --global user.name "Your name"', 'git config --global user.email "you@example.com"'];
 
@@ -121,7 +122,7 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
     setReading('now');
     api.gitChanges(path, whole).then((changes) => {
       if (!active) return;
-      setPicked((now) => ({ changes, choice: now ? keepChoice(now.choice, now.changes, changes) : firstChoice(changes, changes.open) }));
+      setPicked((now) => ({ path, whole, changes, choice: now?.path === path ? keepChoice(now.choice, now.changes, changes) : firstChoice(changes, changes.open) }));
       setReading(null);
     }, () => active && setReading('failed'));
     return () => { active = false; };
@@ -145,59 +146,61 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
     </EmptyState>
   );
 
-  // Without the list, the open report can still be committed alone, as when it is the only change
-  const seen = reading === 'failed' ? null : picked;
-  const isLeftOut = state.blocked === 'IGNORED' || state.blocked === 'CASE_RENAMED';
+  // Never read, the open report can still be committed alone. Read before, the list stays: each file goes in as it was seen, or not at all
+  const seen = picked?.path === path ? picked : null;
+  const isLeftOut = state.blocked === 'IGNORED' || state.blocked === 'CASE_RENAMED' || state.blocked === 'IS_FOLDER';
   const changes = seen && (dirty && !isLeftOut ? withOpen(seen.changes, state) : seen.changes);
-  const isList = !!changes && !isAlone(changes);
-  const files = !changes || !seen ? [] : isList ? chosen(seen.choice, changes) : changes.files;
-  const hasOpen = !isList || files.some((f) => f.path === changes.open);
+  const going = wanted(changes && seen && { changes, choice: seen.choice });
+  const { isList, files, hasOpen } = going;
   const mustSave = dirty && hasOpen;
   // What is not saved yet is a change too
   const blocked = isList ? state.repositoryBlocked : state.blocked === 'UNCHANGED' && dirty ? state.repositoryBlocked : state.blocked;
-  // What is typed and not applied is in no summary, and a filter hides what changed
-  const unnamed = state.state === 'unknown' || (state.state === 'same' && !report.needsSave);
+  // What is typed and not applied is in no summary, and with a filter there is none
+  const unnamed = state.state === 'unknown' || (state.state !== 'new' && !state.summary) || (state.state === 'same' && !report.needsSave);
   const message = draft.message ?? (isList ? suggestForMany(files, lang, t) : blocked === 'UNCHANGED' ? '' : unnamed ? fill(own.commitUpdate, { name: report.fileName }) : suggestMessage(state.summary, report.fileName, lang, t));
   const canCommit = !blocked && !draft.question && !!message.trim() && reading !== 'now' && (!isList || files.length > 0);
-  // What is typed or not saved belongs to the open report: left alone when it is not ticked
-  const commit = (allowed: Allowed = {}) => run('commit', () => (hasOpen ? whenReady : (work: () => Promise<unknown>) => work())(async () => {
-    // From here the text is the user's: saving or refusing must not change it. With a list, the suggested one still follows the ticks
-    const kept = { ...NO_DRAFT, message: isList ? draft.message : message };
+  /** Exactly this order: nothing is saved or chosen again after a question */
+  const sendNow = async (order: Order, allowed: Allowed) => {
+    // Refusing must not change the text of the user. With a list, the suggested one still follows the ticks
+    const kept = { ...NO_DRAFT, message: isList ? draft.message : order.message };
     setDraft(kept);
-    // Asked now: what was typed has just been applied
-    let going: GitChange[] = files;
-    if (hasOpen && (await api.getReport()).needsSave) {
-      if (!(await onSave())) return onFailed(own.notSaved);
-      if (changes) {
-        // The others go in as they were seen: only the open report has a new mark
-        const now = await api.gitChanges(path, whole);
-        const saved = now.files.find((f) => f.path === now.open);
-        going = files.flatMap((f) => (f.path !== now.open ? [f] : saved ? [saved] : []));
-        if (seen && chosen(keepChoice(seen.choice, changes, now), now).some((f) => f.usedBy.length && !changes.files.some((old) => old.path === f.path))) {
-          await onChanged();
-          return onFailed(own.listChanged);
-        }
-      }
-    }
     try {
-      const { id } = await api.gitCommit({ message, ...(changes && going.length > 0 && { files: going.map((f) => ({ path: f.path, mark: f.mark, from: f.from })) }), ...allowed });
+      const { id } = await api.gitCommit({ message: order.message, ...(order.files && { files: order.files }), ...allowed });
       setDraft(NO_DRAFT);
       onNotice(fill(own.committed, { id: id.slice(0, 8) }));
     } catch (e) {
       const { code = '', said, paths, secrets = [], programs = [] } = e as ApiError;
-      if (code === 'ASK_SECRETS') setDraft({ ...kept, question: { what: 'allowSecrets', names: secrets.flatMap((s) => s.names).map((name) => name || own.secretsRest), ...(isList && { files: secrets }), allowed } });
-      else if (code === 'ASK_PROGRAMS') setDraft({ ...kept, question: { what: 'allowPrograms', names: programs, allowed } });
+      if (code === 'ASK_SECRETS') setDraft({ ...kept, question: { what: 'allowSecrets', names: secrets.flatMap((s) => s.names).map((name) => name || own.secretsRest), ...(order.isList && { files: secrets }), order, allowed } });
+      else if (code === 'ASK_PROGRAMS') setDraft({ ...kept, question: { what: 'allowPrograms', names: programs, order, allowed } });
       // The state, read again, says it with its commands
-      else if (code !== 'NO_IDENTITY') setDraft({ ...kept, refusal: { code: isList && code === 'FILE_CHANGED' ? 'FILES_CHANGED' : code, said, paths } });
+      else if (code !== 'NO_IDENTITY') setDraft({ ...kept, refusal: { code: order.isList && code === 'FILE_CHANGED' ? 'FILES_CHANGED' : code, said, paths } });
     }
     await onChanged();
+  };
+  const send = (order: Order, allowed: Allowed) => run('commit', () => sendNow(order, allowed));
+  // What is typed or not saved belongs to the open report: left alone when it is not ticked
+  const commit = () => run('commit', () => (hasOpen ? whenReady : (work: () => Promise<unknown>) => work())(async () => {
+    // From here the text is the user's: saving must not change it
+    const kept = { ...NO_DRAFT, message: isList ? draft.message : message };
+    setDraft(kept);
+    // Asked now: what was typed has just been applied
+    const ready = await prepare(going, message, { needsSave: async () => (await api.getReport()).needsSave ?? false, save: onSave, changes: () => api.gitChanges(path, seen?.whole ?? whole) });
+    if ('order' in ready) return sendNow(ready.order, {});
+    if (ready.stop === 'notSaved') return onFailed(own.notSaved);
+    await onChanged();
+    if (ready.stop === 'listChanged') onFailed(own.listChanged);
+    else setDraft({ ...kept, refusal: { code: ready.stop } });
   }));
 
   const rows = commits?.filter((v) => matches(v.id, v.subject, v.author));
   const { question: ask, refusal } = draft;
   const count = changes ? changes.files.length + changes.more : 0;
-  const outside = new Map<string, string[]>();
-  for (const { path: file, usedBy } of changes?.outside ?? []) outside.set(file, [...(outside.get(file) ?? []), usedBy.slice(usedBy.lastIndexOf('/') + 1)]);
+  const outside = new Map<string, { file: string; reason: keyof typeof own.outside; by: string[] }>();
+  for (const { path: file, usedBy, reason } of changes?.outside ?? []) {
+    const line = outside.get(`${reason} ${file}`) ?? { file, reason, by: [] };
+    line.by.push(usedBy.slice(usedBy.lastIndexOf('/') + 1));
+    outside.set(`${reason} ${file}`, line);
+  }
   return (
     <>
       <div className="mb-4 rounded-card border border-border bg-background px-3 py-2.5">
@@ -208,7 +211,7 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
           </span>
           <p className="flex items-center gap-2">
             <span aria-hidden className={cn('size-2 shrink-0 rounded-full', state.state === 'same' && !isList ? 'bg-success' : 'bg-warning')} />
-            {isList ? (whole || !changes.folder ? own.changesAll(count) : own.changesIn(count, changes.folder.slice(changes.folder.lastIndexOf('/') + 1))) : own.states[state.state]}
+            {isList && changes ? (seen?.whole || !changes.folder ? own.changesAll(count) : own.changesIn(count, changes.folder.slice(changes.folder.lastIndexOf('/') + 1))) : own.states[state.state]}
           </p>
           {changes && changes.folder !== '' && (
             <SegmentedControl className="ml-auto" label={own.where} value={whole ? 'whole' : 'folder'} options={[{ value: 'folder', label: own.thisFolder }, { value: 'whole', label: own.wholeRepository }]} onValueChange={(next) => {
@@ -218,7 +221,7 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
             }} />
           )}
         </div>
-        {isList && seen && (
+        {isList && changes && seen && (
           <div className="mt-2">
             <GitChanges report={path} changes={changes} choice={seen.choice} lang={lang} t={t} disabled={!!busy || !!ask} onChoice={(choice) => setPicked((now) => now && { ...now, choice })} onCompare={onCompareChange} />
           </div>
@@ -228,11 +231,11 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
             {isList && changes.more > 0 && <p>{own.moreFiles(changes.more)}</p>}
             {isList && changes.others > 0 && <p>{own.otherFiles(changes.others)}</p>}
             {isList && isLeftOut && state.blocked === 'IGNORED' && <p>{report.fileName}{lang === 'fr' ? ' : ' : ': '}{problemText(t, state.blocked)}</p>}
-            {[...outside].map(([file, by]) => <p key={file} className="break-words">{fill(own.outside, { file, names: by.join(', ') })}</p>)}
+            {[...outside].map(([key, { file, reason, by }]) => <p key={key} className="break-words">{fill(own.outside[reason], { file, names: by.join(', ') })}</p>)}
           </div>
         )}
         {reading === 'now' && <p role="status" className="mt-2 flex items-center gap-2 text-detail text-muted-foreground"><Spinner />{own.changesLoading}</p>}
-        {reading === 'failed' && <p role="status" className="mt-2 text-detail text-warning">{own.changesFailed}</p>}
+        {reading === 'failed' && <p role="status" className="mt-2 text-detail text-warning">{seen ? own.changesOld : own.changesFailed}</p>}
         <form className="mt-2.5 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (canCommit) void commit(); }}>
           <Input aria-label={own.message} placeholder={own.messagePlaceholder} value={message} disabled={!!busy || !!ask} onChange={(e) => setDraft({ ...draft, message: e.target.value })} className="min-w-48 flex-1" />
           <Button type="submit" variant="primary" size="sm" disabled={!!busy || !canCommit}>
@@ -260,7 +263,7 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
             )}
             <div className="mt-2 flex flex-wrap gap-1.5">
               <Button ref={cancel} variant="outline" size="sm" disabled={!!busy} onClick={() => setDraft({ ...draft, question: null })}>{t.cancel}</Button>
-              <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void commit({ ...ask.allowed, [ask.what]: true })}>{ask.what === 'allowSecrets' ? own.secretsYes : own.programsYes}</Button>
+              <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void send(ask.order, { ...ask.allowed, [ask.what]: true })}>{ask.what === 'allowSecrets' ? own.secretsYes : own.programsYes}</Button>
             </div>
           </div>
         )}

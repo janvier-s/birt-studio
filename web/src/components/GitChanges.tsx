@@ -33,9 +33,10 @@ export function GitChanges({ report, changes, choice, lang, t, disabled, onChoic
   const summaries = useSummaries(report, files);
   const shortPath = (path: string) => (folder && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path);
   const depths = new Map<string, number>();
-  for (const { path, kind, usedBy } of files) {
+  for (const { path, kind, state, usedBy } of files) {
     // The first report that uses it is always before it
-    const by = kind === 'used' ? usedBy.find((one) => depths.has(one)) : undefined;
+    // Those nobody can tell are last, away from their report
+    const by = kind === 'used' && state !== 'unknown' ? usedBy.find((one) => depths.has(one)) : undefined;
     depths.set(path, by === undefined ? 0 : depths.get(by)! + 1);
   }
   return (
