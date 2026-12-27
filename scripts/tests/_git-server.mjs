@@ -5,8 +5,11 @@ import path from 'node:path';
 
 const execPath = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
 
-/** Serves the bare repositories of `folder`. `login`: "name:password", or null for everyone. `env`: that of the test. */
-export async function startGitServer(folder, { login = null, env = process.env } = {}) {
+/**
+ * Serves the bare repositories of `folder`. `login`: "name:password", or null for everyone. `env`: that of the test.
+ * `cut(req)`: true to take what is sent and close the line without an answer.
+ */
+export async function startGitServer(folder, { login = null, env = process.env, cut = () => false } = {}) {
   let requests = 0;
   const server = http.createServer((req, res) => {
     requests++;
@@ -28,6 +31,11 @@ export async function startGitServer(folder, { login = null, env = process.env }
     });
     child.stdin.on('error', () => {});
     req.pipe(child.stdin);
+    if (cut(req)) {
+      child.stdout.resume();
+      child.on('close', () => req.socket.destroy());
+      return undefined;
+    }
     let head = Buffer.alloc(0);
     let isBody = false;
     child.stdout.on('data', (chunk) => {

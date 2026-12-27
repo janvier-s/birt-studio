@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chosenFiles, compareChange, folderMarks, lastOf, listChanges, textsOf } from './git-changes.mjs';
-import { check, compareSides, receive, shareState, stopNetwork } from './git-share.mjs';
+import { check, compareSides, receive, send, shareState, stopNetwork } from './git-share.mjs';
 import { folderToShow } from './report-files.mjs';
 import { secretsIn } from './template-secrets.mjs';
 import { commitFiles, commitReport, gitState, repositoryOf, startRepository } from './user-git.mjs';
@@ -155,6 +155,13 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
       return check((await openReport(req)).report, { allowPrograms });
     }
     if (action === 'receive' && !step) return receiveShown(req);
+    if (action === 'send' && !step) {
+      const { head, theirs, place, publish, allowSecrets, allowPrograms } = await readJson(req);
+      const { report } = await openReport(req);
+      const state = await send(report, { head, theirs, place, publish, allowSecrets, allowPrograms });
+      changed(report);
+      return state;
+    }
     if (action === 'stop' && !step) {
       await stopNetwork((await openReport(req)).report);
       return {};

@@ -5,12 +5,12 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atRisk, inTurn, isReportName, readBlobs, same, textIn } from './git-changes.mjs';
+import { atRisk, inTurn, isReportName, readBlobs, same, textIn, textOf } from './git-changes.mjs';
 import { maskText } from './redact.mjs';
 import { hashOf } from './studio-home.mjs';
 import { checkPrograms, contentOf, heard, isActive, last, oneAtATime, problem, readSettings, repositoryOf, repositoryPrograms, RUNS, userGit } from './user-git.mjs';
 import { secretsIn, withoutSecrets } from './template-secrets.mjs';
-import { EXACT, isReport, MAX_BYTES, readGit } from './versions.mjs';
+import { EXACT, isReport, MAX_BYTES, pointerIn, readGit } from './versions.mjs';
 import { summarize } from './version-summary.mjs';
 
 const LIMIT = 120_000; // A window to sign in may be open
@@ -265,7 +265,7 @@ async function fetchNow(share, task) {
 
 /** What the user saw is still so. If not, their yes was for something else */
 function checkSeen(share, seen, names) {
-  if (names.some((name) => !share[name] || share[name] !== seen[name])) throw problem('MOVED', 'This is not what was shown any more');
+  if (names.some((name) => share[name] !== (seen[name] ?? null))) throw problem('MOVED', 'This is not what was shown any more');
 }
 
 const blocks = (code) => problem(code, `Not possible now: ${code}`);
@@ -553,4 +553,129 @@ export async function compareSides(report, name) {
   });
   const isWhole = texts.every(Boolean);
   return { mine: mine.xml, theirs: other.xml, summary: isWhole ? summarize(...texts) : null, hidden: isWhole && mine.values !== other.values };
+}
+
+// ---- Send ----
+
+/** Each file that these commits brought, { path, id }, also one that a later commit changed or took away. In a merge, only what is of none of its sides. */
+async function filesOf(git, commits) {
+  const out = await git.feed(`${commits.join('\n')}\n`, 'diff-tree', '--stdin', '-r', '-c', '--root', '-z', '--no-renames', '--raw', '--no-abbrev');
+  const parts = out.toString('utf8').split('\0');
+  const [files, touched] = [new Map(), new Set()];
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i].startsWith(':')) continue; // The name of a commit
+    // One ":" for each parent, then the modes and the contents: those of the parents, and the new one
+    const parents = /^:+/.exec(parts[i])[0].length;
+    const fields = parts[i].slice(parents).split(' ');
+    const [mode, id, name] = [fields[parents], fields[2 * parents + 1], parts[++i]];
+    touched.add(name);
+    if (![NO_FILE, LINK_TO_REPOSITORY].includes(mode)) files.set(`${id} ${name}`, { path: name, id });
+  }
+  return { files: [...files.values()], touched };
+}
+
+/**
+ * The passwords that would leave: { secrets, values }. `secrets`: { path, names, unread } for each file with one that the
+ * server does not have in the same files, or that could not be searched. Names only. `values`: all of them, only to hide them.
+ */
+async function secretsToSend({ head, theirs, own: { root, git, name } }, task) {
+  const known = [...new Set([...(theirs ? [theirs] : []), ...await onServer(git, name)])];
+  const commits = (await git.feed(`${[head, ...known.map((id) => `^${id}`)].join('\n')}\n`, 'rev-list', '--stdin')).toString('latin1').split('\n').filter(Boolean);
+  if (!commits.length) return { secrets: [], values: new Set() };
+  const { files, touched } = await filesOf(git, commits);
+  const there = (theirs ? await git('ls-tree', '-r', '-z', '--full-tree', theirs) : '').split('\0').flatMap((line) => {
+    const [, id, at] = /^\d+ blob ([0-9a-f]+)\t([\s\S]*)$/.exec(line) ?? [];
+    return touched.has(at) ? [{ path: at, id }] : [];
+  });
+  const has = await valuesIn(git, there);
+  const isKnown = new Set([...has].map((value) => value.trim()));
+  const values = new Set(has);
+  const found = new Map();
+  const about = (at) => {
+    if (!found.has(at)) found.set(at, { path: at, names: new Set() });
+    return found.get(at);
+  };
+  const search = (at, text) => secretsIn(text, at, (value, owner) => {
+    values.add(value);
+    if (!isKnown.has(value.trim())) about(at).names.add(owner);
+  });
+  const store = path.resolve(root, trimmed(await git('rev-parse', '--git-common-dir')), 'lfs', 'objects');
+  const unread = await eachText(git, files, async (at, text) => {
+    const note = pointerIn(text);
+    if (!note) return search(at, text);
+    // Git LFS sends the file itself, from its own folder
+    try {
+      return search(at, (await textOf(path.join(store, note.oid.slice(0, 2), note.oid.slice(2, 4), note.oid), at)) ?? '');
+    } catch {
+      return Object.assign(about(at), { unread: true });
+    }
+  }, task.check);
+  for (const at of unread) Object.assign(about(at), { unread: true });
+  const secrets = [...found.values()].filter((f) => f.names.size || f.unread).map((f) => ({ ...f, names: [...f.names] }));
+  return { secrets: secrets.sort((a, b) => (a.path < b.path ? -1 : 1)), values };
+}
+
+/** After an end that says nothing sure, only the server knows: true when it has this commit. Throws when it cannot be asked. */
+async function hasArrived(share, head, task) {
+  await fetchNow(share, task);
+  const now = trimmed(await share.own.git('rev-parse', '-q', '--verify', share.own.tracking).catch(() => ''));
+  const { isGone } = checked.get(`${share.own.root}\0${share.place}`);
+  return !isGone && now !== '' && isAncestor(share.own.git, head, now);
+}
+
+/**
+ * Sends the commits that the user saw, up to `head` and no further, to the one branch of the server. Never forced. Gives the new
+ * state. `publish`: their yes for a branch that the server does not have. `allowSecrets`: their yes for the passwords.
+ */
+export async function send(report, { head, theirs, place, publish, allowSecrets, allowPrograms, ...times } = {}) {
+  const { root } = await repositoryOf(report);
+  return stoppable(root, times, async (task) => {
+    const share = await readShare(report);
+    if (share.blocked) throw blocks(share.blocked);
+    checkSeen(share, { head, theirs, place }, ['head', 'theirs', 'place']);
+    const { server, branch, to, isPublished, own: { git, name, tracking } } = share;
+    if (share.receive.length) throw problem('RECEIVE_FIRST', 'The team has sent something');
+    if (isPublished && share.theirs && !share.send.length) throw problem('NOTHING_TO_SEND', 'Nothing to send');
+    if (!isPublished && publish !== true) throw problem('ASK_PUBLISH', 'The server does not have this branch', { address: server.address, branch: to });
+    const { secrets, values } = await secretsToSend(share, task);
+    if (secrets.length && allowSecrets !== true) throw problem('ASK_SECRETS', 'A file holds a password', { secrets });
+    await askPrograms(share, allowPrograms);
+    // The search can be long: the place is looked at again
+    checkSeen(await readShare(report), { place }, ['place']);
+
+    task.until = Date.now() + (times.limit ?? LIMIT);
+    let failed = null;
+    let said = '';
+    try {
+      const pushed = await task.run(['push', '--no-follow-tags', '--recurse-submodules=no', '--porcelain', '--', name, `${head}:refs/heads/${to}`]);
+      ({ said } = pushed);
+      if (pushed.code !== 0) failed = refusal(said, share, undefined, values);
+    } catch (err) {
+      if (!['STOPPED', 'TOO_SLOW'].includes(err.code)) throw err;
+      failed = err;
+    }
+    if (failed) {
+      const [line, bySelf, why] = /^!\t.*\t\[(remote )?rejected\] ?(.*)$/m.exec(said) ?? [];
+      const hasMoved = line && (!bySelf || /cannot lock ref|incorrect old value|failed to update ref/i.test(why));
+      if (hasMoved) {
+        // The next Receive needs it. When nothing is new there, the server refused for another reason
+        const isNew = await fetchNow(share, task).then(() => shareState(report)).then(({ receive: arriving }) => arriving.length > 0, () => !bySelf);
+        if (isNew) throw problem('RECEIVE_FIRST', 'The team has sent something');
+      }
+      if (line) throw refusal(said, share, 'REFUSED', values);
+      if (['SIGN_IN', 'UNKNOWN_HOST', 'NOT_FOUND', 'OLD_GIT'].includes(failed.code)) throw failed;
+      task.again();
+      const isThere = await hasArrived(share, head, task).catch(() => {
+        throw problem('SEND_UNKNOWN', 'The server cannot be asked', { said: failed.said });
+      });
+      if (!isThere) throw failed;
+    }
+    remember(share);
+    // Not followed by the settings of this server: read from it
+    const known = trimmed(await git('rev-parse', '-q', '--verify', tracking).catch(() => ''));
+    if (!known || !(await isAncestor(git, head, known))) await fetchNow(share, task).catch(() => {});
+    // The one setting that is written, after the yes that said so
+    if (!isPublished) await userGit(['branch', `--set-upstream-to=${tracking}`, '--', branch], { cwd: root });
+    return shareState(report);
+  });
 }

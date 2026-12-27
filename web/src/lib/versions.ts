@@ -94,6 +94,8 @@ export type Share = {
   /** Why nothing is possible, as a code */
   blocked: string | null;
 };
+/** Where a file holds passwords, never their values. `unread`: it could not be searched */
+export type SecretFile = { path: string; names: string[]; unread?: boolean };
 /** What the user saw, and that they say yes to */
 export type ShareSeen = Pick<Share, 'head' | 'theirs' | 'place'>;
 export type LostVersions = { id: string; name: string; path: string; count: number; latest: number };

@@ -169,9 +169,36 @@ describe('Receiving and sending from the page', () => {
     theirs('Back', { 'invoice.rptdesign': fs.readFileSync(report, 'utf8') });
   });
 
+  test('send: the first time, a password that was taken away, and what the team sent meanwhile', async () => {
+    const from = answers.length;
+    await act('receive', await seen()).catch(() => {});
+    git('fetch', '-q');
+    git('merge', '-q', '--ff-only', 'origin/main');
+    await reopen();
+    commit('mine', 'With a password', { 'order.rptdesign': design('order', 'hunterfour') });
+    const id = commit('mine', 'Without', { 'order.rptdesign': design('order 4') });
+    const order = await seen();
+    const asked = await act('send', order);
+    assert.deepEqual([...code(asked), asked.secrets], [409, 'ASK_SECRETS', [{ path: 'order.rptdesign', names: ['Main'] }]]);
+    const sent = await act('send', { ...order, allowSecrets: true });
+    assert.deepEqual([sent.status, sent.send, sent.theirs], [200, [], id]);
+    assert.equal(gitIn('server.git', 'rev-parse', 'main').trim(), id);
+    assert.deepEqual(code(await act('send', await seen())), [409, 'NOTHING_TO_SEND']);
+    git('checkout', '-q', '-b', 'fresh');
+    const first = await act('send', await seen());
+    assert.deepEqual([...code(first), first.address, first.branch], [409, 'ASK_PUBLISH', path.join(base, 'server.git'), 'fresh']);
+    git('checkout', '-q', 'main');
+    commit('mine', 'More', { 'order.rptdesign': design('order 5') });
+    const late = await seen();
+    const other = theirs('Meanwhile', { 'a.txt': '1' });
+    assert.deepEqual(code(await act('send', late)), [409, 'RECEIVE_FIRST']);
+    assert.equal(gitIn('server.git', 'rev-parse', 'main').trim(), other);
+    for (const form of ['hunterfour', Buffer.from('hunterfour').toString('base64')]) assert.ok(!answers.slice(from).join('\n').includes(form));
+  });
+
   test('not for the AI, another website, or another report', async () => {
     const before = head();
-    for (const action of ['check', 'receive', 'stop']) {
+    for (const action of ['check', 'receive', 'send', 'stop']) {
       assert.equal((await act(action, {}, { headers: { 'x-birt-ai-key': 'x' } })).status, 401, action);
       const outside = await fetch(`${stack.bridgeUrl}/api/versions/git/${action}`, { method: 'POST', headers: { ...stack.bridgeAuth(), Origin: 'https://evil.example' }, body: '{}' });
       assert.equal(outside.status, 403, action);

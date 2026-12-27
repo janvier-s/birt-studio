@@ -8,7 +8,7 @@ import { parseProblems } from './lib/render-problems';
 import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
 import type { Finding, ReviewPage } from './lib/pdf-review';
-import type { ChosenFile, GitChanges, GitState, ReportCommit, BothSides, Share, ShareSeen, VersionList, VersionSettings, VersionSummary } from './lib/versions';
+import type { ChosenFile, GitChanges, GitState, ReportCommit, BothSides, SecretFile, Share, ShareSeen, VersionList, VersionSettings, VersionSummary } from './lib/versions';
 import type { FontLibrary } from './lib/font-library';
 import type { TemplateCheck, TemplateList } from './lib/templates';
 import type { WebAnswer } from './lib/web-search';
@@ -48,7 +48,7 @@ import type {
 export type ApiError = Error & { code?: string; detail?: string; /** Of a render: where it was */ phase?: string | null } & GitRefusal;
 
 /** Of a commit: what Git or a check answered, the programs or the passwords to ask about, the files it is about */
-type GitRefusal = { said?: string; programs?: string[]; secrets?: { path: string; names: string[] }[]; paths?: string[]; both?: BothSides[]; address?: string; branch?: string };
+type GitRefusal = { said?: string; programs?: string[]; secrets?: SecretFile[]; paths?: string[]; both?: BothSides[]; address?: string; branch?: string };
 
 /** Detail of PARAM_NAME, PARAM_LEFT and IN_USE errors: the element, and what uses it */
 export type InUse = { name: string; ids: number[] };
@@ -501,6 +501,8 @@ export const api = {
   gitCheck: (allowed: { allowPrograms?: boolean }) => jsonReq<Share>('/api/versions/git/check', { method: 'POST', body: JSON.stringify(allowed) }),
   gitReceive: (order: ShareSeen & { choices: Record<string, 'mine' | 'theirs'>; lang: string; allowPrograms?: boolean }) =>
     jsonReq<{ id: string; paths: string[]; isOpenChanged: boolean }>('/api/versions/git/receive', { method: 'POST', body: JSON.stringify(order) }),
+  gitSend: (order: ShareSeen & { publish?: boolean; allowSecrets?: boolean; allowPrograms?: boolean }) =>
+    jsonReq<Share>('/api/versions/git/send', { method: 'POST', body: JSON.stringify(order) }),
   /** Stops what uses the network, and waits for its end */
   gitStop: () => jsonReq<object>('/api/versions/git/stop', { method: 'POST', body: '{}' }),
   gitStart: () => jsonReq<{ root: string }>('/api/versions/git/start', { method: 'POST', body: '{}' }),
