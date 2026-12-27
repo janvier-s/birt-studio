@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { startTestStack } from './_harness.mjs';
+import { CLASSIC_MODELS_REPORT, startTestStack } from './_harness.mjs';
 
 describe('Daemon save and trust', () => {
   let stack;
@@ -136,6 +136,32 @@ describe('Daemon save and trust', () => {
       assert.equal(preview.status, 409);
       assert.equal((await preview.json()).code, 'READ_ONLY_CONNECTION');
     }
+  });
+
+  test('an old 3.2.17 report is unsaved until its upgrade is agreed, then saved', async () => {
+    const old = readFileSync(CLASSIC_MODELS_REPORT, 'utf8').replace(/(<report [^>]*version=")[^"]*/, '$13.2.17');
+    const file = await open(old);
+    const needsSave = async () => (await (await stack.bridgeFetch('/api/report')).json()).needsSave;
+    assert.equal(await needsSave(), false);
+    assert.equal((await call('/api/element/29/property', { name: 'text', value: 'Edited' })).status, 200);
+    assert.equal(await needsSave(), true);
+
+    // BIRT converts a file this old while reading it: written under its old number, it would be converted twice
+    for (const version of [undefined, 'keep']) {
+      const refused = await call('/api/save', { version });
+      assert.deepEqual([refused.status, refused.data.code, refused.data.detail.keepable], [409, 'VERSION', false]);
+      assert.equal(readFileSync(file, 'utf8'), old, 'a refused save writes nothing');
+      assert.equal(await needsSave(), true, 'so the edit is still unsaved');
+    }
+
+    assert.equal((await call('/api/save', { version: 'raise' })).status, 200);
+    assert.equal(await needsSave(), false);
+    assert.match(readFileSync(file, 'utf8'), /version="3\.2\.23"[\s\S]*>Edited</);
+
+    // Once agreed, the next saves ask nothing
+    await call('/api/element/29/property', { name: 'text', value: 'Again' });
+    assert.equal((await call('/api/save', {})).status, 200);
+    assert.equal(await needsSave(), false);
   });
 
   test('saving keeps the file permissions and writes through a symlink', async () => {

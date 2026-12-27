@@ -1,7 +1,8 @@
 import type { Messages } from '../i18n';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { CONTROL_CLASS } from './ui/field';
-import { useExpressionBuilder, type ExpressionRequest } from './ExpressionBuilder';
+import type { ExpressionRequest } from '../lib/expression-request';
+import { useExpressionBuilder } from './ExpressionBuilder';
 
 interface ButtonProps extends ExpressionRequest {
   t: Messages;

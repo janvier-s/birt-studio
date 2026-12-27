@@ -103,7 +103,8 @@ import { Toolbar, type ToolbarItem } from './ui/toolbar';
 import { TreeRow } from './ui/tree-row';
 import { ZoomBar } from './ui/zoom-bar';
 import { cn } from '../lib/cn';
-import { ListParts, CanvasNode, type DropIndicator, type ColumnDropTarget } from './visual/CanvasNode';
+import { ListParts, CanvasNode, type ColumnDropTarget } from './visual/CanvasNode';
+import type { DropIndicator } from './visual/drop-indicator';
 import { CanvasMarks } from './visual/CanvasMarks';
 import { SelectionBar, UsageBar } from './visual/VisualBars';
 import { openCount, ReportNotesPanel, useReportNotes } from './ReportNotes';
@@ -115,17 +116,9 @@ import { findUsages, type UsageTarget } from '../lib/where-used';
 import { BodyTreeNode, kindOf, nodeMatchesFilter, onTreeArrows, ResourceSubGroup, SidebarFilter, typeIcon, OutlineMarks } from './visual/OutlineTree';
 import { SidebarShell } from './visual/SidebarShell';
 import { TableToolbar } from './visual/TableToolbar';
+import type { TableOpPayload } from '../lib/table-op';
 // App.tsx and UiChip.tsx import these from here; keep them reachable
 export { canMove, findNodeInReport, typeIcon };
-
-export type TableOpPayload = {
-  op: 'insertRow' | 'deleteRow' | 'insertColumn' | 'deleteColumn' | 'mergeCells' | 'splitCell';
-  slotName?: string;
-  direction?: string;
-  rowIndex?: number;
-  colIndex?: number;
-  cellId?: number;
-};
 
 const PROPERTIES_HEIGHT_KEY = 'birt-studio-properties-height';
 

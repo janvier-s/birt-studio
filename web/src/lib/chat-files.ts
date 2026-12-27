@@ -1,10 +1,10 @@
 // Files joined to a message: read here, in the page, and turned into text and pictures that every agent can take. The
 // server checks everything again (server/attachments.mjs) and keeps them until their conversation is removed.
 
-/** The same limits as the server */
-export const FILE_LIMITS = { files: 8, size: 20_000_000, textSize: 2_000_000, picture: 3_500_000, side: 2000, pages: 5, textPages: 50, pictures: 10, text: 40_000 };
+import { FILE_LIMITS, FileError, type FileProblem } from './file-limits.ts';
 
-export type FileProblem = 'kind' | 'office' | 'size' | 'empty' | 'picture' | 'pdf' | 'locked' | 'many' | 'chatFull' | 'gone' | 'chat' | 'failed';
+export { FILE_LIMITS, FileError, type FileProblem };
+
 export type FileKind = 'image' | 'text' | 'pdf';
 
 /** A file of a message already sent. Its content stays on the server. */
@@ -33,16 +33,6 @@ export interface ReadyFile {
   text: string;
   /** Data addresses */
   pictures: string[];
-}
-
-export class FileError extends Error {
-  readonly code: FileProblem;
-  readonly limit: number;
-  constructor(code: FileProblem, limit = 0) {
-    super(code);
-    this.code = code;
-    this.limit = limit;
-  }
 }
 
 const OFFICE = /\.(docx?|xls[xmb]?|pptx?|od[tsp]|pages|numbers|key|rtf)$/i;

@@ -40,6 +40,9 @@ jobs:
           npm install -g pnpm@12.16.1
           cd web
           pnpm install --frozen-lockfile
+          # On its own, vite build would let a type error into the installer
+          pnpm exec tsc -b
+          if ($LASTEXITCODE) { exit 1 }
           pnpm exec vite build --outDir ../page --emptyOutDir
       - name: One folder with everything
         run: |

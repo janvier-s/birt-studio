@@ -3,7 +3,7 @@ import { elementIdFromInstance } from '../../lib/element-ref';
 import { addDownloadedFonts } from '../../lib/font-library';
 import { hoveredFrom, onHover } from '../../lib/hover';
 import { isOwnAddress } from '../../lib/page-key';
-import type { OutputFormat } from '../PreviewPanel';
+import type { OutputFormat } from './output-format';
 import type { PickedText } from '../PreviewTextBar';
 import type { useReportNotes } from '../ReportNotes';
 

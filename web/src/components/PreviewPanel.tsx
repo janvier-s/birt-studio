@@ -48,9 +48,9 @@ import { answered, keepParams, keptParams, missingParameter, startingParams } fr
 import type { ElementNode, ParamValue } from '../types';
 import type { Messages } from '../i18n';
 import { useHtmlPreview } from './preview/useHtmlPreview';
+import type { OutputFormat } from './preview/output-format';
 import { PageNavigation } from './preview/PageNavigation';
 
-export type OutputFormat = 'PDF' | 'HTML';
 /** Made to be downloaded, not shown. PDFUA: a PDF for screen readers, whatever the setting of the preview says */
 export type OfficeFormat = 'DOCX' | 'XLSX' | 'PPTX' | 'PDFUA';
 

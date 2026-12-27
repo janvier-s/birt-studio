@@ -30,7 +30,8 @@ import { elementSpot, isOutdated, moveDrafts, settleDraft, trackElements, type C
 import { useKeys } from '../lib/shortcuts';
 import { lineOfMatch } from '../lib/workspace-files';
 import { type CodePanelHandle } from '../components/CodePanel';
-import { type TableOpPayload, findNodeInReport } from '../components/VisualBuilder';
+import { findNodeInReport } from '../components/VisualBuilder';
+import type { TableOpPayload } from '../lib/table-op';
 import { type PreviewState } from '../components/PreviewPanel';
 import { elementReference } from '../lib/element-ref';
 import { type ChatRef } from '../lib/chat-refs';

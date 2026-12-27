@@ -8,7 +8,7 @@ import { Popover } from '../ui/popover';
 import { Button } from '../ui/button';
 import { IconButton } from '../ui/icon-button';
 import { cn } from '../../lib/cn';
-import type { TableOpPayload } from '../VisualBuilder';
+import type { TableOpPayload } from '../../lib/table-op';
 
 interface Props {
   report: ReportSnapshot;

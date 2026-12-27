@@ -30,7 +30,7 @@ import { Input } from '../ui/field';
 import { firstContent, firstKind, typeName } from '../../lib/element-name';
 import { TreeRow } from '../ui/tree-row';
 import { cn } from '../../lib/cn';
-import type { DropIndicator } from './CanvasNode';
+import type { DropIndicator } from './drop-indicator';
 import { useIsHovered } from '../../lib/hover';
 import type { Note } from '../../lib/annotations';
 import { Pin } from '../PdfNotes';

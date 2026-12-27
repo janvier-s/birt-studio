@@ -15,21 +15,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const CLASSIC_MODELS_SAMPLE = process.env.BIRT_TEST_SAMPLE ||
-  '/Users/Janvier/Work/50-59-tools/54-eclipse/BIRT Sample Reports/Website Templates/ClassicModelsTopSellingProducts.rptdesign';
+  path.join(ROOT_DIR, 'scripts/tests/fixtures/sample-report.rptdesign');
 
-/** A copy of the sample with its first titles: the sample itself is there to be edited by hand. */
-export const CLASSIC_MODELS_REPORT = copyOfSample(CLASSIC_MODELS_SAMPLE, { 19: 'Best Selling Product', 29: 'Product Line Revenue' });
+/** A copy of the sample: a test that saves never changes the fixture. */
+export const CLASSIC_MODELS_REPORT = copyOfSample(CLASSIC_MODELS_SAMPLE);
 
-function copyOfSample(sample, titles) {
+function copyOfSample(sample) {
   if (!fs.existsSync(sample)) return sample;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'birt-sample-'));
   process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
-  let xml = fs.readFileSync(sample, 'utf8');
-  for (const [id, title] of Object.entries(titles)) {
-    xml = xml.replace(new RegExp(`(<label id="${id}">(?:(?!</label>)[\\s\\S])*?<text-property name="text">)[^<]*`), `$1${title}`);
-  }
   const copy = path.join(dir, path.basename(sample));
-  fs.writeFileSync(copy, xml);
+  fs.copyFileSync(sample, copy);
   return copy;
 }
 

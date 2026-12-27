@@ -24,12 +24,7 @@ import { Menu, type MenuEntry } from '../ui/menu';
 import { cn } from '../../lib/cn';
 import { bandName, kindOf } from './OutlineTree';
 import { WidthWarning } from './WidthWarning';
-
-export interface DropIndicator {
-  targetId: number;
-  mode: 'before' | 'after' | 'inside';
-  slotName?: string;
-}
+import type { DropIndicator } from './drop-indicator';
 
 /** What the parts of a list on the canvas can do: insert an item, take a column */
 export const ListParts = createContext<{

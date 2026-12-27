@@ -13,7 +13,7 @@ import { comfortText } from '../lib/data-comfort-text';
 import { fill } from '../lib/data-text';
 import { buildDeclarations, insertSnippet, isSingleReference, unknownNames } from '../lib/expression';
 import type { ExpressionCheck, ExpressionContext, ExpressionType } from '../types';
-import type { ExpressionRequest } from './ExpressionBuilder';
+import type { ExpressionRequest } from '../lib/expression-request';
 import { CodeMenu } from './CodeMenu';
 import { Modal } from './Modal';
 import { Badge } from './ui/badge';

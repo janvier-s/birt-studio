@@ -1,17 +1,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import type { Messages } from '../i18n';
-import type { ExpressionEdit, ExpressionPlace } from '../types';
+import type { ExpressionRequest } from '../lib/expression-request';
 import { ExpressionDialog } from './ExpressionDialog';
-
-export interface ExpressionRequest {
-  value: string;
-  place: ExpressionPlace;
-  label: string;
-  /** Result of the builder. A rejected promise keeps it open and shows the error. */
-  onApply: (edit: ExpressionEdit) => Promise<void> | void;
-  /** Hides the constant / JavaScript choice where BIRT only takes JavaScript */
-  javascriptOnly?: boolean;
-}
 
 const OpenBuilder = createContext<(request: ExpressionRequest) => void>(() => {});
 

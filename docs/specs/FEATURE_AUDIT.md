@@ -1,5 +1,7 @@
 # Feature audit: Oleafly against BIRT Studio
 
+> **Historical snapshot of 2026-12-24, not the current state.** Many features listed here as missing have been built since, chat history and attachments among them. Do not plan work from this page: read [ROADMAP.md](../ROADMAP.md) and the [tech debt report of 2026-12-27](../reviews/2026-12-27-tech-debt.md) for the current state.
+
 Date: 2026-12-24. Sources: the 151 English pages under https://oleafly.com/docs/ and the Oleafly source at commit `a02c591`. BIRT Studio was checked in the working tree of branch `feat/data-workbench-ai-v2`, including uncommitted files, by reading and searching the code. Nothing was run.
 
 ## Summary
