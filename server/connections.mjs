@@ -7,7 +7,7 @@ import { writePrivate } from './studio-home.mjs';
 /** What a run may do to the database: refuse, ask each time, or go on without asking */
 export const WRITES = ['never', 'ask', 'allow'];
 /** The requests that reach a database */
-const RUNS = /^\/api\/(render|data\/parameter-choices|data\/dataset(\/\d+\/(preview|inputs))?)$/;
+const RUNS = /^\/api\/(render|data\/parameter-choices|data\/source\/\d+\/schema|data\/dataset(\/\d+\/(preview|inputs))?)$/;
 
 const refuse = (code, message, status = 400) => Object.assign(new Error(message), { code, status });
 const text = (value, max = 2000) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -91,8 +91,10 @@ export function createConnections(file) {
     /** The body of a request with the connection of its report. `who`: "page" or "ai", whose right to write is decided by its gate. */
     withConnection(url, body, report, who) {
       if (!RUNS.test(url)) return body;
-      const { connection: _never, ...asked } = body;
-      const c = forReport(report);
+      const { connection: _never, connectionId, ...asked } = body;
+      // The page may look at another saved database than the one of the report
+      const c = connectionId && who === 'page' ? read().connections.find((one) => one.id === connectionId) : forReport(report);
+      if (connectionId && who === 'page' && !c) throw refuse('UNKNOWN', 'This connection no longer exists.', 404);
       if (!c) return asked;
       const next = { ...asked, connection: { driver: c.driver, url: c.url, user: c.user, password: c.password, readOnly: c.writes === 'never' } };
       if (c.writes === 'never') {

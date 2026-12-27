@@ -10,6 +10,9 @@ export function isDatabase(source: Source): boolean {
   return source.hasPropertyBindings || !/^jdbc:classicmodels:sampledb/i.test(source.odaURL || '');
 }
 
+/** A source whose tables can be listed */
+export const isJdbc = (source: Pick<ElementNode, 'extensionId'>) => source.extensionId === 'org.eclipse.birt.report.data.oda.jdbc';
+
 /** The databases the data sets read, as `name address`. A source kept in a library is not known here: it counts. */
 export function databasesOf(report: Pick<ReportSnapshot, 'dataSets' | 'dataSources'>): string[] {
   const names = new Set(report.dataSets.map((d) => d.dataSource).filter((name): name is string => !!name));

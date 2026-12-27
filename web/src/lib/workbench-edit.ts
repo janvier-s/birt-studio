@@ -28,6 +28,13 @@ export function filterValue(typed: string, operator = 'eq'): string {
   return JSON.stringify(value);
 }
 
+/** What to store for a value shown in a form. Left as it was, it stays: "12" may be a text, and its quotes are not shown. */
+export function filterEdit(typed: string, operator: string, stored?: string | null): string {
+  const isList = operator === 'in' || operator === 'not-in';
+  if (stored && typed === shownValue(stored) && (isList || !stored.trimStart().startsWith('['))) return stored;
+  return filterValue(typed, operator);
+}
+
 /** The direction after a click on the one shown; BIRT takes no direction for ascending. */
 export const otherDirection = (direction?: string | null): 'asc' | 'desc' => (direction?.toLowerCase() === 'desc' ? 'asc' : 'desc');
 

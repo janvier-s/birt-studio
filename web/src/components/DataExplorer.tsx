@@ -4,15 +4,19 @@ import {
   Box,
   AlertTriangle,
   Code2,
+  Copy,
   Database,
   FileCode2,
   Play,
   Plus,
   Search,
   Server,
+  Table2,
   Trash2,
+  Variable,
   Calendar,
   Hash,
+  Calculator,
   Pencil,
   SlidersHorizontal,
   ToggleLeft,
@@ -27,7 +31,12 @@ import type {
   ReportSnapshot,
 } from '../types';
 import { ConnectionTest } from './ConnectionTest';
+import { ContextMenu, type ContextMenuItem } from './ContextMenu';
+import { DatasetRulesDialog } from './DatasetRulesDialog';
+import { DbSchemaDialog } from './DbSchemaBrowser';
+import { PageVariablesDialog, RemoveVariableDialog } from './PageVariablesDialog';
 import { ConnectQueryButton, ParameterDialog, QueryInputsDialog } from './Parameters';
+import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { InlineAlert } from './ui/inline-alert';
@@ -38,7 +47,9 @@ import { CONTROL_CLASS, Field, Input } from './ui/field';
 import { SECTION_TITLE_CLASS } from './ui/section-title';
 import { TreeRow } from './ui/tree-row';
 import { cn, FOCUS_RING } from '../lib/cn';
-import { api } from '../api';
+import { api, type ApiError } from '../api';
+import { isJdbc } from '../lib/database';
+import { comfortText } from '../lib/data-comfort-text';
 import { fill } from '../lib/data-text';
 import { parameterText, valueTypeName } from '../lib/parameter-text';
 import { formText, isAxelorReport } from '../lib/form-text';
@@ -98,6 +109,25 @@ function columnIcon(dataType: string) {
   return <Icon className="text-muted-foreground" />;
 }
 
+/** A small action at the end of a row. Neither the click nor the keys reach the row. */
+function RowButton({ label, name, danger, onClick, children }: { label: string; name: string; danger?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      title={label}
+      aria-label={`${label} : ${name}`}
+      className={cn('cursor-pointer rounded-control p-1 hover:bg-selected [&_svg]:size-3.5', danger ? 'hover:text-destructive' : 'hover:text-link', FOCUS_RING)}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function DataExplorer({
   report,
   selectedId,
@@ -118,6 +148,29 @@ export function DataExplorer({
   const editing = report.parameters.find((p) => p.id === editParameterId);
   const [connectId, setConnectId] = useState<number | null>(null);
   const connecting = report.dataSets.find((d) => d.id === connectId);
+  const comfort = comfortText();
+  const [browseId, setBrowseId] = useState<number | null>(null);
+  const browsing = report.dataSources.find((d) => d.id === browseId);
+  const [rulesId, setRulesId] = useState<number | null>(null);
+  const ruled = report.dataSets.find((d) => d.id === rulesId);
+  const [menu, setMenu] = useState<{ x: number; y: number; title: string; items: ContextMenuItem[] } | null>(null);
+  /** The name of the variable to change, or a new one */
+  const [variableOpen, setVariableOpen] = useState<{ name?: string } | null>(null);
+  const [variableInUse, setVariableInUse] = useState<{ name: string; count: number } | null>(null);
+  const [variableError, setVariableError] = useState('');
+  const variables = report.pageVariables ?? [];
+  function removeVariable(name: string) {
+    setVariableError('');
+    api.changeVariable({ op: 'remove', oldName: name }).then(
+      (res) => onDataChanged({ report: res.report }),
+      (e: ApiError) => (e.code === 'IN_USE' ? setVariableInUse({ name, count: (e.detail as { ids?: number[] })?.ids?.length ?? 1 }) : setVariableError(e.message)),
+    );
+  }
+  const openMenu = (e: React.MouseEvent, title: string, items: ContextMenuItem[]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, title, items });
+  };
   /** A new query with "?" asks at once where the values come from */
   const [justCreated, setJustCreated] = useState<string | null>(null);
   useEffect(() => {
@@ -209,8 +262,14 @@ export function DataExplorer({
                 icon={<Server className="text-kind-data" />}
                 label={ds.name || ds.displayLabel || `#${ds.id}`}
                 title={[ds.odaURL || ds.odaDriverClass, ds.hasPropertyBindings && t.propertyBindings].filter(Boolean).join('\n')}
-                meta={getDataSourceKindLabel(ds, t)}
+                meta={
+                  <span className="flex items-center gap-1">
+                    {getDataSourceKindLabel(ds, t)}
+                    {isJdbc(ds) && <RowButton label={comfort.schema.browse} name={ds.name || String(ds.id)} onClick={() => setBrowseId(ds.id)}><Table2 aria-hidden /></RowButton>}
+                  </span>
+                }
                 onClick={() => onSelect(ds.id)}
+                onContextMenu={isJdbc(ds) ? (e) => openMenu(e, ds.name ?? '', [{ label: comfort.schema.browse, icon: <Table2 aria-hidden className="size-4" />, onClick: () => setBrowseId(ds.id) }]) : undefined}
               />
             ))}
           </div>
@@ -243,6 +302,10 @@ export function DataExplorer({
                     label={ds.name || ds.displayLabel || `#${ds.id}`}
                     title={[ds.dataSource, `${(ds.columns || []).length} ${t.cols}`].filter(Boolean).join(' · ')}
                     onClick={() => onSelect(ds.id)}
+                    onContextMenu={(e) => openMenu(e, ds.name ?? '', [
+                      { label: comfort.rules.open, icon: <Calculator aria-hidden className="size-4" />, onClick: () => setRulesId(ds.id) },
+                      { label: t.previewData, icon: <Play aria-hidden className="size-4" />, onClick: () => onPreviewDataSet(ds) },
+                    ])}
                     meta={
                       <span className="flex items-center gap-1">
                         {(ds.hasScript ?? ds.hasBeforeOpenScript) && (
@@ -268,6 +331,7 @@ export function DataExplorer({
                         )}
                         <ConnectQueryButton dataSet={ds} parameters={report.parameters} onClick={() => setConnectId(ds.id)} />
                         {(ds.columns || []).length}
+                        <RowButton label={comfort.rules.open} name={ds.name || String(ds.id)} onClick={() => setRulesId(ds.id)}><Calculator aria-hidden /></RowButton>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -396,7 +460,52 @@ export function DataExplorer({
             ))}
           </div>
         )}
+
+        {heading(comfort.variables.title, addButton(comfort.variables.add, () => setVariableOpen({})), 'data-variables')}
+        {variableError && <InlineAlert className="mx-2" title={variableError} />}
+        {variables.length === 0 ? (
+          empty(comfort.variables.none)
+        ) : (
+          <div role="tree" aria-label={comfort.variables.title} className="space-y-px">
+            {variables.filter((v) => !q || `${v.name} ${v.value ?? ''}`.toLowerCase().includes(q)).map((v, i) => {
+              const read = `vars[${JSON.stringify(v.name)}]`;
+              return (
+                <TreeRow
+                  key={v.name}
+                  depth={0}
+                  tabIndex={i === 0 ? 0 : -1}
+                  icon={<Variable className="text-link" />}
+                  label={v.name}
+                  title={v.value ? `${read} = ${v.value}` : read}
+                  onClick={() => setVariableOpen({ name: v.name })}
+                  meta={
+                    <span className="flex items-center gap-0.5">
+                      <Badge title={v.type === 'page' ? comfort.variables.pageHint : comfort.variables.reportHint}>{comfort.variables[v.type]}</Badge>
+                      <RowButton label={fill(comfort.variables.copy, { text: read })} name={v.name} onClick={() => void navigator.clipboard?.writeText(read).catch(() => {})}><Copy aria-hidden /></RowButton>
+                      <RowButton label={comfort.variables.edit} name={v.name} onClick={() => setVariableOpen({ name: v.name })}><Pencil aria-hidden /></RowButton>
+                      <RowButton danger label={comfort.variables.remove} name={v.name} onClick={() => removeVariable(v.name)}><Trash2 aria-hidden /></RowButton>
+                    </span>
+                  }
+                />
+              );
+            })}
+          </div>
+        )}
       </div>
+
+      {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {browsing && <DbSchemaDialog source={browsing} t={t} onClose={() => setBrowseId(null)} />}
+      {ruled && <DatasetRulesDialog key={ruled.id} dataSet={ruled} t={t} onClose={() => setRulesId(null)} onChanged={(next) => onDataChanged({ report: next })} />}
+      {variableOpen && (
+        <PageVariablesDialog
+          reportId={report.id}
+          variable={variables.find((v) => v.name === variableOpen.name)}
+          t={t}
+          onClose={() => setVariableOpen(null)}
+          onChanged={(next) => onDataChanged({ report: next })}
+        />
+      )}
+      {variableInUse && <RemoveVariableDialog {...variableInUse} t={t} onClose={() => setVariableInUse(null)} onChanged={(next) => onDataChanged({ report: next })} />}
 
       {createParameterOpen && (
         <ParameterDialog

@@ -1,14 +1,17 @@
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
-import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, Settings, WrapText, Zap } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, Settings, Table2, WrapText, Zap } from 'lucide-react';
 import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
-import type { ElementInspector } from '../types';
+import type { ElementInspector, ElementNode } from '../types';
 import type { Messages } from '../i18n';
 import { checkXml } from '../lib/xml-problem';
 import { xmlMistake } from '../lib/code-hints';
 import { scriptMistakeText, xmlMistakeText } from '../lib/code-hint-text';
 import { CodeHints } from './CodeHints';
 import { CodeDiff } from './CodeDiff';
+import { DbSchemaBrowser } from './DbSchemaBrowser';
+import { comfortText } from '../lib/data-comfort-text';
+import { apart, openQuery } from '../lib/sql-names';
 import { CodeFind } from './CodeFind';
 import { AskAi } from './AskAi';
 import { CodeMenu, type ReportActions } from './CodeMenu';
@@ -43,6 +46,8 @@ interface Props {
   /** Path of the report */
   report: string;
   xml: string;
+  /** The JDBC sources of the report: their tables can be shown beside a query */
+  databases: ElementNode[];
   selectedId: number | null;
   inspector: ElementInspector | null;
   theme: 'light' | 'dark';
@@ -103,7 +108,7 @@ const TextSizeIcon = ({ sign }: { sign: string }) => (
 );
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, onSettings, onAskAi, element, nameOf },
+  { report, xml, databases, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, onSettings, onAskAi, element, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
@@ -412,6 +417,25 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     },
   }));
 
+  const querySource = tab === 'sql' && !outdated ? String(inspector?.properties.find((p) => p.name === 'dataSource')?.value ?? '') : '';
+  const database = databases.find((d) => d.name === querySource);
+  const [tablesOpen, setTablesOpen] = useState(false);
+  // The tables chosen here or in the Data panel are written at the cursor of this query
+  useEffect(() => {
+    if (!querySource || !editor) return;
+    return openQuery(querySource, (text) => {
+      const ed = editorRef.current;
+      const model = ed.getModel();
+      const range = ed.getSelection();
+      const all: string = model.getValue();
+      const [start, end] = [range.getStartPosition(), range.getEndPosition()].map((at) => model.getOffsetAt(at));
+      ed.pushUndoStop();
+      ed.executeEdits('tables', [{ range, text: apart(all.slice(0, start), text, all.slice(end)), forceMoveMarkers: true }]);
+      ed.pushUndoStop();
+      ed.focus();
+    });
+  }, [querySource, editor]);
+
   const hasEditor = tab === 'xml' || (!!inspector && !outdated);
   const find = () => setFinding((open) => (open ? null : 'find'));
   const run = (action: string) => () => {
@@ -470,6 +494,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     remove: onTarget(element.remove),
   };
   const tools = [
+    ...(database ? [{ id: 'tables', label: comfortText().schema.drawer, icon: <Table2 aria-hidden />, pressed: tablesOpen, onSelect: () => setTablesOpen(!tablesOpen) }] : []),
     { id: 'find', label: t.codeFind, shortcut: keys('codeFind'), icon: <Search aria-hidden />, pressed: finding !== null, disabled: !hasEditor, onSelect: find },
     {
       id: 'wrap',
@@ -686,7 +711,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         />
       )}
 
-      <div className="relative min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1">
+      <div className="relative min-h-0 min-w-0 flex-1">
         {finding && editor && hasEditor && (
           <CodeFind
             editor={editor}
@@ -771,6 +797,12 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             options={{ ...EDITOR_OPTIONS, ...codeOptions, ...layout }}
           />
         )}
+      </div>
+      {database && tablesOpen && (
+        <aside aria-label={comfortText().schema.drawer} className="flex w-1/2 max-w-72 shrink-0 flex-col border-l border-border">
+          <DbSchemaBrowser key={database.id} source={database} t={t} className="flex-1" />
+        </aside>
+      )}
       </div>
 
       <div className="flex h-[26px] shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-border px-3 text-[12px] text-muted-foreground">

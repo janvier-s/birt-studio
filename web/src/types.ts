@@ -52,6 +52,44 @@ export interface FilterCondInfo {
   value2?: string | null;
 }
 
+/** A column that a data set computes after its query */
+export interface ComputedColumnInfo {
+  name: string;
+  dataType: string;
+  expression?: string | null;
+  aggregateFunction?: string | null;
+  aggregateOn?: string | null;
+  filterExpression?: string | null;
+}
+
+/** Read everywhere as vars["name"] */
+export interface PageVariable {
+  id: number;
+  name: string;
+  type: 'page' | 'report';
+  value?: string | null;
+}
+
+export interface DatabaseTable {
+  schema: string | null;
+  name: string;
+  type: 'TABLE' | 'VIEW';
+  /** Missing until the table is opened, in a big database */
+  columns?: { name: string; typeName: string; nullable: boolean; primaryKey: boolean }[];
+}
+
+export interface DatabaseSchema {
+  ok: true;
+  productName: string;
+  schemas: string[];
+  defaultSchema: string | null;
+  /** The sign around a name, '' for none */
+  quote: string;
+  nameCase: 'upper' | 'lower' | 'mixed';
+  truncated: boolean;
+  tables: DatabaseTable[];
+}
+
 export interface DataPreviewResult {
   ok: boolean;
   mode: 'live' | 'mock';
@@ -212,6 +250,9 @@ export interface ElementNode {
   /** Code in any script event. Missing from an older daemon */
   hasScript?: boolean;
   hasDdlStatements?: boolean;
+  computedColumns?: ComputedColumnInfo[];
+  /** Of a data set. Those of a table are `filterConds` */
+  filters?: FilterCondInfo[];
   /** How many values the query waits for (its "?"), and how many nothing gives yet */
   inputCount?: number;
   missingInputs?: number;
@@ -257,6 +298,7 @@ export interface ReportSnapshot {
   dataSources: ElementNode[];
   dataSets: ElementNode[];
   parameters: ElementNode[];
+  pageVariables?: PageVariable[];
   styles: ElementNode[];
   /** The styles of the linked CSS files: they apply, but are changed in their file */
   cssStyles?: { name: string; file: string }[];

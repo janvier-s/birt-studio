@@ -279,6 +279,50 @@ final class Renames {
         }
     }
 
+    // ---- Page variables -----------------------------------------------------
+
+    /** vars["Name"], vars.Name, reportContext.getPageVariable("Name") and the automatic text that shows it. */
+    private static void variable(ReportDesignHandle design, String old, String name, Tally tally) throws Exception {
+        String text = Pattern.quote(old);
+        Pattern quoted = Pattern.compile("(\\bvars\\s*\\[\\s*|\\b[gs]etPageVariable\\s*\\(\\s*)([\"'])" + text + "\\2");
+        Pattern dotted = Pattern.compile("(\\bvars)\\s*\\.\\s*" + text + "(?![\\w$])");
+        List<DesignElementHandle> all = new ArrayList<>(References.everything(design));
+        Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (DesignElementHandle h : all) seen.add(h.getElement());
+        for (VariableElementHandle v : ExpressionService.pageVariables(design)) if (seen.add(v.getElement())) all.add(v);
+        for (DesignElementHandle h : all) {
+            reference(h, "pageVariable", old, name, tally);
+            code(h, quoted, m -> m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0)), tally);
+            code(h, dotted, m -> m.group(1) + "[" + ExpressionService.quoted(name, '"') + "]", tally);
+        }
+    }
+
+    /** Inside the transaction of the caller. */
+    static void followVariable(ReportDesignHandle design, String old, String name) throws Exception {
+        variable(design, old, name, new Tally(true));
+    }
+
+    static List<Long> usersOfVariable(ReportDesignHandle design, String name) throws Exception {
+        return List.copyOf(count(t -> variable(design, name, name, t)).ids);
+    }
+
+    // ---- Computed columns of a data set --------------------------------------
+
+    /** Inside the transaction of the caller: `row` in the data set itself, `dataSetRow` in what shows it. */
+    static void followColumn(DataSetHandle owner, String old, String name) throws Exception {
+        for (DesignElementHandle h : References.everything((ReportDesignHandle) owner.getModuleHandle())) {
+            boolean inside = h.getElement() == owner.getElement();
+            Pattern reads = Pattern.compile("((?<![\\w$.])" + (inside ? "row" : "dataSetRow") + "\\s*\\[\\s*)([\"'])" + Pattern.quote(old) + "\\2");
+            for (ExpressionService.Found found : ExpressionService.found(h)) {
+                DataSetHandle read = ExpressionService.scopeOf(h, found.property()).dataSet();
+                if (read == null || read.getElement() != owner.getElement()) continue;
+                String next = reads.matcher(found.place().text())
+                    .replaceAll(m -> Matcher.quoteReplacement(m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0))));
+                if (!next.equals(found.place().text())) ExpressionService.write(found.place(), next);
+            }
+        }
+    }
+
     // ---- Shared -------------------------------------------------------------
 
     /** The name in a property of the element itself, such as its style. */

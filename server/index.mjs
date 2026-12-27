@@ -895,7 +895,7 @@ async function handleAiTool(req, res, pathname) {
 }
 
 // Long, or without effect on the report: the AI does not wait for them
-const NO_CHANGE = /^\/api\/(render|render\/stop|element\/\d+\/copy|expression\/check|data\/dataset\/\d+\/preview|data\/parameter-choices|data\/connection-test)$/;
+const NO_CHANGE = /^\/api\/(render|render\/stop|element\/\d+\/copy|expression\/check|data\/dataset\/\d+\/preview|data\/parameter-choices|data\/connection-test|data\/source\/\d+\/schema)$/;
 
 async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
@@ -1194,8 +1194,15 @@ async function handleRequest(req, res) {
   if (pathname.startsWith('/api/')) {
     try {
       let body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : undefined;
-      if (req.method === 'POST' && /^\/api\/(render|data\/dataset|data\/parameter-choices)/.test(pathname)) {
-        body = JSON.stringify(connections.withConnection(pathname, JSON.parse(String(body) || '{}'), await openReport(), 'page'));
+      if (req.method === 'POST' && /^\/api\/(render|data\/dataset|data\/parameter-choices|data\/source\/\d+\/schema$)/.test(pathname)) {
+        const asked = JSON.parse(String(body) || '{}');
+        const report = await openReport();
+        try {
+          body = JSON.stringify(connections.withConnection(pathname, asked, report, 'page'));
+        } catch (err) {
+          if (!err.code) throw err;
+          return sendJson(res, err.status || 400, { ok: false, code: err.code, error: err.message });
+        }
       }
       const send = async () => {
         const answer = await daemonFetch(`${pathname}${url.search}`, {

@@ -10,7 +10,7 @@ import org.eclipse.birt.report.model.api.*;
 import java.io.*;
 import java.util.*;
 
-/** Calls about data sources, data sets and parameters. */
+/** Calls about data sources, data sets, parameters and page variables. */
 final class DataRoutes {
     /** False when the address is not one of these. */
     static boolean handle(HttpExchange ex, String method, String path) throws Exception {
@@ -54,6 +54,42 @@ final class DataRoutes {
                 out.put("id", createdId);
                 out.put("report", ReportSnapshot.buildReportSnapshot());
                 sendJson(ex, 200, out);
+            }
+            return true;
+        }
+        if ("POST".equals(method) && path.startsWith("/api/data/source/") && path.endsWith("/schema")) {
+            long id = parseId(path.substring("/api/data/source/".length(), path.length() - "/schema".length()));
+            Map<String, Object> body = readJsonBody(ex);
+            DatabaseSchemaService.Login login;
+            synchronized (LOCK) {
+                requireOpen();
+                login = DatabaseSchemaService.loginOf(findElement(id), body.get("connection"));
+                // The address was written by the author of the file, not by the user
+                if (!trusted && !login.chosen()) ReportTrust.require(ReportTrust.parts(currentDesign), new ReportTrust.Guard(), serializeDesignBytes());
+            }
+            sendJson(ex, 200, DatabaseSchemaService.browse(login, body));
+            return true;
+        }
+        if ("POST".equals(method) && path.startsWith("/api/data/dataset/") && (path.endsWith("/computed-column") || path.endsWith("/filter"))) {
+            boolean column = path.endsWith("/computed-column");
+            long id = parseId(path.substring("/api/data/dataset/".length(), path.lastIndexOf('/')));
+            Map<String, Object> body = readJsonBody(ex);
+            synchronized (LOCK) {
+                requireOpen();
+                requireReport(ex);
+                if (!(findElement(id) instanceof DataSetHandle dsh)) throw new IllegalArgumentException("Element #" + id + " is not a DataSet.");
+                int index = column ? DatasetRules.changeColumn(dsh, body) : DatasetRules.changeFilter(dsh, body);
+                sendJson(ex, 200, Map.of("ok", true, "index", index, "report", ReportSnapshot.buildReportSnapshot()));
+            }
+            return true;
+        }
+        if ("POST".equals(method) && "/api/variables".equals(path)) {
+            Map<String, Object> body = readJsonBody(ex);
+            synchronized (LOCK) {
+                requireOpen();
+                requireReport(ex);
+                PageVariableService.change(currentDesign, body);
+                sendJson(ex, 200, Map.of("ok", true, "report", ReportSnapshot.buildReportSnapshot()));
             }
             return true;
         }

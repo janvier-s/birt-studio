@@ -469,6 +469,49 @@ export const TOOLS = [
     },
   },
   {
+    name: 'birt_manage_dataset_rule',
+    description:
+      'Add, update or remove a computed column or a filter of a data set, in one undo step. They apply after the query, to everything that shows the data set. birt_get_state lists them for each data set, in order: `computedColumns` and `filters`. Inside them, a column is row["NAME"].',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Id of the data set' },
+        rule: { type: 'string', enum: ['computed-column', 'filter'] },
+        op: { type: 'string', enum: ['add', 'update', 'remove'] },
+        index: { type: 'number', description: 'For update and remove: place in the list, from 0. An update keeps the fields left out' },
+        name: { type: 'string', description: 'Computed column: its name. A new name is followed in the expressions that read it' },
+        dataType: { type: 'string', enum: ['string', 'integer', 'float', 'decimal', 'date-time', 'date', 'time', 'boolean'] },
+        expression: { type: 'string', description: 'Computed column: its formula, such as row["PRICE"] * row["QUANTITY"]' },
+        aggregateFunction: { type: 'string', description: 'Computed column: SUM, COUNT, AVE, MIN, MAX, RUNNINGSUM, RANK or CONCATENATE. Empty for none' },
+        filterExpression: { type: 'string', description: 'Computed column with an aggregateFunction: only the rows where this is true count' },
+        expr: { type: 'string', description: 'Filter: what is compared, such as row["COUNTRY"]' },
+        operator: {
+          type: 'string',
+          enum: ['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'like', 'not-like', 'between', 'not-between', 'in', 'not-in', 'is-null', 'is-not-null', 'is-true', 'is-false'],
+        },
+        value1: { type: 'string', description: 'Filter: a JavaScript expression, so a text has its own quotes: "\"France\"". For in: ["France", "Spain"]' },
+        value2: { type: 'string', description: 'Filter: the end, for between and not-between' },
+      },
+      required: ['id', 'rule', 'op'],
+    },
+  },
+  {
+    name: 'birt_manage_page_variable',
+    description:
+      'Add, update or remove a variable that formulas and scripts of the whole BIRT read as vars["Name"], in one undo step. A "page" variable has one value for each page, such as a subtotal carried over; a "report" variable has one for the whole BIRT. birt_get_state lists them in `pageVariables`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['add', 'update', 'remove'] },
+        oldName: { type: 'string', description: 'For update and remove: the name it has now' },
+        name: { type: 'string', description: 'Its name. For update, a new name is followed everywhere it is read' },
+        type: { type: 'string', enum: ['page', 'report'] },
+        value: { type: 'string', description: 'Its first value: a JavaScript expression, such as 0 or "\"text\"". Empty for none' },
+      },
+      required: ['op'],
+    },
+  },
+  {
     name: 'birt_connect_query',
     description:
       'Say where each "?" of a data set query takes its value (undoable). Give a report parameter, or a column of the surrounding row when a table inside a table shows this data set. Call it without inputs and without among to read what is connected and the columns that can be used. A parameter with several answers cannot fill a "?": leave this condition out of the query and use among.',
@@ -680,10 +723,13 @@ export async function runTool(name, args = {}) {
           name: d.name,
           dataSource: d.dataSource,
           ...(Array.isArray(d.columns) ? { columns: d.columns.map((c) => `${c.name}:${c.dataType}`) } : {}),
+          ...(d.computedColumns?.length ? { computedColumns: d.computedColumns } : {}),
+          ...(d.filters?.length ? { filters: d.filters } : {}),
           ...(d.hasBeforeOpenScript ? { hasBeforeOpenScript: true } : {}),
           ...(d.hasScript ? { hasScript: true } : {}),
           ...(d.hasDdlStatements ? { hasDdlStatements: true } : {}),
         })),
+        ...(report.pageVariables?.length ? { pageVariables: report.pageVariables.map(({ name, type, value }) => ({ name, type, value })) } : {}),
         styles: report.styles.map((s) => ({ id: s.id, name: s.name })),
         masterPages: summarizeTree(report.masterPages),
         body: summarizeTree(report.body),
@@ -876,6 +922,22 @@ export async function runTool(name, args = {}) {
       await api(DAEMON, `/api/data/parameter/${Number(args.id)}`, { method: 'POST', body });
       await notifyUi(`parameter:${args.id}`);
       return { ok: true, id: args.id };
+    }
+    case 'birt_manage_dataset_rule': {
+      const body = { op: args.op };
+      const fields = args.rule === 'filter' ? ['expr', 'operator', 'value1', 'value2'] : ['name', 'dataType', 'expression', 'aggregateFunction', 'filterExpression'];
+      for (const key of ['index', ...fields]) if (args[key] !== undefined) body[key] = args[key];
+      const res = await api(DAEMON, `/api/data/dataset/${args.id}/${args.rule}`, { method: 'POST', body });
+      await notifyUi(`dataset-rule:${args.id}`);
+      const dataSet = res.report?.dataSets?.find((d) => d.id === args.id);
+      return { ok: true, id: args.id, index: res.index, computedColumns: dataSet?.computedColumns ?? [], filters: dataSet?.filters ?? [] };
+    }
+    case 'birt_manage_page_variable': {
+      const body = { op: args.op };
+      for (const key of ['oldName', 'name', 'type', 'value']) if (args[key] !== undefined) body[key] = args[key];
+      const res = await api(DAEMON, '/api/variables', { method: 'POST', body });
+      await notifyUi(`variable:${args.name ?? args.oldName}`);
+      return { ok: true, pageVariables: res.report?.pageVariables ?? [] };
     }
     case 'birt_connect_query': {
       const url = `/api/data/dataset/${args.id}/inputs`;
