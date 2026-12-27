@@ -196,6 +196,37 @@ describe('Receiving and sending from the page', () => {
     for (const form of ['hunterfour', Buffer.from('hunterfour').toString('base64')]) assert.ok(!answers.slice(from).join('\n').includes(form));
   });
 
+  test('the page is told when files are put in place, which nothing stops', async () => {
+    const placed = [];
+    const abort = new AbortController();
+    const events = await stack.bridgeFetch('/api/events', { signal: abort.signal });
+    const reading = (async () => {
+      let text = '';
+      for await (const chunk of events.body.pipeThrough(new TextDecoderStream())) {
+        text += chunk;
+        const parts = text.split('\n\n');
+        text = parts.pop();
+        placed.push(...parts.filter((part) => part.startsWith('event: git-placing\n')).map((part) => JSON.parse(part.slice(part.indexOf('data: ') + 6)).report));
+      }
+    })().catch(() => {});
+    try {
+      git('fetch', '-q');
+      git('reset', '-q', '--hard', 'origin/main');
+      theirs('Refused', { 'late.txt': '1' });
+      fs.writeFileSync(path.join(work, 'late.txt'), 'mine');
+      const order = await seen();
+      assert.deepEqual(code(await act('receive', order)), [409, 'WOULD_REPLACE']);
+      fs.rmSync(path.join(work, 'late.txt'));
+      assert.deepEqual(placed, []);
+      assert.equal((await act('receive', order)).status, 200);
+      for (let i = 0; i < 100 && !placed.length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(placed, [report]);
+    } finally {
+      abort.abort();
+      await reading;
+    }
+  });
+
   test('not for the AI, another website, or another report', async () => {
     const before = head();
     for (const action of ['check', 'receive', 'send', 'stop']) {

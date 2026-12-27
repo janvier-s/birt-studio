@@ -46,8 +46,8 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
   const cancel = useRef<HTMLButtonElement>(null);
   const look = useRef<HTMLDivElement>(null);
   const buttons = useRef<Partial<Record<ShareAction, HTMLButtonElement | null>>>({});
-  /** Where the focus goes once the work or the question is over */
-  const back = useRef<ShareAction | null>(null);
+  /** Where the focus goes once the work or the question is over: this button, or the whole line */
+  const back = useRef<ShareAction | 'line' | null>(null);
   const working = ACTIONS.find((one) => one === busy);
 
   useEffect(() => {
@@ -65,8 +65,9 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
   }, [path, list, setView]);
   useEffect(() => {
     if (!working) return;
+    box.current?.focus(); // The button that was used is off: Stop is the next key
     const timer = setTimeout(() => setPhase((p) => p ?? 'long'), 4000);
-    const placing = (e: Event) => { if ((e as CustomEvent).detail?.report === path) setPhase('placing'); };
+    const placing = (e: Event) => { if ((e as CustomEvent).detail?.report === path) { setPhase('placing'); box.current?.focus(); } };
     addEventListener(GIT_PLACING, placing);
     return () => {
       clearTimeout(timer);
@@ -80,7 +81,7 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
     if (question) cancel.current?.focus();
     else if (panel) look.current?.focus();
     else if (back.current) {
-      const button = buttons.current[back.current];
+      const button = back.current === 'line' ? null : buttons.current[back.current];
       if (button && !button.disabled) button.focus();
       else box.current?.focus();
       back.current = null;
@@ -111,7 +112,11 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
         const done = await api.gitReceive({ ...seen, choices: chosen, lang, ...allowed });
         if (!alive.current) return;
         setView((v) => ({ ...v, panel: null, choices: {} }));
+        back.current = 'line'; // Nothing left to receive: the button is off
         if (done.isOpenChanged) await onReload();
+        const next = await api.gitShare(path).catch(() => null);
+        if (!alive.current) return;
+        if (next) setView((v) => withShare(v, next));
         onNotice(own.received(count));
       } else {
         const next = await api.gitSend({ ...seen, ...allowed });
@@ -135,6 +140,7 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
   };
   const stop = () => {
     setPhase('stopping');
+    box.current?.focus();
     void api.gitStop().catch(() => setPhase('long'));
   };
 
@@ -224,7 +230,7 @@ export function GitShare({ path, list, lang, t, now, busy, view, setView, run, w
       )}
 
       {panel && !working && (
-        <div ref={look} tabIndex={-1} role="group" aria-labelledby={`${id} title`} data-share-panel={panel} className="mt-2.5 rounded-control border border-border bg-fill px-3 py-2">
+        <div ref={look} tabIndex={-1} role="group" aria-labelledby={`${id} title`} data-share-panel={panel} className="mt-2.5 rounded-control border border-border px-3 py-2 outline-none">
           <h3 id={`${id} title`} className="font-semibold">{panel === 'receive' ? own.receiveTitle(arriving) : leaving ? own.sendTitle(leaving) : own.sendNone}</h3>
           {panel === 'send' && <p className="select-text break-all text-detail text-muted-foreground">{fill(own.sendTo, { address: server?.address ?? '', branch: share.to })}</p>}
           {panel === 'receive' ? commits(receive, share.moreReceive) : leaving > 0 && commits(send, share.moreSend)}
