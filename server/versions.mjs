@@ -140,7 +140,7 @@ export function outdated(all, days, now = Date.now()) {
 const cleanName = (name) => String(name ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, MAX_NAME);
 
 /** The path with its links followed, also for a file that is gone */
-async function realPath(file) {
+export async function realPath(file) {
   const full = path.resolve(file);
   try {
     return await realpath(full);
@@ -608,7 +608,8 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
 
 // ---- The repository of the user ----
 
-function readGit(file) {
+/** Runs Git beside this file, with nothing of the settings of the user. Gives a text. */
+export function readGit(file) {
   const cwd = path.dirname(file);
   return (...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir() }).then((out) => out.toString('utf8'));
 }

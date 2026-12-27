@@ -8,13 +8,14 @@ const nameIn = (tag) => decode(/\bname="([^"]*)"/.exec(tag)?.[1] ?? '');
 /** The elements that hold a value, with the name of what holds them: a connection, a data set, a parameter */
 const OWNER = /<((?:oda|script|derived|joint|cube)-data-source|(?:oda|script|derived|joint)-data-set|scalar-parameter)\b[^>]*>[\s\S]*?<\/\1>/g;
 
-/** { xml, found }: the report without its passwords, and where they were (names of connections, data sets and parameters; '' for the rest) */
-export function withoutSecrets(source) {
+/** { xml, found }: the report without its passwords, and where they were (names of connections, data sets and parameters; '' for the rest). `each` is given every value: never to be shown */
+export function withoutSecrets(source, each = () => {}) {
   const found = new Set();
   const clean = (part, owner) => {
     const drop = (whole, value) => {
       if (!value.trim()) return whole;
       found.add(owner);
+      each(value);
       return '';
     };
     return part
@@ -23,24 +24,27 @@ export function withoutSecrets(source) {
       // A property of the driver, and one bound to a formula: its name is beside its value
       .replace(/<(ex-property|structure)\b[^>]*>(?:(?!<\/?\1\b)[\s\S])*<\/\1>/g, (whole, tag) => {
         const name = tag === 'structure' ? /<property name="(?:name|paramName|variableName)">([^<]*)</.exec(whole)?.[1] : /<name>([^<]*)</.exec(whole)?.[1];
-        return SECRET_NAME.test(name ?? '') && /<(value|expression)\b[^>]*>\s*[^<\s]/.test(whole) ? drop(whole, 'x') : whole;
+        return SECRET_NAME.test(name ?? '') && /<(value|expression)\b[^>]*>\s*[^<\s]/.test(whole) ? drop(whole, /<(value|expression)\b[^>]*>([^<]*)/.exec(whole)[2]) : whole;
       })
       // Inside an address: jdbc:...?password=x and //user:x@server
       .replace(/((?:password|passwd|pwd|secret|token)\s*=\s*)([^;&?\s"'<>]+)/gi, (whole, start, value) => {
         if (/^(null|true|false|\$\{)/.test(value) || !/jdbc:|:\/\//i.test(part)) return whole;
         found.add(owner);
+        each(value);
         return start;
       })
-      .replace(/(\/\/[^/@:\s"'<>]+):[^@/\s"'<>]+@/g, (_, start) => (found.add(owner), `${start}@`))
-      .replace(/(jdbc:oracle:\w+:[^/@\s"'<>]+)\/[^@\s"'<>]+@/gi, (_, start) => (found.add(owner), `${start}@`))
+      .replace(/(\/\/[^/@:\s"'<>]+):([^@/\s"'<>]+)@/g, (_, start, value) => (found.add(owner), each(value), `${start}@`))
+      .replace(/(jdbc:oracle:\w+:[^/@\s"'<>]+)\/([^@\s"'<>]+)@/gi, (_, start, value) => (found.add(owner), each(value), `${start}@`))
       // A script or a formula: setPassword("x"), password = "x", params["password"] = "x", "password", "x"
-      .replace(/((?:password|passwd|\bpwd|passphrase|secret|token|mot_?de_?passe)\w*(?:"|'|&quot;)?\]?\s*(?:=|:|\(|,)\s*)("|'|&quot;)((?:(?!\2)[^\n])+)\2/gi, (_, start, quote) => (found.add(owner), `${start}${quote}${quote}`));
+      .replace(/((?:password|passwd|\bpwd|passphrase|secret|token|mot_?de_?passe)\w*(?:"|'|&quot;)?\]?\s*(?:=|:|\(|,)\s*)("|'|&quot;)((?:(?!\2)[^\n])+)\2/gi, (_, start, quote, value) => (found.add(owner), each(value), `${start}${quote}${quote}`));
   };
   const parameter = (whole, owner) => {
     if (!SECRET_NAME.test(owner) && !/<property name="concealValue">true</.test(whole)) return whole;
     return whole.replace(/<(simple-property-list|expression|property) name="defaultValue"[^>]*>([\s\S]*?)<\/\1>/g, (list, _tag, value) => {
-      if (!value.replace(/<[^>]*>/g, '').trim()) return list;
+      const text = value.replace(/<[^>]*>/g, '');
+      if (!text.trim()) return list;
       found.add(owner);
+      each(text);
       return '';
     });
   };
