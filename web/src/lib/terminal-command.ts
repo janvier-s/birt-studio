@@ -18,3 +18,6 @@ export function typeable(lang: string, code: string, windows: boolean): string |
   if (windows || !SHELLS.has(lang) || !command || command.endsWith('\\') || HIDDEN.test(command)) return null;
   return command;
 }
+
+/** zsh, fish and a recent bash turn on "bracketed paste" when they start to wait for a command */
+export const atPrompt = (output: string) => output.includes('\x1b[?2004h');

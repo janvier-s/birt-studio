@@ -65,6 +65,11 @@ It cannot render or check reports: that needs the `birt-studio` command (backlog
 - Terminal off: the button opens its setting, as the button at the top does today.
 - `i18n.ts`: French and English. The hint "The AI cannot type in it" becomes "The AI cannot use it: a command is only typed when you click, and you press Enter."
 
+## Found while building
+
+- A browser allows six connections to one address, and each terminal held one: the whole app froze at the fifth terminal. All the terminals of a page now share one (`stream`, then `attach` with the key of each shell).
+- With a slow start of the shell, the command showed twice. It is now typed when the shell says it waits for one, or after 1.5 s for a shell that does not say it.
+
 ## Done when
 
 - [ ] A command from the chat appears in the terminal and does not run before Enter (test).

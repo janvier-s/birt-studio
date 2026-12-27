@@ -69,17 +69,26 @@ describe('With the app running', () => {
   test('a shell paused for a slow page goes on for the next page', async () => {
     assert.equal((await get('/api/settings/terminal', { on: true })).status, 200);
     const { key } = await (await get('/api/terminal/open', { id: 'slow', cols: 80, rows: 24 })).json();
-    const slow = await get('/api/terminal/stream', { key }); // never read
+    /** One page with this shell. Its first line is its name */
+    const pageOf = async () => {
+      const [mine, name] = (await get('/api/terminal/stream', {})).body.tee();
+      const first = name.getReader();
+      const { page } = JSON.parse(new TextDecoder().decode((await first.read()).value));
+      void first.cancel(); // Only ends with the other half
+      assert.equal((await get('/api/terminal/attach', { key, page })).status, 200);
+      return mine;
+    };
+    const slow = await pageOf(); // never read
     await get('/api/terminal/input', { key, data: "head -c 8000000 /dev/zero | tr '\\0' x; echo; echo end=$((40+2))\r" });
     await new Promise((done) => setTimeout(done, 2000));
-    const next = await get('/api/terminal/stream', { key });
+    const next = await pageOf();
     const limit = AbortSignal.timeout(30000);
     let tail = '';
-    for await (const part of next.body.pipeThrough(new TextDecoderStream(), { signal: limit })) {
+    for await (const part of next.pipeThrough(new TextDecoderStream(), { signal: limit })) {
       tail = (tail + part).slice(-4000 - part.length);
       if (/end=42/.test(tail)) break;
     }
     assert.match(tail, /end=42/);
-    await slow.body.cancel().catch(() => {});
+    await slow.cancel().catch(() => {});
   });
 });

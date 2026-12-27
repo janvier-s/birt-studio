@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { startTestStack } from './_harness.mjs';
-import { keysOf, typeable } from '../../web/src/lib/terminal-command.ts';
+import { atPrompt, keysOf, typeable } from '../../web/src/lib/terminal-command.ts';
 import { TERMINAL_EXAMPLES } from '../../web/src/lib/terminal-examples.ts';
 
 test('only a one-line shell command can be typed', () => {
@@ -15,6 +15,12 @@ test('only a one-line shell command can be typed', () => {
 test('Enter is only sent for a sign-in or an installation', () => {
   assert.equal(keysOf({ command: 'ls', enter: false }), 'ls');
   assert.equal(keysOf({ command: 'claude auth login', enter: true }), 'claude auth login\r');
+});
+
+test('the shell waits for a command once its line editor is on, not at its first output', () => {
+  assert.equal(atPrompt('Last login: today\r\n'), false);
+  assert.equal(atPrompt('me@mac % \x1b[?2004h'), true);
+  assert.equal(atPrompt('\x1b[?2004l\r\n'), false);
 });
 
 test('each example can be typed as it is, and changes nothing', () => {

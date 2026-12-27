@@ -146,16 +146,20 @@ try {
   const waits = [];
   for (const id of ['one', 'two', 'three']) {
     const { key } = await (await ask('/api/terminal/open', { id, cols: 80, rows: 24 })).json();
-    const stream = await ask('/api/terminal/stream', { key });
+    const stream = await ask('/api/terminal/stream', {});
     let seen = '';
     const reading = (async () => { for await (const part of stream.body.pipeThrough(new TextDecoderStream())) seen += part; })().catch(() => {});
-    await until(() => seen.length > 20, 20000);
+    assert.ok(await until(() => seen.includes('\n'), 20000), 'the terminal opens its page');
+    await ask('/api/terminal/attach', { key, page: JSON.parse(seen.split('\n')[0]).page });
+    await until(() => seen.split('\n')[1]?.length > 60, 20000);
     const began = Date.now();
     await ask('/api/terminal/input', { key, data: typed });
     assert.ok(await until(() => seen.includes('a41b'), 60000), `terminal ${id} answers (${waits}): ${JSON.stringify(seen.slice(-500))}`);
     waits.push(`${((Date.now() - began) / 1000).toFixed(1)} s`);
     await ask('/api/terminal/close', { key });
-    await reading;
+    // The page stays open for other terminals, until the app ends
+    assert.ok(await until(() => seen.includes('"exit"'), 20000), `terminal ${id} says that it is closed`);
+    void reading;
   }
   done(`the terminal answers after ${waits.join(', ')}`);
 

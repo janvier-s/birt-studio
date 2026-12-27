@@ -18,7 +18,7 @@ import { IconButton } from './ui/icon-button';
 import { hasCommand, onWindows, RUN_EVENT, takeCommand, typeInTerminal } from '../lib/run-in-terminal';
 import { TERMINAL_EXAMPLES } from '../lib/terminal-examples';
 import { Menu } from './ui/menu';
-import { keysOf, type PendingCommand } from '../lib/terminal-command';
+import { atPrompt, keysOf, type PendingCommand } from '../lib/terminal-command';
 
 /** The colours of the code theme; those of GitHub stand in for BIRT Studio, which is close */
 function shellTheme(name: string): ITheme {
@@ -39,6 +39,8 @@ const families = (font: string) => [font, 'Menlo', 'Symbols Nerd Font Mono', 'Sy
 const HEIGHT_KEY = 'birt-studio-terminal-height';
 const savedHeight = () => Math.min(800, Math.max(120, Number(localStorage.getItem(HEIGHT_KEY)) || 260));
 
+/** For a shell that does not say when it is ready, like the old bash of the Mac */
+const PROMPT_WAIT = 1500;
 const LAYOUT_KEY = 'birt-studio-terminal-layout';
 const percent = (n: number) => `${n * 100}%`;
 
@@ -107,11 +109,11 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
     }
     function connect() {
       again = null;
-      /** Typed once the shell has shown something: before, it is still starting */
+      /** Typed once the shell waits for a command: while it starts, the text would show twice */
       let waiting: PendingCommand | undefined;
-      let started = false;
+      let ready = false;
       const typeWaiting = () => {
-        if (!started || !waiting || !shell) return;
+        if (!live || !ready || !waiting || !shell) return;
         shell.write(keysOf(waiting));
         waiting = undefined;
       };
@@ -119,8 +121,10 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
         if (!live) return;
         if ('data' in message) {
           screen.write(message.data);
-          started = true;
-          typeWaiting();
+          if (!ready && atPrompt(message.data)) {
+            ready = true;
+            typeWaiting();
+          }
         }
         else if ('moved' in message) pause(s.moved, true);
         else pause(s.ended, false);
@@ -136,8 +140,14 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
           const command = commands.current.get(id);
           commands.current.delete(id);
           if (command?.enter) opened.write(keysOf(command));
-          else waiting = command;
-          typeWaiting();
+          else if (command) {
+            waiting = command;
+            typeWaiting();
+            setTimeout(() => {
+              ready = true;
+              typeWaiting();
+            }, PROMPT_WAIT);
+          }
         },
         (e: Error & { status?: number }) => live && pause(e.status === 501 ? s.missing : e.status === 409 ? s.full : e.message, false),
       );
