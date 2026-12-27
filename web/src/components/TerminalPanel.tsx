@@ -13,6 +13,7 @@ import { THEMES, type Mode, type Theme } from '../lib/themes';
 import { cn } from '../lib/cn';
 import { IconButton } from './ui/icon-button';
 import { hasCommand, RUN_EVENT, takeCommand } from '../lib/run-in-terminal';
+import { keysOf, type PendingCommand } from '../lib/terminal-command';
 
 /** The colours of the code theme; those of GitHub stand in for BIRT Studio, which is close */
 function shellTheme(name: string): ITheme {
@@ -48,7 +49,7 @@ interface ViewProps {
   shells: React.RefObject<Map<string, Shell>>;
   closed: React.RefObject<Set<string>>;
   /** Commands to type once a shell is there */
-  typed: React.RefObject<Map<string, string>>;
+  typed: React.RefObject<Map<string, PendingCommand>>;
   onFocus: () => void;
   t: Messages;
 }
@@ -97,9 +98,21 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
     }
     function connect() {
       again = null;
+      /** Typed once the shell has shown something: before, it is still starting */
+      let waiting: PendingCommand | undefined;
+      let started = false;
+      const typeWaiting = () => {
+        if (!started || !waiting || !shell) return;
+        shell.write(keysOf(waiting));
+        waiting = undefined;
+      };
       const onMessage = (message: ShellMessage) => {
         if (!live) return;
-        if ('data' in message) screen.write(message.data);
+        if ('data' in message) {
+          screen.write(message.data);
+          started = true;
+          typeWaiting();
+        }
         else if ('moved' in message) pause(s.moved, true);
         else pause(s.ended, false);
       };
@@ -113,7 +126,9 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
           opened.resize(screen.cols, screen.rows);
           const command = commands.current.get(id);
           commands.current.delete(id);
-          if (command) opened.write(`${command}\r`);
+          if (command?.enter) opened.write(keysOf(command));
+          else waiting = command;
+          typeWaiting();
         },
         (e: Error & { status?: number }) => live && pause(e.status === 501 ? s.missing : e.status === 409 ? s.full : e.message, false),
       );
@@ -195,7 +210,7 @@ export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () 
   const [height, setHeight] = useState(savedHeight);
   const shells = useRef(new Map<string, Shell>());
   const closed = useRef(new Set<string>());
-  const commands = useRef(new Map<string, string>());
+  const commands = useRef(new Map<string, PendingCommand>());
   const [asked, setAsked] = useState(0);
   const area = useRef<HTMLDivElement>(null);
   const theme = useCodeTheme();
@@ -226,6 +241,7 @@ export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () 
     if (!layout) return;
     const command = takeCommand();
     if (!command) return;
+    if (allIds(layout).length >= MAX_TERMINALS) return setError(s.full);
     const id = nextId(layout);
     commands.current.set(id, command);
     setLayout(addTab(layout, id));
@@ -251,6 +267,7 @@ export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () 
   function closeOne(id: string) {
     if (!layout) return;
     closed.current.add(id);
+    setError('');
     shells.current.get(id)?.close();
     const next = remove(layout, id);
     setLayout(next);
