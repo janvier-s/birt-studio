@@ -57,6 +57,12 @@ process.on('exit', () => {
   java?.kill('SIGKILL');
   clean();
 });
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    java?.kill('SIGKILL');
+    clean();
+  });
+}
 function clean() {
   try {
     rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
