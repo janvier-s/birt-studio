@@ -10,7 +10,7 @@ import { fill } from '../lib/data-text';
 import { useCodeTheme } from '../lib/look';
 import { agoText, blobOf, byDay, clock, problemText, sizeText, summaryLines, VERSIONS_CHANGED, versionTitle, type ReportCommit, type SavedVersion, type VersionList, type VersionSummary } from '../lib/versions';
 import { CodeDiff } from './CodeDiff';
-import { GitTab, NO_DRAFT, type CommitDraft } from './GitTab';
+import { GitTab, keepMessage, keptDraft, type CommitDraft } from './GitTab';
 import { Modal } from './Modal';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -25,6 +25,8 @@ import { Spinner } from './ui/spinner';
 
 interface Props {
   report: Pick<ReportSnapshot, 'path' | 'fileName' | 'xml' | 'needsSave'>;
+  /** Not saved, or typed and not applied yet */
+  dirty: boolean;
   lang: Lang;
   t: Messages;
   /** Applies what is typed and not in the BIRT yet. False when something could not be: nothing may be replaced then. */
@@ -42,7 +44,7 @@ interface Props {
 type Asked = { id: string; what: 'restore' | 'remove' | 'name' } | null;
 type Compared = { version: SavedVersion | ReportCommit; seen: { xml: string; current: string; summary: VersionSummary } | null };
 
-export default function VersionsDialog({ report, lang, t, onReady, onRestore, onSave, onCommand, onSettings, onClose }: Props) {
+export default function VersionsDialog({ report, dirty, lang, t, onReady, onRestore, onSave, onCommand, onSettings, onClose }: Props) {
   const own = t.versions;
   const [all, setAll] = useState<VersionList | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -53,7 +55,6 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
   const [naming, setNaming] = useState<string | null>(null); // The name of the version to save, while it is typed
   const [compared, setCompared] = useState<Compared | null>(null);
   const [source, setSource] = useState<'local' | 'git'>('local');
-  const [draft, setDraft] = useState<CommitDraft>(NO_DRAFT); // Kept here: a comparison takes the place of the tab
   const [query, setQuery] = useState('');
   const [named, setNamed] = useState(false);
   const [notice, setNotice] = useState('');
@@ -61,6 +62,11 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
   const local = source === 'local';
   const root = useRef<HTMLDivElement>(null);
   const { path } = report;
+  const [draft, showDraft] = useState<CommitDraft>(() => keptDraft(path)); // Kept here: a comparison takes the place of the tab
+  const setDraft = (next: CommitDraft) => {
+    keepMessage(path, next.message);
+    showDraft(next);
+  };
 
   const load = useCallback(async () => {
     const number = ++request.current;
@@ -266,7 +272,7 @@ export default function VersionsDialog({ report, lang, t, onReady, onRestore, on
       </EmptyState>
     );
     if (!local) return (
-      <GitTab report={report} list={all} lang={lang} t={t} now={now} busy={busy} draft={draft} setDraft={setDraft} matches={matches} noMatches={search ? noMatches : null}
+      <GitTab report={report} dirty={dirty} list={all} lang={lang} t={t} now={now} busy={busy} draft={draft} setDraft={setDraft} matches={matches} noMatches={search ? noMatches : null}
         run={run} whenReady={whenReady} onFailed={setFailed} onNotice={setNotice} onChanged={load} onSave={onSave} onCommand={onCommand} onCompare={(v) => void compare(v)}
         asked={asked?.what === 'restore' ? asked.id : null} onAsk={(v) => setAsked({ id: v.id, what: 'restore' })} question={restoreQuestion} />
     );

@@ -26,10 +26,20 @@ export type CommitDraft = {
 };
 export const NO_DRAFT: CommitDraft = { message: null, question: null, refusal: null };
 
+/** The message of each report until it is committed, while the app is open: the window closes for the terminal */
+const messages = new Map<string, string>();
+export const keptDraft = (path: string): CommitDraft => ({ ...NO_DRAFT, message: messages.get(path) ?? null });
+export function keepMessage(path: string, message: string | null) {
+  if (message === null) messages.delete(path);
+  else messages.set(path, message);
+}
+
 const IDENTITY = ['git config --global user.name "Your name"', 'git config --global user.email "you@example.com"'];
 
 interface Props {
   report: Pick<ReportSnapshot, 'path' | 'fileName' | 'needsSave'>;
+  /** Something is not in the file: not saved, or typed and not applied */
+  dirty: boolean;
   /** Read again: the state of Git is too */
   list: VersionList;
   lang: Lang;
@@ -55,13 +65,22 @@ interface Props {
   question: (commit: ReportCommit) => ReactNode;
 }
 
-export function GitTab({ report, list, lang, t, now, busy, draft, setDraft, matches, noMatches, run, whenReady, onFailed, onNotice, onChanged, onSave, onCommand, onCompare, asked, onAsk, question }: Props) {
+export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraft, matches, noMatches, run, whenReady, onFailed, onNotice, onChanged, onSave, onCommand, onCompare, asked, onAsk, question }: Props) {
   const own = t.versions;
   const { path } = report;
   const [state, setState] = useState<GitState | null>(null);
   const [commits, setCommits] = useState<ReportCommit[] | null>(null);
   const [unread, setUnread] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
+  const [wait, setWait] = useState<'checking' | 'stopping' | null>(null);
+  useEffect(() => {
+    if (busy !== 'commit') return;
+    const timers = [setTimeout(setWait, 4000, 'checking'), setTimeout(setWait, 61_000, 'stopping')];
+    return () => {
+      timers.forEach(clearTimeout);
+      setWait(null);
+    };
+  }, [busy]);
 
   useEffect(() => {
     let active = true;
@@ -98,15 +117,17 @@ export function GitTab({ report, list, lang, t, now, busy, draft, setDraft, matc
     </EmptyState>
   );
 
-  const unsaved = !!report.needsSave;
   // What is not saved yet is a change too
-  const blocked = state.blocked === 'UNCHANGED' && unsaved ? null : state.blocked;
-  const message = draft.message ?? (blocked === 'UNCHANGED' ? '' : suggestMessage(state.summary, report.fileName, lang, t));
+  const blocked = state.blocked === 'UNCHANGED' && dirty ? null : state.blocked;
+  // What is typed and not applied is in no summary, and a filter hides what changed
+  const unnamed = state.state === 'unknown' || (state.state === 'same' && !report.needsSave);
+  const message = draft.message ?? (blocked === 'UNCHANGED' ? '' : unnamed ? fill(own.commitUpdate, { name: report.fileName }) : suggestMessage(state.summary, report.fileName, lang, t));
   const commit = (allowed: Allowed = {}) => run('commit', () => whenReady(async () => {
     // From here the text is the user's: saving or refusing must not change it
     const kept = { ...NO_DRAFT, message };
     setDraft(kept);
-    if (unsaved && !(await onSave())) return onFailed(own.notSaved);
+    // Asked now: what was typed has just been applied
+    if ((await api.getReport()).needsSave && !(await onSave())) return onFailed(own.notSaved);
     try {
       const { id } = await api.gitCommit({ message, ...allowed });
       setDraft(NO_DRAFT);
@@ -136,9 +157,10 @@ export function GitTab({ report, list, lang, t, now, busy, draft, setDraft, matc
         <form className="mt-2.5 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (!blocked && !ask && message.trim()) void commit(); }}>
           <Input aria-label={own.message} placeholder={own.messagePlaceholder} value={message} disabled={!!busy || !!ask} onChange={(e) => setDraft({ ...draft, message: e.target.value })} className="min-w-48 flex-1" />
           <Button type="submit" variant="primary" size="sm" disabled={!!busy || !!blocked || !!ask || !message.trim()}>
-            {busy === 'commit' ? <Spinner /> : <GitCommitHorizontal aria-hidden />}{busy === 'commit' ? own.committing : unsaved ? own.saveCommit : own.commit}
+            {busy === 'commit' ? <Spinner /> : <GitCommitHorizontal aria-hidden />}{busy === 'commit' ? own.committing : dirty ? own.saveCommit : own.commit}
           </Button>
         </form>
+        {wait && <p role="status" className="mt-2 text-detail text-muted-foreground">{wait === 'checking' ? own.checking : own.stopping}</p>}
         {blocked && !busy && !ask && <p role="status" className="mt-2 text-detail text-muted-foreground">{problemText(t, blocked)}</p>}
         {blocked === 'NO_IDENTITY' && (
           <div className="mt-2">

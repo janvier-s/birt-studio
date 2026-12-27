@@ -417,6 +417,7 @@ export default function App() {
           <VersionsDialog
             key={report.path}
             report={report}
+            dirty={isDirty}
             lang={lang}
             t={t}
             onReady={applyTyped}
