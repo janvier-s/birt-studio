@@ -1,14 +1,12 @@
 import { getSetting, useSetting } from '../lib/settings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
-import { ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast,
-  Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet } from 'lucide-react';
+import { ChevronDown, ChevronUp, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast, Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet } from 'lucide-react';
 import { extraText } from '../lib/extra-text';
 import { tellDone } from '../lib/notify-done';
 import { ConnectionsDialog, connectionText, useConnections } from './Connections';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
 import { Menu, withKeys, type MenuEntry } from './ui/menu';
 import { actionFor, useKeys } from '../lib/shortcuts';
@@ -20,7 +18,7 @@ import { Spinner } from './ui/spinner';
 import { logEvent } from '../lib/log';
 import { askTrust } from '../lib/trust';
 import { isOwnAddress } from '../lib/page-key';
-import { cn, FOCUS_RING } from '../lib/cn';
+import { cn } from '../lib/cn';
 import { renderProblem } from '../lib/plain-error';
 import { problemsOf, type RenderProblem } from '../lib/render-problems';
 import { renderText } from '../lib/render-text';
@@ -31,6 +29,7 @@ import { api, type ApiError, type ParameterChoices, type WritingQueries } from '
 import { agreeToConnect, mayConnect } from '../lib/database';
 import { fill } from '../lib/data-text';
 import { ContextMenu } from './ContextMenu';
+import { ParameterBar } from './preview/ParameterBar';
 import { PreviewTextBar, type PickedText } from './PreviewTextBar';
 import { PdfViewer, type PdfHandle } from './PdfViewer';
 import { chartsAsPictures, elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
@@ -42,9 +41,7 @@ import { NoteComposer, NotesPanel, useNotes } from './PdfNotes';
 import { ReviewDialog, ReviewStatus, useReview } from './PdfReview';
 import type { ReviewAgent } from '../lib/pdf-review';
 import { reviewText } from '../lib/review-text';
-import { allAnswers, answered, byGroup, isSecret, keepParams, keptParams, missingParameter, oneAnswer, startingParams } from '../lib/preview';
-import { parameterText } from '../lib/parameter-text';
-import { ListAnswer } from './ParameterAnswer';
+import { answered, keepParams, keptParams, missingParameter, startingParams } from '../lib/preview';
 import type { ElementNode, ParamValue } from '../types';
 import type { Messages } from '../i18n';
 import { addDownloadedFonts } from '../lib/font-library';
@@ -104,44 +101,6 @@ interface Props {
   textOf: (id: number) => string | null;
   onEditText: (id: number, text: string) => Promise<void>;
   t: Messages;
-}
-
-/** Why a list could not be read: its value can still be written */
-function listProblem(list: ParameterChoices | undefined): string | undefined {
-  if (!list?.error) return undefined;
-  return list.code === 'DDL_BLOCKED' ? parameterText().listWrites : fill(parameterText().listFailed, { reason: list.error });
-}
-
-/** The field of a parameter. A password is hidden until asked for. */
-function ParamInput({ id, secret, value, onChange, placeholder, missing, t }: {
-  id: string;
-  secret: boolean;
-  value: string;
-  onChange: (text: string) => void;
-  placeholder: string;
-  missing: boolean;
-  t: Messages;
-}) {
-  const [shown, setShown] = useState(false);
-  return (
-    <span className="relative flex min-w-0">
-      <Input
-        id={id}
-        type={secret && !shown ? 'password' : 'text'}
-        autoComplete="off"
-        className={cn('font-mono', secret && 'pr-8')}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        aria-invalid={missing || undefined}
-      />
-      {secret && (
-        <IconButton label={shown ? t.hidePassword : t.showPassword} className="absolute right-0.5 top-0.5 size-6" onClick={() => setShown((v) => !v)}>
-          {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-        </IconButton>
-      )}
-    </span>
-  );
 }
 
 /** `own`: an address made for this download only */
@@ -675,49 +634,6 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const thumbnails = thumbsSetting === 'on';
   const toggleThumbnails = () => setThumbnails(thumbnails ? 'off' : 'on');
   const paramsLabel = `${t.params} (${parameters.length})`;
-  const others = parameters.filter((p) => !needed.includes(p.name || ''));
-  /** No list to show: it was not agreed to, or its query fails. The value is then written, except several of them, which stay to be unticked. */
-  const withoutList = (p: ElementNode) => !!p.list && (!!lists[p.name || '']?.error || (listsWait && !lists[p.name || '']));
-  const paramField = (p: ElementNode) => (
-    <Field
-      key={p.id}
-      inline
-      label={<span title={p.promptText || p.name || ''}>{p.name}{p.isRequired ? ' *' : ''}</span>}
-      hint={p.list ? listProblem(lists[p.name || '']) : undefined}
-    >
-      {(id) => p.choices?.length || (p.list && !withoutList(p)) || (p.multiple && allAnswers(paramValues[p.name || '']).length > 1) ? (
-        <ListAnswer
-          id={id}
-          name={p.promptText || p.name || ''}
-          multiple={!!p.multiple}
-          choices={p.choices ?? []}
-          read={p.list && !withoutList(p) ? lists[p.name || ''] : undefined}
-          reading={!!p.list && !withoutList(p) && (readingLists || !lists[p.name || ''])}
-          value={paramValues[p.name || '']}
-          missing={needed.includes(p.name || '') && !paramValues[p.name || '']}
-          onChange={(value) => typeParam(p.name || '', value)}
-        />
-      ) : (
-        <ParamInput
-          id={id}
-          secret={isSecret(p)}
-          value={oneAnswer(paramValues[p.name || ''])}
-          onChange={(text) => typeParam(p.name || '', text)}
-          placeholder={p.dataType || 'value'}
-          missing={needed.includes(p.name || '') && !paramValues[p.name || '']}
-          t={t}
-        />
-      )}
-    </Field>
-  );
-  const paramFields = (list: ElementNode[]) => byGroup(list).map((g) => (
-    g.id == null ? g.params.map(paramField) : (
-      <fieldset key={`${g.id}-${g.params[0].id}`} className="flex min-w-0 flex-col gap-2 border-l-2 border-border pl-2">
-        <legend className="float-left mb-1 text-detail font-medium text-muted-foreground">{g.label}</legend>
-        {g.params.map(paramField)}
-      </fieldset>
-    )
-  ));
   const openTab = () => window.open(pdfUrl!, '_blank', 'noopener');
   // A narrow panel moves the icons of the header into the menu, grouped by scope
   if (parameters.length > 0) {
@@ -890,44 +806,21 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       </div>
 
       {showParams && parameters.length > 0 && (
-        <form
-          className="flex max-h-[70%] shrink-0 flex-col border-b border-border bg-background"
-          onSubmit={(e) => {
-            e.preventDefault();
-            renderNow();
-          }}
-        >
-          <div className="flex min-h-0 flex-col gap-2 overflow-auto p-3 pb-2">
-            {listsWait && queryLists.length > 0 && (
-              <InlineAlert tone="warning" title={parameterText().listsWait} actions={<Button variant="outline" size="sm" onClick={() => void readLists(true)}>{parameterText().readLists}</Button>} />
-            )}
-            {needed.length > 0 && (
-              <>
-                <InlineAlert tone="warning" title={needed.length === 1 ? t.paramsToFillOne : t.paramsToFill.replace('{n}', String(needed.length))}>
-                  {t.paramsToFillHint}
-                </InlineAlert>
-                {paramFields(parameters.filter((p) => needed.includes(p.name || '')))}
-                {others.length > 0 && (
-                  <button
-                    type="button"
-                    aria-expanded={otherParams}
-                    onClick={() => setOtherParams((v) => !v)}
-                    className={cn('flex h-7 cursor-pointer items-center gap-1 self-start rounded-control pr-2 text-dense text-link hover:bg-fill', FOCUS_RING)}
-                  >
-                    {otherParams ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
-                    {others.length === 1 ? t.paramsOtherOne : t.paramsOther.replace('{n}', String(others.length))}
-                  </button>
-                )}
-              </>
-            )}
-            {(needed.length === 0 || otherParams) && paramFields(others)}
-          </div>
-          <div className="flex shrink-0 justify-end px-3 pb-2 pt-1">
-            <Button type="submit" variant={needed.length ? 'primary' : 'outline'} size="sm">
-              {t.applyAndRender}
-            </Button>
-          </div>
-        </form>
+        <ParameterBar
+          parameters={parameters}
+          paramValues={paramValues}
+          needed={needed}
+          otherParams={otherParams}
+          lists={lists}
+          hasQueryLists={queryLists.length > 0}
+          listsWait={listsWait}
+          readingLists={readingLists}
+          onAnswer={typeParam}
+          onToggleOthers={() => setOtherParams((v) => !v)}
+          onReadLists={() => void readLists(true)}
+          onRender={renderNow}
+          t={t}
+        />
       )}
 
       {printNote && (
