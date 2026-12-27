@@ -101,6 +101,13 @@ export function chatRoutes({
     return problem && `${prov.label} : ${problem[lang]}`;
   };
 
+  /** Text the user picked in the terminal: masked before the page keeps it. The page cuts it after, at a shorter length. */
+  async function handleMask(req, res) {
+    const { text } = await readJson(req);
+    if (typeof text !== 'string') return sendJson(res, 400, { ok: false, error: 'text is required' });
+    return sendJson(res, 200, { ok: true, text: maskText(text.slice(0, 24_000)) });
+  }
+
   // Opens a terminal on a fixed command: the sign-in of an agent, or its installation
   async function handleOpenTerminal(req, res) {
     const { provider, action, dryRun } = await readJson(req);
@@ -718,6 +725,7 @@ export function chatRoutes({
 
     if (pathname.startsWith('/api/chat')) {
       try {
+        if (req.method === 'POST' && pathname === '/api/chat/mask') return await handleMask(req, res);
         if (req.method === 'POST' && pathname === '/api/chat/open-terminal') return await handleOpenTerminal(req, res);
         if (req.method === 'POST' && pathname === '/api/chat') return await handleChat(req, res);
         if (req.method === 'POST' && pathname === '/api/chat/test') return await handleChatTest(req, res);

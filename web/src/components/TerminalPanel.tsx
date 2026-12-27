@@ -3,7 +3,7 @@ import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal, type ITheme } from '@xterm/xterm';
-import { Columns2, LayoutDashboard, Minus, Plus, Rows2, Settings2, SquareTerminal, Trash2, X } from 'lucide-react';
+import { Columns2, LayoutDashboard, MessageSquarePlus, Minus, Plus, Rows2, Settings2, SquareTerminal, Trash2, X } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { useCodeTheme } from '../lib/look';
 import { getSetting, useSetting } from '../lib/settings';
@@ -11,6 +11,9 @@ import { openShell, runningShells, type Shell, type ShellMessage } from '../lib/
 import { MAX_TERMINALS, addTab, allIds, arrangement, focus, idsOf, nextId, numbers, place, remove, resize, restore, split, type Box, type Divider, type Layout } from '../lib/terminal-layout';
 import { THEMES, type Mode, type Theme } from '../lib/themes';
 import { cn } from '../lib/cn';
+import { api } from '../api';
+import { terminalRef, type ChatRef } from '../lib/chat-refs';
+import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
 import { hasCommand, RUN_EVENT, takeCommand } from '../lib/run-in-terminal';
 import { keysOf, type PendingCommand } from '../lib/terminal-command';
@@ -51,15 +54,19 @@ interface ViewProps {
   /** Commands to type once a shell is there */
   typed: React.RefObject<Map<string, PendingCommand>>;
   onFocus: () => void;
+  onAskAi: (ref: ChatRef) => void;
+  onError: (message: string) => void;
   t: Messages;
 }
 
 /** One shell. It keeps its screen when the others move around it. */
-function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: commands, onFocus, t }: ViewProps) {
+function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: commands, onFocus, onAskAi, onError, t }: ViewProps) {
   const s = t.terminal;
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const refit = useRef(() => {});
+  const [selected, setSelected] = useState(false);
+  const [adding, setAdding] = useState(false);
   const codeTheme = useCodeTheme();
   const [ownTheme] = useSetting('terminalTheme');
   const theme = ownTheme === 'app' ? codeTheme : ownTheme;
@@ -150,6 +157,7 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
       cancelSelection = afterMouseUp(copy);
     };
     box.addEventListener('mousedown', picking);
+    const picked = screen.onSelectionChange(() => setSelected(Boolean(screen.getSelection().trim())));
     const resized = screen.onResize(({ cols, rows }) => shell?.resize(cols, rows));
     const watch = new ResizeObserver(() => fit.fit());
     watch.observe(host.current!);
@@ -159,6 +167,7 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
       cancelSelection?.();
       box.removeEventListener('mousedown', picking);
       typed.dispose();
+      picked.dispose();
       resized.dispose();
       if (!closed.current.has(id)) shell?.leave();
       shells.current.delete(id);
@@ -181,6 +190,22 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
     if (active) term.current?.focus();
   }, [active]);
 
+  /** Without its passwords first: if that fails, nothing goes to the chat */
+  async function addToChat() {
+    const text = term.current?.getSelection() ?? '';
+    setAdding(true);
+    try {
+      const ref = terminalRef((await api.maskText(text)).text);
+      if (ref) onAskAi(ref);
+      term.current?.clearSelection();
+      onError('');
+    } catch (e) {
+      onError(`${s.notAdded} ${(e as Error).message}`);
+    } finally {
+      setAdding(false);
+    }
+  }
+
   return (
     <div
       role="group"
@@ -190,6 +215,11 @@ function TerminalView({ id, active, shown, box, dimmed, shells, closed, typed: c
       style={{ left: percent(box.x), top: percent(box.y), width: percent(box.w), height: percent(box.h), background: look.theme.background }}
     >
       <div ref={host} className="h-full" />
+      {selected && (
+        <Button variant="outline" size="sm" disabled={adding} onClick={() => void addToChat()} className="absolute right-4 top-2 z-10 bg-background shadow-sm">
+          <MessageSquarePlus aria-hidden />{s.addToChat}
+        </Button>
+      )}
     </div>
   );
 }
@@ -203,7 +233,7 @@ function drag(e: React.PointerEvent<HTMLElement>, onMove: (ev: PointerEvent) => 
 }
 
 /** Real shells in a drawer, split as the user likes. With more than one, a list on the right names them. Hiding the drawer leaves them running. */
-export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () => void; onSettings: () => void; t: Messages }) {
+export default function TerminalPanel({ onClose, onSettings, onAskAi, t }: { onClose: () => void; onSettings: () => void; onAskAi: (ref: ChatRef) => void; t: Messages }) {
   const s = t.terminal;
   const [layout, setLayout] = useState<Layout | null>(null);
   const [error, setError] = useState('');
@@ -322,6 +352,8 @@ export default function TerminalPanel({ onClose, onSettings, t }: { onClose: () 
               closed={closed}
               typed={commands}
               onFocus={() => setLayout((old) => old && focus(old, id))}
+              onAskAi={onAskAi}
+              onError={setError}
               t={t}
             />
           );

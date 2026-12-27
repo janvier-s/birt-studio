@@ -380,7 +380,7 @@ export default function App() {
       {pointed && <Spotlight key={pointed.n} what={pointed.what} onDone={() => setPointed(null)} t={t} />}
       {terminalOpen && (
         <Suspense fallback={null}>
-          <TerminalPanel onClose={() => setTerminalOpen(false)} onSettings={() => openSettings({ page: 'look', tab: 'terminal' })} t={t} />
+          <TerminalPanel onClose={() => setTerminalOpen(false)} onSettings={() => openSettings({ page: 'look', tab: 'terminal' })} onAskAi={(ref) => askAi(ref)} t={t} />
         </Suspense>
       )}
       {!focusProperties && !visible.visual && !visible.code && statusBar}

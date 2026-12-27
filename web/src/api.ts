@@ -504,6 +504,8 @@ export const api = {
   /** What a first use of the AI needs. `install` starts it: ask again without anything to follow it */
   aiSetup: (action?: 'install' | 'stop') =>
     jsonReq<AiSetupState>('/api/ai-setup', action && { method: 'POST', body: JSON.stringify({ action }) }),
+  /** Text of the terminal without its passwords and keys, in their usual forms */
+  maskText: (text: string) => jsonReq<{ text: string }>('/api/chat/mask', { method: 'POST', body: JSON.stringify({ text }) }),
   chatOpenTerminal: (provider: string, action: 'login' | 'install' = 'login', dryRun = false) =>
     jsonReq<{ opened: boolean; command: string }>('/api/chat/open-terminal', {
       method: 'POST',

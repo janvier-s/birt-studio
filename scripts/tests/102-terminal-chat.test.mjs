@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
+import { startTestStack } from './_harness.mjs';
 import { keysOf, typeable } from '../../web/src/lib/terminal-command.ts';
 
 test('only a one-line shell command can be typed', () => {
@@ -13,4 +14,26 @@ test('only a one-line shell command can be typed', () => {
 test('Enter is only sent for a sign-in or an installation', () => {
   assert.equal(keysOf({ command: 'ls', enter: false }), 'ls');
   assert.equal(keysOf({ command: 'claude auth login', enter: true }), 'claude auth login\r');
+});
+
+describe('Text of the terminal, before it reaches the chat', () => {
+  let stack;
+  before(async () => { stack = await startTestStack({ daemonPort: 4791, bridgePort: 4790 }); });
+  after(() => stack?.stop());
+  const mask = (text) => fetch(`${stack.bridgeUrl}/api/chat/mask`, {
+    method: 'POST', headers: { ...stack.bridgeAuth(), 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+  });
+
+  test('its passwords are masked, the rest stays', async () => {
+    const { text } = await (await mask('db.password=hunter2\nhost=a')).json();
+    assert.doesNotMatch(text, /hunter2/);
+    assert.match(text, /host=a/);
+  });
+  test('a password on the cut line of a long selection is masked too', async () => {
+    const { text } = await (await mask(`${'x'.repeat(5990)}\npassword=hunter2hunter2`)).json();
+    assert.doesNotMatch(text, /hunter/);
+  });
+  test('what is not text is refused', async () => {
+    assert.equal((await mask(5)).status, 400);
+  });
 });
