@@ -14,7 +14,7 @@ const own = path.join(ALL, 'home');
 for (const name of Object.keys(process.env)) if (/^(GIT_|SSH_|EMAIL$|XDG_CONFIG)/.test(name)) delete process.env[name];
 Object.assign(process.env, { HOME: own, USERPROFILE: own, GIT_CONFIG_NOSYSTEM: '1', BIRT_STUDIO_HOME: path.join(ALL, 'studio') });
 const share = await import('../../server/git-share.mjs');
-const { check, plainAddress, shareState, stopNetwork } = share;
+const { buildMerge, check, incoming, plainAddress, shareState, stopNetwork } = share;
 const { commitReport } = await import('../../server/user-git.mjs');
 
 let count = 0;
@@ -41,10 +41,10 @@ const head = (cwd = work, ref = 'HEAD') => gitIn(cwd, 'rev-parse', ref).trim();
 /** { name: text or null to delete } in one commit */
 const commit = (folder, message, files) => {
   for (const [name, text] of Object.entries(files)) {
-    if (text === null) gitIn(at(folder), 'rm', '-q', '--', name);
+    if (text === null) gitIn(at(folder), '--literal-pathspecs', 'rm', '-q', '--', name);
     else {
       put(folder, name, text);
-      gitIn(at(folder), 'add', '-f', '--', name);
+      gitIn(at(folder), '--literal-pathspecs', 'add', '-f', '--', name);
     }
   }
   gitIn(at(folder), 'commit', '-q', '-m', message);
@@ -342,5 +342,177 @@ describe('The programs of a repository that sends and receives', () => {
     await check(report, { allowPrograms: true });
     gitIn(at('server.git'), 'config', 'core.hooksPath', '/elsewhere');
     await refused(check(report), 'ASK_PROGRAMS', (err) => assert.equal(err.programs.length, 2));
+  });
+});
+
+describe('Two sides that both moved', () => {
+  /** Both sides, then a Check: what buildMerge needs */
+  const moved = async (mine, other) => {
+    commit('mine', 'Mine', mine);
+    theirs('Theirs', other);
+    const { head: from, theirs: to } = await check(report);
+    return { from, to, build: (choices = {}, more) => buildMerge(work, { head: from, theirs: to, choices, from: 'origin/main', ...more }), both: async () => (await incoming(work, { head: from, theirs: to })).both };
+  };
+  const inTree = (id, name) => {
+    try {
+      return gitIn(work, 'show', `${id}:${name}`);
+    } catch {
+      return null;
+    }
+  };
+  /** Runs `work`, and checks that nothing of the user moved */
+  const still = async (action) => {
+    const before = everything();
+    const files = () => fs.readdirSync(path.join(work, '.git')).sort();
+    const had = files();
+    try {
+      return await action();
+    } finally {
+      assert.equal(everything(), before);
+      assert.deepEqual(files(), had);
+    }
+  };
+
+  test('the same report: a question, then exactly the chosen file, with both parents', async () => {
+    const [a, b] = [design('mine\r\n é'), design('theirs')];
+    const m = await moved({ 'invoice.rptdesign': a, 'only-mine.rptdesign': design('m') }, { 'invoice.rptdesign': b, 'only-theirs.rptdesign': design('t') });
+    assert.deepEqual(await m.both(), [{ path: 'invoice.rptdesign', mine: 'changed', theirs: 'changed', authors: ['Marie'] }]);
+    assert.deepEqual((await incoming(work, { head: m.from, theirs: m.to })).paths, ['invoice.rptdesign', 'only-theirs.rptdesign']);
+    for (const choices of [{}, { 'invoice.rptdesign': 'both' }, { other: 'mine' }, undefined]) {
+      await still(() => refused(m.build(choices), 'ASK_SIDES', (err) => assert.equal(err.both[0].path, 'invoice.rptdesign')));
+    }
+    for (const [choice, text] of [['mine', a], ['theirs', b]]) {
+      const id = await still(() => m.build({ 'invoice.rptdesign': choice }, { lang: 'fr' }));
+      assert.equal(inTree(id, 'invoice.rptdesign'), text);
+      assert.deepEqual([inTree(id, 'only-mine.rptdesign'), inTree(id, 'only-theirs.rptdesign')], [design('m'), design('t')]);
+      assert.equal(git('log', '-1', '--format=%P|%an|%s', id).trim(), `${m.from} ${m.to}|Paul|Fusion du travail de l’équipe (origin/main)`);
+    }
+    assert.equal(git('log', '-1', '--format=%s', await m.build({ 'invoice.rptdesign': 'mine' })).trim(), 'Merge the work of the team (origin/main)');
+  });
+
+  test('two changes far apart that Git could mix are a question too', async () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `    <label id="${i + 20}"/>\n`);
+    const with_ = (i, text) => design('x', lines.with(i, text).join(''));
+    commit('mine', 'long', { 'invoice.rptdesign': design('x', lines.join('')) });
+    git('push', '-q');
+    gitIn(at('marie'), 'pull', '-q');
+    const [a, b] = [with_(1, '    <text id="1"/>\n'), with_(38, '    <text id="2"/>\n')];
+    const m = await moved({ 'invoice.rptdesign': a }, { 'invoice.rptdesign': b });
+    await refused(m.build(), 'ASK_SIDES');
+    assert.equal(inTree(await m.build({ 'invoice.rptdesign': 'mine' }), 'invoice.rptdesign'), a);
+    assert.equal(inTree(await m.build({ 'invoice.rptdesign': 'theirs' }), 'invoice.rptdesign'), b);
+  });
+
+  test('renamed or deleted on one side, changed on the other', async () => {
+    const order = design('order');
+    const m = await moved(
+      { 'invoice.rptdesign': null, 'renamed.rptdesign': design('one'), 'sub/order.rptdesign': design('order 2') },
+      { 'invoice.rptdesign': design('changed there'), 'sub/order.rptdesign': null },
+    );
+    assert.deepEqual(await m.both(), [
+      { path: 'invoice.rptdesign', mine: 'deleted', theirs: 'changed', authors: ['Marie'] },
+      { path: 'sub/order.rptdesign', mine: 'changed', theirs: 'deleted', authors: ['Marie'] },
+    ]);
+    await refused(m.build({ 'invoice.rptdesign': 'mine' }), 'ASK_SIDES');
+    const mine = await still(() => m.build({ 'invoice.rptdesign': 'mine', 'sub/order.rptdesign': 'mine' }));
+    assert.deepEqual(['invoice.rptdesign', 'renamed.rptdesign', 'sub/order.rptdesign'].map((name) => inTree(mine, name)), [null, design('one'), design('order 2')]);
+    const other = await still(() => m.build({ 'invoice.rptdesign': 'theirs', 'sub/order.rptdesign': 'theirs' }));
+    assert.deepEqual(['invoice.rptdesign', 'renamed.rptdesign', 'sub/order.rptdesign'].map((name) => inTree(other, name)), [design('changed there'), design('one'), null]);
+    assert.notEqual(order, design('order 2'));
+  });
+
+  test('the same change on both sides is no question', async () => {
+    const same = { 'invoice.rptdesign': design('same'), 'sub/order.rptdesign': null, 'new.rptlibrary': design('new') };
+    const m = await moved({ ...same, 'm.txt': '1' }, same);
+    assert.deepEqual(await m.both(), []);
+    const id = await m.build();
+    assert.deepEqual([inTree(id, 'invoice.rptdesign'), inTree(id, 'sub/order.rptdesign'), inTree(id, 'm.txt')], [design('same'), null, '1']);
+  });
+
+  test('added on both sides under the same name, and a template', async () => {
+    const m = await moved({ 'new.RPTTEMPLATE': 'a' }, { 'new.RPTTEMPLATE': 'b' });
+    assert.deepEqual(await m.both(), [{ path: 'new.RPTTEMPLATE', mine: 'changed', theirs: 'changed', authors: ['Marie'] }]);
+    assert.equal(inTree(await m.build({ 'new.RPTTEMPLATE': 'theirs' }), 'new.RPTTEMPLATE'), 'b');
+  });
+
+  test('other files: merged by Git when it can, else the terminal', async () => {
+    const m = await moved({ 'notes.txt': 'A\nb\nc\nd\ne\nf\n' }, { 'notes.txt': 'a\nb\nc\nd\ne\nF\n' });
+    assert.deepEqual(await m.both(), []);
+    assert.equal(inTree(await still(() => m.build()), 'notes.txt'), 'A\nb\nc\nd\ne\nF\n');
+    const n = await moved({ 'notes.txt': 'mine\n' }, { 'notes.txt': 'theirs\n' });
+    await still(() => refused(n.build(), 'OTHER_CONFLICTS', (err) => assert.deepEqual(err.paths, ['notes.txt'])));
+  });
+
+  test('a file on one side and a folder on the other', async () => {
+    const m = await moved({ 'invoice.rptdesign': design('mine') }, { 'invoice.rptdesign': null, 'invoice.rptdesign/in.txt': 'x' });
+    await still(() => refused(m.build({ 'invoice.rptdesign': 'mine' }), 'OTHER_CONFLICTS', (err) => assert.ok(err.paths.length)));
+  });
+
+  test('a report is never mixed, also when the history has two common points', async () => {
+    const m = await moved({ 'invoice.rptdesign': design('m1') }, { 'sub/order.rptdesign': design('t1') });
+    // Each one takes the commit of the other
+    gitIn(at('marie'), 'pull', '-q', '--no-rebase', at('mine'), 'main');
+    git('merge', '-q', '-m', 'cross', m.to);
+    commit('mine', 'm2', { 'sub/order.rptdesign': design('m2') });
+    theirs('t2', { 'sub/order.rptdesign': design('t2') });
+    const { head: from, theirs: to } = await check(report);
+    assert.equal(git('merge-base', '--all', from, to).trim().split('\n').length, 2);
+    await refused(buildMerge(work, { head: from, theirs: to, choices: {} }), 'ASK_SIDES', (err) => assert.deepEqual(err.both.map((b) => b.path), ['sub/order.rptdesign']));
+    assert.equal(inTree(await buildMerge(work, { head: from, theirs: to, choices: { 'sub/order.rptdesign': 'theirs' } }), 'sub/order.rptdesign'), design('t2'));
+  });
+
+  test('names with accents, spaces and signs', async () => {
+    const names = ['été/a b.rptdesign', ':(top)x.rptdesign', '-c.rptdesign', '__proto__.rptdesign'];
+    const all = (text) => Object.fromEntries(names.map((name) => [name, design(text)]));
+    const m = await moved(all('m'), all('t'));
+    const both = await m.both();
+    assert.equal(both.length, 4);
+    assert.ok(both.every((b) => b.authors[0] === 'Marie'));
+    const id = await m.build(Object.fromEntries(both.map((b, i) => [b.path, i % 2 ? 'mine' : 'theirs'])));
+    both.forEach((b, i) => assert.equal(inTree(id, b.path), design(i % 2 ? 'm' : 't')));
+  });
+
+  test('signed when the user signs, and a refusal of the signature is heard', async () => {
+    const m = await moved({ 'm.txt': '1' }, { 't.txt': '1' });
+    const gpg = script(path.join(own, 'gpg'), 'cat > /dev/null; echo "[GNUPG:] SIG_CREATED " >&2; printf -- "-----BEGIN PGP SIGNATURE-----\\n\\nfalse\\n-----END PGP SIGNATURE-----\\n"');
+    fs.appendFileSync(path.join(own, '.gitconfig'), `[commit]\ngpgSign = true\n[gpg]\nprogram = ${gpg}\n`);
+    assert.match(git('cat-file', 'commit', await m.build()), /^gpgsig -----BEGIN PGP SIGNATURE/m);
+    script(gpg, 'echo "no secret key" >&2; exit 1');
+    await still(() => refused(m.build(), 'REFUSED', (err) => assert.match(err.said, /no secret key|gpg failed/)));
+  });
+
+  test('only one side moved: no merge at all', async () => {
+    const id = theirs('Theirs', { 'invoice.rptdesign': design('two') });
+    const { head: from } = await check(report);
+    assert.equal(await buildMerge(work, { head: from, theirs: id, choices: {} }), id);
+    assert.deepEqual(await incoming(work, { head: from, theirs: id }), { paths: ['invoice.rptdesign'], both: [] });
+  });
+
+  test('a history that is not complete, or without a common point', async () => {
+    commit('mine', 'more', { 'x.txt': '1' });
+    git('push', '-q');
+    gitIn(base, 'clone', '-q', '--depth', '1', `file://${at('server.git')}`, 'short');
+    commit('short', 'Mine', { 's.txt': '1' });
+    gitIn(at('marie'), 'pull', '-q');
+    const to = theirs('Theirs', { 't.txt': '1' });
+    const there = path.join(at('short'), 'invoice.rptdesign');
+    // The folder of a server on this computer, by its address: nothing to ask
+    await check(there);
+    await refused(buildMerge(at('short'), { head: head(at('short')), theirs: to, choices: {} }), 'NOT_COMPLETE');
+    git('checkout', '-q', '--orphan', 'alone');
+    const alone = commit('mine', 'alone', { 'z.txt': '1' });
+    await check(report).catch(() => {});
+    git('fetch', '-q');
+    await refused(buildMerge(work, { head: alone, theirs: to, choices: {} }), 'NOT_COMPLETE');
+  });
+
+  test('a Git that is too old says so', async () => {
+    const m = await moved({ 'm.txt': '1' }, { 't.txt': '1' });
+    process.env.BIRT_GIT = script(path.join(own, 'old-git'), 'for a in "$@"; do [ "$a" = version ] && echo "git version 2.37.1" && exit 0; done\nexec git "$@"');
+    try {
+      await refused(m.build(), 'OLD_GIT');
+    } finally {
+      delete process.env.BIRT_GIT;
+    }
   });
 });

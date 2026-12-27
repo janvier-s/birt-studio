@@ -1,13 +1,14 @@
 // Receives the commits of the team and sends those of the user: the only place that uses the network with Git, and only after
 // a click. With their own setup, as in user-git.mjs. Nothing set by the repository runs before their yes, and no file of theirs
 // changes before the last command of `receive`.
-import { readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isReportName, same } from './git-changes.mjs';
+import { inTurn, isReportName, same } from './git-changes.mjs';
 import { maskText } from './redact.mjs';
 import { hashOf } from './studio-home.mjs';
-import { checkPrograms, contentOf, heard, isActive, last, oneAtATime, problem, repositoryOf, repositoryPrograms, RUNS, userGit } from './user-git.mjs';
+import { checkPrograms, contentOf, heard, isActive, last, oneAtATime, problem, readSettings, repositoryOf, repositoryPrograms, RUNS, userGit } from './user-git.mjs';
 import { EXACT, readGit } from './versions.mjs';
 
 const LIMIT = 120_000; // A window to sign in may be open
@@ -153,11 +154,13 @@ async function readShare(report) {
     theirs ? commitsOf(git, [theirs, `^${head}`]) : null,
     commitsOf(git, [head, ...(theirs ? [theirs] : [...new Set(await onServer(git, name))]).map((one) => `^${one}`)]),
   ]);
+  // Only when both moved. A history that cannot tell says why when receiving
+  const both = receive?.commits.length && send?.commits.length ? (await incoming(root, { head, theirs }).catch(() => ({ both: [] }))).both : [];
   const blocked = repositoryBlocked && repositoryBlocked !== 'NO_IDENTITY' ? repositoryBlocked
     : noServer ?? (!head ? 'NO_COMMIT' : isGone && isPublished ? 'UPSTREAM_GONE' : repositoryBlocked);
   const open = same(path.relative(root, around.file).split(path.sep).join('/'));
   return {
-    server: { name, address: shown }, branch, to, place, isPublished, checkedAt, head, theirs, open, blocked, both: [],
+    server: { name, address: shown }, branch, to, place, isPublished, checkedAt, head, theirs, open, blocked, both,
     receive: receive?.commits ?? [], send: send?.commits ?? [], moreReceive: receive?.more ?? 0, moreSend: send?.more ?? 0,
     own: { ...own, name, tracking },
   };
@@ -268,4 +271,101 @@ export async function check(report, { allowPrograms, ...times } = {}) {
     await fetchNow(share, task);
     return shareState(report);
   });
+}
+
+// ---- Two sides that both moved ----
+
+const NO_FILE = '000000';
+/** Map of path -> { mode, id } from one commit to another, for each file that differs. A mode of zeros: not there any more */
+async function changesBetween(git, from, to) {
+  const parts = (await git('diff-tree', '-r', '-z', '--raw', '--no-abbrev', '--no-renames', from, to)).split('\0');
+  const found = new Map();
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [oldMode, mode, old, id] = parts[i].slice(1).split(' ');
+    found.set(parts[i + 1], { oldMode, old, mode, id });
+  }
+  return found;
+}
+
+const isAncestor = (git, old, id) => git('merge-base', '--is-ancestor', old, id).then(() => true, () => false);
+
+/**
+ * What the server has and this branch has not: { paths, both }. `both`: the reports that are not the same on the two sides and
+ * that each side changed, { path, mine, theirs, authors }, with 'changed' or 'deleted' for a side. `root`: the folder of the repository.
+ */
+export async function incoming(root, { head, theirs }) {
+  const git = readGit(path.join(root, 'x'));
+  const bases = (await git('merge-base', '--all', head, theirs).catch(() => '')).split('\n').filter(Boolean);
+  if (!bases.length) throw problem('NOT_COMPLETE', 'The history has no common point');
+  const between = await changesBetween(git, head, theirs);
+  const [paths, both] = [new Set(), new Map()];
+  for (const base of bases) {
+    const [mine, other] = await Promise.all([changesBetween(git, base, head), changesBetween(git, base, theirs)]);
+    for (const [name, { mode }] of other) {
+      if (!between.has(name)) continue; // The same result on both sides
+      paths.add(name);
+      const side = (one) => (one === NO_FILE ? 'deleted' : 'changed');
+      if (mine.has(name) && isReportName(name)) both.set(name, { path: name, mine: side(mine.get(name).mode), theirs: side(mode) });
+    }
+  }
+  const named = await inTurn([...both.values()], async (one) => {
+    const authors = await git(...EXACT, 'log', '--no-show-signature', '--format=%an', theirs, `^${head}`, '--', one.path);
+    return { ...one, authors: [...new Set(authors.split('\n').filter(Boolean))] };
+  });
+  const byName = (a, b) => (a < b ? -1 : 1);
+  return { paths: [...paths].sort(byName), both: named.sort((a, b) => byName(a.path, b.path)) };
+}
+
+const MERGED = { en: 'Merge the work of the team', fr: 'Fusion du travail de l’équipe' };
+
+/**
+ * The commit to move to: that of the team when nothing was committed here, else a new one with both. `choices`: 'mine' or
+ * 'theirs' for each report of `both`, never mixed, also where Git could. Changes no file, no branch and nothing that is staged.
+ * `from`: the name of the server and its branch. `run`: Git with the setup of the user, for their name, signature and merge programs.
+ */
+export async function buildMerge(root, { head, theirs, choices = {}, lang = 'en', from = '', run = (args, options) => userGit(args, { cwd: root, ...options }), secrets = [] }) {
+  const git = readGit(path.join(root, 'x'));
+  if (await isAncestor(git, head, theirs)) return theirs;
+  const [major, minor] = (/(\d+)\.(\d+)/.exec(await git('version')) ?? [0, 0, 0]).slice(1).map(Number);
+  if (major < 2 || (major === 2 && minor < 38)) throw problem('OLD_GIT', 'This Git is too old to merge');
+  if (trimmed(await git('rev-parse', '--is-shallow-repository')) === 'true') throw problem('NOT_COMPLETE', 'The history is not complete');
+  const { both } = await incoming(root, { head, theirs });
+  const chosen = new Map(both.map((one) => [one.path, Object.hasOwn(choices, one.path) ? choices[one.path] : null]));
+  if (![...chosen.values()].every((side) => ['mine', 'theirs'].includes(side))) throw problem('ASK_SIDES', 'A report was changed on both sides', { both });
+
+  const share = { own: { secrets } };
+  // Without renames: Git would put a change made there into the report renamed here
+  const merged = await run(['-c', 'merge.renames=false', '-c', 'merge.directoryRenames=false', 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', head, theirs]);
+  const [mixed, ...conflicts] = merged.out.split('\0').filter(Boolean);
+  if (merged.code > 1 || !/^[0-9a-f]{40,64}$/.test(mixed ?? '')) throw refusal(merged.said, share, 'REFUSED');
+  const left = [...new Set(conflicts)].filter((name) => !chosen.has(name));
+  if (left.length) throw problem('OTHER_CONFLICTS', 'Git cannot merge these files', { paths: left });
+
+  // Each chosen report as it is on its side, in an index apart
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'birt-git-'));
+  let tree;
+  try {
+    const apart = readGit(path.join(root, 'x'), { GIT_INDEX_FILE: path.join(folder, 'index') });
+    const plain = [...EXACT, '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', '-c', 'index.sparse=false'];
+    await apart(...plain, 'read-tree', mixed);
+    const sides = { mine: await changesBetween(git, theirs, head), theirs: await changesBetween(git, head, theirs) };
+    const lines = [...chosen].map(([name, side]) => {
+      const { mode, id } = sides[side].get(name);
+      return `${mode === NO_FILE ? '0' : mode} ${id}\t${name}\0`;
+    });
+    if (lines.length) await apart.feed(lines.join(''), ...plain, 'update-index', '-z', '--index-info');
+    tree = trimmed(await apart(...plain, 'write-tree'));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  // Whatever Git did: a report is the one of a side, to the byte
+  const others = await changesBetween(git, theirs, tree);
+  const wrong = [...(await changesBetween(git, head, tree)).keys()].filter((name) => isReportName(name) && others.has(name));
+  if (wrong.length) throw problem('OTHER_CONFLICTS', 'Git mixed these reports', { paths: wrong });
+
+  const settings = await readSettings(root);
+  const message = `${MERGED[lang] ?? MERGED.en}${from && ` (${from})`}\n`;
+  const made = await run(['commit-tree', ...(isYes(last(settings, 'commit.gpgsign')) ? ['-S'] : []), '-p', head, '-p', theirs, '-F', '-', tree], { input: message });
+  if (made.code !== 0) throw refusal(made.said, share, 'REFUSED');
+  return trimmed(made.out);
 }

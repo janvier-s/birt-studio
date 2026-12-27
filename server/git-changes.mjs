@@ -23,7 +23,7 @@ const isMissing = (err) => ['ENOENT', 'ENOTDIR'].includes(err.code);
 const isInside = (root, file) => file === root || file.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 const byPath = (a, b) => a.path.localeCompare(b.path, 'fr', { numeric: true, sensitivity: 'base' }) || (a.path < b.path ? -1 : 1);
 
-async function inTurn(items, work) {
+export async function inTurn(items, work) {
   const left = [...items].entries();
   const done = [];
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {

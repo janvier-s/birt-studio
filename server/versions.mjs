@@ -608,10 +608,10 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
 
 // ---- The repository of the user ----
 
-/** Runs Git beside this file, with nothing of the settings of the user. Gives a text. `feed(input, ...args)`: the same with something to read, and gives bytes. */
-export function readGit(file) {
+/** Runs Git beside this file, with nothing of the settings of the user. Gives a text. `feed(input, ...args)`: the same with something to read, and gives bytes. `env`: more variables */
+export function readGit(file, env) {
   const cwd = path.dirname(file);
-  const feed = (input, ...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir(), input });
+  const feed = (input, ...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir(), input, env });
   return Object.assign((...args) => feed(undefined, ...args).then((out) => out.toString('utf8')), { feed });
 }
 
