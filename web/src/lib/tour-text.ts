@@ -450,7 +450,7 @@ const en = {
       steps: {
         why: ['Versions or Git?', 'Versions are for you, on this computer. Git keeps the history of a whole folder, and you can share it with a team. Both are behind this button.'],
         start: ['Start using Git', 'In the `Git` tab, click `Start using Git`. It creates an empty history for the folder of the report, and sends nothing.'],
-        commit: ['Commit', 'Read the suggested message, change it if needed, then click `Commit`. Only this report is in it, never the other files.'],
+        commit: ['Commit', 'Read the suggested message, change it if needed, then click `Commit`. If other reports have changed, tick those that go with it.'],
         restore: ['Go back', 'Click `Compare` beside a commit, then `Restore`. The state of now is kept as a version first, and `Undo` works too.'],
       },
     },
@@ -906,7 +906,7 @@ const fr: typeof en = {
       steps: {
         why: ['Versions ou Git ?', 'Les versions sont pour vous, sur cet ordinateur. Git garde l’historique d’un dossier entier, à partager avec une équipe. Ce bouton ouvre les deux.'],
         start: ['Commencer avec Git', 'Dans l’onglet `Git`, cliquez sur `Commencer avec Git`. Un historique vide est créé pour le dossier du BIRT, et rien n’est envoyé.'],
-        commit: ['Faire un commit', 'Lisez le message proposé, changez-le si besoin, puis cliquez sur `Commit`. Il ne contient que ce BIRT, jamais les autres fichiers.'],
+        commit: ['Faire un commit', 'Lisez le message proposé, changez-le si besoin, puis cliquez sur `Commit`. Si d’autres BIRT ont changé, cochez ceux qui vont avec.'],
         restore: ['Revenir en arrière', 'Cliquez sur `Comparer` à côté d’un commit, puis sur `Restaurer`. L’état actuel est d’abord gardé comme version, et `Annuler` marche aussi.'],
       },
     },

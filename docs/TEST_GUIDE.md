@@ -428,6 +428,16 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 | [ ] | **4.168** | **Message gardé** | Écrivez un message, fermez la fenêtre, puis rouvrez l'onglet **Git**. | Le message est toujours là. Il disparaît après le commit. |
 | [ ] | **4.169** | **Git LFS** | Dans un dépôt où Git LFS garde les `.rptdesign`, ouvrez un BIRT, puis cliquez sur **Comparer**. | L'état dit que BIRT Studio ne peut pas savoir si le fichier a changé. La comparaison est refusée avec une explication. |
 | [ ] | **4.170** | **Majuscules** | Sur Mac, renommez `a.rptdesign`, déjà dans Git, en `A.rptdesign`, puis ouvrez-le. | Le commit est désactivé, et la phrase parle des majuscules et de `git mv`. |
+| [ ] | **4.171** | **Plusieurs BIRT ensemble** | Dans un dépôt, modifiez deux BIRT, créez-en un, supprimez-en un et renommez-en un. Ouvrez l'un d'eux, **Versions et Git > Git**, cochez-les sauf un, puis faites le commit. | Chaque ligne dit ce qui a changé. Le commit contient ce qui est coché. Le reste, et ce que vous aviez préparé (staged), n'a pas bougé. |
+| [ ] | **4.172** | **Une image utilisée** | Ajoutez au BIRT ouvert une nouvelle image du même dossier et enregistrez. Décochez le BIRT, puis cochez-le. | L'image est sous le BIRT et suit sa case. Vous pouvez la décocher seule. Une image hors du dépôt est signalée. |
+| [ ] | **4.173** | **Fichier changé après la liste** | Affichez la liste, modifiez un BIRT coché dans un autre programme, puis faites le commit. | Aucun commit. Le fichier est nommé et la liste est de nouveau à jour. |
+| [ ] | **4.174** | **Mots de passe dans deux fichiers** | Donnez un mot de passe à une connexion dans deux BIRT, cochez-les, puis faites le commit. | Une seule question nomme les deux fichiers et les connexions, sans aucune valeur. **Annuler** vient en premier. |
+| [ ] | **4.175** | **Un contrôle refuse trois nouveaux BIRT** | Avec le contrôle du test 4.161, cochez trois nouveaux BIRT et faites le commit. | La raison s'affiche. Dans le terminal, `git status` montre les trois fichiers comme avant. |
+| [ ] | **4.176** | **Seul le BIRT ouvert a changé** | Modifiez seulement le BIRT ouvert, puis ouvrez l'onglet **Git**. | Pas de liste : l'onglet est comme avant, avec en plus le choix **Ce dossier** ou **Tout le dépôt** si le BIRT est dans un sous-dossier. |
+| [ ] | **4.177** | **Non enregistré et non coché** | Modifiez le BIRT ouvert sans l'enregistrer, décochez-le, cochez un autre BIRT et faites le commit. | L'autre est dans le commit. Le BIRT ouvert garde ses changements, toujours non enregistrés. |
+| [ ] | **4.178** | **Marques dans Fichiers** | Regardez la section **Fichiers** de la barre latérale après avoir modifié un BIRT, puis après son commit. | Un point marque le BIRT modifié ou nouveau, avec un mot au survol. Il disparaît après le commit. |
+| [ ] | **4.179** | **Grand dossier et clavier** | Ouvrez la liste dans un dépôt avec beaucoup de BIRT. Faites un commit sans la souris (Tab, Espace, Entrée). | La liste arrive en moins de 2 secondes pour 2 000 BIRT. Tout est possible au clavier. |
+| [ ] | **4.180** | **Rien ne s'exécute à la lecture** | Dans `.git/config`, donnez un programme à `core.fsmonitor`, puis affichez la liste. | Le programme n'est pas lancé. Il est nommé dans une question au moment du commit. |
 
 ---
 

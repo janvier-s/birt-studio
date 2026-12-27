@@ -115,9 +115,8 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
   const [whole, setWhole] = useState(() => localStorage.getItem(WHOLE) === 'on');
   /** The list is on its way, or could not be read */
   const [reading, setReading] = useState<'now' | 'failed' | null>('now');
-  const hasRepository = !!state?.repository;
+  // At the same time as the state: without a repository it fails, and the tab shows something else
   useEffect(() => {
-    if (!hasRepository) return;
     let active = true;
     setReading('now');
     api.gitChanges(path, whole).then((changes) => {
@@ -127,7 +126,7 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
     }, () => active && setReading('failed'));
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, list, whole, hasRepository]);
+  }, [path, list, whole]);
   // A yes is never one keystroke away. Once the work ends: a button that is off takes no focus
   useEffect(() => {
     if (draft.question && !busy) cancel.current?.focus();
@@ -162,8 +161,8 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
   const canCommit = !blocked && !draft.question && !!message.trim() && reading !== 'now' && (!isList || files.length > 0);
   // What is typed or not saved belongs to the open report: left alone when it is not ticked
   const commit = (allowed: Allowed = {}) => run('commit', () => (hasOpen ? whenReady : (work: () => Promise<unknown>) => work())(async () => {
-    // From here the text is the user's: saving or refusing must not change it
-    const kept = { ...NO_DRAFT, message };
+    // From here the text is the user's: saving or refusing must not change it. With a list, the suggested one still follows the ticks
+    const kept = { ...NO_DRAFT, message: isList ? draft.message : message };
     setDraft(kept);
     // Asked now: what was typed has just been applied
     let going: GitChange[] = files;
@@ -237,7 +236,7 @@ export function GitTab({ report, dirty, list, lang, t, now, busy, draft, setDraf
         <form className="mt-2.5 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (canCommit) void commit(); }}>
           <Input aria-label={own.message} placeholder={own.messagePlaceholder} value={message} disabled={!!busy || !!ask} onChange={(e) => setDraft({ ...draft, message: e.target.value })} className="min-w-48 flex-1" />
           <Button type="submit" variant="primary" size="sm" disabled={!!busy || !canCommit}>
-            {busy === 'commit' ? <Spinner /> : <GitCommitHorizontal aria-hidden />}{busy === 'commit' ? own.committing : isList ? (mustSave ? own.saveCommitFiles : own.commitFiles)(files.length) : mustSave ? own.saveCommit : own.commit}
+            {busy === 'commit' ? <Spinner /> : <GitCommitHorizontal aria-hidden />}{busy === 'commit' ? own.committing : isList && files.length ? (mustSave ? own.saveCommitFiles : own.commitFiles)(files.length) : mustSave ? own.saveCommit : own.commit}
           </Button>
         </form>
         {wait && <p role="status" className="mt-2 text-detail text-muted-foreground">{wait === 'checking' ? own.checking : own.stopping}</p>}

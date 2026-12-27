@@ -1,6 +1,6 @@
 # Spec: Git, step 2: several reports in one commit
 
-Status: **approved on 2026-12-27**, not built yet. Plan: [GIT_COMMIT_FILES_PLAN.md](GIT_COMMIT_FILES_PLAN.md). Follows [GIT_COMMIT.md](GIT_COMMIT.md), whose rules all stay, except "this report only".
+Status: **approved and built on 2026-12-27**, to be tested by the user. Plan: [GIT_COMMIT_FILES_PLAN.md](GIT_COMMIT_FILES_PLAN.md). Follows [GIT_COMMIT.md](GIT_COMMIT.md), whose rules all stay, except "this report only".
 
 ## Why
 
@@ -61,18 +61,30 @@ In the **Git** tab, a list above the message:
 - `ReportFilesSidebar.tsx`: the marks, asked for after the list is shown, so that it is never slower to open.
 - French and English, the two guides, and the "Git" tutorial (the `commit` step).
 
+Changed while building:
+
+- With only the open report changed, the switch of the folder is also shown when the report is in a subfolder: else the changes of the other folders could not be reached.
+- **Commit** waits for the list, so that nothing goes in before it is seen. If the list cannot be read, the open report can still be committed alone.
+- `Changes` also has `open`, the path of the open report. The page sends `from` for a renamed file: the folder and the whole repository can see its old name differently.
+- The files used by the open report are those of the editor, also when it is not saved. If saving brings other files, the list is shown again first.
+- The comparison of a report of the list never holds its passwords. It only says that one has changed.
+- The translations of a message file (`messages_fr.properties`) come with it, and in such a file a line like `db.password=...` counts as a password.
+- A name that changed only by its capital letters has its line, which cannot be ticked, with the sentence of step 1.
+- Behind a filter (Git LFS), every file that a filter stores in another form is "cannot tell", also when it has not changed: telling would mean running the filter.
+- The changed files that are neither reports nor used are read too, to count them. In a very large repository, the first reading of the whole can be long.
+
 ## Done when
 
-- [ ] Changed, new, deleted and renamed reports go in one commit; what is not ticked and what was staged stay as they were (test).
-- [ ] A name that is not in the list, or outside the repository, is refused (test).
-- [ ] A file changed after the list was read: nothing is committed, and it is named (test).
-- [ ] A commit that fails leaves no new file half added, for several files (test).
-- [ ] A new image of a ticked report is ticked with it; one outside the repository is told (test).
-- [ ] Passwords in two files: one question with both names, no value (test).
-- [ ] Reading the list runs no filter, hook or fsmonitor of the repository (test).
-- [ ] With only the open report changed, the tab is as in step 1.
-- [ ] 2,000 reports: the list appears in under 2 seconds the first time, and the page never freezes (measured).
-- [ ] Checked in a real browser, in French and English, also with the keyboard alone.
+- [x] Changed, new, deleted and renamed reports go in one commit; what is not ticked and what was staged stay as they were (test).
+- [x] A name that is not in the list, or outside the repository, is refused (test).
+- [x] A file changed after the list was read: nothing is committed, and it is named (test).
+- [x] A commit that fails leaves no new file half added, for several files (test).
+- [x] A new image of a ticked report is ticked with it; one outside the repository is told (test).
+- [x] Passwords in two files: one question with both names, no value (test).
+- [x] Reading the list runs no filter, hook or fsmonitor of the repository (test).
+- [x] With only the open report changed, the tab is as in step 1.
+- [x] 2,000 reports: the list appears in under 2 seconds the first time, and the page never freezes (measured).
+- [x] Checked in a real browser, in French and English, also with the keyboard alone.
 
 ## Not included
 

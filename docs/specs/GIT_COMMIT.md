@@ -88,7 +88,7 @@ Changed while building:
 
 ## Not included
 
-- The other files of the folder: step 2.
+- The other files of the folder: step 2, built, see [GIT_COMMIT_FILES.md](GIT_COMMIT_FILES.md).
 - Push and pull: step 3, with the sign-in already on the computer.
 - Branches, merges and conflicts: in the terminal. Merging the XML of a report can break it.
 - GitHub and GitLab accounts ([SETTINGS.md](SETTINGS.md) leaves them out).
