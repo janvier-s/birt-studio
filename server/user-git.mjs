@@ -116,7 +116,7 @@ function userGit(args, { cwd, input = '', until = Date.now() + LIMIT, grace = GR
 // ---- What the settings say ----
 
 /** The settings as Git reads them for this user, those in included files too. Reading them runs nothing. */
-async function readSettings(cwd) {
+export async function readSettings(cwd) {
   const { code, out, said } = await userGit(['config', '--list', '-z', '--show-scope'], { cwd });
   if (code !== 0) throw problem('GIT_FAILED', maskText(said).slice(0, 400));
   const parts = out.split('\0');
@@ -260,7 +260,7 @@ function checkPrograms(root, { programs, mark }, allowed) {
 const UNDER_WAY = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'];
 
 /** A list of the user, that the isolated reading does not know: named by a setting, or at its usual place */
-const ownList = async (settings, setting, usual, cwd) =>
+export const ownList = async (settings, setting, usual, cwd) =>
   await settingPath(settings, setting, cwd) ?? path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'git', usual);
 
 async function isIgnored(file, settings, git) {
@@ -272,13 +272,22 @@ async function isIgnored(file, settings, git) {
   });
 }
 
-/** Whether Git stores another content than the one of the disk. Only the rules are read: the filter does not run. */
-async function isFiltered(file, settings, git) {
-  const list = await ownList(settings, 'core.attributesfile', 'attributes', path.dirname(file));
-  const parts = (await git('-c', `core.attributesFile=${list}`, 'check-attr', '-z', 'filter', 'ident', 'working-tree-encoding', '--', `./${path.basename(file)}`)).split('\0');
-  const [filter, ident, encoding] = [parts[2], parts[5], parts[8]];
+/** Those of these names, given from the folder of `git`, that Git stores with another content than the one of the disk. Only the rules are read: the filter does not run. */
+export async function filteredAmong(names, settings, git, cwd) {
+  const list = names.length ? await ownList(settings, 'core.attributesfile', 'attributes', cwd) : '';
   const isSet = (value) => !['unspecified', 'unset', undefined].includes(value);
-  return Boolean(last(settings, `filter.${filter}.clean`) || last(settings, `filter.${filter}.process`)) || isSet(ident) || isSet(encoding);
+  const found = new Set();
+  // A command line has a limit
+  for (let from = 0, to; from < names.length; from = to) {
+    to = from + 100;
+    const some = names.slice(from, to);
+    const parts = (await git('-c', `core.attributesFile=${list}`, 'check-attr', '-z', 'filter', 'ident', 'working-tree-encoding', '--', ...some.map((name) => `./${name}`))).split('\0');
+    some.forEach((name, i) => {
+      const [filter, ident, encoding] = [2, 5, 8].map((at) => parts[i * 9 + at]);
+      if (last(settings, `filter.${filter}.clean`) || last(settings, `filter.${filter}.process`) || isSet(ident) || isSet(encoding)) found.add(name);
+    });
+  }
+  return found;
 }
 
 /** Git knows this very file with other capital letters: a disk that ignores them has one file, and Git would keep two */
@@ -339,7 +348,7 @@ async function look(report) {
   const known = (await git('ls-files', '--cached', '-z', '--', name)) !== '';
   const lastOne = await lastText(name, git);
   // Compared as it is on the disk: with a filter, a difference says nothing
-  const state = found.state === 'changed' && ((lastOne !== null && !isReport(lastOne)) || await isFiltered(file, settings, git)) ? 'unknown' : found.state;
+  const state = found.state === 'changed' && ((lastOne !== null && !isReport(lastOne)) || (await filteredAmong([name], settings, git, folder)).size) ? 'unknown' : found.state;
   const blocked = marks.some((mark) => exists(path.resolve(folder, mark))) ? 'MERGING'
     : !found.branch ? 'NO_BRANCH'
     : found.state === 'new' && await isCaseRenamed(file, root, known, git) ? 'CASE_RENAMED'

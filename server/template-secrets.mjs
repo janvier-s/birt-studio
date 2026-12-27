@@ -58,15 +58,24 @@ export function withoutSecrets(source, each = () => {}) {
   return { xml: xml + clean(source.slice(at), ''), found: [...found] };
 }
 
-/** The files the report reads from beside it: a copy in another folder does not find them */
-export function filesBeside(xml) {
+const PLACE = /^([a-z][\w+.-]+:|[\\/]|[a-z]:)/i;
+
+/** The files the report reads, as it names them: images, libraries, style sheets, scripts and messages. Not those of the web. */
+export function filesUsed(xml) {
   const names = [
     ...xml.matchAll(/<list-property name="(?:libraries|cssStyleSheets|includeScripts)">([\s\S]*?)<\/list-property>/g),
   ].flatMap((m) => [...m[1].matchAll(/<property name="fileName">([^<]*)</g)].map((f) => f[1]));
   for (const m of xml.matchAll(/<image\b[\s\S]*?<\/image>/g)) {
     if (!/<property name="source">file</.test(m[0])) continue;
-    const literal = /<expression name="uri"[^>]*>\s*(?:"|&quot;)([^"&]+)/.exec(m[0]);
-    if (literal) names.push(literal[1]);
+    const [, attributes, uri] = /<expression name="uri"([^>]*)>\s*([^<]*)/.exec(m[0]) ?? [];
+    if (/type="constant"/.test(attributes ?? '')) names.push(uri.trim());
+    else if (uri) names.push(/^("|'|&quot;|&apos;)([\s\S]+?)\1/.exec(uri)?.[2] ?? '');
   }
-  return [...new Set(names.map(decode))].filter((name) => name && !/^([a-z][\w+.-]+:|[\\/]|[a-z]:)/i.test(name));
+  for (const m of xml.matchAll(/<simple-property-list name="includeResource">([\s\S]*?)<\/simple-property-list>/g)) {
+    for (const [, name] of m[1].matchAll(/<value\b[^>]*>([^<]*)</g)) if (name.trim()) names.push(`${name.trim().replace(/\.properties$/i, '')}.properties`);
+  }
+  return [...new Set(names.map(decode))].filter((name) => name && (!/^[a-z][\w+.-]+:/i.test(name) || /^file:/i.test(name)));
 }
+
+/** Those the report reads from beside it: a copy in another folder does not find them */
+export const filesBeside = (xml) => filesUsed(xml).filter((name) => !PLACE.test(name));
