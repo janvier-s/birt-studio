@@ -160,7 +160,7 @@ const contentOf = (file) => {
 async function repositoryPrograms(root, settings, cwd) {
   const own = settings.filter((s) => s.ofRepository && RUNS.test(s.name.toLowerCase()) && !(s.name === 'core.fsmonitor' && NOT_A_PROGRAM.test(s.value)));
   const common = path.resolve(cwd, (await readGit(path.join(cwd, 'x'))('rev-parse', '--git-common-dir')).replace(/\n$/, ''));
-  const named = await settingPath(settings, 'core.hooksPath'.toLowerCase(), cwd);
+  const named = await settingPath(settings, 'core.hookspath', cwd);
   const folder = await realPath(named === null ? path.join(common, 'hooks') : path.resolve(root, named));
   // The folder of checks of the user is theirs, unless it is in the repository
   const theirs = !own.some((s) => s.name === 'core.hookspath') && !isIn(root, folder) && !isIn(await realPath(common), folder);

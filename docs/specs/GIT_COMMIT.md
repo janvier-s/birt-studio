@@ -1,6 +1,6 @@
 # Spec: Git, step 1: commit this report
 
-Status: **approved on 2026-12-27**, not built yet. Plan: [GIT_COMMIT_PLAN.md](GIT_COMMIT_PLAN.md).
+Status: **approved and built on 2026-12-27**, to be tested by the user. Plan: [GIT_COMMIT_PLAN.md](GIT_COMMIT_PLAN.md).
 
 ## Why
 
@@ -61,17 +61,24 @@ In **Versions et Git**, tab **Git**:
 - `VersionsDialog.tsx` is already long: the Git tab moves to `GitTab.tsx`.
 - French and English, the two guides, and a short "Git" tutorial.
 
+Changed while building:
+
+- Git 2.54 also runs checks written in the settings (`hook.<name>.command`): they are asked about too, as are `gpg.ssh.defaultKeyCommand` and `gc.recentObjectsHook`. Hooks that never run at a commit, such as `pre-push`, are not.
+- A password asks again when its value is not in the last commit, also under the same name.
+- A name is given to Git as `:(literal)<name>`, not through `GIT_LITERAL_PATHSPECS`: the checks of the team would inherit that variable.
+- A check of the repository, once accepted, can itself add other files to the commit, as in a terminal.
+
 ## Done when
 
-- [ ] A commit holds this report only, with the user's name; other staged files stay staged (test).
-- [ ] A check that refuses: its text is shown, nothing is committed, the message is kept (test).
-- [ ] A new file whose commit fails is not left half added (test).
-- [ ] A password asks first, and its value is never shown (test).
-- [ ] Nothing of the repository runs before the question (test).
-- [ ] No name in Git, ignored file, merge under way, no branch: each has its sentence (tests).
-- [ ] **Restore** keeps a version of now, and **Undo** goes back (test).
-- [ ] **Start using Git** creates a repository and no commit; never inside another repository (test).
-- [ ] Checked in a real browser, in French and English.
+- [x] A commit holds this report only, with the user's name; other staged files stay staged (test).
+- [x] A check that refuses: its text is shown, nothing is committed, the message is kept (test).
+- [x] A new file whose commit fails is not left half added (test).
+- [x] A password asks first, and its value is never shown (test).
+- [x] Nothing of the repository runs before the question (test).
+- [x] No name in Git, ignored file, merge under way, no branch: each has its sentence (tests).
+- [x] **Restore** keeps a version of now, and **Undo** goes back (test).
+- [x] **Start using Git** creates a repository and no commit; never inside another repository (test).
+- [x] Checked in a real browser, in French and English.
 
 ## Not included
 

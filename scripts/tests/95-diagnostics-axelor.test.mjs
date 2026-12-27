@@ -218,7 +218,8 @@ describe('The page, without Axelor', () => {
     assert.equal(nextTour(others, null, false), null);
     assert.equal(nextTour(['start'], { tour: 'axelor', step: 1 }, false).tour, 'layout');
     assert.equal(finishTour('code', false).topic, undefined);
-    assert.equal(finishTour('terminal', false).topic, 'expert');
+    assert.equal(finishTour('terminal', false).topic, undefined);
+    assert.equal(finishTour('git', false).topic, 'expert');
     for (const id of others) finishTour(id, false);
     assert.equal(finishTour('ai', false).next, undefined);
     pauseTour(null);
