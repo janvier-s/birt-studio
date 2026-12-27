@@ -231,6 +231,24 @@ body,
   background: var(--warning);
   z-index: 1;
 }
+.code-note-line {
+  background: color-mix(in srgb, var(--kind-media) 9%, transparent);
+}
+.code-note-mark {
+  background: var(--kind-media);
+  width: 4px !important;
+  cursor: pointer;
+}
+.code-note-pin {
+  margin-left: 8px;
+  padding: 1px 2px;
+  border-radius: 999px;
+  background: var(--kind-media);
+  color: var(--background) !important;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
 .code-error-line {
   background: color-mix(in srgb, var(--destructive) 9%, transparent);
 }

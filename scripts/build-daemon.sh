@@ -62,6 +62,7 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   "$ROOT/daemon/src/birtstudio/ReportSnapshot.java" \
   "$ROOT/daemon/src/birtstudio/DiagnosticsService.java" \
   "$ROOT/daemon/src/birtstudio/ElementInspector.java" \
+  "$ROOT/daemon/src/birtstudio/ElementBatches.java" \
   "$ROOT/daemon/src/birtstudio/ElementEdits.java" \
   "$ROOT/daemon/src/birtstudio/ElementPlaces.java" \
   "$ROOT/daemon/src/birtstudio/TableOps.java" \

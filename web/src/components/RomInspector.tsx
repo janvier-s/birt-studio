@@ -1,6 +1,6 @@
 // Layout adapted from Oleafly (commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ListFilter, Sparkles, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal, ChevronRight } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, ListFilter, Sparkles, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Trash2, SlidersHorizontal, ChevronRight, MessageSquarePlus } from 'lucide-react';
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
 import { shortSize } from '../lib/numbers';
@@ -27,6 +27,10 @@ import { SegmentedControl } from './ui/segmented-control';
 import { Select } from './ui/select';
 import { cn, FOCUS_RING } from '../lib/cn';
 import { reconcileStructEdit } from '../lib/struct-edit';
+import { propertyTarget } from '../lib/annotations';
+import { multiText } from '../lib/multi-annot-text';
+import { Pin } from './PdfNotes';
+import { useReportNotes } from './ReportNotes';
 
 interface Props {
   /** False: only the title line is shown */
@@ -137,6 +141,26 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
       return true;
     });
   }, [inspector, properties, effectiveGroup, search, onlyLocal, t]);
+
+  // A note asked from the list: its property is brought into view
+  const { notes, asked, taken, write, edit } = useReportNotes();
+  const rows = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (asked?.surface !== 'property' || inspector?.id !== asked.elementId || !open) return;
+    const property = properties.find((p) => p.name === asked.propertyName);
+    if (!property) return taken();
+    setSearch('');
+    setOnlyLocal(false);
+    setGroup(property.group);
+    // Once its group is drawn, and the panel open
+    const timer = setTimeout(() => {
+      taken();
+      const row = rows.current?.querySelector(`[data-property="${CSS.escape(asked.propertyName)}"]`);
+      row?.scrollIntoView({ block: 'center' });
+      if (row) edit(notes.find((note) => note.id === asked.id) ?? asked, row.getBoundingClientRect());
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [asked, inspector, open]);
 
   /** The answer of BIRT to a bad size is in English and names an internal field */
   function refusal(propName: string, message: string): string {
@@ -256,7 +280,7 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
         </div>
       )}
 
-      <div className="min-h-24 flex-1 overflow-y-auto">
+      <div ref={rows} className="min-h-24 flex-1 overflow-y-auto">
         {inspector.type === 'Image' && !search && !onlyLocal && ['General', 'All'].includes(effectiveGroup) && (
           <div className="flex min-h-9 items-center gap-2 border-b border-border px-3 py-1">
             <ImagePicker t={t} disabled={!!busyProp} onPick={pickImage} />
@@ -271,8 +295,8 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
           </div>
         )}
         {filtered.map((prop) => (
+          <div key={`${inspector.id}.${prop.name}`} data-property={prop.name} className="group/note relative">
           <PropertyRow
-            key={`${inspector.id}.${prop.name}`}
             prop={prop}
             elementId={inspector.id}
             elementType={inspector.type}
@@ -288,6 +312,22 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
             }
             onSelectSource={onSelectSource}
           />
+          {/* Over the end of the name, whatever the field beside it */}
+          <span className="absolute left-[calc(12px+min(210px,40%))] top-1.5 flex -translate-x-full items-center gap-0.5 rounded-control group-hover/note:bg-background @max-3xs:left-full @max-3xs:pr-3">
+            <IconButton
+              label={multiText().notes.property}
+              className="size-6 opacity-0 focus-visible:opacity-100 group-hover/note:opacity-100"
+              onClick={(e) => write(propertyTarget(inspector.id, prop.name, prop.displayName, prop.value), e.currentTarget.getBoundingClientRect())}
+            >
+              <MessageSquarePlus aria-hidden />
+            </IconButton>
+            {notes.map((note) => note.surface === 'property' && note.elementId === inspector.id && note.propertyName === prop.name && note.state !== 'done' && (
+              <button key={note.id} type="button" title={note.text} aria-label={multiText().notes.editing(note.n)} onClick={(e) => edit(note, e.currentTarget.getBoundingClientRect())} className={cn('cursor-pointer rounded-full', FOCUS_RING)}>
+                <Pin n={note.n} state={note.state} by={note.by} />
+              </button>
+            ))}
+          </span>
+          </div>
         ))}
         {filtered.length === 0 && (
           <div className="p-4 text-center text-dense text-muted-foreground">{t.noMatchingProps}</div>

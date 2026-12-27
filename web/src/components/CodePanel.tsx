@@ -1,6 +1,6 @@
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
-import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Search, Settings, Table2, WrapText, Zap } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, MessageSquarePlus, MessageSquareText, RotateCcw, Search, Settings, Table2, WrapText, Zap } from 'lucide-react';
 import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import type { ElementInspector, ElementNode } from '../types';
 import type { Messages } from '../i18n';
@@ -16,6 +16,9 @@ import { CodeFind } from './CodeFind';
 import { AskAi } from './AskAi';
 import { CodeMenu, type ReportActions } from './CodeMenu';
 import { ScriptList } from './ScriptList';
+import { openCount, ReportNotesPanel, useReportNotes } from './ReportNotes';
+import { codePlace, codeTarget } from '../lib/annotations';
+import { multiText } from '../lib/multi-annot-text';
 import { definitionAt, nameAt } from '../lib/code-links';
 import type { CodeSelection } from '../lib/chat-refs';
 import { Button } from './ui/button';
@@ -448,6 +451,94 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     });
   }, [querySource, editor]);
 
+  // ---- Notes on the code ----
+
+  const { notes, write, edit, writing, asked, taken } = useReportNotes();
+  const [listing, setListing] = useState(false);
+  const shownCode = tab === 'xml' ? draftXml : codeDraft?.text ?? savedCode;
+  /** The notes about the text on screen, at the lines where that text is now */
+  const codeNotes = notes.flatMap((note) => {
+    if (note.surface !== 'code' || note.state === 'done' || note.codeKind !== tab) return [];
+    if (tab !== 'xml' && note.elementId !== inspector?.id) return [];
+    if (tab === 'script' && note.scriptName !== activeScript) return [];
+    const place = codePlace(note, shownCode);
+    return place ? [{ note, ...place }] : [];
+  });
+  const notesRef = useRef(codeNotes);
+  notesRef.current = codeNotes;
+  const notesKey = codeNotes.map(({ note, startLine, endLine }) => `${note.id} ${note.n} ${note.state} ${startLine}-${endLine}`).join();
+
+  /** Where a line of the editor is in the window */
+  function lineAnchor(lineNumber: number, column = 1) {
+    const at = editorRef.current.getScrolledVisiblePosition({ lineNumber, column });
+    const box = editorRef.current.getDomNode().getBoundingClientRect();
+    const top = box.top + Math.max(0, Math.min(at?.top ?? 0, box.height - 24));
+    return { left: box.left + Math.max(0, at?.left ?? 40), top, bottom: top + (at?.height ?? 21) };
+  }
+
+  function annotateSelection() {
+    const ed = editorRef.current;
+    const model = ed?.getModel();
+    const range = ed?.getSelection();
+    if (!model || !range || writing) return;
+    const startLine = range.startLineNumber;
+    // A selection of whole lines ends at the start of the next one
+    const endLine = range.endColumn === 1 && range.endLineNumber > startLine ? range.endLineNumber - 1 : range.endLineNumber;
+    const wholeLines = model.getValueInRange({ startLineNumber: startLine, startColumn: 1, endLineNumber: endLine, endColumn: model.getLineMaxColumn(endLine) });
+    // A part of a password could not be told from other text: its whole line can
+    const text = range.isEmpty() || /encrypted-property/.test(wholeLines) ? wholeLines : model.getValueInRange({ ...range, startLineNumber: startLine, startColumn: range.startColumn, endLineNumber: endLine, endColumn: endLine === range.endLineNumber ? range.endColumn : model.getLineMaxColumn(endLine) });
+    if (!text.trim()) return;
+    const elementId = tab === 'xml' ? elementAt(model.getValue(), model.getOffsetAt({ lineNumber: startLine, column: Math.max(range.isEmpty() ? model.getLineFirstNonWhitespaceColumn(startLine) : range.startColumn, 1) })) : inspector?.id;
+    write(
+      codeTarget({ codeKind: tab, ...(tab === 'script' && { scriptName: activeScript }), startLine, endLine, text: text.replace(/\r\n/g, '\n'), ...(elementId != null && { elementId }) }),
+      lineAnchor(endLine, range.startColumn),
+    );
+  }
+
+  // A mark beside the lines of each note, and its number at the end of the first one
+  useEffect(() => {
+    const model = editor?.getModel?.();
+    if (!model || !codeNotes.length) return;
+    const last = model.getLineCount();
+    const marks = editor.createDecorationsCollection(
+      notesRef.current.filter(({ startLine }) => startLine <= last).flatMap(({ note, startLine, endLine }) => {
+        const end = model.getLineMaxColumn(startLine);
+        return [
+          { range: { startLineNumber: startLine, startColumn: 1, endLineNumber: Math.min(endLine, last), endColumn: 1 }, options: { isWholeLine: true, className: 'code-note-line', linesDecorationsClassName: 'code-note-mark', hoverMessage: { value: `${note.n}. ${note.text.replace(/[\\`*_{}[\]()#+\-.!<>|]/g, '\\$&')}` } } },
+          { range: { startLineNumber: startLine, startColumn: end, endLineNumber: startLine, endColumn: end }, options: { showIfCollapsed: true, after: { content: `\u00a0${note.n}\u00a0`, inlineClassName: 'code-note-pin', inlineClassNameAffectsLetterSpacing: true } } },
+        ];
+      }),
+    );
+    const click = editor.onMouseDown((e: any) => {
+      const hit = e.target.element?.closest?.('.code-note-pin, .code-note-mark');
+      if (!hit || !e.target.position) return;
+      const line = e.target.position.lineNumber;
+      const found = notesRef.current.filter((one) => line >= one.startLine && line <= one.endLine);
+      const one = found.find(({ note }) => hit.textContent?.trim() === String(note.n)) ?? found[0];
+      if (one) edit(one.note, lineAnchor(line));
+    });
+    return () => {
+      marks.clear();
+      click.dispose();
+    };
+  }, [editor, notesKey, tab, codeKey]);
+
+  // Asked from the list of the notes: its tab, then its line once the editor has the text
+  useEffect(() => {
+    if (asked?.surface !== 'code') return;
+    if (asked.codeKind !== 'xml' && inspector?.id !== asked.elementId) return;
+    if (tab !== asked.codeKind) {
+      const there = asked.codeKind === 'xml' || (asked.codeKind === 'sql' ? sqlProp : scripts.length > 0);
+      return there ? setTab(asked.codeKind) : taken();
+    }
+    if (tab === 'script' && asked.scriptName && activeScript !== asked.scriptName) {
+      return scripts.some((s) => s.name === asked.scriptName) ? setActiveScript(asked.scriptName) : taken();
+    }
+    if (editor?.getModel?.()?.getValue().replace(/\r\n/g, '\n') !== shownCode.replace(/\r\n/g, '\n')) return;
+    taken();
+    showPlace({ line: codePlace(asked, shownCode)?.startLine ?? Math.min(asked.startLine, editor.getModel().getLineCount()), column: 1 });
+  }, [asked, tab, activeScript, inspector, editor, shownCode]);
+
   const hasEditor = tab === 'xml' || (!!inspector && !outdated);
   const find = () => setFinding((open) => (open ? null : 'find'));
   const run = (action: string) => () => {
@@ -518,6 +609,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     },
     { id: 'fold', label: t.codeFoldAll, icon: <ChevronsDownUp aria-hidden />, disabled: !hasEditor, onSelect: foldOutline },
     { id: 'unfold', label: t.codeUnfoldAll, shortcut: keys('codeUnfoldAll'), icon: <ChevronsUpDown aria-hidden />, disabled: !hasEditor, onSelect: run('editor.unfoldAll') },
+    { id: 'annotate', label: multiText().notes.selection, icon: <MessageSquarePlus aria-hidden />, disabled: !hasEditor, dividerBefore: true, onSelect: annotateSelection },
+    { id: 'notes', label: multiText().notes.list(openCount(notes)), icon: <MessageSquareText aria-hidden />, pressed: listing, onSelect: () => setListing((v) => !v) },
     { id: 'smaller', label: t.codeSmaller, icon: <TextSizeIcon sign="−" />, disabled: fontSize <= CODE_FONT.min, dividerBefore: true, onSelect: () => resizeText(-1) },
     { id: 'larger', label: t.codeLarger, icon: <TextSizeIcon sign="+" />, disabled: fontSize >= CODE_FONT.max, onSelect: () => resizeText(1) },
   ];
@@ -725,6 +818,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
       <div className="flex min-h-0 flex-1">
       <div className="relative min-h-0 min-w-0 flex-1">
+        {listing && <ReportNotesPanel onClose={() => setListing(false)} t={t} />}
         {finding && editor && hasEditor && (
           <CodeFind
             editor={editor}
@@ -745,7 +839,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             t={t.codeHints}
           />
         )}
-        {editor && hasEditor && <CodeMenu editor={editor} t={t} canAsk onFind={(replacing) => setFinding(replacing ? 'replace' : 'find')} report={tab === 'xml' ? reportActions : undefined} />}
+        {editor && hasEditor && <CodeMenu editor={editor} t={t} canAsk onAnnotate={annotateSelection} onFind={(replacing) => setFinding(replacing ? 'replace' : 'find')} report={tab === 'xml' ? reportActions : undefined} />}
         {editor && hasEditor && (
           <AskAi
             editor={editor}

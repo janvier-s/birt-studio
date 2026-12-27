@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Code2,
   Copy,
+  Compass,
   Database,
   FileCode2,
   Play,
@@ -54,6 +55,8 @@ import { fill } from '../lib/data-text';
 import { parameterText, valueTypeName } from '../lib/parameter-text';
 import { formText, isAxelorReport } from '../lib/form-text';
 import { MoreOptions } from './TableColumnForm';
+import { multiText } from '../lib/multi-annot-text';
+import type { UsageTarget } from '../lib/where-used';
 
 interface Props {
   report: ReportSnapshot;
@@ -67,6 +70,8 @@ interface Props {
   onCreateDataSet: (payload: CreateDataSetPayload) => Promise<void>;
   /** A parameter was created or a query connected */
   onDataChanged: (res: { report: ReportSnapshot; columnsError?: string }, select?: number) => void;
+  /** Shows where the report uses it */
+  onFindUses: (target: UsageTarget) => void;
 }
 
 const COLUMN_DATA_TYPES = [
@@ -138,6 +143,7 @@ export function DataExplorer({
   onCreateDataSource,
   onCreateDataSet,
   onDataChanged,
+  onFindUses,
 }: Props) {
   const [filter, setFilter] = useState('');
   const [expandedDsIds, setExpandedDsIds] = useState<Record<number, boolean>>({});
@@ -230,6 +236,22 @@ export function DataExplorer({
       {action}
     </div>
   );
+  /** Shown on the row under the pointer, or with the focus in it */
+  const usesButton = (target: UsageTarget) => (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onFindUses(target);
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      title={multiText().used.find}
+      aria-label={`${multiText().used.find} ${target.name}`}
+      className={cn('hidden cursor-pointer rounded-control p-1 hover:bg-selected hover:text-link group-focus-within:inline-flex group-hover:inline-flex', FOCUS_RING)}
+    >
+      <Compass aria-hidden className="size-3.5" />
+    </button>
+  );
   const empty = (text: string) => <p className="px-3 py-1 text-detail italic text-muted-foreground">{text}</p>;
 
   return (
@@ -292,6 +314,7 @@ export function DataExplorer({
               return (
                 <div key={ds.id}>
                   <TreeRow
+                    className="group"
                     depth={0}
                     data-ref-id={ds.id}
                     tabIndex={selectedId === ds.id || i === 0 ? 0 : -1}
@@ -330,6 +353,7 @@ export function DataExplorer({
                           </span>
                         )}
                         <ConnectQueryButton dataSet={ds} parameters={report.parameters} onClick={() => setConnectId(ds.id)} />
+                        {ds.name && usesButton({ kind: 'dataSet', name: ds.name })}
                         {(ds.columns || []).length}
                         <RowButton label={comfort.rules.open} name={ds.name || String(ds.id)} onClick={() => setRulesId(ds.id)}><Calculator aria-hidden /></RowButton>
                         <button
@@ -372,16 +396,17 @@ export function DataExplorer({
                               e.dataTransfer.setData('text/plain', col.name);
                             }}
                             title={`${col.name} (${valueTypeName(col.dataType)}) - ${t.dragColumnHint}`}
-                            className="cursor-grab active:cursor-grabbing"
+                            className="group cursor-grab active:cursor-grabbing"
                             meta={
-                              <>
+                              <span className="flex items-center gap-1">
+                                {usesButton({ kind: 'column', name: col.name, dataSet: ds.name ?? undefined })}
                                 {col.isComputed && (
                                   <span title={col.expression || t.computed} className="mr-1 text-link">
                                     {t.computed}
                                   </span>
                                 )}
                                 {valueTypeName(col.dataType)}
-                              </>
+                              </span>
                             }
                           />
                         );
@@ -423,6 +448,7 @@ export function DataExplorer({
             {filteredParams.map((param, i) => (
               <TreeRow
                 key={param.id}
+                className="group"
                 depth={param.after ? 1 : 0}
                 data-ref-id={param.id}
                     tabIndex={selectedId === param.id || i === 0 ? 0 : -1}
@@ -437,6 +463,7 @@ export function DataExplorer({
                 title={param.defaultValue ? `= ${param.defaultValue}` : undefined}
                 meta={
                   <span className="flex items-center gap-1">
+                    {param.name && usesButton({ kind: 'parameter', name: param.name })}
                     {valueTypeName(param.dataType)}
                     {param.type === 'ScalarParameter' && (
                       <button
@@ -472,6 +499,7 @@ export function DataExplorer({
               return (
                 <TreeRow
                   key={v.name}
+                  className="group"
                   depth={0}
                   tabIndex={i === 0 ? 0 : -1}
                   icon={<Variable className="text-link" />}
@@ -481,6 +509,7 @@ export function DataExplorer({
                   meta={
                     <span className="flex items-center gap-0.5">
                       <Badge title={v.type === 'page' ? comfort.variables.pageHint : comfort.variables.reportHint}>{comfort.variables[v.type]}</Badge>
+                      {usesButton({ kind: 'variable', name: v.name })}
                       <RowButton label={fill(comfort.variables.copy, { text: read })} name={v.name} onClick={() => void navigator.clipboard?.writeText(read).catch(() => {})}><Copy aria-hidden /></RowButton>
                       <RowButton label={comfort.variables.edit} name={v.name} onClick={() => setVariableOpen({ name: v.name })}><Pencil aria-hidden /></RowButton>
                       <RowButton danger label={comfort.variables.remove} name={v.name} onClick={() => removeVariable(v.name)}><Trash2 aria-hidden /></RowButton>

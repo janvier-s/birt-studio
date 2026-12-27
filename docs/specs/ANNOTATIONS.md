@@ -1,6 +1,6 @@
 # Spec: Annotations (point at anything and tell the AI)
 
-Status: **the PDF preview is built** (2026-12-25). The canvas, properties, HTML preview and code come later.
+Status: **built on every surface**: the PDF preview (2026-12-25), then the canvas and outline, properties, HTML preview and code (2026-12-27).
 
 ## Why
 
@@ -53,7 +53,15 @@ The AI proofreads the rendered pages and leaves notes with `by: 'ai'`, in the sa
 
 ## Pins on the canvas (built, 2026-12-27)
 
-A note of the PDF with an element also shows as a pin on that element in the canvas (`CanvasNotes.tsx`), with the same number. A click selects the element and shows the note. Notes on an empty place, on the page itself, or already done have no pin. Writing a note from the canvas is still to be built.
+A note of the PDF with an element also shows as a pin on that element in the canvas (`CanvasNotes.tsx`), with the same number. A click selects the element and shows the note. Notes on an empty place, on the page itself, or already done have no pin.
+
+## Every surface (built, 2026-12-27)
+
+- **One list for the report** (`ReportNotes.tsx`), opened from the canvas, the preview or the code editor. Each note has a badge with its surface, and a click goes to its target. Notes of the PDF keep their first format, without a `surface`; the others carry `surface: 'html' | 'canvas' | 'property' | 'code'`.
+- **Code notes** are found again by their text, at the closest line that still has it. The list marks a note on the XML as "Cible introuvable" when its text is gone. For a script or a query it only does so when their element is gone.
+- **Passwords** of data sources are never kept in a note: masked in the XML, left out for a property.
+- **Several elements at once:** Cmd+click or Ctrl+click, and Shift+click in the outline. Formatting and deleting are one step to undo (`/api/elements/set-property-batch` and `/api/elements/delete-batch`).
+- **Where is this used:** `where-used.ts` reads the XML of the report for a data set, column, parameter, variable or style.
 
 ## Approaches
 

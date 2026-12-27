@@ -2,7 +2,7 @@ import { fill } from '../lib/data-text';
 import { accentVariables } from '../lib/color';
 import { getSetting, useSetting } from '../lib/settings';
 import { api } from '../api';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { startDrag } from '../lib/drag';
 import { createPortal } from 'react-dom';
 import {
@@ -46,6 +46,9 @@ import {
   ArrowLeftFromLine,
   ArrowUpFromLine,
   ClipboardPaste,
+  Compass,
+  MessageSquarePlus,
+  MessageSquareText,
   Sparkles,
   Paintbrush,
   PaintRoller,
@@ -121,7 +124,15 @@ import { TreeRow } from './ui/tree-row';
 import { ZoomBar } from './ui/zoom-bar';
 import { cn } from '../lib/cn';
 import { ListParts, CanvasNode, type DropIndicator, type ColumnDropTarget } from './visual/CanvasNode';
-import { BodyTreeNode, kindOf, nodeMatchesFilter, onTreeArrows, ResourceSubGroup, SidebarFilter, typeIcon } from './visual/OutlineTree';
+import { CanvasMarks } from './visual/CanvasMarks';
+import { SelectionBar, UsageBar } from './visual/VisualBars';
+import { openCount, ReportNotesPanel, useReportNotes } from './ReportNotes';
+import { elementIdOf, setHovered } from '../lib/hover';
+import { multiText } from '../lib/multi-annot-text';
+import { ranged, toggled, type Selection } from '../lib/multi-select';
+import { notesByElement } from '../lib/annotations';
+import { findUsages, type UsageTarget } from '../lib/where-used';
+import { BodyTreeNode, kindOf, nodeMatchesFilter, onTreeArrows, ResourceSubGroup, SidebarFilter, typeIcon, OutlineMarks } from './visual/OutlineTree';
 
 export type TableOpPayload = {
   op: 'insertRow' | 'deleteRow' | 'insertColumn' | 'deleteColumn' | 'mergeCells' | 'splitCell';
@@ -141,6 +152,13 @@ interface Props {
   onSettings: (tab: 'visual' | 'panels') => void;
   report: ReportSnapshot;
   selectedId: number | null;
+  /** Every selected element, `selectedId` among them */
+  selectedIds: number[];
+  onSelectMany: (selection: Selection) => void;
+  onSetPropertyBatch: (edits: { id: number; name: string; value: unknown }[]) => Promise<void>;
+  onDeleteMany: (ids: number[]) => void;
+  /** Those that the Delete key takes away */
+  deletable: number[];
   inspector: ElementInspector | null;
   clipboardId: number | null;
   renderVersion: number;
@@ -175,7 +193,7 @@ interface Props {
   onOpenScript: (id: number) => void;
   onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
   onManageTableGroup: (tableId: number, payload: ManageTableGroupPayload) => Promise<void>;
-  onSendReference: (id: number) => void;
+  onSendReference: (...ids: number[]) => void;
   /** An element to rename in the structure, asked from another panel */
   renameAsked: number | null;
   onRenameTaken: () => void;
@@ -224,6 +242,11 @@ export function VisualBuilder({
   onSettings,
   report,
   selectedId,
+  selectedIds,
+  onSelectMany,
+  onSetPropertyBatch,
+  onDeleteMany,
+  deletable,
   inspector,
   clipboardId,
   renderVersion,
@@ -295,6 +318,82 @@ export function VisualBuilder({
 
   const reportRef = useRef(report);
   reportRef.current = report;
+
+  const { notes, write, writing, asked } = useReportNotes();
+  const [annotating, setAnnotating] = useState(false);
+  const [listing, setListing] = useState(false);
+  const severalSelected = selectedIds.length > 1;
+  const [usage, setUsage] = useState<{ target: UsageTarget; at: number } | null>(null);
+  useEffect(() => {
+    setAnnotating(false);
+    setListing(false);
+    setUsage(null);
+  }, [report.path]);
+  const usages = useMemo(() => (usage ? findUsages(report, report.xml, usage.target) : []), [usage?.target, report]);
+  const usedIds = useMemo(() => usages.map((one) => one.elementId), [usages]);
+  const outlineMarks = useMemo(
+    () => ({
+      selected: new Set(severalSelected ? selectedIds : []),
+      used: new Set(usedIds),
+      notes: new Map(notesByElement(notes).map(({ element, notes: own }) => [element, own])),
+    }),
+    [selectedIds, usedIds, notes],
+  );
+  const otherSelected = useMemo(() => selectedIds.filter((id) => id !== selectedId), [selectedIds, selectedId]);
+  const findUses = (target: UsageTarget) => setUsage({ target, at: -1 });
+  function stepUsage(direction: -1 | 1) {
+    if (!usage || !usages.length) return;
+    const at = usage.at < 0 ? (direction === 1 ? 0 : usages.length - 1) : (usage.at + direction + usages.length) % usages.length;
+    setUsage({ ...usage, at });
+    onSelect(usages[at].elementId);
+  }
+
+  // The property of a note is shown in the panel below the canvas
+  useEffect(() => {
+    if (asked?.surface === 'property') setPropertiesOpen(true);
+  }, [asked]);
+
+  useEffect(() => {
+    if (!annotating && !severalSelected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || writing) return;
+      if (document.querySelector('[role="menu"], [role="dialog"]') || (e.target as Element).closest?.('input, textarea, select, .monaco-editor')) return;
+      if (annotating) setAnnotating(false);
+      else if (selectedId != null) onSelect(selectedId);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [annotating, severalSelected, writing, selectedId, onSelect]);
+
+  /** The note box of an element, beside it, or beside its row when it has no box on the page */
+  function annotate(id: number, near?: Element | null) {
+    const el = near ?? pageRef.current?.querySelector(`[data-element-id="${id}"]`) ?? sidebarRef.current?.querySelector(`[data-element-id="${id}"], [data-ref-id="${id}"]`);
+    write({ surface: 'canvas', elementId: id }, (el ?? canvasRef.current ?? document.body).getBoundingClientRect());
+  }
+
+  /** Clicks that do more than select, before the elements get them: annotating, and Cmd, Ctrl or Shift */
+  function takeClick(e: React.MouseEvent<HTMLElement>, rows?: boolean) {
+    const target = e.target as Element;
+    if (target.closest('input, textarea, select')) return;
+    const several = e.metaKey || e.ctrlKey || (rows && e.shiftKey);
+    if (!annotating && !several) return;
+    const id = elementIdOf(target);
+    // The buttons of a row or of the page keep their own click
+    if (id === null || (rows && target.closest('button'))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === 'dblclick') return;
+    if (annotating) {
+      if (!writing) annotate(id, target.closest('[data-element-id]'));
+      return;
+    }
+    if (selectedId == null || selectedId === report.id) return onSelect(id);
+    if (e.shiftKey && rows) {
+      const shownRows = [...e.currentTarget.querySelectorAll('[role="treeitem"][data-element-id]')].map((row) => Number(row.getAttribute('data-element-id')));
+      return onSelectMany(ranged(selectedId, id, shownRows));
+    }
+    onSelectMany(toggled({ main: selectedId, ids: selectedIds }, id));
+  }
 
   // In a narrow window the sidebar lies over the page: Escape or a click elsewhere closes it
   useEffect(() => {
@@ -491,7 +590,8 @@ export function VisualBuilder({
   function openNodeContextMenu(e: React.MouseEvent, node: ElementNode) {
     e.preventDefault();
     e.stopPropagation();
-    onSelect(node.id);
+    // Several elements selected: the menu opened on one of them keeps the others
+    if (!selectedIds.includes(node.id)) onSelect(node.id);
     setContextMenu({ x: e.clientX, y: e.clientY, node });
   }
 
@@ -508,6 +608,11 @@ export function VisualBuilder({
       onClick: () => startRename(node),
     });
     items.push({ label: t.sendToAi, icon: <Sparkles aria-hidden />, onClick: () => onSendReference(node.id) });
+    items.push({ label: multiText().notes.annotateOne, icon: <MessageSquarePlus aria-hidden />, onClick: () => annotate(node.id) });
+    const usageKind = report.styles.some((s) => s.id === node.id) ? 'style' : report.dataSets.some((d) => d.id === node.id) ? 'dataSet' : report.parameters.some((p) => p.id === node.id) ? 'parameter' : null;
+    if (usageKind && node.name) {
+      items.push({ label: multiText().used.find, icon: <Compass aria-hidden />, onClick: () => findUses({ kind: usageKind, name: node.name! }) });
+    }
 
     if (isDraggable) {
       items.push({
@@ -832,7 +937,7 @@ export function VisualBuilder({
   const tinyCanvas = folded(TINY_CANVAS);
   const canDuplicate = !!(selectedId && selectedNode && canMove(selectedNode));
   const canDelete = !!selectedId && selectedId !== report.id;
-  const deleteLabel = canDelete ? `${t.deleteSelected} #${selectedId}` : t.deleteSelected;
+  const deleteLabel = severalSelected ? `${t.deleteSelected} (${selectedIds.length})` : canDelete ? `${t.deleteSelected} #${selectedId}` : t.deleteSelected;
   const inserts = [
     { type: 'Label', icon: Tag },
     { type: 'Text', icon: AlignLeft },
@@ -859,7 +964,7 @@ export function VisualBuilder({
 
   // The canvas is drawn again when the fonts of the PDF are known
   useFonts();
-  const format = useFormat({ inspector, xml: report.xml, t, onSetProperty });
+  const format = useFormat({ inspector, xml: report.xml, t, onSetProperty, selectedIds, onSetPropertyBatch });
   const resizeElement = (id: number, name: 'width' | 'height', value: string) => {
     // A drag measures pixels: written in the unit of the report, like its other sizes
     const pixels = value.endsWith('px') ? lengthToPx(value) : null;
@@ -967,7 +1072,9 @@ export function VisualBuilder({
   const deleteKey = canDelete && !!inspector && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type);
   const actions: ToolbarItem[] = [
     { id: 'duplicate', label: t.duplicate, shortcut: keys('duplicate'), icon: <Copy aria-hidden />, disabled: !canDuplicate, onSelect: () => void onDuplicateElement(selectedId!) },
-    { id: 'delete', label: deleteLabel, shortcut: deleteKey ? keys('remove') : undefined, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => void onDeleteElement(selectedId!) },
+    { id: 'delete', label: deleteLabel, shortcut: deleteKey ? keys('remove') : undefined, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => (severalSelected ? onDeleteMany(deletable) : void onDeleteElement(selectedId!)) },
+    { id: 'annotate', label: multiText().notes.annotate, icon: <MessageSquarePlus aria-hidden />, pressed: annotating, dividerBefore: true, onSelect: () => setAnnotating((v) => !v) },
+    { id: 'notes', label: multiText().notes.list(openCount(notes)), icon: <MessageSquareText aria-hidden />, pressed: listing, onSelect: () => setListing((v) => !v) },
     { id: 'dark', label: t.visualDark, icon: <Contrast aria-hidden />, pressed: dark, dividerBefore: true, onSelect: toggleDark },
   ];
   const parentCtx = selectedNode ? findParentContext(report, selectedNode.id) : null;
@@ -1020,6 +1127,9 @@ export function VisualBuilder({
     onContextMenuNode: openNodeContextMenu,
   };
 
+  const usageBar = usage && (
+    <UsageBar target={usage.target} usages={usages} at={usage.at} onStep={stepUsage} onClose={() => setUsage(null)} t={t} />
+  );
   const sidebar = showOutline ? (
         <div ref={sidebarBoxRef} data-tour="sidebar" className={cn('flex min-h-0 bg-background text-foreground', narrowWindow && 'absolute inset-y-0 left-0 z-30 shadow-float')}>
           <div ref={sidebarRef} style={{ width: outlineWidth }} className="flex min-h-0 max-w-[calc(60*var(--vw))] shrink-0 flex-col">
@@ -1059,6 +1169,8 @@ export function VisualBuilder({
               </span>
             </div>
 
+            {/* The canvas is closed: its bar comes here */}
+            {!shown && usageBar && <div className="flex shrink-0 justify-center border-b border-border p-1">{usageBar}</div>}
             <SectionStack<SidebarSection>
               open={openSections}
               onToggle={toggleSection}
@@ -1087,8 +1199,13 @@ export function VisualBuilder({
                 <div
                   role="tree"
                   aria-label={t.canvasBands.body || t.sidebarOutline}
+                  aria-multiselectable
                   onKeyDown={onTreeArrows}
-                  className="min-h-0 flex-1 space-y-px overflow-y-auto py-0.5"
+                  onClickCapture={(e) => takeClick(e, true)}
+                  onDoubleClickCapture={(e) => takeClick(e, true)}
+                  onPointerOver={(e) => setHovered(elementIdOf(e.target), 'outline')}
+                  onPointerLeave={() => setHovered(null, 'outline')}
+                  className={cn('min-h-0 flex-1 space-y-px overflow-y-auto py-0.5', annotating && 'cursor-crosshair [&_*]:cursor-crosshair')}
                   onDragOver={(e) => {
                     if (dragId != null && canDropOn(dragId, report.id)) {
                       e.preventDefault();
@@ -1149,6 +1266,7 @@ export function VisualBuilder({
                 onCreateDataSource={onCreateDataSource}
                 onCreateDataSet={onCreateDataSet}
                 onDataChanged={onDataChanged}
+                onFindUses={findUses}
               />
                   ),
                 },
@@ -1204,6 +1322,7 @@ export function VisualBuilder({
   ) : null;
 
   return (
+    <OutlineMarks.Provider value={outlineMarks}>
     <ListParts.Provider value={listParts}>
     <div ref={rootRef} className={shown ? 'flex h-full min-w-0 border-r border-border bg-background text-foreground' : 'contents'}>
       {sidebarSlot && createPortal(sidebar, sidebarSlot)}
@@ -1328,6 +1447,16 @@ export function VisualBuilder({
             labels={{ bar: t.canvasZoom, zoomOut: t.canvasZoomOut, zoomIn: t.canvasZoomIn, reset: t.canvasZoomFit }}
             className="absolute bottom-3 right-4 z-20"
           />
+          <div className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-col items-center gap-1">
+            {usageBar}
+            {severalSelected && (
+              <SelectionBar count={selectedIds.length} canDelete={deletable.length > 0} onSend={() => onSendReference(...selectedIds)} onDelete={() => onDeleteMany(deletable)} onCollapse={() => onSelect(selectedId!)} t={t} />
+            )}
+            {annotating && !writing && (
+              <p role="status" className="max-w-full truncate rounded-full border border-border bg-raised px-3 py-1 text-detail text-foreground shadow-float">{multiText().notes.canvasHint}</p>
+            )}
+          </div>
+          {listing && <ReportNotesPanel onClose={() => setListing(false)} t={t} />}
           <div
             ref={canvasRef}
             data-testid="visual-canvas"
@@ -1344,9 +1473,14 @@ export function VisualBuilder({
             </span>
           )}
           <CanvasSpelling page={pageRef} />
-          <CanvasNotes key={report.path} report={report.path} version={report} zoom={zoom} scroller={canvasRef} page={pageRef} onSelect={onSelect} t={t} />
+          <CanvasMarks selected={otherSelected} used={usedIds} version={report} zoom={zoom} scroller={canvasRef} page={pageRef} />
+          <CanvasNotes key={report.path} version={report} zoom={zoom} scroller={canvasRef} page={pageRef} onSelect={onSelect} t={t} />
           <div
             ref={pageRef}
+            onClickCapture={(e) => takeClick(e)}
+            onDoubleClickCapture={(e) => takeClick(e)}
+            onPointerOver={(e) => setHovered(elementIdOf(e.target), 'canvas')}
+            onPointerLeave={() => setHovered(null, 'canvas')}
             style={{
               ...PAPER_THEME,
               ...accentVariables(accent, false),
@@ -1359,6 +1493,7 @@ export function VisualBuilder({
             className={cn(
               'mx-auto flex flex-col rounded-sm border border-border-soft bg-paper py-6 shadow-md',
               dark && '[filter:invert(0.92)_hue-rotate(180deg)]',
+              annotating && 'cursor-crosshair [&_*]:cursor-crosshair',
             )}
           >
             {/* Master Page Header Region */}
@@ -1764,5 +1899,6 @@ export function VisualBuilder({
       )}
     </div>
     </ListParts.Provider>
+    </OutlineMarks.Provider>
   );
 }

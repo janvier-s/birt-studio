@@ -123,13 +123,17 @@ interface Options {
   xml: string;
   t: Messages;
   onSetProperty: (id: number, name: string, value: unknown, clear?: boolean) => Promise<void>;
+  /** Every selected element: with several, a change goes to all of them in one undo step */
+  selectedIds: number[];
+  onSetPropertyBatch: (edits: { id: number; name: string; value: unknown }[]) => Promise<void>;
 }
 
 /** The Format group of the Visual bar, for any element that has a font. */
-export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
+export function useFormat({ inspector, xml, t, onSetProperty, selectedIds, onSetPropertyBatch }: Options) {
   const [error, setError] = useState<string | null>(null);
   const [border, setBorder] = useState({ style: 'solid', width: '1pt', color: 'black' });
-  const available = !!inspector?.properties.some((p) => p.name === 'fontFamily');
+  const several = selectedIds.length > 1;
+  const available = several || !!inspector?.properties.some((p) => p.name === 'fontFamily');
   const prop = (name: string) => inspector?.properties.find((p) => p.name === name);
   /** The value in force, also when inherited */
   const value = (name: string) => String(prop(name)?.value ?? prop(name)?.defaultValue ?? '');
@@ -146,8 +150,10 @@ export function useFormat({ inspector, xml, t, onSetProperty }: Options) {
       },
     );
   };
-  const set = (name: string, next: string) => inspector && run(onSetProperty(inspector.id, name, next, next === ''));
-  const setMany = (changes: Change[]) => inspector && changes.length && run(api.setProperties(inspector.id, changes));
+  const setAll = (changes: Change[]) =>
+    run(onSetPropertyBatch(selectedIds.flatMap((id) => changes.map(({ name, value, clear }) => ({ id, name, value: clear ? '' : (value ?? '') })))));
+  const set = (name: string, next: string) => (several ? setAll([{ name, value: next }]) : inspector && run(onSetProperty(inspector.id, name, next, next === '')));
+  const setMany = (changes: Change[]) => inspector && changes.length && (several ? setAll(changes) : run(api.setProperties(inspector.id, changes)));
   const keys = useKeys();
   const toggles = {
     bold: () => set('fontWeight', isBold(value('fontWeight')) ? 'normal' : 'bold'),

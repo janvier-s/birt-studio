@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import {
   AlignLeft,
   Braces,
@@ -31,6 +31,17 @@ import { firstContent, typeName } from '../../lib/element-name';
 import { TreeRow } from '../ui/tree-row';
 import { cn } from '../../lib/cn';
 import type { DropIndicator } from './CanvasNode';
+import { useIsHovered } from '../../lib/hover';
+import type { Note } from '../../lib/annotations';
+import { Pin } from '../PdfNotes';
+
+/** What the rows of the outline show besides the main selection */
+export const OutlineMarks = createContext<{
+  selected: ReadonlySet<number>;
+  /** Where the thing looked for is used */
+  used: ReadonlySet<number>;
+  notes: ReadonlyMap<number, Note[]>;
+}>({ selected: new Set(), used: new Set(), notes: new Map() });
 
 export function getNodeLabel(node: ElementNode): { custom: string | null; fallback: string } {
   const custom = node.displayLabel || node.name || node.comments || null;
@@ -169,7 +180,16 @@ export function BodyTreeNode({
     if (selectedId != null && selectedId !== node.id && findNodeInList([node], selectedId)) setOpen(true);
   }, [selectedId]);
 
-  const isSelected = selectedId === node.id;
+  const marks = useContext(OutlineMarks);
+  const notes = marks.notes.get(node.id);
+  const isHovered = useIsHovered(node.id, 'canvas');
+  const isUsed = marks.used.has(node.id);
+  // The use looked for may be in a closed branch
+  useEffect(() => {
+    if (marks.used.size && [...marks.used].some((id) => id !== node.id && findNodeInList([node], id))) setOpen(true);
+  }, [marks.used]);
+
+  const isSelected = selectedId === node.id || marks.selected.has(node.id);
   const isEditing = editingId === node.id;
   const isDraggable = canMove(node) && Boolean(onDragStartNode);
   const { custom, fallback } = getNodeLabel(node);
@@ -253,6 +273,8 @@ export function BodyTreeNode({
         title={`${kindOf(t, node)} #${node.id}${custom || fallback ? ` · ${custom || fallback}` : ''}`}
         className={cn(
           'group',
+          isUsed && 'ring-1 ring-inset ring-warning bg-warning/15',
+          isHovered && 'outline-1 -outline-offset-1 outline-dashed outline-primary',
           isDropBefore && 'border-t-2 border-primary',
           isDropAfter && 'border-b-2 border-primary',
           isDropInside && 'bg-primary/15 ring-1 ring-primary',
@@ -308,6 +330,7 @@ export function BodyTreeNode({
         meta={
           !isEditing && (
             <span className="flex items-center gap-1">
+              {notes?.map((note) => <Pin key={note.id} n={note.n} state={note.state} by={note.by} className="h-3.5 min-w-3.5 px-0.5 font-sans text-[9px]" />)}
               <button
                 type="button"
                 onClick={(e) => {

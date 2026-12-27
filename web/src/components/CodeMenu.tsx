@@ -1,7 +1,8 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignLeft, BookPlus, SpellCheck, ArrowRight, ArrowRightToLine, ClipboardPaste, Copy, CopyPlus, Pencil, Replace, ScanSearch, Scissors, Search, Slash, Sparkles, TextSelect, Trash2, WholeWord } from 'lucide-react';
+import { AlignLeft, BookPlus, SpellCheck, MessageSquarePlus, ArrowRight, ArrowRightToLine, ClipboardPaste, Copy, CopyPlus, Pencil, Replace, ScanSearch, Scissors, Search, Slash, Sparkles, TextSelect, Trash2, WholeWord } from 'lucide-react';
 import type { Messages } from '../i18n';
+import { multiText } from '../lib/multi-annot-text';
 import { PortalContext } from './ui/portal';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { useSpellingMenu } from './CodeHints';
@@ -13,6 +14,8 @@ interface Props {
   t: Messages;
   /** Present where the AI chat can be asked about the text */
   canAsk?: boolean;
+  /** Present where the text can be annotated */
+  onAnnotate?: () => void;
   /** Opens the find bar of the app; without it, the one of the editor */
   onFind?: (replacing: boolean) => void;
   /** Entries about the report element at the cursor, in the XML */
@@ -45,7 +48,7 @@ const EDITOR_ACTIONS: Partial<Record<ShortcutId, string>> = {
 };
 
 /** The right-click menu of a code editor. The one of the editor itself exists in English only. */
-export function CodeMenu({ editor, t, canAsk, onFind, report }: Props) {
+export function CodeMenu({ editor, t, canAsk, onAnnotate, onFind, report }: Props) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [blocked, setBlocked] = useState(false);
   // Inside the open dialog, which keeps the focus to itself
@@ -139,6 +142,7 @@ export function CodeMenu({ editor, t, canAsk, onFind, report }: Props) {
         ]
       : []),
     ...(canAsk ? [{ label: t.sendToAi, icon: <Sparkles aria-hidden />, shortcut: keys('sendToAi'), dividerBefore: !!spelling, onClick: run('birt.ask-ai') }] : []),
+    ...(onAnnotate ? [{ label: multiText().notes.selection, icon: <MessageSquarePlus aria-hidden />, onClick: onAnnotate }] : []),
     { label: t.cut, icon: <Scissors aria-hidden />, shortcut: 'Cmd+X', disabled: none, dividerBefore: canAsk, onClick: () => void copy(true) },
     { label: t.copy, icon: <Copy aria-hidden />, shortcut: 'Cmd+C', disabled: none, onClick: () => void copy(false) },
     { label: blocked ? t.pasteBlocked : t.paste, icon: <ClipboardPaste aria-hidden />, shortcut: 'Cmd+V', disabled: blocked, onClick: () => void paste() },

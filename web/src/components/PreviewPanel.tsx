@@ -34,10 +34,12 @@ import { PreviewTextBar, type PickedText } from './PreviewTextBar';
 import { PdfViewer, type PdfHandle } from './PdfViewer';
 import { chartsAsPictures, elementIdFromInstance, stripInstanceIds } from '../lib/element-ref';
 import { boxesOf, type PdfArea } from '../lib/pdf-areas';
-import { changeNotes } from '../lib/notes-store';
-import { nextNumber, noteRef, placeOf, spotOf, withFindings, type Note, type Rect, type Spot } from '../lib/annotations';
+import { isPdfNote, nextNumber, noteRef, placeOf, spotOf, withFindings, type Note, type Rect, type Spot } from '../lib/annotations';
 import type { ChatRef } from '../lib/chat-refs';
-import { NoteComposer, NotesPanel, useNotes } from './PdfNotes';
+import { hoveredFrom, onHover } from '../lib/hover';
+import { multiText } from '../lib/multi-annot-text';
+import { NoteComposer, NotesPanel } from './PdfNotes';
+import { useReportNotes } from './ReportNotes';
 import { ReviewDialog, ReviewStatus, useReview } from './PdfReview';
 import type { ReviewAgent } from '../lib/pdf-review';
 import { reviewText } from '../lib/review-text';
@@ -88,7 +90,6 @@ interface Props {
   onSendReference: (id: number) => void;
   /** The link of an element for the AI, or null when the report no longer has it */
   referenceOf: (id: number) => string | null;
-  onSendNotes: (refs: ChatRef[]) => void;
   /** Changes each time the selected element must come into view */
   revealAsked: number;
   /** Points the AI chat at text selected in the preview */
@@ -112,7 +113,7 @@ function saveFile(url: string, name: string, own = false) {
   if (own) setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, onSendNotes, revealAsked, onAskText, onFix, onOpenScript, onFonts, textOf, onEditText, t }: Props) {
+export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, revealAsked, onAskText, onFix, onOpenScript, onFonts, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({});
   const [showParams, setShowParams] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -152,17 +153,16 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const viewer = useRef<PdfHandle>(null);
   const keys = useKeys();
   const [searching, setSearching] = useState(false);
-  const notes = useNotes(reportPath);
+  const all = useReportNotes();
+  const { notes } = all;
   const [annotating, setAnnotating] = useState(false);
   const [listing, setListing] = useState(false);
   const [draft, setDraft] = useState<Spot | null>(null);
   const [activeNote, setActiveNote] = useState<string | null>(null);
-  const [noteProblem, setNoteProblem] = useState('');
   useEffect(() => {
     setAnnotating(false);
     setDraft(null);
     setActiveNote(null);
-    setNoteProblem('');
   }, [reportPath, format]);
   // New pages while a note is being written: its zone follows
   useEffect(() => setDraft((old) => {
@@ -170,13 +170,14 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     return place ? { ...old, ...place } : null;
   }), [pdf]);
   useEffect(() => {
-    if (!annotating || draft) return;
+    if (!annotating || draft || all.writing) return;
     const stop = (e: KeyboardEvent) => e.key === 'Escape' && setAnnotating(false);
     window.addEventListener('keydown', stop);
     return () => window.removeEventListener('keydown', stop);
-  }, [annotating, draft]);
-  const places = new Map(notes.map((note) => [note.id, pdf && placeOf(note, pdf.areas, pages?.total ?? Infinity)]));
-  const marks = notes.flatMap((note) => {
+  }, [annotating, draft, all.writing]);
+  const pdfNotes = notes.filter(isPdfNote);
+  const places = new Map(pdfNotes.map((note) => [note.id, pdf && placeOf(note, pdf.areas, pages?.total ?? Infinity)]));
+  const marks = pdfNotes.flatMap((note) => {
     const place = places.get(note.id);
     return place && (note.state !== 'done' || note.id === activeNote) ? [{ id: note.id, n: note.n, state: note.state, by: note.by, ...place }] : [];
   });
@@ -184,26 +185,35 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const labelOf = (spot: Spot) => `${spot.element == null ? t.notes.emptyPlace : nameOf(spot.element) ?? t.notes.emptyPlace} · ${t.notes.page(spot.page)}`;
   const copiesOf = (spot: Spot) => (spot.element == null || !pdf ? 0 : boxesOf(pdf.areas, spot.element).length);
   async function editNotes(change: (all: Note[]) => Note[]) {
-    setNoteProblem('');
-    try {
-      return await changeNotes(reportPath!, change);
-    } catch (e) {
-      setNoteProblem((e as Error).message);
-      setListing(true);
-      return null;
-    }
+    const saved = await all.change(change);
+    if (!saved) setListing(true);
+    return saved;
   }
   async function sendNotes(chosen: Note[]) {
-    const refs: ChatRef[] = [];
-    for (const note of chosen) {
-      const place = pdf && placeOf(note, pdf.areas, pages?.total ?? Infinity);
-      const picture = place ? await viewer.current?.picture(place.page, place.rect).catch(() => undefined) : undefined;
-      refs.push(noteRef(note, { report: reportPath!, place, copies: copiesOf(note), reference: referenceOf, picture }));
-    }
+    await all.send(chosen);
     // Room for the PDF: the chat opens beside it
     setListing(false);
-    onSendNotes(refs);
   }
+  // A note of the PDF is sent from any panel, with its picture while the PDF is here
+  useEffect(() => {
+    all.pdf.current = async (note) => {
+      const place = pdf && placeOf(note, pdf.areas, pages?.total ?? Infinity);
+      const picture = place ? await viewer.current?.picture(place.page, place.rect).catch(() => undefined) : undefined;
+      return noteRef(note, { report: reportPath!, place, copies: copiesOf(note), reference: referenceOf, picture });
+    };
+    return () => {
+      all.pdf.current = null;
+    };
+  });
+  // Asked from the list of another panel, maybe before the pages are ready
+  useEffect(() => {
+    const { asked } = all;
+    if (!asked || format !== 'PDF' || !isPdfNote(asked) || !pdf || !pages) return;
+    all.taken();
+    const place = placeOf(asked, pdf.areas, pages.total);
+    setActiveNote(asked.id);
+    if (place) viewer.current?.showZone(place.page, place.rect);
+  }, [all.asked, format, pdf, pages !== null]);
   async function addNote(spot: Spot, text: string, send: boolean) {
     const id = crypto.randomUUID();
     const saved = await editNotes((all) => [...all, { ...spot, id, n: nextNumber(all), label: labelOf(spot), text, state: 'open' }]);
@@ -509,6 +519,87 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     markHtml()?.[0]?.scrollIntoView({ block: 'center' });
   }, [revealAsked]);
 
+  // ---- Notes and the pointer of the outline, in the HTML preview ----
+
+  const htmlNotes = notes.filter((note) => note.surface === 'html' && note.state !== 'done');
+  /** What the listeners of the HTML page read: they stay while the app changes */
+  const htmlRef = useRef({ annotating, all, htmlNotes });
+  htmlRef.current = { annotating, all, htmlNotes };
+  const htmlElements = (id: number) =>
+    [...(htmlFrame.current?.contentDocument?.querySelectorAll<HTMLElement>('[iid]') ?? [])].filter((el) => elementIdFromInstance(el.getAttribute('iid')) === id);
+  /** From a place in the HTML page to one in the window */
+  function inWindow(frame: HTMLIFrameElement, r: DOMRect) {
+    const box = frame.getBoundingClientRect();
+    const scale = box.width / frame.offsetWidth;
+    return { left: box.left + r.left * scale, top: box.top + r.top * scale, bottom: box.top + r.bottom * scale };
+  }
+  const annotateHtmlRef = useRef(annotateHtml);
+  annotateHtmlRef.current = annotateHtml;
+  function annotateHtml(id: number, el?: Element | null) {
+    const target = el ?? htmlElements(id)[0];
+    if (htmlFrame.current && target) all.write({ surface: 'html', elementId: id }, inWindow(htmlFrame.current, target.getBoundingClientRect()));
+  }
+
+  /** The numbered pins, drawn in the page itself so that they scroll with it */
+  function pinHtml() {
+    const doc = htmlFrame.current?.contentDocument;
+    if (!doc?.body) return;
+    doc.querySelectorAll('[data-birt-studio-pin]').forEach((pin) => pin.remove());
+    doc.body.style.cursor = htmlRef.current.annotating ? 'crosshair' : '';
+    const colors = getComputedStyle(document.documentElement);
+    const taken = new Map<number, number>();
+    for (const note of htmlRef.current.htmlNotes) {
+      if (note.surface !== 'html') continue;
+      const first = htmlElements(note.elementId)[0];
+      if (!first) continue;
+      const nth = taken.get(note.elementId) ?? 0;
+      taken.set(note.elementId, nth + 1);
+      const at = first.getBoundingClientRect();
+      const pin = doc.createElement('button');
+      pin.type = 'button';
+      pin.textContent = String(note.n);
+      pin.title = note.text;
+      pin.setAttribute('data-birt-studio-pin', note.id);
+      Object.assign(pin.style, {
+        position: 'absolute', left: `${Math.max(0, at.left + (doc.defaultView?.scrollX ?? 0) - 8 + nth * 22)}px`, top: `${Math.max(0, at.top + (doc.defaultView?.scrollY ?? 0) - 10)}px`,
+        minWidth: '20px', height: '20px', padding: '0 4px', border: '0', borderRadius: '10px', font: '600 11px sans-serif', cursor: 'pointer', zIndex: '2147483647',
+        background: colors.getPropertyValue('--kind-media'), color: colors.getPropertyValue('--background'),
+      });
+      doc.body.append(pin);
+    }
+  }
+  useEffect(pinHtml, [notes, annotating, html, htmlWidth, appDark]);
+
+  /** A dashed line around an element, never over the one of the selection */
+  const hoveredHtml = useRef<HTMLElement[]>([]);
+  function hoverHtml(found: HTMLElement[]) {
+    for (const el of hoveredHtml.current) if (!el.hasAttribute('data-birt-studio-selected')) el.style.outline = '';
+    hoveredHtml.current = found.filter((el) => !el.hasAttribute('data-birt-studio-selected'));
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--primary');
+    for (const el of hoveredHtml.current) el.style.outline = `1px dashed ${color}`;
+  }
+  useEffect(() => {
+    if (format !== 'HTML' || !html) return;
+    hoveredHtml.current = [];
+    const show = () => {
+      const id = hoveredFrom('outline');
+      hoverHtml(id === null ? [] : htmlElements(id));
+    };
+    return onHover(show);
+  }, [format, html]);
+
+  /** Asked from the list of the notes, maybe before the page is ready */
+  function showAskedHtml() {
+    const { asked, taken } = htmlRef.current.all;
+    if (asked?.surface !== 'html') return;
+    const [el] = htmlElements(asked.elementId);
+    if (!el) return;
+    taken();
+    setActiveNote(asked.id);
+    el.scrollIntoView({ block: 'center' });
+  }
+  useEffect(showAskedHtml, [all.asked, html]);
+
   // Outline the selected element in the HTML preview
   function markHtml() {
     const doc = htmlFrame.current?.contentDocument;
@@ -545,13 +636,17 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     if (!doc) return;
     addDownloadedFonts(doc);
     markHtml();
-    const idOf = (el: Element | null | undefined) => {
+    pinHtml();
+    showAskedHtml();
+    /** The printed box of a report element around a place of the page */
+    const boxOf = (el: Element | null | undefined) => {
       let hit = el?.closest('[iid]') || null;
       while (hit && elementIdFromInstance(hit.getAttribute('iid')) == null) {
         hit = hit.parentElement?.closest('[iid]') || null;
       }
-      return elementIdFromInstance(hit?.getAttribute('iid'));
+      return hit;
     };
+    const idOf = (el: Element | null | undefined) => elementIdFromInstance(boxOf(el)?.getAttribute('iid'));
     const idAt = (e: MouseEvent) => idOf(e.target as Element | null);
     // The sandbox opens no window: the app opens the links of the report itself, web addresses only
     const followLink = (e: MouseEvent) => {
@@ -578,7 +673,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     doc.addEventListener('mouseup', () => setTimeout(() => {
       const selection = doc.getSelection();
       const text = selection?.toString().replace(/\s+/g, ' ').trim();
-      if (!selection?.rangeCount || !text) return;
+      if (!selection?.rangeCount || !text || htmlRef.current.annotating) return;
       const range = selection.getRangeAt(0);
       const box = frame.getBoundingClientRect();
       const r = range.getBoundingClientRect();
@@ -588,7 +683,32 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       setPicked({ text, id, box: { left: box.left + r.left * scale, top: box.top + r.top * scale, bottom: box.top + r.bottom * scale, width: r.width * scale } });
     }));
     doc.addEventListener('auxclick', followLink);
+    doc.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') setAnnotating(false);
+    });
+    // While annotating, the element that a click would take
+    doc.addEventListener('mouseover', (e) => {
+      if (!htmlRef.current.annotating) return;
+      const el = boxOf(e.target as Element | null);
+      hoverHtml(el ? [el as HTMLElement] : []);
+    });
+    doc.addEventListener('mouseleave', () => htmlRef.current.annotating && hoverHtml([]));
     doc.addEventListener('click', (e) => {
+      const { annotating: writes, all: { edit, writing }, htmlNotes: pinned } = htmlRef.current;
+      const pin = (e.target as Element | null)?.closest('[data-birt-studio-pin]');
+      if (pin) {
+        const note = pinned.find((one) => one.id === pin.getAttribute('data-birt-studio-pin'));
+        if (note) edit(note, inWindow(frame, pin.getBoundingClientRect()));
+        return;
+      }
+      if (writes) {
+        e.preventDefault();
+        const at = idAt(e);
+        if (at === null || writing) return;
+        hoverHtml([]);
+        annotateHtmlRef.current(at, boxOf(e.target as Element | null));
+        return;
+      }
       if (followLink(e)) return;
       const id = idAt(e);
       // Dragging selects text
@@ -650,6 +770,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     entries.push({ id: 'review', label: reviewText().open, icon: <Sparkles aria-hidden />, disabled: reviewing || !pages, onSelect: () => setReviewAsked(true) });
     entries.push({ id: 'thumbnails', label: t.pdfThumbnails, icon: <PanelLeft aria-hidden />, checked: thumbnails, dividerBefore: true, onSelect: toggleThumbnails });
     entries.push({ id: 'dark', label: t.pdfDark, icon: <Contrast aria-hidden />, checked: dark, onSelect: toggleDark });
+  }
+  if (format === 'HTML' && html) {
+    entries.push({ id: 'annotate', label: multiText().notes.annotate, icon: <SquareDashedMousePointer aria-hidden />, checked: annotating, dividerBefore: true, onSelect: () => setAnnotating((v) => !v) });
+    entries.push({ id: 'notes', label: `${t.notes.title} (${openNotes})`, icon: <MessageSquareText aria-hidden />, checked: listing, onSelect: () => setListing((v) => !v) });
   }
   if (output) {
     let exportFirst = true;
@@ -754,19 +878,21 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             <Search aria-hidden />
           </IconButton>
         )}
-        {format === 'PDF' && pdfUrl && (
+        {((format === 'PDF' && pdfUrl) || (format === 'HTML' && html)) && (
           <div className="hidden shrink-0 items-center gap-0.5 @min-[400px]:flex">
             <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-            <IconButton label={t.notes.region} pressed={annotating} onClick={() => setAnnotating((v) => !v)}>
+            <IconButton label={format === 'HTML' ? multiText().notes.annotate : t.notes.region} pressed={annotating} onClick={() => setAnnotating((v) => !v)}>
               <SquareDashedMousePointer aria-hidden />
             </IconButton>
             <IconButton label={`${t.notes.title} (${openNotes})`} pressed={listing} className="relative" onClick={() => setListing((v) => !v)}>
               <MessageSquareText aria-hidden />
               {openNotes > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-kind-media px-0.5 text-[9px] font-semibold text-background">{openNotes}</span>}
             </IconButton>
-            <IconButton label={reviewText().open} disabled={reviewing || !pages} onClick={() => setReviewAsked(true)}>
-              <Sparkles aria-hidden />
-            </IconButton>
+            {format === 'PDF' && (
+              <IconButton label={reviewText().open} disabled={reviewing || !pages} onClick={() => setReviewAsked(true)}>
+                <Sparkles aria-hidden />
+              </IconButton>
+            )}
           </div>
         )}
         {format === 'PDF' && pdfUrl && (
@@ -942,13 +1068,21 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         {annotating && !draft && format === 'PDF' && pdf && (
           <p role="status" className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-border bg-raised px-3 py-1 text-detail text-foreground shadow-float">{t.notes.regionHint}</p>
         )}
-        {listing && format === 'PDF' && pdf && (
+        {annotating && !all.writing && format === 'HTML' && html && (
+          <p role="status" className="pointer-events-none absolute left-1/2 top-2 z-10 max-w-full -translate-x-1/2 truncate rounded-full border border-border bg-raised px-3 py-1 text-detail text-foreground shadow-float">{multiText().notes.htmlHint}</p>
+        )}
+        {listing && (format === 'PDF' ? pdf : html) && (
           <NotesPanel
             notes={notes}
             active={activeNote}
-            missing={new Set(notes.filter((note) => !places.get(note.id)).map((note) => note.id))}
-            problem={noteProblem}
+            missing={new Set(notes.filter((note) => (format === 'PDF' && isPdfNote(note) ? !places.get(note.id) : all.isMissing(note))).map((note) => note.id))}
+            problem={all.problem}
+            empty={format === 'HTML' ? multiText().notes.empty : undefined}
             onGo={(note) => {
+              if (format !== 'PDF' || !isPdfNote(note)) {
+                setActiveNote(note.id);
+                return all.go(note);
+              }
               const place = places.get(note.id);
               setActiveNote(note.id);
               if (place) viewer.current?.showZone(place.page, place.rect);
@@ -1008,7 +1142,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           title={`#${menu.id}`}
           items={[
             { label: t.sendToAi, icon: <Sparkles aria-hidden />, onClick: () => onSendReference(menu.id) },
-            ...(format === 'PDF' ? [{ label: t.notes.annotate, icon: <MessageSquareText aria-hidden />, onClick: () => annotateElement(menu.id) }] : []),
+            { label: t.notes.annotate, icon: <MessageSquareText aria-hidden />, onClick: () => (format === 'PDF' ? annotateElement(menu.id) : annotateHtml(menu.id)) },
           ]}
           onClose={() => setMenu(null)}
         />
