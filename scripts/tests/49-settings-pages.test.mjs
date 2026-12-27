@@ -35,7 +35,7 @@ describe('Storage', () => {
   test('sizes only, never the content nor the keys', async () => {
     const text = await (await stack.bridgeFetch('/api/settings/storage')).text();
     const got = JSON.parse(text);
-    assert.deepEqual(got.items.map((i) => i.name), ['settings', 'annotations', 'usage', 'trusted', 'connections', 'web', 'attachments', 'tools', 'voice', 'versions', 'fonts', 'templates']);
+    assert.deepEqual(got.items.map((i) => i.name), ['settings', 'annotations', 'usage', 'trusted', 'repositories', 'connections', 'web', 'attachments', 'tools', 'voice', 'versions', 'fonts', 'templates']);
     for (const item of got.items) assert.deepEqual(Object.keys(item).sort(), ['bytes', 'count', 'name']);
     assert.ok(!/\.key|"run"/.test(text));
   });

@@ -2,7 +2,7 @@
 import type { Messages } from '../i18n';
 
 /** The recommended order, from the first steps to the finer tools: the next tour is suggested from it. */
-export const TOUR_IDS = ['start', 'layout', 'data', 'pdf', 'ai', 'properties', 'tables', 'rules', 'aiBulk', 'scripts', 'axelor', 'code', 'versions', 'aiPro', 'terminal'] as const;
+export const TOUR_IDS = ['start', 'layout', 'data', 'pdf', 'ai', 'properties', 'tables', 'rules', 'aiBulk', 'scripts', 'axelor', 'code', 'versions', 'aiPro', 'terminal', 'git'] as const;
 export type TourId = (typeof TOUR_IDS)[number];
 
 /** How the full list is arranged, to find a subject */
@@ -10,7 +10,7 @@ export const TOUR_TOPICS = [
   { id: 'basics', tours: ['start', 'layout', 'properties', 'pdf', 'versions'] },
   { id: 'data', tours: ['data', 'tables', 'rules', 'scripts'] },
   { id: 'ai', tours: ['ai', 'aiBulk', 'aiPro'] },
-  { id: 'expert', tours: ['code', 'axelor', 'terminal'] },
+  { id: 'expert', tours: ['code', 'axelor', 'terminal', 'git'] },
 ] as const satisfies readonly { id: string; tours: readonly TourId[] }[];
 export type TourTopic = (typeof TOUR_TOPICS)[number]['id'];
 
@@ -217,6 +217,15 @@ export const TOURS: Record<TourId, { needsReport: boolean; steps: readonly TourS
       { id: 'turnOn', target: terminal },
       { id: 'ask', target: () => [`${AI} textarea`, AI], show: (t) => [assistant(t)] },
       { id: 'sendBack', target: terminal },
+    ],
+  },
+  git: {
+    needsReport: true,
+    steps: [
+      { id: 'why', target: versions },
+      { id: 'start', target: versions },
+      { id: 'commit', target: versions },
+      { id: 'restore', target: versions },
     ],
   },
 };

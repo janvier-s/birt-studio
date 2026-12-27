@@ -1,0 +1,489 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, beforeEach, describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+// Before the import: never the settings of the user, of Git or of BIRT Studio
+const ALL = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'birt-user-git-')));
+const own = path.join(ALL, 'home');
+for (const name of Object.keys(process.env)) if (/^(GIT_|EMAIL$|XDG_CONFIG)/.test(name)) delete process.env[name];
+Object.assign(process.env, { HOME: own, USERPROFILE: own, GIT_CONFIG_NOSYSTEM: '1', BIRT_STUDIO_HOME: path.join(ALL, 'studio') });
+const { hashOf } = await import('../../server/studio-home.mjs');
+const { commitReport, gitState, startRepository } = await import('../../server/user-git.mjs');
+const { reportCommits } = await import('../../server/versions.mjs');
+
+const IDENTITY = '[user]\nname = Marie\nemail = marie@example.test\n';
+let count = 0;
+let work;
+const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: 'pipe' });
+const write = (name, text) => {
+  const file = path.join(work, name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+};
+const script = (file, body) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return file;
+};
+const hook = (name, body) => script(path.join(work, '.git', 'hooks', name), body);
+const filesOf = (commit = 'HEAD') => git('show', '--format=', '--name-only', '-z', commit).split('\0').filter(Boolean);
+const head = () => git('rev-parse', 'HEAD').trim();
+const status = () => git('status', '--porcelain');
+const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const go = (report, more) => commitReport(report, { message: 'A change', ...more });
+/** A repository with one commit of a.rptdesign, changed since */
+const changed = () => {
+  git('init', '-q', '-b', 'main');
+  const report = write('a.rptdesign', 'one');
+  git('add', '.');
+  git('commit', '-q', '-m', 'first');
+  write('a.rptdesign', 'two');
+  return report;
+};
+
+beforeEach(() => {
+  work = path.join(ALL, `work ${++count}`);
+  fs.mkdirSync(work, { recursive: true });
+  fs.mkdirSync(own, { recursive: true });
+  fs.writeFileSync(path.join(own, '.gitconfig'), IDENTITY);
+});
+after(() => fs.rmSync(ALL, { recursive: true, force: true }));
+
+describe('The commit of one report', () => {
+  test('holds this report only, with the name of the user', async () => {
+    git('init', '-q', '-b', 'main');
+    const report = write('a.rptdesign', '<report>one</report>');
+    write('changed.txt', '1');
+    git('add', '.');
+    git('commit', '-q', '-m', 'first');
+    write('a.rptdesign', 'two');
+    write('changed.txt', '2');
+    write('staged.txt', 'x');
+    git('add', 'staged.txt');
+    const seen = await gitState(report);
+    assert.deepEqual([seen.repository, seen.state, seen.blocked, seen.programs, seen.last], [{ root: work, branch: 'main' }, 'changed', null, [], '<report>one</report>']);
+    const made = await commitReport(report, { message: '  Fix the total\n\n#12 of the list ' });
+    assert.deepEqual(made, { id: head(), subject: 'Fix the total' });
+    assert.equal(git('log', '-1', '--format=%an <%ae>|%b').trim(), 'Marie <marie@example.test>|#12 of the list');
+    assert.deepEqual(filesOf(), ['a.rptdesign']);
+    assert.equal(status(), ' M changed.txt\nA  staged.txt\n');
+    assert.equal((await gitState(report)).state, 'same');
+  });
+
+  test('odd names stay one file', async () => {
+    git('init', '-q');
+    write('sub/b.rptdesign', 'b');
+    for (const name of ['-a.rptdesign', '*.rptdesign', 'été 1.rptdesign', ':(top)b.rptdesign']) {
+      const report = write(`sub/${name}`, 'one');
+      await go(report);
+      assert.deepEqual(filesOf().map((f) => f.normalize('NFC')), [`sub/${name}`]);
+      write(`sub/${name}`, 'two');
+      await go(report);
+      assert.deepEqual(filesOf().map((f) => f.normalize('NFC')), [`sub/${name}`]);
+    }
+    assert.equal(status(), '?? sub/b.rptdesign\n');
+  });
+
+  test('the first commit of a new repository', async () => {
+    const report = write('a.rptdesign', 'one');
+    write('b.rptdesign', 'b');
+    assert.deepEqual(await gitState(report), { repository: null, folder: work, canStart: true });
+    assert.deepEqual(await startRepository(report), { root: work });
+    assert.throws(head);
+    assert.equal((await gitState(report)).state, 'new');
+    await go(report);
+    assert.equal(git('rev-list', '--count', 'HEAD').trim(), '1');
+    assert.deepEqual(filesOf(), ['a.rptdesign']);
+    assert.equal(status(), '?? b.rptdesign\n');
+  });
+
+  test('a check that refuses is heard, and nothing changes', async () => {
+    const report = changed();
+    hook('commit-msg', 'echo "no ticket number" >&2; echo "password=hunter2"; cat a.rptdesign; exit 1');
+    write('a.rptdesign', '<oda-data-source name="Main"><encrypted-property name="odaPassword">c2VjcmV0MTIz</encrypted-property></oda-data-source>');
+    hook('pre-commit', "sed 's/<[^>]*>//g' a.rptdesign");
+    const before = head();
+    await assert.rejects(go(report, { allowPrograms: true }), (err) => {
+      assert.equal(err.code, 'REFUSED');
+      assert.match(err.said, /no ticket number/);
+      assert.ok(!/hunter2|c2VjcmV0MTIz/.test(err.said + err.message), err.said);
+      return true;
+    });
+    assert.deepEqual([head(), status()], [before, ' M a.rptdesign\n']);
+  });
+
+  test('a new file whose commit fails is not left half added', async () => {
+    git('init', '-q');
+    const first = write('a.rptdesign', 'one');
+    hook('pre-commit', 'exit 1');
+    await assert.rejects(go(first, { allowPrograms: true }), { code: 'REFUSED' });
+    assert.equal(status(), '?? a.rptdesign\n');
+    fs.rmSync(path.join(work, '.git', 'hooks', 'pre-commit'));
+    await go(first);
+    hook('pre-commit', 'exit 1');
+    const second = write('new.rptdesign', 'one');
+    await assert.rejects(go(second, { allowPrograms: true }), { code: 'REFUSED' });
+    assert.equal(status(), '?? new.rptdesign\n');
+    // Prepared by the user: it stays so
+    git('add', 'new.rptdesign');
+    await assert.rejects(go(second), { code: 'REFUSED' });
+    assert.equal(status(), 'A  new.rptdesign\n');
+  });
+
+  const locks = () => fs.readdirSync(path.join(work, '.git')).filter((f) => f.endsWith('.lock'));
+
+  test('a slow check that set the edits of another file aside has the time to put them back', async () => {
+    const report = changed();
+    const other = write('other.rptdesign', 'one');
+    git('add', 'other.rptdesign');
+    git('commit', '-q', '-m', 'other', '--', 'other.rptdesign');
+    write('other.rptdesign', 'my edit');
+    // As the "pre-commit" framework does
+    hook('pre-commit', `cp other.rptdesign "${ALL}/aside"\ngit checkout -q -- other.rptdesign\ntrap 'sleep 2; cp "${ALL}/aside" other.rptdesign; exit 1' INT\nsleep 30`);
+    await assert.rejects(go(report, { allowPrograms: true, limit: 1000 }), { code: 'TOO_SLOW' });
+    // Already there when the answer comes
+    assert.equal(fs.readFileSync(other, 'utf8'), 'my edit');
+    assert.deepEqual(locks(), []);
+    assert.equal(status(), ' M a.rptdesign\n M other.rptdesign\n');
+  });
+
+  test('a check that ignores every signal is stopped by force, with what it started, and this is said', async () => {
+    const report = changed();
+    const pid = path.join(ALL, 'pid');
+    hook('pre-commit', `trap '' INT TERM\nsleep 30 &\necho $! > "${pid}"\nwait\nsleep 30`);
+    const from = Date.now();
+    await assert.rejects(go(report, { allowPrograms: true, limit: 1000, grace: [700, 700] }), { code: 'FORCED' });
+    assert.ok(Date.now() - from < 6000);
+    assert.equal(isAlive(Number(fs.readFileSync(pid, 'utf8'))), false);
+    assert.deepEqual(locks(), []);
+    assert.equal(status(), ' M a.rptdesign\n');
+  });
+
+  test('a commit already made when its last check is stopped is a commit', async () => {
+    git('init', '-q');
+    const report = write('a.rptdesign', 'one');
+    hook('post-commit', 'sleep 30');
+    assert.deepEqual(await go(report, { allowPrograms: true, limit: 1000 }), { id: head(), subject: 'A change' });
+    assert.equal(status(), '');
+  });
+
+  test('only the content that was checked is committed', async () => {
+    const report = changed();
+    const before = head();
+    await assert.rejects(go(report, { content: hashOf('what was checked') }), { code: 'FILE_CHANGED' });
+    assert.equal(head(), before);
+    await go(report, { content: hashOf('two') });
+    assert.equal(git('show', 'HEAD:a.rptdesign'), 'two');
+  });
+
+  test('a password with special characters is masked in every form it can be printed in', async () => {
+    const report = changed();
+    write('a.rptdesign', `<property name="odaPassword">p&amp;ss&lt;w0rd&#33;</property><property name="odaPassword"><![CDATA[in<cdata>]]></property>
+      <encrypted-property name="odaPassword" encryptionID="base64">${Buffer.from('été&hidden').toString('base64')}</encrypted-property>`);
+    hook('pre-commit', "echo 'found p&ss<w0rd! and p&amp;ss&lt;w0rd&#33; and in<cdata> and été&hidden here'; exit 1");
+    await assert.rejects(go(report, { allowPrograms: true }), (err) => {
+      assert.equal(err.said, 'found *** and *** and *** and *** here');
+      return true;
+    });
+  });
+
+  test('two at once: one succeeds, nothing is left for the other', async () => {
+    const report = changed();
+    const all = await Promise.allSettled([go(report), go(report)]);
+    assert.deepEqual(all.map((r) => r.reason?.code ?? r.status).sort(), ['UNCHANGED', 'fulfilled']);
+    assert.equal(git('rev-list', '--count', 'HEAD').trim(), '2');
+  });
+
+  test('a file that only looks changed, because of a filter of the user', async () => {
+    fs.appendFileSync(path.join(own, '.gitconfig'), '[filter "up"]\nclean = tr a-z A-Z\n');
+    git('init', '-q');
+    write('.gitattributes', '*.rptdesign filter=up\n');
+    const report = write('a.rptdesign', 'one');
+    await go(report);
+    assert.equal(git('show', 'HEAD:a.rptdesign'), 'ONE');
+    await assert.rejects(go(report), { code: 'UNCHANGED' });
+  });
+
+  test('the variables of the server do not move the repository', async () => {
+    const report = changed();
+    const other = path.join(ALL, 'other');
+    execFileSync('git', ['init', '-q', other]);
+    process.env.GIT_DIR = path.join(other, '.git');
+    process.env.BIRT_SECRET = 'x';
+    hook('pre-commit', `env > "${ALL}/env"`);
+    try {
+      await go(report, { allowPrograms: true });
+    } finally {
+      delete process.env.GIT_DIR;
+      delete process.env.BIRT_SECRET;
+    }
+    assert.deepEqual(filesOf(), ['a.rptdesign']);
+    assert.doesNotMatch(fs.readFileSync(path.join(ALL, 'env'), 'utf8'), /^(BIRT_|GIT_LITERAL_PATHSPECS)/m);
+  });
+});
+
+describe('The programs of a repository', () => {
+  test('nothing runs before the question, asked once for the same programs', async () => {
+    const report = changed();
+    const trap = path.join(ALL, `trap${count}`);
+    hook('pre-commit', `touch "${trap}"`);
+    hook('pre-push', `touch "${trap}"`);
+    fs.writeFileSync(path.join(work, '.git', 'hooks', 'post-commit'), 'not executable', { mode: 0o644 });
+    assert.deepEqual((await gitState(report)).programs, ['pre-commit']);
+    for (const allowPrograms of [undefined, 'true', 1]) {
+      await assert.rejects(go(report, { allowPrograms }), (err) => err.code === 'ASK_PROGRAMS' && assert.deepEqual(err.programs, ['pre-commit']) === undefined);
+    }
+    assert.equal(fs.existsSync(trap), false);
+    // Changed between the question and the answer: the answer was for another program
+    hook('pre-commit', `touch "${trap}" # 2`);
+    await assert.rejects(go(report, { allowPrograms: true }), { code: 'ASK_PROGRAMS' });
+    assert.equal(fs.existsSync(trap), false);
+    await go(report, { allowPrograms: true });
+    assert.equal(fs.existsSync(trap), true);
+    const kept = path.join(process.env.BIRT_STUDIO_HOME, 'trusted-repositories.json');
+    assert.equal(fs.statSync(kept).mode & 0o777, 0o600);
+    write('a.rptdesign', 'three');
+    await go(report);
+    write('a.rptdesign', 'four');
+    fs.rmSync(trap);
+    hook('pre-commit', `touch "${trap}" # 3`);
+    await assert.rejects(go(report), { code: 'ASK_PROGRAMS' });
+    assert.equal(fs.existsSync(trap), false);
+  });
+
+  test('each way to run one is seen, and reading runs none', async () => {
+    const report = changed();
+    const trap = path.join(ALL, `trap${count}`);
+    const evil = script(path.join(ALL, `evil${count}`), `touch "${trap}"\ncat`);
+    write('.gitattributes', '*.rptdesign filter=x\n');
+    const settings = ['core.fsmonitor', 'filter.x.clean', 'filter.x.process', 'gpg.program', 'gpg.ssh.program', 'gpg.ssh.defaultKeyCommand', 'hook.x.command', 'gc.recentObjectsHook'];
+    for (const name of settings) {
+      git('config', name, evil);
+      fs.rmSync(trap, { force: true }); // By the command above, not by us
+      assert.deepEqual((await gitState(report)).programs.map((p) => p.toLowerCase()), [name.toLowerCase()]);
+      await assert.rejects(go(report), { code: 'ASK_PROGRAMS' });
+      assert.equal(fs.existsSync(trap), false, name);
+      git('config', '--unset', name);
+    }
+    // Not a program: Git's own watcher
+    git('config', 'core.fsmonitor', 'false');
+    assert.deepEqual((await gitState(report)).programs, []);
+    // In a file that the settings include, by an address only the user's own folder gives
+    fs.writeFileSync(path.join(own, 'more'), `[filter "x"]\nclean = ${evil}\n`);
+    git('config', 'include.path', '~/more');
+    assert.deepEqual((await gitState(report)).programs, ['filter.x.clean']);
+    git('config', '--unset', 'include.path');
+    // Another folder of checks, named by the repository
+    script(path.join(work, 'checks', 'commit-msg'), `touch "${trap}"`);
+    git('config', 'core.hooksPath', 'checks');
+    assert.deepEqual((await gitState(report)).programs.toSorted(), ['commit-msg', 'core.hookspath']);
+    git('config', '--unset', 'core.hooksPath');
+    // ... or by the user, but in the repository
+    fs.appendFileSync(path.join(own, '.gitconfig'), '[core]\nhooksPath = checks\n');
+    assert.deepEqual((await gitState(report)).programs, ['commit-msg']);
+    assert.equal(fs.existsSync(trap), false);
+  });
+
+  test('a link does not hide the checks of a repository', async () => {
+    const trap = path.join(ALL, 'linked');
+    script(path.join(ALL, 'outside', 'pre-commit'), `touch "${trap}"`);
+    const isAsked = async (report) => {
+      assert.deepEqual((await gitState(report)).programs, ['pre-commit']);
+      await assert.rejects(go(report), { code: 'ASK_PROGRAMS' });
+      assert.equal(fs.existsSync(trap), false);
+    };
+    const report = changed();
+    fs.rmSync(path.join(work, '.git', 'hooks'), { recursive: true });
+    fs.symlinkSync(path.join(ALL, 'outside'), path.join(work, '.git', 'hooks'));
+    await isAsked(report);
+    fs.rmSync(path.join(work, '.git', 'hooks'));
+    // Named by the user, but found through the repository: directly, or by a link on the way
+    fs.symlinkSync(path.join(ALL, 'outside'), path.join(work, '.githooks'));
+    fs.symlinkSync(work, path.join(ALL, 'way'));
+    for (const named of ['.githooks', path.join(ALL, 'way', '.githooks'), path.join(work, '.githooks')]) {
+      fs.writeFileSync(path.join(own, '.gitconfig'), `${IDENTITY}[core]\nhooksPath = ${named}\n`);
+      await isAsked(report);
+    }
+    // ".." after a link is beside what the link leads to
+    fs.mkdirSync(path.join(ALL, 'far', 'in'), { recursive: true });
+    fs.symlinkSync(path.join(ALL, 'outside'), path.join(ALL, 'far', 'checks'));
+    fs.symlinkSync(path.join(ALL, 'far', 'in'), path.join(work, 'jump'));
+    fs.writeFileSync(path.join(own, '.gitconfig'), `${IDENTITY}[core]\nhooksPath = jump/../checks\n`);
+    await isAsked(report);
+    // A link of the user, all of it outside, stays theirs
+    fs.symlinkSync(path.join(ALL, 'outside'), path.join(own, 'linked'));
+    fs.writeFileSync(path.join(own, '.gitconfig'), `${IDENTITY}[core]\nhooksPath = ~/linked\n`);
+    assert.deepEqual((await gitState(report)).programs, []);
+  });
+
+  test('a changed script of Husky asks again', async () => {
+    const report = changed();
+    const trap = path.join(ALL, 'husky');
+    script(path.join(work, '.husky', '_', 'pre-commit'), '. "$(dirname "$0")/h"');
+    fs.writeFileSync(path.join(work, '.husky', '_', 'h'), 'sh -e "$(dirname "$(dirname "$0")")/$(basename "$0")"\n');
+    write('.husky/pre-commit', 'true\n');
+    git('config', 'core.hooksPath', '.husky/_');
+    await go(report, { allowPrograms: true });
+    for (const file of ['.husky/pre-commit', '.husky/_/h']) {
+      write('a.rptdesign', file);
+      write(file, `touch "${trap}"\n`);
+      await assert.rejects(go(report), { code: 'ASK_PROGRAMS' });
+      assert.equal(fs.existsSync(trap), false);
+      await go(report, { allowPrograms: true });
+      fs.rmSync(trap);
+    }
+  });
+
+  test('the checks of the user apply, without a question', async () => {
+    const report = changed();
+    const trap = path.join(ALL, `trap${count}`);
+    script(path.join(own, 'checks', 'pre-commit'), `touch "${trap}"`);
+    fs.appendFileSync(path.join(own, '.gitconfig'), '[core]\nhooksPath = ~/checks\n');
+    assert.deepEqual((await gitState(report)).programs, []);
+    await go(report);
+    assert.equal(fs.existsSync(trap), true);
+  });
+});
+
+describe('When a commit is not possible', () => {
+  const blocked = async (report, code) => {
+    assert.equal((await gitState(report)).blocked, code);
+    const before = status();
+    await assert.rejects(go(report), { code });
+    assert.equal(status(), before);
+  };
+
+  test('a merge, a cherry-pick or a rebase under way', async () => {
+    const report = changed();
+    for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
+      fs.writeFileSync(path.join(work, '.git', name), `${head()}\n`);
+      await blocked(report, 'MERGING');
+      fs.rmSync(path.join(work, '.git', name));
+    }
+    for (const name of ['rebase-merge', 'rebase-apply']) {
+      fs.mkdirSync(path.join(work, '.git', name));
+      await blocked(report, 'MERGING');
+      fs.rmdirSync(path.join(work, '.git', name));
+    }
+    assert.equal((await gitState(report)).blocked, null);
+  });
+
+  test('no branch, nothing changed, no name', async () => {
+    const report = changed();
+    git('checkout', '-q', '--detach');
+    await blocked(report, 'NO_BRANCH');
+    git('checkout', '-q', 'main');
+    write('a.rptdesign', 'one');
+    await blocked(report, 'UNCHANGED');
+    write('a.rptdesign', 'two');
+    fs.writeFileSync(path.join(own, '.gitconfig'), '[user]\nname = Marie\n');
+    await blocked(report, 'NO_IDENTITY');
+    process.env.EMAIL = 'marie@example.test';
+    try {
+      assert.equal((await gitState(report)).blocked, null);
+    } finally {
+      delete process.env.EMAIL;
+    }
+  });
+
+  test('a file that Git ignores, by the repository or by the user', async () => {
+    changed();
+    write('.gitignore', 'drafts/\n');
+    await blocked(write('drafts/x.rptdesign', 'x'), 'IGNORED');
+    await blocked(write('drafts/:(top)x.rptdesign', 'x'), 'IGNORED');
+    assert.equal((await gitState(write('*.rptdesign', 'x'))).blocked, null);
+    fs.rmSync(path.join(work, '*.rptdesign'));
+    fs.mkdirSync(path.join(own, '.config', 'git'), { recursive: true });
+    fs.writeFileSync(path.join(own, '.config', 'git', 'ignore'), 'mine.rptdesign\na.rptdesign\n');
+    await blocked(write('mine.rptdesign', 'x'), 'IGNORED');
+    // Already known: the rule does not count
+    assert.equal((await gitState(path.join(work, 'a.rptdesign'))).blocked, null);
+    fs.rmSync(path.join(own, '.config'), { recursive: true });
+    fs.writeFileSync(path.join(own, 'list'), 'other.rptdesign\n');
+    fs.appendFileSync(path.join(own, '.gitconfig'), '[core]\nexcludesFile = ~/list\n');
+    await blocked(write('other.rptdesign', 'x'), 'IGNORED');
+  });
+
+  test('a name or a folder changed only by its capital letters', async (t) => {
+    const report = changed();
+    if (!fs.existsSync(path.join(work, 'A.rptdesign'))) return t.skip('capital letters make another file here');
+    write('Sub/b.rptdesign', 'b');
+    git('add', 'Sub');
+    git('commit', '-q', '-m', 'sub', '--', 'Sub');
+    const renamed = path.join(work, 'A.rptdesign');
+    fs.renameSync(report, renamed);
+    await blocked(renamed, 'CASE_RENAMED');
+    fs.renameSync(path.join(work, 'Sub'), path.join(work, 'sub'));
+    write('sub/b.rptdesign', 'c');
+    await blocked(path.join(work, 'sub', 'b.rptdesign'), 'CASE_RENAMED');
+    // Told to Git, but not in a commit: ours would keep both names
+    git('mv', 'a.rptdesign', 'A.rptdesign');
+    await blocked(renamed, 'CASE_RENAMED');
+    git('commit', '-q', '-m', 'renamed');
+    write('A.rptdesign', 'three');
+    assert.equal((await gitState(renamed)).blocked, null);
+    await go(renamed);
+    assert.deepEqual(filesOf(), ['A.rptdesign']);
+  });
+
+  test('a file kept through a filter is not said to have changed, and nothing runs to know', async () => {
+    git('init', '-q');
+    const trap = path.join(ALL, `trap${count}`);
+    const design = '<?xml version="1.0"?>\n<report xmlns="x"><body/></report>';
+    const report = write('a.rptdesign', design);
+    // Stored as Git LFS does
+    const pointer = 'version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 3\n';
+    write('a.rptdesign', pointer);
+    git('add', '.');
+    git('commit', '-q', '-m', 'pointer');
+    write('a.rptdesign', design);
+    assert.equal((await gitState(report)).state, 'unknown');
+    const [{ id }] = await reportCommits(report);
+    await assert.rejects(reportCommits(report, id), { code: 'NOT_A_REPORT' });
+    // A filter that leaves a report, named by the repository or by the user
+    write('a.rptdesign', '<report>other</report>');
+    git('commit', '-q', '-m', 'report', '--', 'a.rptdesign');
+    write('a.rptdesign', design);
+    assert.equal((await gitState(report)).state, 'changed');
+    fs.appendFileSync(path.join(own, '.gitconfig'), `[filter "x"]\nclean = touch "${trap}"; cat\n`);
+    write('.gitattributes', '*.rptdesign filter=nothing\n');
+    assert.equal((await gitState(report)).state, 'changed');
+    write('.gitattributes', '*.rptdesign filter=x\n');
+    assert.equal((await gitState(report)).state, 'unknown');
+    fs.rmSync(path.join(work, '.gitattributes'));
+    fs.mkdirSync(path.join(own, '.config', 'git'), { recursive: true });
+    fs.writeFileSync(path.join(own, '.config', 'git', 'attributes'), '*.rptdesign filter=x\n');
+    assert.equal((await gitState(report)).state, 'unknown');
+    fs.rmSync(path.join(own, '.config'), { recursive: true });
+    assert.equal(fs.existsSync(trap), false);
+  });
+
+  test('an empty message', async () => {
+    const report = changed();
+    for (const message of ['', ' \n', undefined]) await assert.rejects(commitReport(report, { message }), { code: 'EMPTY_MESSAGE' });
+  });
+
+  test('no repository inside another, nor in the home folder, nor in a closed one', async () => {
+    git('init', '-q');
+    const inside = write('sub/deep/a.rptdesign', 'x');
+    await assert.rejects(startRepository(inside), { code: 'ALREADY_GIT' });
+    assert.equal(fs.existsSync(path.join(work, 'sub', 'deep', '.git')), false);
+    // Damaged, but there
+    fs.rmSync(path.join(work, '.git', 'HEAD'));
+    assert.deepEqual(await gitState(inside), { repository: null, folder: path.dirname(inside), canStart: false });
+    await assert.rejects(startRepository(inside), { code: 'ALREADY_GIT' });
+    const atHome = path.join(own, 'a.rptdesign');
+    fs.writeFileSync(atHome, 'x');
+    await assert.rejects(startRepository(atHome), { code: 'BAD_FOLDER' });
+    await assert.rejects(startRepository(path.join(path.parse(ALL).root, 'a.rptdesign')), { code: 'BAD_FOLDER' });
+    const closed = path.join(ALL, 'closed');
+    fs.mkdirSync(closed, { mode: 0o555 });
+    await assert.rejects(startRepository(path.join(closed, 'a.rptdesign')), { code: 'BAD_FOLDER' });
+    await assert.rejects(commitReport(atHome, { message: 'x' }), { code: 'NO_REPOSITORY' });
+  });
+});

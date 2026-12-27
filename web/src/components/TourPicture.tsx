@@ -159,6 +159,15 @@ const PICTURES: Record<TourId, ReactNode> = {
       <Line d="M46 62l5 4-5 4" /><Bar x={57} y={61} w={5} h={10} fill={TINT} />
     </>
   ),
+  git: (
+    <>
+      <Line d="M34 58h132M62 58c18 0 14-30 32-30h30c18 0 14 30 32 30" />
+      {[[48, 58], [100, 28], [124, 28], [156, 58]].map(([x, y], i) => (
+        <g key={x}><Box x={x - 7} y={y - 7} w={14} h={14} r={7} /><Bar x={x - 3} y={y - 3} w={6} h={6} fill={i === 3 ? TINT : INK} /></g>
+      ))}
+      <Bar x={88} y={12} w={48} /><Bar x={40} y={72} w={20} /><Bar x={140} y={72} w={32} fill={TINT} />
+    </>
+  ),
   code: (
     <>
       <Box x={36} y={10} w={128} h={66} r={6} />

@@ -417,10 +417,16 @@ export default function App() {
           <VersionsDialog
             key={report.path}
             report={report}
+            dirty={isDirty}
             lang={lang}
             t={t}
             onReady={applyTyped}
             onRestore={restoreVersion}
+            onSave={() => handleSave()}
+            onCommand={(command) => {
+              setVersionsOpen(false);
+              void typeCommand(command);
+            }}
             onSettings={() => {
               setVersionsOpen(false);
               openSettings({ page: 'versions' });

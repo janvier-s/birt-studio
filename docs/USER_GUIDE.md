@@ -413,7 +413,25 @@ Cliquez sur l'icône de branche **Versions et Git**. Git doit être installé su
 
 - **Versions locales** garde une version après un enregistrement ou un aperçu PDF si le BIRT a changé. Pour revenir sur les modifications intermédiaires, utilisez **Annuler**. **Enregistrer une version** permet de conserver un état précis, même si les versions automatiques sont désactivées. Le champ de recherche retrouve les noms et les modifications. Le signet affiche uniquement les versions nommées.
 - **Comparer** montre ce qui changerait dans le BIRT ouvert. **Restaurer** garde d'abord l'état actuel puis remplace le contenu de l'éditeur. Vous pouvez annuler cette opération. Le fichier sur disque ne change que lorsque vous l'enregistrez.
-- **Git** affiche la branche, l'état du fichier sur disque et les 50 derniers commits concernant ce fichier à son emplacement actuel. Vous pouvez les comparer au BIRT ouvert. Cette vue est en lecture seule.
+- **Git** affiche la branche, l'état du fichier sur disque et les 50 derniers commits concernant ce fichier à son emplacement actuel. Vous pouvez les comparer au BIRT ouvert, y revenir avec **Restaurer**, et faire un commit : voir [Un BIRT dans Git](#un-birt-dans-git).
+
+#### Un BIRT dans Git
+
+Les versions locales sont pour vous. Git garde l'historique d'un dossier, que vous pouvez partager avec une équipe. Tout se passe dans **Versions et Git**, onglet **Git**.
+
+1. Si le dossier n'a pas de dépôt, cliquez sur **Commencer avec Git**. Un historique vide est créé dans le dossier affiché. Aucun commit n'est fait. Ce bouton n'est pas proposé dans votre dossier personnel ni à la racine d'un disque.
+2. Lisez le message proposé d'après vos changements, et modifiez-le si besoin.
+3. Cliquez sur **Commit**, ou sur **Enregistrer et commit** si le BIRT n'est pas encore enregistré.
+
+- Le commit ne contient que ce BIRT. Vos autres fichiers, même déjà préparés (staged), restent comme ils sont. Seul un contrôle du dépôt pourrait en ajouter.
+- Votre nom, votre signature et les contrôles de l'équipe (hooks) s'appliquent, comme dans un terminal. Si le dépôt lance ses propres programmes, BIRT Studio donne leurs noms et demande votre accord une fois, puis de nouveau si l'un d'eux est modifié. Un autre fichier appelé par ces programmes peut changer sans que la question revienne.
+- Si le BIRT contient un mot de passe qui n'est pas encore dans Git, vous êtes prévenu avant : Git le garderait pour toujours. Seul l'endroit est dit, jamais la valeur.
+- Si Git ou un contrôle refuse, sa réponse s'affiche et votre message reste. Après 60 secondes, le contrôle est arrêté. Il a encore jusqu'à 15 secondes pour remettre en place les fichiers qu'il avait mis de côté. S'il faut l'arrêter de force (toujours le cas sous Windows), un message vous demande de vérifier vos autres fichiers avec `git status`.
+- Si Git ne connaît pas votre nom, deux commandes sont proposées, avec **Lancer dans le terminal**.
+- Votre message reste jusqu'au commit, même si vous fermez la fenêtre, tant que BIRT Studio est ouvert.
+- Si Git garde le BIRT sous une autre forme (Git LFS, par exemple), BIRT Studio ne peut pas savoir s'il a changé. Un commit qui ne contient pas le BIRT lui-même ne peut être ni comparé ni restauré.
+- Si seules les majuscules du nom ont changé, faites d'abord ce changement dans le terminal avec `git mv`.
+- Rien n'est envoyé ni reçu (ni push, ni pull). Les branches et les fusions se font dans le terminal. L'IA ne peut pas faire de commit.
 
 Dans **Réglages > Versions**, vous pouvez désactiver les versions automatiques et choisir leur durée de conservation (90 jours par défaut). Après 24 heures, seule la dernière version automatique de chaque heure est conservée. Les versions manuelles, les versions nommées et la plus récente échappent au nettoyage. Chaque version locale contient le BIRT entier, y compris les mots de passe des bases de données.
 

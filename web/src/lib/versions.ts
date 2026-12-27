@@ -18,6 +18,21 @@ export type SavedVersion = {
   summary: VersionSummary | null;
 };
 export type ReportCommit = { id: string; at: number; subject: string; author: string };
+/** Where the report stands in the repository of the user. `blocked`: why a commit is not possible, as a code. */
+export type GitState =
+  | { repository: null; folder: string; canStart: boolean }
+  | {
+    repository: { root: string; branch: string };
+    /** 'unknown': Git stores another form of the file, through a filter */
+    state: 'same' | 'changed' | 'new' | 'unknown';
+    blocked: 'MERGING' | 'NO_BRANCH' | 'CASE_RENAMED' | 'IGNORED' | 'UNCHANGED' | 'NO_IDENTITY' | null;
+    /** What the repository runs at a commit */
+    programs: string[];
+    /** From the last commit to now. Null for a new file, or an unknown state */
+    summary: VersionSummary | null;
+    /** The connections, data sets and parameters with a password that is not in Git yet. '' for the rest of the report */
+    secrets: string[];
+  };
 export type LostVersions = { id: string; name: string; path: string; count: number; latest: number };
 export type VersionList = {
   git: boolean;

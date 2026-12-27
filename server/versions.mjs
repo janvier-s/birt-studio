@@ -140,7 +140,7 @@ export function outdated(all, days, now = Date.now()) {
 const cleanName = (name) => String(name ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, MAX_NAME);
 
 /** The path with its links followed, also for a file that is gone */
-async function realPath(file) {
+export async function realPath(file) {
   const full = path.resolve(file);
   try {
     return await realpath(full);
@@ -608,10 +608,14 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
 
 // ---- The repository of the user ----
 
-function readGit(file) {
+/** Runs Git beside this file, with nothing of the settings of the user. Gives a text. */
+export function readGit(file) {
   const cwd = path.dirname(file);
   return (...args) => runGit(['--no-optional-locks', ...args], { cwd, home: os.tmpdir() }).then((out) => out.toString('utf8'));
 }
+
+/** A filter such as Git LFS stores a short note in the place of the report */
+export const isReport = (text) => /<(?:[\w.-]+:)?(?:report|library)[\s>/]/.test(text);
 
 /** Only this report at its current path on the current branch. Read the log on demand. */
 export async function reportCommits(report, id) {
@@ -631,7 +635,9 @@ export async function reportCommits(report, id) {
   const blob = /^100[0-7]{3} blob ([0-9a-f]+)\t/.exec(await git('ls-tree', '-z', commit.id, '--', name))?.[1];
   if (!blob) throw problem('GONE', 'Report unavailable at this commit');
   if (Number(await git('cat-file', '-s', blob)) > MAX_BYTES) throw problem('TOO_LARGE', 'This BIRT is too large');
-  return git('cat-file', 'blob', blob);
+  const text = await git('cat-file', 'blob', blob);
+  if (!isReport(text)) throw problem('NOT_A_REPORT', 'Git does not store the report itself in this commit');
+  return text;
 }
 
 /**
