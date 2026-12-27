@@ -1,10 +1,11 @@
 // The note box and the list follow Oleafly (PdfAnnotationComposer.tsx and PdfAnnotationsPanel.tsx), AGPL-3.0-or-later
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import type { Messages } from '../i18n';
 import { api } from '../api';
 import { cn, FOCUS_RING } from '../lib/cn';
-import type { Note } from '../lib/annotations';
+import { isPdfNote, surfaceOf, type Note } from '../lib/annotations';
+import { multiText } from '../lib/multi-annot-text';
 import { onNotesChanged } from '../lib/notes-store';
 import { reviewText } from '../lib/review-text';
 import { Badge } from './ui/badge';
@@ -31,15 +32,20 @@ export function useNotes(report: string | undefined) {
 const FIELD = 'block w-full resize-none rounded-control border border-border bg-field px-2 py-1.5 text-dense text-foreground placeholder:text-muted-foreground';
 
 /** Next to the zone, in the page */
-export function NoteComposer({ target, copies, onSave, onCancel, t }: {
+export function NoteComposer({ target, copies, initial = '', problem, tools, onSave, onCancel, t }: {
   target: string;
   copies: number;
+  /** The words of a note already written */
+  initial?: string;
+  /** Why the note could not be kept */
+  problem?: string;
+  tools?: ReactNode;
   onSave: (text: string, send: boolean) => void;
   onCancel: () => void;
   t: Messages;
 }) {
   const s = t.notes;
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initial);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
   const ready = text.trim().length > 0;
@@ -65,10 +71,12 @@ export function NoteComposer({ target, copies, onSave, onCancel, t }: {
         className={cn(FIELD, FOCUS_RING, 'mt-1.5')}
       />
       {copies > 1 && <p className="mt-1.5 text-detail text-muted-foreground">{s.repeated(copies)}</p>}
+      {problem && <p role="alert" className="mt-1.5 text-detail text-destructive">{problem}</p>}
       <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+        {tools && <span className="mr-auto flex gap-0.5">{tools}</span>}
         <Button variant="ghost" size="sm" onClick={onCancel}>{t.cancel}</Button>
         <Button variant="outline" size="sm" disabled={!ready} onClick={() => onSave(text.trim(), true)}><Sparkles aria-hidden />{s.sendOne}</Button>
-        <Button variant="primary" size="sm" disabled={!ready} onClick={() => onSave(text.trim(), false)}>{s.add}</Button>
+        <Button variant="primary" size="sm" disabled={!ready} onClick={() => onSave(text.trim(), false)}>{initial ? multiText().notes.save : s.add}</Button>
       </div>
     </div>
   );
@@ -79,10 +87,12 @@ export const Pin = ({ n, state, by, className }: Pick<Note, 'n' | 'state' | 'by'
 );
 
 /** Every note of the report, over the right side of the preview */
-export function NotesPanel({ notes, active, missing, problem, onGo, onChange, onSend, onClose, t }: {
+export function NotesPanel({ notes, active, missing, problem, empty, onGo, onChange, onSend, onClose, t }: {
   notes: Note[];
   active: string | null;
-  /** Their element is not in the PDF any more */
+  /** How to write the first note here, when it is not on the PDF */
+  empty?: string;
+  /** Their target is not there any more */
   missing: Set<string>;
   problem: string;
   onGo: (note: Note) => void;
@@ -104,7 +114,7 @@ export function NotesPanel({ notes, active, missing, problem, onGo, onChange, on
   const done = notes.filter((note) => note.state === 'done');
   // A note already sent goes again only when it is ticked
   const chosen = open.filter((note) => (note.state === 'open') !== left.has(note.id));
-  const patch = (id: string, change: Partial<Note>) => onChange((all) => all.map((note) => (note.id === id ? { ...note, ...change } : note)));
+  const patch = (id: string, change: Partial<Pick<Note, 'text' | 'state' | 'by'>>) => onChange((all) => all.map((note) => (note.id === id ? { ...note, ...change } : note)));
   function save(note: Note) {
     const text = draft.trim();
     setEditing(null);
@@ -127,10 +137,11 @@ export function NotesPanel({ notes, active, missing, problem, onGo, onChange, on
             className="accent-primary"
           />
         )}
-        <button type="button" onClick={() => onGo(note)} disabled={missing.has(note.id)} title={missing.has(note.id) ? s.missingHint : s.show} className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left text-detail text-muted-foreground enabled:hover:text-foreground disabled:cursor-default', FOCUS_RING)}>
+        <button type="button" onClick={() => onGo(note)} disabled={missing.has(note.id)} title={missing.has(note.id) ? (isPdfNote(note) ? s.missingHint : multiText().notes.missingHint) : isPdfNote(note) ? s.show : multiText().notes.show} className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left text-detail text-muted-foreground enabled:hover:text-foreground disabled:cursor-default', FOCUS_RING)}>
           <Pin n={note.n} state={note.state} by={note.by} />
           <span className="truncate">{missing.has(note.id) ? `${s.missing} · ${note.label}` : note.label}</span>
         </button>
+        <Badge className="shrink-0">{multiText().notes.surfaces[surfaceOf(note)]}</Badge>
         {note.by === 'ai' && <Badge title={reviewText().badgeHint} className="[&_svg]:size-3"><Sparkles aria-hidden />{reviewText().badge}</Badge>}
         {note.state === 'sent' && <span className="shrink-0 rounded-full bg-fill px-1.5 text-detail text-muted-foreground">{s.sent}</span>}
         <IconButton label={note.state === 'done' ? s.reopen : s.finish} className="size-6 shrink-0" onClick={() => patch(note.id, { state: note.state === 'done' ? 'open' : 'done' })}>
@@ -173,7 +184,7 @@ export function NotesPanel({ notes, active, missing, problem, onGo, onChange, on
       </header>
       {problem && <p role="alert" className="border-b border-border px-3 py-2 text-dense text-destructive">{problem}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {!notes.length && <p className="p-2 text-dense text-muted-foreground">{s.empty}</p>}
+        {!notes.length && <p className="p-2 text-dense text-muted-foreground">{empty ?? s.empty}</p>}
         <ul ref={list} className="space-y-2">{open.map(item)}</ul>
         {done.length > 0 && (
           <details className="mt-3">

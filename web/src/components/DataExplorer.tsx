@@ -1,9 +1,11 @@
 import { ProblemText } from './ProblemText';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Box,
+  Braces,
   AlertTriangle,
   Code2,
+  Compass,
   Database,
   FileCode2,
   Play,
@@ -43,6 +45,8 @@ import { fill } from '../lib/data-text';
 import { parameterText, valueTypeName } from '../lib/parameter-text';
 import { formText, isAxelorReport } from '../lib/form-text';
 import { MoreOptions } from './TableColumnForm';
+import { multiText } from '../lib/multi-annot-text';
+import { reportVariables, type UsageTarget } from '../lib/where-used';
 
 interface Props {
   report: ReportSnapshot;
@@ -56,6 +60,8 @@ interface Props {
   onCreateDataSet: (payload: CreateDataSetPayload) => Promise<void>;
   /** A parameter was created or a query connected */
   onDataChanged: (res: { report: ReportSnapshot; columnsError?: string }, select?: number) => void;
+  /** Shows where the report uses it */
+  onFindUses: (target: UsageTarget) => void;
 }
 
 const COLUMN_DATA_TYPES = [
@@ -108,7 +114,9 @@ export function DataExplorer({
   onCreateDataSource,
   onCreateDataSet,
   onDataChanged,
+  onFindUses,
 }: Props) {
+  const variables = useMemo(() => reportVariables(report.xml), [report.xml]);
   const [filter, setFilter] = useState('');
   const [expandedDsIds, setExpandedDsIds] = useState<Record<number, boolean>>({});
   const [createSourceOpen, setCreateSourceOpen] = useState(false);
@@ -177,6 +185,22 @@ export function DataExplorer({
       {action}
     </div>
   );
+  /** Shown on the row under the pointer, or with the focus in it */
+  const usesButton = (target: UsageTarget) => (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onFindUses(target);
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      title={multiText().used.find}
+      aria-label={`${multiText().used.find} ${target.name}`}
+      className={cn('hidden cursor-pointer rounded-control p-1 hover:bg-selected hover:text-link group-focus-within:inline-flex group-hover:inline-flex', FOCUS_RING)}
+    >
+      <Compass aria-hidden className="size-3.5" />
+    </button>
+  );
   const empty = (text: string) => <p className="px-3 py-1 text-detail italic text-muted-foreground">{text}</p>;
 
   return (
@@ -233,6 +257,7 @@ export function DataExplorer({
               return (
                 <div key={ds.id}>
                   <TreeRow
+                    className="group"
                     depth={0}
                     data-ref-id={ds.id}
                     tabIndex={selectedId === ds.id || i === 0 ? 0 : -1}
@@ -267,6 +292,7 @@ export function DataExplorer({
                           </span>
                         )}
                         <ConnectQueryButton dataSet={ds} parameters={report.parameters} onClick={() => setConnectId(ds.id)} />
+                        {ds.name && usesButton({ kind: 'dataSet', name: ds.name })}
                         {(ds.columns || []).length}
                         <button
                           type="button"
@@ -308,16 +334,17 @@ export function DataExplorer({
                               e.dataTransfer.setData('text/plain', col.name);
                             }}
                             title={`${col.name} (${valueTypeName(col.dataType)}) - ${t.dragColumnHint}`}
-                            className="cursor-grab active:cursor-grabbing"
+                            className="group cursor-grab active:cursor-grabbing"
                             meta={
-                              <>
+                              <span className="flex items-center gap-1">
+                                {usesButton({ kind: 'column', name: col.name, dataSet: ds.name ?? undefined })}
                                 {col.isComputed && (
                                   <span title={col.expression || t.computed} className="mr-1 text-link">
                                     {t.computed}
                                   </span>
                                 )}
                                 {valueTypeName(col.dataType)}
-                              </>
+                              </span>
                             }
                           />
                         );
@@ -359,6 +386,7 @@ export function DataExplorer({
             {filteredParams.map((param, i) => (
               <TreeRow
                 key={param.id}
+                className="group"
                 depth={param.after ? 1 : 0}
                 data-ref-id={param.id}
                     tabIndex={selectedId === param.id || i === 0 ? 0 : -1}
@@ -373,6 +401,7 @@ export function DataExplorer({
                 title={param.defaultValue ? `= ${param.defaultValue}` : undefined}
                 meta={
                   <span className="flex items-center gap-1">
+                    {param.name && usesButton({ kind: 'parameter', name: param.name })}
                     {valueTypeName(param.dataType)}
                     {param.type === 'ScalarParameter' && (
                       <button
@@ -395,6 +424,27 @@ export function DataExplorer({
               />
             ))}
           </div>
+        )}
+
+        {variables.length > 0 && (
+          <>
+            {heading(multiText().used.variables)}
+            <div role="tree" aria-label={multiText().used.variables} className="space-y-px">
+              {variables.filter((name) => !q || name.toLowerCase().includes(q)).map((name, i) => (
+                <TreeRow
+                  key={name}
+                  className="group"
+                  depth={0}
+                  tabIndex={i === 0 ? 0 : -1}
+                  icon={<Braces className="text-link" />}
+                  label={name}
+                  title={multiText().used.find}
+                  meta={usesButton({ kind: 'variable', name })}
+                  onClick={() => onFindUses({ kind: 'variable', name })}
+                />
+              ))}
+            </div>
+          </>
         )}
       </div>
 

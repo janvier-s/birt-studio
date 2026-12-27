@@ -78,6 +78,10 @@ import { elementReference } from './lib/element-ref';
 import { codeRef, previewRef, type ChatRef } from './lib/chat-refs';
 import { ApprovalCard } from './components/ApprovalCard';
 import { AiChatPanel } from './components/AiChatPanel';
+import { ReportNotes } from './components/ReportNotes';
+import { elementOf, surfaceOf, type Note } from './lib/annotations';
+import { multiText } from './lib/multi-annot-text';
+import type { Selection } from './lib/multi-select';
 import { ContextMenu } from './components/ContextMenu';
 import { elementLabel, elementName } from './lib/element-name';
 import { fill, queryReason } from './lib/data-text';
@@ -235,9 +239,12 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   // An answer can arrive after another element was selected: it must not show under that one
   const selectedRef = useRef<number | null>(null);
+  // With Cmd+click: the element above and others. A plain selection leaves only itself.
+  const [manySelected, setManySelected] = useState<number[]>([]);
   const markSelected = useCallback((id: number) => {
     selectedRef.current = id;
     setSelectedId(id);
+    setManySelected([]);
     api.setSelection(id);
   }, []);
   /** Counts the reports opened: each gets its own code editor, so that Cmd+Z never brings back the XML of another one */
@@ -245,7 +252,7 @@ export default function App() {
   const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
   // Questions before a change that breaks something else, and copies that do not fit
   const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; uses?: { count: number; byName?: boolean }; run: () => Promise<void> } | null>(null);
-  const [deleteAsk, setDeleteAsk] = useState<{ detail: InUse; id: number } | null>(null);
+  const [deleteAsk, setDeleteAsk] = useState<{ detail: InUse; ids: number[] } | null>(null);
   const [pasteMissing, setPasteMissing] = useState<PasteMissing | null>(null);
   const [inspector, setInspector] = useState<ElementInspector | null>(null);
   const [renderVersion, setRenderVersion] = useState(0);
@@ -340,6 +347,19 @@ export default function App() {
     [report],
   );
   const databases = useMemo(() => (report ? databasesOf(report) : []), [report]);
+  // Without what an undo or another program took away
+  const selectedIds = useMemo(() => {
+    if (selectedId == null) return [];
+    const left = report ? manySelected.filter((id) => id === selectedId || findNodeInReport(report, id)) : [];
+    return left.includes(selectedId) ? left : [selectedId];
+  }, [manySelected, selectedId, report]);
+  const deletable = useMemo(
+    () => selectedIds.filter((id) => {
+      const node = report && findNodeInReport(report, id);
+      return node && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(node.type);
+    }),
+    [selectedIds, report],
+  );
   const isDirty = Boolean(report?.needsSave || codeDirty || codeDrafts.length > 0);
 
   useEffect(() => {
@@ -602,6 +622,7 @@ export default function App() {
     pathRef.current = undefined;
     selectedRef.current = null;
     setSelectedId(null);
+    setManySelected([]);
     setInspector(null);
     setReport(null);
     setPreview(null);
@@ -714,6 +735,13 @@ export default function App() {
 
       if (e.defaultPrevented) return;
       const action = actionFor(e, 'visual');
+      if (action === 'remove' && !inEditable && selectedIds.length > 1) {
+        if (deletable.length) {
+          e.preventDefault();
+          void handleDeleteMany(deletable);
+        }
+        return;
+      }
       if (action === 'remove' && !inEditable && selectedId && report && selectedId !== report.id) {
         if (inspector?.id === selectedId && !['Cell', 'Row', 'Column', 'SimpleMasterPage'].includes(inspector.type)) {
           e.preventDefault();
@@ -1039,9 +1067,38 @@ export default function App() {
       setRenderVersion((v) => v + 1);
       handleSelect(report.id);
     } catch (e: any) {
-      if (e.code === 'IN_USE') setDeleteAsk({ detail: e.detail, id });
+      if (e.code === 'IN_USE') setDeleteAsk({ detail: e.detail, ids: [id] });
       else setErrorMsg(groupMessage(e));
     }
+  }
+
+  /** Several elements, in one undo step */
+  async function handleDeleteMany(ids: number[], agreed = false) {
+    if (!report || !ids.length) return;
+    try {
+      setErrorMsg(null);
+      const res = await api.deleteBatch(ids, agreed);
+      setReport(res.report);
+      setRenderVersion((v) => v + 1);
+      handleSelect(report.id);
+    } catch (e: any) {
+      if (e.code === 'IN_USE') setDeleteAsk({ detail: e.detail, ids });
+      else setErrorMsg(groupMessage(e));
+    }
+  }
+
+  /** The caller shows a refusal */
+  async function handleSetPropertyBatch(edits: { id: number; name: string; value: unknown }[]) {
+    const res = await api.setPropertyBatch(edits);
+    if (!res.applied) throw new Error(multiText().select.nothingFits);
+    setReport(res.report);
+    setRenderVersion((v) => v + 1);
+    await loadInspector(selectedRef.current);
+  }
+
+  function handleSelectMany({ main, ids }: Selection) {
+    if (main !== selectedRef.current) handleSelect(main);
+    setManySelected(ids);
   }
 
   async function applyDraft(draft: CodeDraft) {
@@ -1171,9 +1228,27 @@ export default function App() {
     return { kind: 'element', label: node ? elementLabel(t, node) : `#${id}`, text: reference };
   }
 
-  function handleSendReference(id: number) {
-    const ref = elementRefOf(id);
-    if (ref) askAi(ref);
+  function handleSendReference(...ids: number[]) {
+    const refs = ids.flatMap((id) => elementRefOf(id) ?? []);
+    if (refs.length) askAi(...refs);
+  }
+
+  const nameOfElement = (id: number) => {
+    if (!report) return null;
+    if (id === report.id) return t.reportRoot;
+    const node = findNodeInReport(report, id);
+    return node && elementName(t, node);
+  };
+
+  /** Opens the panel where the note is. The panel then shows its exact place. */
+  function showNote(note: Note) {
+    const surface = surfaceOf(note);
+    const id = elementOf(note);
+    const panel = surface === 'pdf' || surface === 'html' ? 'preview' : surface === 'code' ? 'code' : 'visual';
+    if (panel === 'preview') setFormat(surface === 'pdf' ? 'PDF' : 'HTML');
+    // A note on the XML goes to its line, one on the PDF to its zone
+    if (id != null && surface !== 'pdf' && !(note.surface === 'code' && note.codeKind === 'xml')) handleSelect(id);
+    if (!visible[panel]) togglePanel(panel);
   }
 
   async function handleSave(
@@ -1585,6 +1660,7 @@ export default function App() {
 
       <div className="relative flex min-h-0 flex-1">
       <div ref={setSidebarSlot} className="flex min-h-0 shrink-0 select-text" />
+      <ReportNotes report={report?.path} xml={report?.xml} nameOf={nameOfElement} referenceOf={(id) => report && elementReference(report, id)} onGo={showNote} onSend={(refs) => askAi(...refs)} t={t}>
       <main ref={mainRef} className="flex-1 min-h-0 min-w-0 flex select-text overflow-hidden">
         {!report && (
           <div className="flex min-w-0 flex-1 items-center justify-center bg-desk">
@@ -1686,6 +1762,11 @@ export default function App() {
                     sidebarSlot={sidebarSlot}
                     report={report}
                     selectedId={selectedId}
+                    selectedIds={selectedIds}
+                    onSelectMany={handleSelectMany}
+                    onSetPropertyBatch={handleSetPropertyBatch}
+                    onDeleteMany={(ids) => void handleDeleteMany(ids)}
+                    deletable={deletable}
                     inspector={inspector}
                     clipboardId={copied?.id ?? null}
                     renderVersion={renderVersion}
@@ -1733,18 +1814,12 @@ export default function App() {
                   parameters={previewParameters}
                   dataSets={report?.dataSets || []}
                   databases={databases}
-                  nameOf={(id) => {
-                    if (!report) return null;
-                    if (id === report.id) return t.reportRoot;
-                    const node = findNodeInReport(report, id);
-                    return node && elementName(t, node);
-                  }}
+                  nameOf={nameOfElement}
                   selectedId={selectedId}
                   onSelect={handleSelect}
                   onSendReference={handleSendReference}
                   revealAsked={revealAsked}
                   referenceOf={(id) => report && elementReference(report, id)}
-                  onSendNotes={(refs) => askAi(...refs)}
                   onFix={askFix}
                   onOpenScript={openScript}
                   onFonts={() => openSettings({ page: 'fonts' })}
@@ -1775,6 +1850,7 @@ export default function App() {
           );
         })}
       </main>
+      </ReportNotes>
       </div>
 
       {pointed && <Spotlight key={pointed.n} what={pointed.what} onDone={() => setPointed(null)} t={t} />}
@@ -2122,7 +2198,8 @@ export default function App() {
                 className="text-destructive"
                 onClick={() => {
                   setDeleteAsk(null);
-                  void handleDeleteElement(deleteAsk.id, true);
+                  if (deleteAsk.ids.length > 1) void handleDeleteMany(deleteAsk.ids, true);
+                  else void handleDeleteElement(deleteAsk.ids[0], true);
                 }}
               >
                 {t.safety.deleteAnyway}

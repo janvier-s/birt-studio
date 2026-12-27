@@ -117,6 +117,32 @@ final class ElementRoutes {
             }
             return true;
         }
+        if ("POST".equals(method) && "/api/elements/set-property-batch".equals(path)) {
+            Map<String, Object> body = readJsonBody(ex);
+            synchronized (LOCK) {
+                requireOpen();
+                requireReport(ex);
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("ok", true);
+                out.putAll(ElementBatches.setProperties(body));
+                out.put("report", ReportSnapshot.buildReportSnapshot());
+                sendJson(ex, 200, out);
+            }
+            return true;
+        }
+        if ("POST".equals(method) && "/api/elements/delete-batch".equals(path)) {
+            Map<String, Object> body = readJsonBody(ex);
+            synchronized (LOCK) {
+                requireOpen();
+                requireReport(ex);
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("ok", true);
+                out.put("deleted", ElementBatches.delete(body));
+                out.put("report", ReportSnapshot.buildReportSnapshot());
+                sendJson(ex, 200, out);
+            }
+            return true;
+        }
         if ("POST".equals(method) && path.startsWith("/api/element/") && path.endsWith("/rename")) {
             String mid = path.substring("/api/element/".length(), path.length() - "/rename".length());
             long id = parseId(mid);

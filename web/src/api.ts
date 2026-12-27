@@ -212,6 +212,18 @@ export const api = {
     await editReq(`/api/element/${id}/properties`, { changes });
     await jsonReq('/api/notify', { method: 'POST', body: JSON.stringify({ reason: 'format' }) });
   },
+  /** The same or different values on several elements, in one undo step. An empty value takes the property off. */
+  setPropertyBatch: (edits: { id: number; name: string; value: unknown }[]) => {
+    const [first] = edits;
+    const same = edits.every((edit) => edit.name === first?.name && edit.value === first.value);
+    return editReq<{ ok: boolean; applied: number; skipped: number; report: ReportSnapshot }>(
+      '/api/elements/set-property-batch',
+      same && first ? { ids: edits.map((edit) => edit.id), name: first.name, value: first.value } : { edits },
+    );
+  },
+  /** `agreed`: also when other elements use them */
+  deleteBatch: (ids: number[], agreed = false) =>
+    editReq<{ ok: boolean; deleted: number; report: ReportSnapshot }>('/api/elements/delete-batch', { ids, agreed }),
   expressionContext: async ({ elementId, property, member, index }: ExpressionPlace, report: string) => {
     await lastEdit;
     const query = new URLSearchParams({ property, report });

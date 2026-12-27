@@ -35,17 +35,21 @@ export interface CodeSelection {
   text: string;
 }
 
+/** Between marks longer than any in the text */
+export function fenced(language: string, code: string): string {
+  const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  return `${fence}${language}\n${code}\n${fence}`;
+}
+
 export function codeRef(s: CodeSelection): ChatRef {
   const file = s.report.split(/[\\/]/).pop() || s.report;
   const lines = s.from === s.to ? `${s.from}` : `${s.from}-${s.to}`;
   const place = s.name ? `${s.name} of the element id="${s.elementId}" in ${s.report}` : s.report;
   const code = s.text.length > MAX_CODE ? `${s.text.slice(0, MAX_CODE)}\n[cut]` : s.text;
-  // A fence longer than any in the text
-  const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
   return {
     kind: 'code',
     label: `${s.name || file}:${lines}`,
-    text: `[Selected code: ${place}, line ${lines}]\n${fence}${s.language}\n${code}\n${fence}`,
+    text: `[Selected code: ${place}, line ${lines}]\n${fenced(s.language, code)}`,
   };
 }
 

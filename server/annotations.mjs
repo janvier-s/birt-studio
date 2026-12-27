@@ -1,4 +1,4 @@
-// The notes the user puts on the PDF preview. One file per report in the settings folder, never in the report.
+// The notes the user puts on the previews, the canvas, the properties and the code. One file per report in the settings folder, never in the report.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { hashOf, HOME } from './studio-home.mjs';
@@ -10,17 +10,50 @@ const number = (x) => typeof x === 'number' && Number.isFinite(x);
 const box = (x) => Array.isArray(x) && x.length === 4 && x.every(number);
 const id = (x) => Number.isInteger(x) && x > 0;
 
+const text = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
+
+/** What the note is about, or null when it is not a place of the report. Without a surface: the PDF, as the first notes. */
+function targetOf(note) {
+  if (note.surface === undefined) {
+    if (!id(note.page) || !box(note.rect)) return null;
+    return {
+      page: note.page,
+      rect: note.rect,
+      ...(id(note.element) && box(note.offset) && { element: note.element, copy: number(note.copy) ? note.copy : 0, offset: note.offset }),
+      under: (Array.isArray(note.under) ? note.under : []).filter(id).slice(0, 12),
+    };
+  }
+  const { surface, elementId } = note;
+  if (surface === 'code') {
+    const { codeKind, startLine, endLine } = note;
+    if (!['xml', 'script', 'sql'].includes(codeKind) || !id(startLine) || !id(endLine) || endLine < startLine) return null;
+    // A script or a query belongs to an element
+    if (codeKind !== 'xml' && !id(elementId)) return null;
+    return {
+      surface,
+      codeKind,
+      ...(note.scriptName && { scriptName: text(note.scriptName, 100) }),
+      startLine,
+      endLine,
+      snippet: text(note.snippet, 6000),
+      ...(id(elementId) && { elementId }),
+    };
+  }
+  if (!id(elementId)) return null;
+  if (surface === 'canvas' || surface === 'html') return { surface, elementId };
+  if (surface !== 'property' || !text(note.propertyName, 100)) return null;
+  return { surface, elementId, propertyName: text(note.propertyName, 100), propertyLabel: text(note.propertyLabel, 200), propertyValue: text(note.propertyValue, 2000) };
+}
+
 function clean(note) {
-  if (typeof note?.id !== 'string' || !/^[\w-]{1,40}$/.test(note.id) || !id(note.n) || !id(note.page) || !box(note.rect)) return null;
+  if (typeof note?.id !== 'string' || !/^[\w-]{1,40}$/.test(note.id) || !id(note.n)) return null;
   if (!STATES.includes(note.state) || typeof note.text !== 'string') return null;
-  return {
+  const target = targetOf(note);
+  return target && {
     id: note.id,
     n: note.n,
-    page: note.page,
-    rect: note.rect,
-    ...(id(note.element) && box(note.offset) && { element: note.element, copy: number(note.copy) ? note.copy : 0, offset: note.offset }),
+    ...target,
     label: String(note.label ?? '').slice(0, 200),
-    under: (Array.isArray(note.under) ? note.under : []).filter(id).slice(0, 12),
     text: note.text.slice(0, 4000),
     state: note.state,
     // Written by the AI while it proofread the pages

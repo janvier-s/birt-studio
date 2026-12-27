@@ -146,6 +146,24 @@ Montrez ce qu'il faut changer au lieu de le décrire :
 - Dans l'**éditeur visuel**, une pastille avec le même numéro apparaît sur l'élément concerné. Cliquez dessus pour sélectionner l'élément, lire la note et la marquer comme faite. Une note sur un endroit vide ou sur la page n'a pas de pastille.
 - Les notes restent sur cet ordinateur, jamais dans le fichier du BIRT.
 
+#### Annoter ailleurs que dans le PDF
+
+Les notes de tout le BIRT sont dans la même liste **Annotations**, avec un repère : PDF, HTML, Canevas, Propriété ou Code. Cliquez sur une note pour aller à sa cible.
+
+- **Éditeur visuel et structure** : activez **Annoter**, puis cliquez sur un élément. Un clic droit propose aussi **Annoter...**.
+- **Aperçu HTML** : activez **Annoter**, puis cliquez sur un élément de la page.
+- **Propriétés** : passez la souris sur une propriété, puis cliquez sur **Annoter cette propriété**.
+- **Code (XML, scripts, SQL)** : sélectionnez du texte ou placez le curseur sur une ligne, puis choisissez **Annoter la sélection** (barre d'outils ou clic droit). La note suit son texte si les lignes bougent. Les mots de passe des sources de données n'y sont jamais copiés.
+
+#### Sélectionner plusieurs éléments
+
+- `Cmd+clic` (Mac) ou `Ctrl+clic` (Windows et Linux) ajoute ou retire un élément. `Maj+clic` dans la structure prend toutes les lignes entre les deux. `Échap` revient à un seul élément.
+- La mise en forme s'applique à toute la sélection, et `Suppr` la supprime. Une seule annulation suffit pour revenir en arrière.
+
+#### Savoir où quelque chose est utilisé
+
+Passez la souris sur un jeu de données, une colonne, un paramètre ou une variable, puis cliquez sur **Où est-ce utilisé ?**. Pour un style, passez par le clic droit. Les éléments concernés sont entourés, et les flèches passent de l'un à l'autre.
+
 #### Relire le PDF avec l'IA
 
 L'inverse des annotations : l'IA lit les pages et vous laisse des notes (colonne décalée, titre coupé, mauvais format de date ou de nombre, zone vide).

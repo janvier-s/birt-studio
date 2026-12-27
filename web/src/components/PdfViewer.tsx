@@ -1,11 +1,12 @@
 import { getSetting } from '../lib/settings';
 import { ZoomBar } from './ui/zoom-bar';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 // The legacy build also runs in browsers that are a few versions old
 import { getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/display/api';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { boxesOf, elementAt, type PdfArea } from '../lib/pdf-areas';
+import { useHovered } from '../lib/hover';
 import type { Messages } from '../i18n';
 import { PdfSearch, type Mark } from './PdfSearch';
 import { isOwnAddress } from '../lib/page-key';
@@ -392,6 +393,15 @@ interface PageProps {
   draft: Props['draft'];
 }
 
+/** The element under the pointer in the outline */
+function HoveredBoxes({ areas, number, place }: { areas: PdfArea[]; number: number; place: (rect: Rect) => CSSProperties }) {
+  const id = useHovered('outline');
+  if (id === null) return null;
+  return boxesOf(areas, id)
+    .filter((area) => area[0] === number)
+    .map(([, , x, y, w, h], i) => <div key={i} data-pdf-hovered className="pointer-events-none absolute rounded-[2px] outline-1 outline-dashed outline-primary" style={place([x, y, w, h])} />);
+}
+
 function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onSelect, onMenu, onFollow, dark, t, marks, current, notes, activeNote, onNote, annotating, onZone, draft }: PageProps) {
   const box = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
@@ -524,6 +534,7 @@ function PdfPage({ doc, number, areas, scale, defaultSize, root, selectedId, onS
     >
       <div ref={picture} className={cn('absolute inset-0', dark && '[filter:invert(1)_hue-rotate(180deg)]')} />
       <div ref={text} className="absolute inset-0" />
+      <HoveredBoxes areas={areas} number={number} place={place} />
       {boxesOf(areas, selectedId)
         .filter((area) => area[0] === number)
         .map(([, , x, y, w, h], i) => (

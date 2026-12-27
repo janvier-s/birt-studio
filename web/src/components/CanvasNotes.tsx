@@ -1,21 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Pencil, Trash2, X } from 'lucide-react';
 import type { Messages } from '../i18n';
-import { notesByElement, type Note } from '../lib/annotations';
+import { elementOf, notesByElement, surfaceOf, type Note } from '../lib/annotations';
 import { cn, FOCUS_RING } from '../lib/cn';
-import { changeNotes } from '../lib/notes-store';
+import { multiText } from '../lib/multi-annot-text';
 import { reviewText } from '../lib/review-text';
-import { Pin, useNotes } from './PdfNotes';
+import { Pin } from './PdfNotes';
+import { useReportNotes } from './ReportNotes';
 import { Badge } from './ui/badge';
 import { IconButton } from './ui/icon-button';
 
 interface Place { element: number; notes: Note[]; top: number; left: number; bottom: number }
 
-const CARD_WIDTH = 256;
+const CARD_WIDTH = 288;
 
-/** The notes of the PDF, on the elements they are about. Drawn over the page, so that sizes stay those of the BIRT. */
-export function CanvasNotes({ report, version, zoom, scroller, page, onSelect, t }: {
-  report: string;
+/** The notes of every surface, on the elements they are about. Drawn over the page, so that sizes stay those of the BIRT. */
+export function CanvasNotes({ version, zoom, scroller, page, onSelect, t }: {
   /** Changes with the BIRT: the elements may have moved */
   version: unknown;
   zoom: number;
@@ -24,10 +24,9 @@ export function CanvasNotes({ report, version, zoom, scroller, page, onSelect, t
   onSelect: (id: number) => void;
   t: Messages;
 }) {
-  const notes = useNotes(report);
+  const { notes, change, edit, problem, asked, taken } = useReportNotes();
   const [places, setPlaces] = useState<Place[]>([]);
   const [open, setOpen] = useState<number | null>(null);
-  const [problem, setProblem] = useState('');
   const layer = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -62,11 +61,15 @@ export function CanvasNotes({ report, version, zoom, scroller, page, onSelect, t
     };
   }, [open]);
 
+  // Asked from the list of the notes
+  useEffect(() => {
+    if (!asked || surfaceOf(asked) !== 'canvas' || !places.some((place) => place.element === elementOf(asked))) return;
+    setOpen(elementOf(asked)!);
+    taken();
+  }, [asked, places]);
+
   const shown = places.find((place) => place.element === open);
-  const finish = (id: string) => {
-    setProblem('');
-    changeNotes(report, (all) => all.map((note) => (note.id === id ? { ...note, state: 'done' } : note))).catch((e: Error) => setProblem(e.message));
-  };
+  const finish = (id: string) => void change((all) => all.map((note) => (note.id === id ? { ...note, state: 'done' } : note)));
   return (
     <div ref={layer} onClick={(e) => e.stopPropagation()}>
       {places.map(({ element, notes: own, top, left }) => (
@@ -78,7 +81,6 @@ export function CanvasNotes({ report, version, zoom, scroller, page, onSelect, t
           aria-label={`${t.notes.title} ${own.map((note) => note.n).join(', ')}`}
           title={own.map((note) => `${note.n}. ${note.text}`).join('\n')}
           onClick={() => {
-            setProblem('');
             setOpen(open === element ? null : element);
             onSelect(element);
           }}
@@ -101,8 +103,11 @@ export function CanvasNotes({ report, version, zoom, scroller, page, onSelect, t
                 <span className="min-w-0 flex-1 select-text whitespace-pre-wrap break-words py-0.5">
                   {note.text}
                   {note.by === 'ai' && <Badge title={reviewText().badgeHint} className="ml-1">{reviewText().badge}</Badge>}
+                  <Badge className="ml-1">{multiText().notes.surfaces[surfaceOf(note)]}</Badge>
                   {note.state === 'sent' && <Badge className="ml-1">{t.notes.sent}</Badge>}
                 </span>
+                <IconButton label={t.notes.edit} className="size-6 shrink-0" onClick={(e) => { edit(note, e.currentTarget.getBoundingClientRect()); setOpen(null); }}><Pencil aria-hidden /></IconButton>
+                <IconButton label={t.notes.remove} className="size-6 shrink-0" onClick={() => void change((all) => all.filter((one) => one.id !== note.id))}><Trash2 aria-hidden /></IconButton>
                 <IconButton label={t.notes.finish} className="size-6 shrink-0" onClick={() => finish(note.id)}><Check aria-hidden /></IconButton>
                 {i === 0 && <IconButton label={t.closeDialog} className="size-6 shrink-0" onClick={() => setOpen(null)}><X aria-hidden /></IconButton>}
               </li>
