@@ -58,13 +58,42 @@ export function withoutSecrets(source, each = () => {}) {
   return { xml: xml + clean(source.slice(at), ''), found: [...found] };
 }
 
+// Wider than in a report: "db.pass", "api.key"
+const SECRET_KEY = /password|passwd|pwd|passphrase|secret|token|mot.?de.?passe|(^|[^a-z])(pass|mdp)($|[^a-z])|api.?key/i;
+/** "password=Password" is the text of a label, not a password. Only words that go with it, and a capital first: asking once too often is safer */
+const LABEL = /^(?:(?:an?|the|your|new|old|current|user|database|enter|type|repeat|confirm|le|la|un|votre|vos|nouveau|ancien|saisir|saisissez|entrer|entrez|confirmer|confirmez|répéter|répétez)\s+)*(?:password|passphrase|secret|token|jeton|mot de passe)(?:\s+(?:actuel|utilisateur))?[\s:*]*$/i;
+const isLabel = (value) => /^\p{Lu}/u.test(value) && LABEL.test(value.replace(/\s+/g, ' '));
+
+/** The lines of a .properties file as Java reads them: { key, value, written }. `written`: the value as it is in the file, whole and by line */
+function* properties(text) {
+  const plain = (part) => part.replace(/\\(?:u([0-9a-f]{4})|([\s\S]))/gi, (_, code, one) => (code ? String.fromCharCode(parseInt(code, 16)) : { t: '\t', n: '\n', r: '\r', f: '\f' }[one] ?? one));
+  const rows = text.split(/\r\n|\n|\r/);
+  for (let i = 0; i < rows.length; i++) {
+    let line = rows[i].replace(/^[ \t\f]+/, '');
+    if (!line || /^[#!]/.test(line)) continue;
+    const ends = []; // Where each row ends in the line
+    while (/(?:^|[^\\])(?:\\\\)*\\$/.test(line) && i + 1 < rows.length) {
+      line = line.slice(0, -1);
+      ends.push(line.length);
+      line += rows[++i].replace(/^[ \t\f]+/, '');
+    }
+    const key = /^(?:\\[\s\S]|[^\\=: \t\f])*/.exec(line)[0];
+    const start = key.length + /^[ \t\f]*[=:]?[ \t\f]*/.exec(line.slice(key.length))[0].length;
+    const cuts = [start, ...ends.filter((end) => end > start), line.length];
+    yield { key: plain(key), value: plain(line.slice(start)).trim(), written: [line.slice(start), ...cuts.slice(1).map((end, n) => line.slice(cuts[n], end))].map((one) => one.trim()) };
+  }
+}
+
 /** As `withoutSecrets`, for any text file that goes with a report. `name`: a file of messages or settings has lines "name=value" */
 export function secretsIn(text, name, each) {
   withoutSecrets(text, each);
   if (!/\.properties$/i.test(name)) return;
-  for (const [, key, value] of text.matchAll(/^[ \t]*([^\s=:#!][^\s=:]*)[ \t]*[=:][ \t]*(\S+)[ \t]*$/gm)) {
-    // "password=Password" is the text of a label
-    if (SECRET_NAME.test(key) && !SECRET_NAME.test(value)) each(value, '');
+  for (const { key, value, written } of properties(text)) {
+    // An address can be written with escapes: jdbc\:mysql\://
+    if (value !== written[0]) withoutSecrets(value, (one) => each(one, ''));
+    if (!SECRET_KEY.test(key) || !value || isLabel(value) || /^(true|false|null|\$\{[^:}]*\})$/.test(value)) continue;
+    // Each form, for what a check of the team can print
+    for (const one of new Set([value, ...written])) if (one) each(one, '');
   }
 }
 
