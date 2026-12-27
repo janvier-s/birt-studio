@@ -14,9 +14,9 @@ final class Http {
     }
 
     static Map<String, Object> readJsonBody(HttpExchange ex) throws IOException {
-        byte[] bytes = ex.getRequestBody().readAllBytes();
-        String s = new String(bytes, StandardCharsets.UTF_8);
-        return Json.parseObject(s);
+        try (InputStream input = ex.getRequestBody()) {
+            return Json.parseObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
     }
 
     static Map<String, String> parseQuery(String raw) {

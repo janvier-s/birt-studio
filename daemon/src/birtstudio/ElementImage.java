@@ -35,7 +35,7 @@ final class ElementImage {
                 if (rel != null && !rel.isBlank()) {
                     // Strip surrounding quotes if stored as BIRT string expression
                     rel = rel.trim();
-                    if ((rel.startsWith("\"") && rel.endsWith("\"")) || (rel.startsWith("'") && rel.endsWith("'"))) {
+                    if (rel.length() >= 2 && ((rel.startsWith("\"") && rel.endsWith("\"")) || (rel.startsWith("'") && rel.endsWith("'")))) {
                         rel = rel.substring(1, rel.length() - 1);
                     }
                     Path reportDir = Path.of(currentPath).toAbsolutePath().normalize().getParent();
@@ -48,8 +48,13 @@ final class ElementImage {
                     }
                     boolean allowed = candidate.startsWith(reportDir) || candidate.startsWith(workspaceRoot);
                     if (allowed && Files.isRegularFile(candidate)) {
-                        data = Files.readAllBytes(candidate);
-                        mime = guessImageMime(candidate.getFileName().toString());
+                        Path real = candidate.toRealPath();
+                        if (inside(real, reportDir) || inside(real, workspaceRoot)) {
+                            try (InputStream input = Files.newInputStream(real, LinkOption.NOFOLLOW_LINKS)) {
+                                data = input.readAllBytes();
+                            }
+                            mime = guessImageMime(candidate.getFileName().toString());
+                        }
                     }
                 }
             }
@@ -63,6 +68,14 @@ final class ElementImage {
         ex.sendResponseHeaders(200, data.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(data);
+        }
+    }
+
+    private static boolean inside(Path file, Path root) {
+        try {
+            return file.startsWith(root.toRealPath());
+        } catch (IOException unavailable) {
+            return false;
         }
     }
 

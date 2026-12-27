@@ -166,7 +166,7 @@ final class ReportSnapshot {
             String extId = odsrc.getExtensionID();
             node.put("extensionId", extId != null ? extId : "");
             node.put("odaDriverClass", DataService.safePropStr(odsrc, "odaDriverClass"));
-            node.put("odaURL", DataService.safePropStr(odsrc, "odaURL"));
+            node.put("odaURL", DataService.redactAddress(DataService.safePropStr(odsrc, "odaURL")));
             node.put("odaUser", DataService.safePropStr(odsrc, "odaUser"));
             node.put("hasPropertyBindings", DataService.hasPropertyBindings(odsrc));
         } else if (h instanceof ScriptDataSourceHandle sdsrc) {
@@ -195,7 +195,7 @@ final class ReportSnapshot {
                 hasScript |= code != null && !code.isBlank();
             }
             node.put("hasScript", hasScript);
-            node.put("hasDdlStatements", DataService.hasDdlStatements(dsh));
+            node.put("hasDdlStatements", DataSqlGuard.hasDdlStatements(dsh));
         } else if (h instanceof ListingHandle tbl) {
             DataService.serializeTableMetadata(tbl, node);
         } else if (h instanceof SimpleMasterPageHandle mph) {

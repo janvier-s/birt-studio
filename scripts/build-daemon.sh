@@ -30,6 +30,10 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   "$ROOT/daemon/src/com/axelor/i18n/I18n.java" \
   "$ROOT/daemon/src/birtstudio/Json.java" \
   "$ROOT/daemon/src/birtstudio/TableGrid.java" \
+  "$ROOT/daemon/src/birtstudio/DataSqlGuard.java" \
+  "$ROOT/daemon/src/birtstudio/DataMockGenerator.java" \
+  "$ROOT/daemon/src/birtstudio/DataPreviewService.java" \
+  "$ROOT/daemon/src/birtstudio/DataBindings.java" \
   "$ROOT/daemon/src/birtstudio/DataService.java" \
   "$ROOT/daemon/src/birtstudio/ExpressionService.java" \
   "$ROOT/daemon/src/birtstudio/StructureService.java" \

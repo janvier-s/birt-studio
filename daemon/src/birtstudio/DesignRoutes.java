@@ -51,7 +51,7 @@ final class DesignRoutes {
             synchronized (LOCK) {
                 requireOpen();
                 requireReport(ex);
-                DataService.BindResult br = DataService.bindTableColumn(currentDesign, id, body);
+                DataBindings.BindResult br = DataBindings.bindTableColumn(currentDesign, id, body);
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("ok", true);
                 out.put("bindingName", br.bindingName());
@@ -69,7 +69,7 @@ final class DesignRoutes {
             synchronized (LOCK) {
                 requireOpen();
                 requireReport(ex);
-                long groupId = DataService.mutateTableGroup(currentDesign, id, body);
+                long groupId = DataBindings.mutateTableGroup(currentDesign, id, body);
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("ok", true);
                 out.put("groupId", groupId);

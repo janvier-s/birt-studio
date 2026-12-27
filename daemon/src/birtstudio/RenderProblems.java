@@ -92,27 +92,32 @@ final class RenderProblems {
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_COALESCING, true);
         try {
+            factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
             XMLStreamReader in = factory.createXMLStreamReader(new ByteArrayInputStream(xml));
-            // A script or a formula, not a name or a query
-            boolean code = false;
-            while (in.hasNext()) {
-                switch (in.next()) {
-                    case XMLStreamConstants.START_ELEMENT -> {
-                        String id = in.getAttributeValue(null, "id");
-                        owners.push(id != null && id.matches("\\d{1,18}") ? Long.valueOf(id) : owners.isEmpty() ? 0L : owners.peek());
-                        String tag = in.getLocalName();
-                        code = tag.equals("method") || tag.equals("expression") || "javascript".equals(in.getAttributeValue(null, "type"))
-                            || tag.equals("text-property") && "content".equals(in.getAttributeValue(null, "name"));
+            try {
+                // A script or a formula, not a name or a query
+                boolean code = false;
+                while (in.hasNext()) {
+                    switch (in.next()) {
+                        case XMLStreamConstants.START_ELEMENT -> {
+                            String id = in.getAttributeValue(null, "id");
+                            owners.push(id != null && id.matches("\\d{1,18}") ? Long.valueOf(id) : owners.isEmpty() ? 0L : owners.peek());
+                            String tag = in.getLocalName();
+                            code = tag.equals("method") || tag.equals("expression") || "javascript".equals(in.getAttributeValue(null, "type"))
+                                || tag.equals("text-property") && "content".equals(in.getAttributeValue(null, "name"));
+                        }
+                        case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> {
+                            if (code && !owners.isEmpty() && word.matcher(in.getText()).find()) found.add(owners.peek());
+                        }
+                        case XMLStreamConstants.END_ELEMENT -> {
+                            owners.pop();
+                            code = false;
+                        }
+                        default -> { }
                     }
-                    case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> {
-                        if (code && !owners.isEmpty() && word.matcher(in.getText()).find()) found.add(owners.peek());
-                    }
-                    case XMLStreamConstants.END_ELEMENT -> {
-                        owners.pop();
-                        code = false;
-                    }
-                    default -> { }
                 }
+            } finally {
+                in.close();
             }
         } catch (XMLStreamException e) {
             return List.of();
@@ -128,7 +133,7 @@ final class RenderProblems {
             for (Object o : file.getErrorList()) {
                 if (!(o instanceof ErrorDetail d)) continue;
                 String name = d.getElement() == null ? null : d.getElement().getName();
-                lines.add((name == null ? "" : name + ", ") + "line " + d.getLineNo() + ": " + d.getMessage());
+                lines.add((name == null ? "" : name + ", ") + "line " + d.getLineNo() + ": " + DataService.redactAddress(d.getMessage()));
             }
         }
         List<Map<String, Object>> problems = of(errors == null || errors.isEmpty() ? List.of(failure) : errors, xml);
@@ -140,11 +145,12 @@ final class RenderProblems {
 
     /** The message of BIRT, and the first cause when it says something else: "Unhandled exception" alone helps nobody. */
     private static String message(Object error) {
-        if (!(error instanceof Throwable t)) return String.valueOf(error);
+        if (!(error instanceof Throwable t)) return DataService.redactAddress(String.valueOf(error));
         String text = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
         Throwable root = t;
         for (int depth = 0; root.getCause() != null && depth < 20; depth++) root = root.getCause();
         if (root.getMessage() != null && !text.contains(root.getMessage())) text += "\n" + root.getMessage();
+        text = DataService.redactAddress(text);
         // The end holds the cause: shorten the middle, often a long query
         if (text.length() > MAX_LENGTH) text = text.substring(0, MAX_LENGTH / 2) + " ... " + text.substring(text.length() - MAX_LENGTH / 2);
         return text.strip();

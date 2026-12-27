@@ -90,6 +90,18 @@ describe('Trust in a report', () => {
     assert.equal(existsSync(victim), false);
   });
 
+  test('trust applies to the open bytes even when another program replaces the file', async () => {
+    const file = await open(design(text('"Original"')));
+    writeFileSync(file, design(text('Packages.java.lang.System.getProperty("user.name")')));
+    const stale = await stack.daemonFetch('/api/trust', {
+      method: 'POST', headers: { 'X-Birt-Report': encodeURIComponent(file + '.other') }, json: {},
+    });
+    assert.equal(stale.status, 409);
+    assert.equal((await call('/api/trust', { method: 'POST', json: {} })).status, 200);
+    assert.equal((await call('/api/open', { method: 'POST', json: { path: file } })).status, 200);
+    assert.equal((await render()).data.code, 'REPORT_TRUST');
+  });
+
   test('trust is kept for this file until another program changes it', async () => {
     const file = await open(design(text(write())));
     assert.equal((await render()).status, 409);

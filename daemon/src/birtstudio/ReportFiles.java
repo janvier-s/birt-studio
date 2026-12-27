@@ -76,7 +76,7 @@ final class ReportFiles {
     }
 
     /** Not BIRT's own save, which writes its latest version in every file. */
-    static void writeReport(Path target, Object versionChoice) throws IOException {
+    static byte[] writeReport(Path target, Object versionChoice) throws IOException {
         fileVersion.prepareSave(serialize(currentDesign), versionChoice == null ? null : String.valueOf(versionChoice));
         byte[] bytes = serializeDesignBytes();
         // A crash or a full disk must not truncate the user's report: write a sibling file, then move it into place.
@@ -104,6 +104,7 @@ final class ReportFiles {
         } finally {
             Files.deleteIfExists(tmp);
         }
+        return bytes;
     }
 
     static Map<String, Object> listDesignFiles(String rootDir) throws IOException {

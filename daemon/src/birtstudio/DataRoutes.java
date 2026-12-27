@@ -96,6 +96,7 @@ final class DataRoutes {
         if ("POST".equals(method) && "/api/data/dataset".equals(path)) {
             Map<String, Object> body = readJsonBody(ex);
             String unread = null;
+            ReportDesignHandle original = null;
             if (DataService.needsColumns(body)) {
                 byte[] xmlBytes;
                 String baseName;
@@ -103,6 +104,7 @@ final class DataRoutes {
                 synchronized (LOCK) {
                     requireOpen();
                     requireReport(ex);
+                    original = currentDesign;
                     xmlBytes = serializeDesignBytes();
                     baseName = currentPath;
                     trustedNow = trusted;
@@ -119,6 +121,7 @@ final class DataRoutes {
             synchronized (LOCK) {
                 requireOpen();
                 requireReport(ex);
+                if (original != null) requireSameDesign(original);
                 long createdId = DataService.createDataSet(currentDesign, body);
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("ok", true);
@@ -204,17 +207,17 @@ final class DataRoutes {
                     throw new IllegalArgumentException("Element #" + id + " is not a DataSet.");
                 }
                 dsName = dsh.getName();
-                hasDdl = DataService.hasDdlStatements(dsh);
+                hasDdl = DataSqlGuard.hasDdlStatements(dsh);
                 cachedCols = DataService.extractDataSetColumns(dsh);
                 xmlBytes = serializeDesignBytes();
                 baseName = currentPath;
                 guard = trusted ? null : new ReportTrust.Guard();
                 if (guard != null && !"mock".equals(body.get("mode"))) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
             }
-            DataService.PreviewResult pr;
+            DataPreviewService.PreviewResult pr;
             SlowWork.takeSlowPlace(null);
             try {
-                pr = DataService.previewDataSet(Engines.designEngine, xmlBytes, baseName, id, dsName, hasDdl, cachedCols, body, guard);
+                pr = DataPreviewService.previewDataSet(Engines.designEngine, xmlBytes, baseName, id, dsName, hasDdl, cachedCols, body, guard);
             } finally {
                 SlowWork.SLOW_WORK.release();
             }
@@ -247,42 +250,52 @@ final class DataRoutes {
         }
     }
 
+    private static void requireSameDesign(ReportDesignHandle original) {
+        if (currentDesign != original) throw new ExpressionService.Conflict("REPORT_CHANGED", "The report changed while reading columns.");
+    }
+
     /** Gives values to the "?" of a query. A query that could not run before may now tell its columns: one undo step for both. */
     private static void connectQuery(HttpExchange ex, long id, Map<String, Object> body) throws Exception {
         // An empty change list retries column discovery without rewriting existing bindings.
         boolean retry = body.get("inputs") instanceof List<?> inputs && inputs.isEmpty() && !body.containsKey("among");
         byte[] xmlBytes = null;
+        ReportDesignHandle original;
         String baseName;
         boolean trustedNow;
         synchronized (LOCK) {
             requireOpen();
             requireReport(ex);
             OdaDataSetHandle ds = ParameterService.queryOf(findElement(id), id);
+            original = currentDesign;
             baseName = currentPath;
             trustedNow = trusted;
-            if (DataService.extractDataSetColumns(ds).isEmpty() && !DataService.hasDdlStatements(ds)) xmlBytes = serializeDesignBytes();
+            if (DataService.extractDataSetColumns(ds).isEmpty() && !DataSqlGuard.hasDdlStatements(ds)) xmlBytes = serializeDesignBytes();
         }
         List<Map<String, Object>> columns = List.of();
         String unread = null;
         if (xmlBytes != null) {
             SlowWork.takeSlowPlace(null);
-            ReportDesignHandle copy = Engines.designEngine.newSessionHandle(ULocale.ENGLISH).openDesign(baseName, new ByteArrayInputStream(xmlBytes));
             try {
-                OdaDataSetHandle ds = ParameterService.queryOf(copy.getElementByID(id), id);
-                if (!retry) ParameterService.connect(ds, body);
-                if (ParameterService.missing(ds) == 0) {
-                    columns = DataService.columnsOf(Engines.designEngine, copy, ds.getName(), baseName, trustedNow, body.get("connection"));
+                ReportDesignHandle copy = Engines.designEngine.newSessionHandle(ULocale.ENGLISH).openDesign(baseName, new ByteArrayInputStream(xmlBytes));
+                try {
+                    OdaDataSetHandle ds = ParameterService.queryOf(copy.getElementByID(id), id);
+                    if (!retry) ParameterService.connect(ds, body);
+                    if (ParameterService.missing(ds) == 0) {
+                        columns = DataService.columnsOf(Engines.designEngine, copy, ds.getName(), baseName, trustedNow, body.get("connection"));
+                    }
+                } catch (DataService.Unread e) {
+                    unread = e.getMessage();
+                } finally {
+                    copy.close();
                 }
-            } catch (DataService.Unread e) {
-                unread = e.getMessage();
             } finally {
-                copy.close();
                 SlowWork.SLOW_WORK.release();
             }
         }
         synchronized (LOCK) {
             requireOpen();
             requireReport(ex);
+            requireSameDesign(original);
             OdaDataSetHandle ds = ParameterService.queryOf(findElement(id), id);
             CommandStack cs = currentDesign.getCommandStack();
             cs.startTrans("Connect Query");

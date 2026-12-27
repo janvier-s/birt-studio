@@ -145,7 +145,7 @@ final class ReportRoutes {
                         Map<IncludedLibrary, URL> libraries = ReportFiles.librariesFor(Path.of(target));
                         currentDesign.setFileName(target);
                         ReportFiles.relinkLibraries(libraries, Path.of(target), links);
-                        ReportFiles.writeReport(Path.of(target), body.get("version"));
+                        fileAtOpen = ReportFiles.writeReport(Path.of(target), body.get("version"));
                     } catch (Exception e) {
                         // BIRT keeps the refused name: every later save would fail too
                         currentDesign.setFileName(before);
@@ -160,10 +160,9 @@ final class ReportRoutes {
                     currentPath = target;
                 } else {
                     if (!force) ReportFiles.requireNothingLost(Path.of(currentPath));
-                    ReportFiles.writeReport(Path.of(currentPath), body.get("version"));
+                    fileAtOpen = ReportFiles.writeReport(Path.of(currentPath), body.get("version"));
                 }
-                fileAtOpen = Files.readAllBytes(Path.of(currentPath));
-                if (trusted) ReportTrust.remember(currentPath);
+                if (trusted) ReportTrust.remember(currentPath, fileAtOpen);
                 savedXml = serializeDesignBytes();
                 ex.getResponseHeaders().set("X-Save-Source", ReportRender.rememberSource(currentPath, savedXml));
                 Map<String, Object> out = new LinkedHashMap<>();
@@ -177,7 +176,8 @@ final class ReportRoutes {
             // From the page only: no tool of the AI leads here
             synchronized (LOCK) {
                 requireOpen();
-                ReportTrust.remember(currentPath);
+                requireReport(ex);
+                ReportTrust.remember(currentPath, fileAtOpen);
                 trusted = true;
             }
             sendJson(ex, 200, Map.of("ok", true));

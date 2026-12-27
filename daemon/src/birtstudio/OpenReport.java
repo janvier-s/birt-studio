@@ -55,30 +55,38 @@ final class OpenReport {
             throw new ExpressionService.Conflict("LIBRARY", "This is a library, not a report. Open a report that uses it instead: " + p);
         }
         byte[] file = Files.readAllBytes(p);
-        ReportDesignHandle opened = readDesign(p.toString(), null);
+        ReportDesignHandle opened = readDesign(p.toString(), file);
         // Writing a report changes the version BIRT gives: read it first
-        ReportVersion version = new ReportVersion(opened.getModule().getVersionManager().getVersion(), serialize(opened));
-        // Only now: a file that does not open must leave the report on screen as it was
-        if (currentDesign != null) {
-            currentDesign.close();
+        ReportVersion version;
+        byte[] initial;
+        try {
+            String original = opened.getModule().getVersionManager().getVersion();
+            opened.setFileName(p.toString());
+            byte[] xml = serialize(opened);
+            version = new ReportVersion(original, xml);
+            initial = version.apply(xml);
+            if (currentDesign != null) currentDesign.close();
+        } catch (Exception failure) {
+            opened.close();
+            throw failure;
         }
         currentDesign = opened;
         explicitlyClosed = false;
         fileVersion = version;
         fileAtOpen = file;
         currentPath = p.toString();
-        trusted = ReportTrust.isTrusted(currentPath);
+        trusted = ReportTrust.isTrusted(currentPath, file);
         XML_UNDO.clear();
         XML_REDO.clear();
-        savedXml = serializeDesignBytes();
+        savedXml = initial;
     }
 
-    /** Reads the file, or the given text of it. A mistake in it is told with its element and its line. */
+    /** Reads the same bytes used for trust and change checks. A mistake in it is told with its element and its line. */
     private static ReportDesignHandle readDesign(String path, byte[] xml) throws Exception {
         try {
-            return xml == null ? Engines.session.openDesign(path) : Engines.session.openDesign(path, new ByteArrayInputStream(xml));
+            return Engines.session.openDesign(path, new ByteArrayInputStream(xml));
         } catch (DesignFileException e) {
-            throw RenderProblems.explained(e, List.of(), xml == null ? new byte[0] : xml);
+            throw RenderProblems.explained(e, List.of(), xml);
         }
     }
 
@@ -97,11 +105,7 @@ final class OpenReport {
 
     static void applyRawXml(String xml) throws Exception {
         byte[] prev = serializeDesignBytes();
-        byte[] next = xml.getBytes(StandardCharsets.UTF_8);
-        ReportDesignHandle reloaded = readDesign(currentPath, next);
-        reloaded.setFileName(currentPath);
-        if (currentDesign != null) currentDesign.close();
-        currentDesign = reloaded;
+        reloadFromXmlBytes(xml.getBytes(StandardCharsets.UTF_8));
         XML_UNDO.push(prev);
         while (XML_UNDO.size() > MAX_XML_UNDO) XML_UNDO.removeLast();
         XML_REDO.clear();

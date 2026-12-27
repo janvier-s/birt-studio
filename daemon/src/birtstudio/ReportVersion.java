@@ -122,25 +122,30 @@ final class ReportVersion {
         try {
             XMLInputFactory factory = XMLInputFactory.newFactory();
             factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+            factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
             XMLStreamReader in = factory.createXMLStreamReader(new ByteArrayInputStream(xml));
-            int depth = 0;
-            String name = null;
-            StringBuilder text = new StringBuilder();
-            while (in.hasNext()) {
-                switch (in.next()) {
-                    case XMLStreamConstants.START_ELEMENT -> {
-                        depth++;
-                        name = in.getAttributeValue(null, "name");
-                        text.setLength(0);
+            try {
+                int depth = 0;
+                String name = null;
+                StringBuilder text = new StringBuilder();
+                while (in.hasNext()) {
+                    switch (in.next()) {
+                        case XMLStreamConstants.START_ELEMENT -> {
+                            depth++;
+                            name = in.getAttributeValue(null, "name");
+                            text.setLength(0);
+                        }
+                        case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> text.append(in.getText());
+                        case XMLStreamConstants.END_ELEMENT -> {
+                            if (name != null) addFeature(found, in.getLocalName(), name, text.toString(), depth == 2);
+                            name = null;
+                            depth--;
+                        }
+                        default -> { }
                     }
-                    case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> text.append(in.getText());
-                    case XMLStreamConstants.END_ELEMENT -> {
-                        if (name != null) addFeature(found, in.getLocalName(), name, text.toString(), depth == 2);
-                        name = null;
-                        depth--;
-                    }
-                    default -> { }
                 }
+            } finally {
+                in.close();
             }
         } catch (XMLStreamException e) {
             throw new IllegalStateException("The report could not be checked for its version: " + e.getMessage(), e);

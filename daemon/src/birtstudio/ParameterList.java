@@ -336,6 +336,10 @@ final class ParameterList {
     /** The preview form sends text, but BIRT refuses a string for a typed parameter such as an integer. Several values are an array. */
     static Object typed(DesignElementHandle design, String name, Object value) {
         if (!(design instanceof ReportDesignHandle report) || !(report.findParameter(name) instanceof ScalarParameterHandle p)) return value;
+        return typedAnswer(p, value);
+    }
+
+    private static Object typedAnswer(ScalarParameterHandle p, Object value) {
         if (!multiple(p)) return typed(p, value instanceof List<?> l ? (l.isEmpty() ? null : l.get(0)) : value);
         return (value instanceof List<?> l ? l : Collections.singletonList(value)).stream().map(v -> typed(p, v)).toArray();
     }
@@ -367,7 +371,7 @@ final class ParameterList {
             if (!(o instanceof ScalarParameterHandle p)) continue;
             Object value = given.get(p.getName());
             if (!given(value)) value = defaults(p);
-            if (given(value)) out.put(p.getName(), typed(design, p.getName(), value));
+            if (given(value)) out.put(p.getName(), typedAnswer(p, value));
         }
         return out;
     }
@@ -428,7 +432,7 @@ final class ParameterList {
             one.put("error", "The data set \"" + p.getDataSetName() + "\" is not in the report.");
             return one;
         }
-        if (DataService.hasDdlStatements(ds)) {
+        if (DataSqlGuard.hasDdlStatements(ds)) {
             one.put("code", "DDL_BLOCKED");
             one.put("error", "The query of this list may change the database: it was not run.");
             return one;
@@ -452,14 +456,14 @@ final class ParameterList {
             found = ScriptLimit.run(guard, () -> chain == null ? task.getSelectionList(p.getName())
                 : task.getSelectionListForCascadingGroup(chain.getName(), before.toArray()));
         } catch (Exception e) {
-            one.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
+            one.put("error", DataService.redactAddress(e.getMessage() == null ? e.toString() : e.getMessage()));
             return one;
         }
         if (task.getErrors().size() > errors) {
             Object problem = task.getErrors().get(errors);
             Throwable cause = problem instanceof Throwable t ? t : null;
             while (cause != null && cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
-            one.put("error", cause == null || cause.getMessage() == null ? String.valueOf(problem) : cause.getMessage());
+            one.put("error", DataService.redactAddress(cause == null || cause.getMessage() == null ? String.valueOf(problem) : cause.getMessage()));
             return one;
         }
         Set<String> seen = new HashSet<>();

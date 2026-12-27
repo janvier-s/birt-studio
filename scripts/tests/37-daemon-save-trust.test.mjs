@@ -2,6 +2,8 @@
 // and saving a report is atomic (a sibling file is moved into place, through symlinks, keeping permissions).
 import assert from 'node:assert/strict';
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -59,6 +61,83 @@ describe('Daemon save and trust', () => {
   <page-setup><simple-master-page name="Simple" id="2"/></page-setup>
   <body><label id="7"><text-property name="text">Hello</text-property></label></body></report>`;
 
+  test('a trust prompt omits JDBC passwords', async () => {
+    await open(risky.replace('?socketFactory', '?password=hidden&amp;socketFactory'));
+    const res = await stack.daemonFetch('/api/data/connection-test', { method: 'POST', json: { id: 80 } });
+    assert.equal(res.status, 409);
+    assert.doesNotMatch(await res.text(), /hidden/);
+  });
+
+  test('column discovery cannot edit a different report opened while JDBC waits', async () => {
+    const server = createServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    let socket;
+    try {
+      await open(risky.replace('localhost:1/x?socketFactory=javax.net.SocketFactory',
+        `127.0.0.1:${server.address().port}/x?sslmode=disable`));
+      const connected = once(server, 'connection', { signal: AbortSignal.timeout(10000) });
+      const pending = stack.daemonFetch('/api/data/dataset', {
+        method: 'POST', json: { kind: 'oda', name: 'Pending', dataSource: 'J', queryText: 'select 1' },
+      });
+      [socket] = await connected;
+      await open(risky);
+      server.close();
+      socket.destroy();
+      const response = await pending;
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).code, 'REPORT_CHANGED');
+      assert.deepEqual((await (await stack.daemonFetch('/api/report')).json()).dataSets, []);
+    } finally {
+      socket?.destroy();
+      if (server.listening) server.close();
+    }
+  });
+
+  test('an image symlink must resolve inside a permitted directory', async () => {
+    const outside = path.join(dir, 'outside.png');
+    writeFileSync(outside, 'outside');
+    const nested = mkdtempSync(path.join(dir, 'images-'));
+    const file = path.join(nested, 'image.rptdesign');
+    const image = name => `<image id="8"><property name="source">file</property><expression name="uri" type="constant">${name}</expression></image>`;
+    writeFileSync(file, simple.replace('</body>', image('link.png') + '</body>'));
+    const link = path.join(nested, 'link.png');
+    symlinkSync(outside, link);
+    assert.equal((await call('/api/open', { path: file })).status, 200);
+    assert.equal((await stack.daemonFetch('/api/image/8')).status, 404);
+    rmSync(link);
+    writeFileSync(path.join(nested, 'local.png'), 'inside');
+    symlinkSync('local.png', link);
+    assert.equal(await (await stack.daemonFetch('/api/image/8')).text(), 'inside');
+  });
+
+  test('snapshot hides JDBC credentials and read-only previews reject write overrides', async () => {
+    const file = await open(risky.replace('socketFactory=javax.net.SocketFactory', 'password=secret&amp;ssl=true'));
+    const post = (route, json) => stack.daemonFetch(route, { method: 'POST', json });
+    const report = await (await post('/api/open', { path: file })).json();
+    assert.equal(report.dataSources[0].odaURL, 'jdbc:postgresql://localhost:1/x?password=***&ssl=true');
+    assert.ok(readFileSync(file, 'utf8').includes('password=secret'));
+    const queries = [
+      '/* first */ -- next\n RENAME TABLE a TO b',
+      'SELECT 1; /* next */ COPY t FROM STDIN',
+      'WITH q AS (SELECT 1) DELETE FROM t',
+      "SELECT REPLACE(name, 'a', 'b') FROM t",
+    ];
+    for (const [i, queryText] of queries.entries()) {
+      const response = await post('/api/data/dataset', {
+        kind: 'oda', name: `Query${i}`, dataSource: 'J', queryText, columns: [{ name: 'a', dataType: 'string' }],
+      });
+      const ds = (await response.json()).report.dataSets.find(d => d.name === `Query${i}`);
+      assert.equal(ds.hasDdlStatements, i < 3, queryText);
+      if (!ds.hasDdlStatements) continue;
+      const preview = await post(`/api/data/dataset/${ds.id}/preview`, {
+        mode: 'live', allowDdl: true, connection: { readOnly: true },
+      });
+      assert.equal(preview.status, 409);
+      assert.equal((await preview.json()).code, 'READ_ONLY_CONNECTION');
+    }
+  });
+
   test('saving keeps the file permissions and writes through a symlink', async () => {
     const real = await open(simple);
     // Save once to confirm a plain round-trip, then set unusual permissions and save again.
@@ -67,7 +146,7 @@ describe('Daemon save and trust', () => {
     chmodSync(real, 0o640);
     assert.equal((await call('/api/save', {})).status, 200);
     assert.equal(statSync(real).mode & 0o777, 0o640, 'permissions kept across a save');
-    assert.ok(readFileSync(real, 'utf8').includes('<report'), 'the report is intact');
+    assert.match(readFileSync(real, 'utf8'), /<report [^>]*version="3\.2\.23"/, 'opening and saving preserves the original version');
 
     // Open through a symlink: saving must update the real file and leave the link a link.
     const link = path.join(dir, 'link.rptdesign');

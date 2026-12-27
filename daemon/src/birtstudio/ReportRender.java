@@ -20,13 +20,13 @@ final class ReportRender {
      * the data preview. `accepted` is the mark of the report as it was shown: after any change it asks again.
      */
     static void requireNothingWrites() {
-        List<Map<String, Object>> queries = DataService.writingQueries(currentDesign);
+        List<Map<String, Object>> queries = DataSqlGuard.writingQueries(currentDesign);
         if (!queries.isEmpty()) throw new References.Question("READ_ONLY_CONNECTION", "Not rendered: this report has SQL that may change the database ("
             + String.join(", ", queries.stream().map(q -> String.valueOf(q.get("name"))).toList()) + "), and the chosen connection only reads.", Map.of("queries", queries));
     }
 
     static void requireNoWriting(byte[] xml, Object accepted) throws Exception {
-        List<Map<String, Object>> queries = DataService.writingQueries(currentDesign);
+        List<Map<String, Object>> queries = DataSqlGuard.writingQueries(currentDesign);
         if (queries.isEmpty()) return;
         String mark = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(xml));
         if (mark.equals(accepted)) return;
@@ -124,8 +124,8 @@ final class ReportRender {
         } catch (EngineException e) {
             throw RenderProblems.explained(e, List.of(), xmlBytes);
         }
-        List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
         try {
+            List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
             if ("PDF".equals(format) && Boolean.TRUE.equals(body.get("pdfUa"))) makeAccessible(runnable, baseName, AxelorRender.language(xmlBytes, asked, body.get("locale")), body.get("appLocale"));
             Map<String, Object> params = new HashMap<>(asked);
             if (runnable.getDesignHandle() instanceof ReportDesignHandle copy) params.putAll(DataService.useConnection(copy, body.get("connection")));
@@ -194,7 +194,7 @@ final class ReportRender {
                     Object err = errors.get(i);
                     sb.append(err instanceof Throwable t && t.getMessage() != null ? t.getMessage() : String.valueOf(err));
                 }
-                errSummary = sb.toString().replace('\n', ' ').replace('\r', ' ');
+                errSummary = DataService.redactAddress(sb.toString()).replace('\n', ' ').replace('\r', ' ');
                 if (errSummary.length() > 600) errSummary = errSummary.substring(0, 600) + "...";
             }
 

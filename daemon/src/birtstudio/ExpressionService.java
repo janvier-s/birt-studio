@@ -17,7 +17,6 @@ import org.eclipse.birt.report.model.api.olap.HierarchyHandle;
 import org.eclipse.birt.report.model.api.olap.LevelHandle;
 import org.eclipse.birt.report.model.api.olap.MeasureGroupHandle;
 import org.eclipse.birt.report.model.api.olap.MeasureHandle;
-import org.eclipse.birt.report.model.api.core.IStructure;
 import org.eclipse.birt.report.model.core.Structure;
 import org.eclipse.birt.report.model.metadata.PropertyDefn;
 import org.mozilla.javascript.CompilerEnvirons;
@@ -85,7 +84,7 @@ final class ExpressionService {
         }
         if (!isExpression(defn)) return null;
         PropertyHandle handle = owner.getPropertyHandle(prop);
-        if (isExpressionList(defn)) return inList(handle, dot < 0 ? -1 : Integer.parseInt(name.substring(dot + 1)));
+        if (isExpressionList(defn)) return inList(handle, name, dot);
         return new Place(handle, -1, owner.getExpressionProperty(prop).getValue());
     }
 
@@ -104,8 +103,12 @@ final class ExpressionService {
             return null;
         }
         if (!isExpression(handle.getDefn())) return null;
-        if (isExpressionList(handle.getDefn())) return inList(handle, dot < 0 ? -1 : Integer.parseInt(name.substring(dot + 1)));
+        if (isExpressionList(handle.getDefn())) return inList(handle, name, dot);
         return new Place(handle, -1, owner.getExpressionProperty(field).getValue());
+    }
+
+    private static Place inList(SimpleValueHandle handle, String name, int dot) {
+        return inList(handle, dot < 0 ? -1 : Integer.parseInt(name.substring(dot + 1)));
     }
 
     private static Place inList(SimpleValueHandle handle, int index) {

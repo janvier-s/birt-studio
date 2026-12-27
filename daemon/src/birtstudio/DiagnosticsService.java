@@ -67,8 +67,6 @@ final class DiagnosticsService {
     /** The texts, in French then in English */
     private void add(String severity, String category, DesignElementHandle h, String fr, String en, String fixFr, String fixEn) {
         Map<String, Object> f = new LinkedHashMap<>();
-        // Its place in the list is only known at the end
-        f.put("id", "");
         f.put("severity", severity);
         f.put("category", category);
         if (h != null && h.getID() > 0) {

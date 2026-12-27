@@ -109,7 +109,7 @@ final class ReportTrust {
             String kind = String.valueOf(oda.getExtensionID());
             if (!PLAIN_SOURCES.contains(kind)) add(found, "source", kind, h);
             String url = text(h, "odaURL");
-            if (ACTIVE_URL.matcher(url).find()) add(found, "address", url, h);
+            if (ACTIVE_URL.matcher(url).find()) add(found, "address", DataService.redactAddress(url), h);
         }
     }
 
@@ -149,9 +149,9 @@ final class ReportTrust {
         return (home == null || home.isBlank() ? Path.of(System.getProperty("user.home"), ".birt-studio") : Path.of(home)).resolve("trusted-reports.json");
     }
 
-    private static String hash(Path report) throws IOException {
+    private static String hash(byte[] report) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(report)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(report));
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
@@ -172,24 +172,28 @@ final class ReportTrust {
         return out;
     }
 
-    static synchronized boolean isTrusted(String report) {
+    static synchronized boolean isTrusted(String report, byte[] bytes) {
         try {
-            return hash(Path.of(report)).equals(read().get(Path.of(report).toRealPath().toString()));
+            return hash(bytes).equals(read().get(Path.of(report).toRealPath().toString()));
         } catch (IOException e) {
             return false;
         }
     }
 
-    /** Remembers the file as it is on the disk now. */
-    static synchronized void remember(String report) throws IOException {
+    /** Trust only the bytes opened or saved, even if another program has replaced the file. */
+    static synchronized void remember(String report, byte[] bytes) throws IOException {
         Map<String, Object> all = read();
         String path = Path.of(report).toRealPath().toString();
         all.remove(path);
-        all.put(path, hash(Path.of(report)));
+        all.put(path, hash(bytes));
         while (all.size() > 500) all.remove(all.keySet().iterator().next());
         Files.createDirectories(file().getParent());
         Path fresh = Files.createTempFile(file().getParent(), "trusted-", ".tmp", LocalAccess.ownerOnly("rw-------"));
-        Files.writeString(fresh, Json.stringify(all));
-        Files.move(fresh, file(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        try {
+            Files.writeString(fresh, Json.stringify(all));
+            Files.move(fresh, file(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(fresh);
+        }
     }
 }
