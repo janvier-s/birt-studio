@@ -35,7 +35,7 @@ In the **Git** tab, a list above the message:
 - **Passwords**: every ticked text file is searched. One question names the files and where in each, never a value. **Cancel** comes first.
 - **Checks of the team**: one commit, so they run once, with the question of step 1.
 - **Unsaved work** only exists for the open report: it is saved first if it is ticked, and left alone if not.
-- **Reading runs nothing of the repository.** `git status` can run its filters, so it is not used: the app compares the content itself, as in step 1. A file behind a filter (Git LFS) is shown as "cannot tell", unticked.
+- **Reading runs nothing of the repository.** `git status` can run its filters, so it is not used: the app compares the content itself, as in step 1. A file behind a filter is shown as "cannot tell", unticked and last. With Git LFS the app can tell, see below.
 - **Not in the list**: files that Git ignores, links that lead out of the repository, other repositories inside this one, and files used by a report but kept outside the repository. For the last ones, a line says that the team will not get them.
 - The AI cannot commit, as in step 1.
 
@@ -64,14 +64,19 @@ In the **Git** tab, a list above the message:
 Changed while building:
 
 - With only the open report changed, the switch of the folder is also shown when the report is in a subfolder: else the changes of the other folders could not be reached.
-- **Commit** waits for the list, so that nothing goes in before it is seen. If the list cannot be read, the open report can still be committed alone.
-- `Changes` also has `open`, the path of the open report. The page sends `from` for a renamed file: the folder and the whole repository can see its old name differently.
+- **Commit** waits for the list, so that nothing goes in before it is seen. If no list could ever be read, the open report can still be committed alone. If it could be read before, that list stays with a warning: the marks protect the commit.
+- A question (passwords, programs) keeps the exact list of files it is about, with their marks. Its yes sends that list and nothing else, and saves nothing.
+- The open report that was unticked keeps its checkbox, also when it is the only change left.
+- `Changes` also has `open`, the path of the open report. The page sends `from` for a renamed file: the folder and the whole repository can see its old name differently. Without `from`, or with one that is no longer true, the commit is refused: a file is never deleted without having been shown.
 - The files used by the open report are those of the editor, also when it is not saved. If saving brings other files, the list is shown again first.
 - The comparison of a report of the list never holds its passwords. It only says that one has changed.
-- The translations of a message file (`messages_fr.properties`) come with it, and in such a file a line like `db.password=...` counts as a password.
+- The translations of a message file (`messages_fr.properties`) come with it, and in such a file a line like `db.password=...` counts as a password, in every form that Java reads. Only the text of a label ("Password", "Mot de passe :"), `${...}` and true or false do not count.
 - A name that changed only by its capital letters has its line, which cannot be ticked, with the sentence of step 1.
-- Behind a filter (Git LFS), every file that a filter stores in another form is "cannot tell", also when it has not changed: telling would mean running the filter.
-- The changed files that are neither reports nor used are read too, to count them. In a very large repository, the first reading of the whole can be long.
+- Behind a filter, a file that differs is "cannot tell": telling would mean running the filter. Git LFS is the exception: its note in Git holds the SHA-256 and the size of the file, which the app compares itself. Only for a strict note without extensions, and only when the attributes say `filter=lfs` alone.
+- A used file that Git ignores, or that is in another repository inside this one, is told with its reason, as one outside.
+- A folder in the place of a file that Git knows, or a file in the place of a folder, is blocked: committing the second would delete files that are not in the list.
+- Names stored with their accents in another form (NFD) are found, and given to Git in a private temporary file: on a Mac, Git rewrites the accents of its command line.
+- The changed files that are neither reports nor used are compared too, to count them. Their size often settles it, and others are read by pieces of 256 KB. Two requests at the same time share one reading. In a very large repository, the first reading of the whole can be long.
 
 ## Done when
 

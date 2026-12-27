@@ -235,7 +235,7 @@ describe('Git from the page', () => {
     // Known to the last commit: not asked again
     put('db.properties', 'db.password=MySecret99\nsmtp.password=correct horse staple\na=1\n');
     fs.appendFileSync(path.join(work, 'p.rptdesign'), '\n');
-    assert.equal((await commit({ files: await ticked('db.properties') })).status, 200);
+    assert.equal((await commit({ files: await ticked('p.rptdesign', 'db.properties') })).status, 200);
     assert.doesNotMatch(answers.slice(from).join('\n'), /MySecret|horse/);
   });
 

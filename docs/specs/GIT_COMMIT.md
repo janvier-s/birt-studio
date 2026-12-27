@@ -69,7 +69,7 @@ Changed while building:
 - Hooks are the user's own only when their global or system `core.hooksPath` names the folder and the way to it, links included, never goes through the repository.
 - The bytes checked for passwords are the ones committed: if the file changes while a commit waits its turn, it is refused.
 - A file renamed only by its capital letters, on a disk that ignores them, is refused with its own sentence.
-- Behind a filter (Git LFS), the state is "unknown", never "changed", and a commit that does not hold a report is neither compared nor restored. The filter itself never runs to know.
+- Behind a filter, the state is "unknown", never "changed" (except with Git LFS since step 2, see GIT_COMMIT_FILES.md), and a commit that does not hold a report is neither compared nor restored. The filter itself never runs to know.
 - "Not saved" includes what is typed and not applied yet. The message is kept for each report until its commit, while the app is open.
 - Windows has no interrupt to send to another program: a slow check is stopped by force there, always with the warning.
 - A check of the repository, once accepted, can itself add other files to the commit, as in a terminal.

@@ -429,8 +429,8 @@ Si d'autres BIRT du dossier ont changé, une liste s'affiche au-dessus du messag
 - Chaque ligne dit si le fichier est modifié, nouveau, supprimé ou renommé. **Comparer** montre les changements d'un BIRT sans l'ouvrir. Un mot de passe n'y est jamais affiché.
 - Les images, bibliothèques, feuilles de style, scripts et messages qu'un BIRT utilise sont sous lui et suivent sa case. Vous pouvez décocher chacun d'eux.
 - **Ce dossier** montre le dossier du BIRT ouvert et ses sous-dossiers. **Tout le dépôt** montre le reste. Ce choix est gardé.
-- Les autres fichiers modifiés (du code Java, par exemple) sont seulement comptés. Un fichier utilisé mais rangé hors du dépôt est signalé : l'équipe ne le recevra pas.
-- Au plus 200 lignes sont affichées. Seul ce qui est affiché peut être coché.
+- Les autres fichiers modifiés (du code Java, par exemple) sont seulement comptés. Un fichier utilisé mais rangé hors du dépôt, écarté par une règle de Git (`.gitignore`) ou rangé dans un autre dépôt est signalé : l'équipe ne le recevra pas.
+- Au plus 200 lignes sont affichées. Seul ce qui est affiché peut être coché. Les fichiers dont BIRT Studio ne peut pas savoir s'ils ont changé viennent en dernier.
 - Si un fichier coché change après la lecture de la liste, rien n'est fait et son nom est donné.
 
 - Le commit ne contient que ce qui est coché, ou ce BIRT seul s'il n'y a pas de liste. Un BIRT ouvert, non enregistré et non coché, n'est ni enregistré ni mis dans le commit. Vos autres fichiers, même déjà préparés (staged), restent comme ils sont. Seul un contrôle du dépôt pourrait en ajouter.
@@ -439,7 +439,8 @@ Si d'autres BIRT du dossier ont changé, une liste s'affiche au-dessus du messag
 - Si Git ou un contrôle refuse, sa réponse s'affiche et votre message reste. Après 60 secondes, le contrôle est arrêté. Il a encore jusqu'à 15 secondes pour remettre en place les fichiers qu'il avait mis de côté. S'il faut l'arrêter de force (toujours le cas sous Windows), un message vous demande de vérifier vos autres fichiers avec `git status`.
 - Si Git ne connaît pas votre nom, deux commandes sont proposées, avec **Lancer dans le terminal**.
 - Votre message reste jusqu'au commit, même si vous fermez la fenêtre, tant que BIRT Studio est ouvert.
-- Si Git garde le BIRT sous une autre forme (Git LFS, par exemple), BIRT Studio ne peut pas savoir s'il a changé. Un commit qui ne contient pas le BIRT lui-même ne peut être ni comparé ni restauré.
+- Avec Git LFS, BIRT Studio sait si un fichier a changé. Si Git garde le fichier sous une autre forme encore (par un filtre), il ne peut pas le savoir. Un commit qui ne contient pas le BIRT lui-même ne peut être ni comparé ni restauré.
+- Si un dossier a pris le nom d'un fichier que Git connaît, ou l'inverse, ce fichier ne peut pas être coché : renommez l'un des deux.
 - Si seules les majuscules du nom ont changé, faites d'abord ce changement dans le terminal avec `git mv`.
 - Rien n'est envoyé ni reçu (ni push, ni pull). Les branches et les fusions se font dans le terminal. L'IA ne peut pas faire de commit.
 
