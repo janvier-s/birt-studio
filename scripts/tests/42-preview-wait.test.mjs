@@ -22,6 +22,7 @@ test('a long wait says only what the engine told', () => {
 
 test('the patient connection keeps the status, the headers and the bytes, and fails when nobody answers', async () => {
   const server = http.createServer((req, res) => {
+    if (req.url === '/empty') return res.writeHead(204).end();
     const parts = [];
     req.on('data', (part) => parts.push(part));
     req.on('end', () => {
@@ -34,6 +35,9 @@ test('the patient connection keeps the status, the headers and the bytes, and fa
   const res = await patientFetch(url, { method: 'POST', body: Buffer.from('é') });
   assert.deepEqual([res.status, res.ok, res.headers.get('x-render-ms')], [409, false, '12']);
   assert.deepEqual([...Buffer.from(await res.arrayBuffer())], [0, 255, 0xc3, 0xa9]);
+  const empty = await patientFetch(url + '/empty');
+  assert.equal(empty.status, 204);
+  assert.equal(empty.body, null);
   await new Promise((done) => server.close(done));
   await assert.rejects(patientFetch(url));
 });

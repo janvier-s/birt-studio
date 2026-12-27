@@ -1,11 +1,11 @@
 // The notes the user puts on the previews, the canvas, the properties and the code. One file per report in the settings folder, never in the report.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { hashOf, HOME } from './studio-home.mjs';
+import { checkStore, hashOf, HOME, writePrivate } from './studio-home.mjs';
 
 const MAX_NOTES = 300;
 const STATES = ['open', 'sent', 'done'];
-const fileOf = (report) => path.join(HOME, 'annotations', `${hashOf(path.resolve(report))}.json`);
+const fileOf = (report) => path.join(checkStore(path.join(HOME, 'annotations')), `${hashOf(path.resolve(report))}.json`);
 const number = (x) => typeof x === 'number' && Number.isFinite(x);
 const box = (x) => Array.isArray(x) && x.length === 4 && x.every(number);
 const id = (x) => Number.isInteger(x) && x > 0;
@@ -63,7 +63,9 @@ function clean(note) {
 
 export function readNotes(report) {
   try {
-    const { notes } = JSON.parse(readFileSync(fileOf(report), 'utf8'));
+    const file = fileOf(report);
+    if (!lstatSync(file).isFile()) return [];
+    const { notes } = JSON.parse(readFileSync(file, 'utf8'));
     return Array.isArray(notes) ? notes.map(clean).filter(Boolean) : [];
   } catch {
     // None yet, or a damaged file
@@ -80,10 +82,7 @@ export function saveNotes(report, notes) {
     rmSync(file, { force: true });
     return kept;
   }
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const fresh = `${file}.${process.pid}.tmp`;
-  writeFileSync(fresh, JSON.stringify({ report: path.resolve(report), notes: kept }), { mode: 0o600 });
-  renameSync(fresh, file);
+  writePrivate(file, JSON.stringify({ report: path.resolve(report), notes: kept }));
   return kept;
 }
 

@@ -1,0 +1,764 @@
+import { randomUUID } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import os from 'node:os';
+import { APP_AGENTS, LONG_PROMPT, agentEnvironment, buildCommand, buildPrompt, promptParts, READ_ONLY_TOOLS, classifyCliError, explainCliError, openCodeSource, PICTURE_AGENTS, questionTime } from './ai-plan.mjs';
+import { pictureNote, readPictures } from './annotations.mjs';
+import { readFindings, readPages, reviewPrompt } from './pdf-review.mjs';
+import { answerReader } from './ai-live.mjs';
+import { FileRefusal, MAX_BODY, createAttachments } from './attachments.mjs';
+import { WEB_AGENTS, createWebChats, markReader, reportMark, structureOnly, webReader } from './ai-web.mjs';
+import { maskText } from './redact.mjs';
+import { hideSecrets } from './ai-permissions.mjs';
+import { checkLock } from './ai-locks.mjs';
+import { TOOLS } from './mcp-stdio.mjs';
+import { HOME, readInstructions, readTerminalOn, recordUsage } from './studio-home.mjs';
+import { PROVIDERS, discoverCliModels, execModelsAsync } from './cli-models.mjs';
+import { openFile, startProgram, stopProgram } from './programs.mjs';
+import { describeChanges } from './app-changes.mjs';
+import { diffSnapshots, disposeSnapshot, rollbackSnapshot, takeSnapshot } from './app-snapshot.mjs';
+
+const WINDOWS = process.platform === 'win32';
+
+// The official command of each agent, for someone who has its subscription. None asks for administrator rights
+export const INSTALL = {
+  claude: WINDOWS ? 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex; & $HOME\\.local\\bin\\claude.exe auth login"' : 'curl -fsSL https://claude.ai/install.sh | bash && "$HOME/.local/bin/claude" auth login',
+  copilot: WINDOWS ? 'winget install GitHub.Copilot' : undefined,
+};
+
+// The only sign-in commands /api/chat/open-terminal may launch
+const LOGIN_ARGS = {
+  claude: ['auth', 'login'],
+  codex: ['login'],
+  antigravity: ['login'],
+  mistral: ['--setup'],
+  copilot: ['login'],
+  opencode: ['auth', 'login'],
+  kilocode: ['auth', 'login'],
+  freebuff: ['login'],
+};
+
+export function getProvider(id) {
+  return PROVIDERS.find((p) => p.id === id) || null;
+}
+
+export const shellQuote = (s) => {
+  if (WINDOWS) return /^[\w@+=:,.\\/-]+$/.test(s) ? s : `"${s}"`;
+  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`;
+};
+
+const OPENCODE_LIVE = fileURLToPath(new URL('./opencode-live.mjs', import.meta.url));
+const stripAnsi = (s) => s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+
+export function chatRoutes({
+  APP_ROOT, PORT, MCP_SCRIPT, settings, selected, daemonFetch, gate, broadcast, turnChanges, readJson, readBody, sendJson,
+}) {
+  const workspaces = new Set();
+
+  /** A private folder for one answer: its key is in `session.json`, never on a command line or in the environment. */
+  function prepareAgentWorkspace(key) {
+    const agentDir = mkdtempSync(path.join(os.tmpdir(), 'birt-studio-agent-')); // Readable by the user only
+    workspaces.add(agentDir);
+    const sessionPath = path.join(agentDir, 'session.json');
+    const mcpEntry = { command: process.execPath, args: [MCP_SCRIPT, '--session', sessionPath], env: {} };
+    // Standard MCP JSON (Claude, Copilot)
+    const mcpJsonPath = path.join(agentDir, 'mcp.json');
+    const write = (name, text) => {
+      mkdirSync(path.dirname(path.join(agentDir, name)), { recursive: true });
+      writeFileSync(path.join(agentDir, name), text, { mode: 0o600 });
+    };
+    try {
+      if (key) write('session.json', JSON.stringify({ bridge: `http://127.0.0.1:${PORT}`, key }));
+      write('mcp.json', JSON.stringify({ mcpServers: { 'birt-studio': { ...mcpEntry, timeout: 600000 } } }, null, 2));
+    } catch (err) {
+      removeWorkspace(agentDir);
+      throw err;
+    }
+    return { agentDir, mcpJsonPath, mcpEntry, write };
+  }
+
+  // Windows keeps a folder for an instant after the program that used it has ended
+  function removeWorkspace(dir) {
+    if (!dir) return;
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      workspaces.delete(dir);
+    } catch {
+      // A Windows CLI may still hold the directory. Retry on shutdown.
+    }
+  }
+
+  const attachments = createAttachments(path.join(HOME, 'attachments'));
+  const webChats = createWebChats(path.join(HOME, 'web-chats.json'));
+  const APP_OFF = {
+    fr: 'Le mode Développeur est désactivé. Activez-le dans les permissions de l\'IA.',
+    en: 'Developer mode is off. Turn it on in the AI permissions.',
+  };
+  const lockText = async (prov, lang) => {
+    const problem = await checkLock(prov.id, prov.bin);
+    return problem && `${prov.label} : ${problem[lang]}`;
+  };
+
+  // Opens a terminal on a fixed command: the sign-in of an agent, or its installation
+  async function handleOpenTerminal(req, res) {
+    const { provider, action, dryRun } = await readJson(req);
+    const prov = getProvider(provider);
+    // Only the sign-in: in a terminal of its own, an agent would be out of BIRT Studio's control
+    const args = action === 'login' ? LOGIN_ARGS[prov?.id] : undefined;
+    const install = action === 'install' && INSTALL[prov?.id];
+    if (!install && (!prov?.bin || !args)) return sendJson(res, 400, { ok: false, error: 'Unknown agent or action' });
+
+    const { agentDir } = prepareAgentWorkspace();
+    const script = path.join(agentDir, `${prov.id}-${action}.${WINDOWS ? 'cmd' : 'command'}`);
+    const command = install || [prov.bin, ...args].map(shellQuote).join(' ');
+    if (WINDOWS) {
+      // In a script, a % is written twice
+      const line = (text) => text.replaceAll('%', '%%');
+      writeFileSync(script, ['@echo off', 'chcp 65001 >nul', `cd /d ${line(shellQuote(agentDir))}`, `call ${line(command)}`, 'pause', ''].join('\r\n'));
+    } else {
+      writeFileSync(script, `#!/bin/sh\ncd ${shellQuote(agentDir)}\n${command}\n`);
+      chmodSync(script, 0o755);
+    }
+    const opened = !dryRun && (WINDOWS || process.platform === 'darwin') && (await openFile(script, null));
+    return sendJson(res, 200, { ok: true, opened, command, script, cwd: agentDir });
+  }
+
+  /** `structure`: with the web on, without its place on the disk, its connections and the values of its parameters */
+  async function describeOpenReport(structure = false) {
+    let context = '';
+    try {
+      const repRes = await daemonFetch('/api/report');
+      if (!repRes.ok) return context;
+      const rep = await repRes.json();
+      context += `Open BIRT report: ${structure ? '(its name is hidden)' : rep.path} (units: ${rep.units || 'default'})\n`;
+      if (selected() == null) return context;
+      const elRes = await daemonFetch(`/api/element/${selected()}`);
+      if (!elRes.ok) return context;
+      // A selected connection holds its password
+      const el = hideSecrets(await elRes.json());
+      if (structure && structureOnly('birt_get_element', el).note) return context;
+      const setProps = (el.properties || [])
+        .filter((p) => p.isLocal)
+        .map((p) => `${p.name}=${JSON.stringify(p.value)}`)
+        .join(', ');
+      context += 'The request is about the whole report, unless it names or points at an element. ';
+      context += `Selected on screen, for words like "this" or "the selection": id=${el.id}, type=${el.type}, name=${el.name || '(unnamed)'}. Local properties: ${setProps || 'none'}.\n`;
+    } catch {
+      // Daemon may not have a report open
+    }
+    return context;
+  }
+
+  const terminalOnlyMessage = (prov, lang) =>
+    lang === 'fr'
+      ? `${prov.label} ne fonctionne que dans un terminal et ne peut pas répondre dans ce panneau.`
+      : `${prov.label} only works in a terminal and cannot answer in this panel.`;
+
+  /** Everything the prompt is made of */
+  const promptRequest = async (mode, lang, { message, history, others, afterWeb, eclipseTerms }, { web = null, careful = false, globe = false, files = '' } = {}) => ({
+    mode,
+    lang,
+    eclipseTerms: eclipseTerms !== false,
+    message,
+    history: Array.isArray(history) ? history : [],
+    others: (Array.isArray(others) ? others : []).filter((o) => Array.isArray(o?.messages)).slice(0, 5).map((o) => ({
+      title: String(o.title ?? '').replace(/\s+/g, ' ').slice(0, 80),
+      mode: o.mode,
+      messages: o.messages.slice(-4).map((m) => ({ role: m?.role === 'user' ? 'user' : 'assistant', content: String(m?.content ?? '').slice(0, 1500) })),
+    })),
+    context: mode === 'app' || web?.share === 'question' ? '' : await describeOpenReport(web?.share === 'structure'),
+    root: APP_ROOT,
+    terminal: readTerminalOn(),
+    // They can name customers: only with the report itself
+    wishes: web && web.share !== 'all' ? '' : readInstructions(),
+    web, careful, globe, files, afterWeb: careful && !web && afterWeb === true,
+  });
+
+  /** For the settings: the same parts as in a message, and the tools */
+  async function describeContext(mode, lang, eclipseTerms) {
+    const parts = promptParts(await promptRequest(mode, lang, { message: '', eclipseTerms })).filter((part) => !['request', 'files', 'history', 'others'].includes(part.id));
+    const read = mode === 'help' || settings().reportLevel === 'read';
+    const tools = mode === 'app' ? [] : TOOLS.filter((tool) => !read || READ_ONLY_TOOLS.includes(tool.name));
+    return { parts, tools: tools.map(({ name, description }) => ({ name, description })), toolsSize: tools.length && JSON.stringify(tools).length };
+  }
+
+  // Resolves a chat request into everything needed to spawn the CLI
+  /** `emit`: a real answer, with a key for the tools. Without it, only the command is built. `review`: the pages to
+   * proofread instead of a question, without any tool. */
+  async function planChat(body, { rawPrompt, emit, review } = {}) {
+    const prov = getProvider(body.provider || 'claude');
+    if (!prov?.bin) throw new Error(`CLI provider not installed: ${body.provider}`);
+    const mode = ['report', 'help', 'app'].includes(body.mode) ? body.mode : 'report';
+    const lang = body.lang === 'fr' ? 'fr' : 'en';
+    if (prov.terminalOnly) throw new Error(terminalOnlyMessage(prov, lang));
+    if (emit) {
+      const problem = await lockText(prov, lang);
+      if (problem) throw new Error(problem);
+      if (mode === 'app' && !settings().appMode) throw new Error(APP_OFF[lang]);
+      if (mode === 'app' && !APP_AGENTS.includes(prov.id)) {
+        throw new Error(lang === 'fr' ? `Le mode Développeur n'accepte pas ${prov.label}.` : `Developer mode does not accept ${prov.label}.`);
+      }
+    }
+    const model = typeof body.model === 'string' ? body.model.trim() : '';
+    const effort = typeof body.effort === 'string' ? body.effort.trim() : '';
+    if (prov.id === 'opencode' && !model) {
+      await discoverCliModels();
+      if (!prov.defaultModel) {
+        throw new Error(lang === 'fr' ? 'Choisissez un modèle OpenCode dans la liste.' : 'Pick an OpenCode model from the list.');
+      }
+    }
+
+    // Refused here, before anything is prepared, when the web is asked for without an answer to the question
+    const now = await reportMark(daemonFetch).catch(() => ({ mark: null, path: '' }));
+    const online = rawPrompt || review ? { web: null, careful: false, body } : webChats.prepare(body, {
+      agent: prov.id, mode, lang, ...now, toolNames: TOOLS.map((t) => t.name), readOnly: mode === 'help' || settings().reportLevel === 'read' ? READ_ONLY_TOOLS : null,
+    });
+    const { web } = online;
+    // Developer mode never gets a key for the report
+    const permits = emit && mode !== 'app' ? gate.open({
+      mode, emit, waitMs: questionTime(prov.id), careful: online.careful, only: review ? [] : web?.tools,
+      clean: web?.share === 'structure' ? structureOnly : null,
+      same: web && (async () => (await reportMark(daemonFetch)).mark === web.mark),
+    }) : null;
+    let agentDir;
+    const release = () => {
+      gate.end(permits);
+      removeWorkspace(agentDir);
+    };
+    try {
+      const workspace = prepareAgentWorkspace(permits?.key);
+      agentDir = workspace.agentDir;
+      const { write, mcpEntry, mcpJsonPath } = workspace;
+      const cwd = mode === 'app' ? APP_ROOT : agentDir;
+      // The files of the user. Not with the web: a file can hold data, or orders that would send it away. Nor to Developer
+      // mode, which changes files without asking
+      const seesPictures = PICTURE_AGENTS.includes(prov.id) && (prov.models || []).find((m) => m.id === (model || prov.defaultModel))?.pictures !== false;
+      const joined = rawPrompt || review || web || mode === 'app' ? { text: '', pictures: [] } : attachments.forMessage({ ...online.body, seesPictures });
+      const pictures = review ? (seesPictures ? review.flatMap((page) => page.picture ?? []) : [])
+        : emit && !rawPrompt && PICTURE_AGENTS.includes(prov.id) ? readPictures(online.body.pictures) : [];
+      const prompt =
+        rawPrompt ||
+        (review && reviewPrompt(review, { sees: seesPictures, lang })) ||
+        buildPrompt(await promptRequest(mode, lang, { ...online.body, eclipseTerms: body.eclipseTerms, message: `${online.body.message}${pictureNote(pictures)}` }, {
+          web, careful: online.careful, globe: WEB_AGENTS.includes(prov.id) && mode !== 'app', files: joined.text,
+        }));
+      pictures.forEach((picture, i) => {
+        picture.path = path.join(agentDir, `annotation-${i + 1}.jpg`);
+        writeFileSync(picture.path, Buffer.from(picture.data, 'base64'), { mode: 0o600 });
+      });
+      joined.pictures.forEach((picture, i) => {
+        picture.path = path.join(agentDir, `file-${i + 1}.${picture.type === 'image/png' ? 'png' : 'jpg'}`);
+        writeFileSync(picture.path, Buffer.from(picture.data, 'base64'), { mode: 0o600 });
+      });
+      pictures.push(...joined.pictures);
+      const level = mode === 'help' ? 'read' : settings().reportLevel;
+      const live = Boolean(emit) && !rawPrompt;
+      // These two read a question on their command only, and Windows has a limit there
+      if (WINDOWS && ['antigravity', 'mistral'].includes(prov.id) && prompt.length > LONG_PROMPT) {
+        throw new Error(lang === 'fr' ? `Cette question est trop longue pour ${prov.label} sous Windows. Choisissez un autre assistant.` : `This question is too long for ${prov.label} on Windows. Choose another agent.`);
+      }
+      const { args, stdin, files = {} } = buildCommand({
+        live, prov, model, effort, mode, level, toolNames: TOOLS.map((t) => t.name), prompt, pictures, cwd, mcpEntry, mcpJsonPath, web,
+      });
+      for (const [name, text] of Object.entries(files)) write(name, text);
+      return { live, prov, mode, lang, model, effort, cwd, prompt, args, stdin, files, permits, release, web };
+    } catch (err) {
+      release();
+      throw err;
+    }
+  }
+
+  function spawnPlan(plan) {
+    // OpenCode only prints finished texts: a helper asks its server for the words as they come
+    const helped = plan.live && plan.prov.id === 'opencode';
+    const child = startProgram(helped ? process.execPath : plan.prov.bin, helped ? [OPENCODE_LIVE, plan.prov.bin, ...plan.args] : plan.args, {
+      cwd: plan.cwd,
+      env: agentEnvironment(plan.prov.id, process.env),
+      stdio: [plan.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    });
+    if (helped) helpers.add(child);
+    if (plan.stdin) {
+      // A CLI can exit before it reads the prompt. Its close handler reports the failure.
+      child.stdin.on('error', () => {});
+      child.stdin.end(`${plan.stdin}\n`);
+    }
+    return child;
+  }
+
+  const helpers = new WeakSet(); // OpenCode wrappers handle SIGTERM for their own children.
+  const runningTurns = new Map(); // turnId -> { child, stopped }, from the request on: preparing can take seconds
+  // An agent that ignores the polite signal must not go on editing after "Stop"
+  const KILL_AFTER_MS = 4000;
+
+  function stopTurn(turn) {
+    turn.stopped = true;
+    // At once: its key is dead and its question is refused, even if the agent takes time to leave
+    gate.end(turn.permits);
+    if (!turn.child) return;
+    stopProgram(turn.child);
+    setTimeout(() => {
+      if (turn.child.exitCode === null && turn.child.signalCode === null) stopProgram(turn.child, 'SIGKILL');
+    }, KILL_AFTER_MS).unref();
+  }
+
+  const appTurns = new Map(); // turnId -> { before, after, card: Promise }
+  const MAX_APP_TURNS = 20;
+
+  function rememberAppTurn(turnId, turn) {
+    appTurns.set(turnId, turn);
+    while (appTurns.size > MAX_APP_TURNS) {
+      const [oldId, old] = appTurns.entries().next().value;
+      appTurns.delete(oldId);
+      disposeSnapshot(old.before);
+      disposeSnapshot(old.after);
+    }
+  }
+
+  // Undoing a turn needs `appTurns`, gone with the bridge: its copies are then of no use. The copy of a turn that is
+  // still running stays, as the only trace of the files before it.
+  function shutdown() {
+    for (const turn of runningTurns.values()) {
+      gate.end(turn.permits);
+      if (turn.child) stopProgram(turn.child, helpers.has(turn.child) ? 'SIGTERM' : 'SIGKILL');
+    }
+    for (const dir of workspaces) removeWorkspace(dir);
+    removeWorkspace(printRoot);
+    for (const { before, after } of appTurns.values()) {
+      if (after) for (const snap of [before, after]) rmSync(snap.dir, { recursive: true, force: true });
+    }
+  }
+
+  async function finishAppTurn(turnId, turn) {
+    turn.after = await takeSnapshot(APP_ROOT);
+    return { turnId, ...describeChanges(await diffSnapshots(turn.before, turn.after)) };
+  }
+
+  /** Stopped before the agent started: an answer without text */
+  function endStoppedTurn(res) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end('event: done\ndata: {"code":null}\n\n');
+  }
+
+  async function handleChat(req, res) {
+    const body = await readJson(req);
+    if (typeof body.message !== 'string' || !body.message.trim()) {
+      return sendJson(res, 400, { ok: false, error: 'Message is required' });
+    }
+    const turnId = typeof body.turnId === 'string' && body.turnId ? body.turnId : randomUUID();
+    const asked = Date.now();
+
+    let plan;
+    let appTurn = null;
+    let child;
+    const turn = { child: null, stopped: false };
+    if (runningTurns.has(turnId)) return sendJson(res, 409, { ok: false, error: 'Turn already running' });
+    runningTurns.set(turnId, turn);
+    try {
+      // Sent once the answer is open: no question can come before the agent runs
+      plan = await planChat(body, { emit: (type, data) => emit(type, data) });
+      turn.permits = plan.permits;
+      if (plan.mode === 'app') appTurn = { before: await takeSnapshot(APP_ROOT), after: null, card: null };
+      if (turn.stopped || res.destroyed) {
+        runningTurns.delete(turnId);
+        disposeSnapshot(appTurn?.before);
+        plan.release();
+        return res.destroyed ? undefined : endStoppedTurn(res);
+      }
+      child = spawnPlan(plan);
+    } catch (err) {
+      runningTurns.delete(turnId);
+      disposeSnapshot(appTurn?.before);
+      plan?.release();
+      return sendJson(res, 400, { ok: false, error: err.message, ...(err instanceof FileRefusal && { code: err.code }), ...(err.ask && { webQuestion: true }) });
+    }
+    turn.child = child;
+    let resolveCard;
+    if (appTurn) {
+      appTurn.card = new Promise((r) => { resolveCard = r; });
+      rememberAppTurn(turnId, appTurn);
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    const emit = (type, data) => {
+      if (!res.destroyed) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    const runMeta = [plan.mode !== 'report' ? plan.mode : '', plan.model, plan.effort].filter(Boolean).join(' · ');
+    emit('status', { text: `${plan.prov.label}${runMeta ? ` (${runMeta})` : ''}...` });
+    // Its first sign of life: it writes, or it asks for its tools
+    let alive = false;
+    const started = () => {
+      if (alive) return;
+      alive = true;
+      emit('started', {});
+    };
+    if (plan.permits) plan.permits.onSeen = started;
+    child.stdout.on('data', started);
+
+    let stderrBuf = '';
+    let finished = false;
+    let answered = false;
+    // Decoded as a stream: a chunk can end in the middle of an accented letter
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    const say = (text) => {
+      const clean = stripAnsi(text);
+      if (clean) emit('chunk', { text: clean });
+      if (clean.trim()) answered = true;
+    };
+    // The AI asks for the globe, or for the report after a search, with a mark at the end of its answer
+    const marks = WEB_AGENTS.includes(plan.prov.id) && plan.mode !== 'app' ? markReader(say, (mark) => {
+      answered = true;
+      if (mark === (plan.web ? 'next' : 'wanted') && (!plan.web || plan.web.share === 'question')) emit('web-mark', { mark });
+    }) : { push: say, end() {} };
+    const fail = (text) => { stderrBuf += text; };
+    const usual = answerReader(plan.prov.id, marks.push, fail);
+    const reader = plan.web ? webReader(plan.prov.id, usual, marks.push, fail, (seen) => emit('web', seen)) : usual;
+    child.stdout.on('data', reader.push);
+    child.stderr.on('data', (chunk) => {
+      stderrBuf += stripAnsi(chunk);
+    });
+    child.on('error', (err) => {
+      stderrBuf += err.message;
+    });
+    child.on('close', async (code, signal) => {
+      finished = true;
+      reader.end();
+      marks.end();
+      runningTurns.delete(turnId);
+      plan.release();
+      try {
+        recordUsage(plan.prov.id, plan.permits?.applied.length ?? 0);
+      } catch (err) {
+        console.error(`Usage not counted: ${maskText(err.message)}`);
+      }
+      if (plan.permits && plan.permits.applied.length + plan.permits.refused.length > 0) {
+        emit('permissions', { applied: plan.permits.applied, refused: plan.permits.refused });
+      }
+      if (code !== 0 && !signal && !turn.stopped) {
+        emit('error', { message: explainCliError(stderrBuf, code, plan.lang), kind: classifyCliError(stderrBuf) });
+      } else if (code === 0 && !answered && !appTurn && !turn.stopped) {
+        // Antigravity leaves like this after a refused tool, and advises on stderr to lift its limits: not shown
+        emit('error', { message: plan.lang === 'fr'
+          ? 'L\'agent s\'est arrêté sans répondre, peut-être après avoir essayé un outil interdit. Reformulez la demande.'
+          : 'The agent stopped without an answer, maybe after trying a forbidden tool. Ask in another way.' });
+      }
+      if (appTurn) {
+        let card;
+        try {
+          card = await finishAppTurn(turnId, appTurn);
+        } catch (err) {
+          card = { turnId, files: [], areas: {}, error: err.message };
+        }
+        resolveCard(card);
+        emit('app-changes', card);
+      }
+      if (plan.permits) {
+        // A change on its way when the agent left is finished first
+        await gate.alone(() => {});
+        try {
+          const card = turnChanges.add(turnId, plan.permits.runs);
+          if (card) emit('report-changes', card);
+        } catch (err) {
+          console.error(`Changes not described: ${maskText(err.message)}`);
+        }
+      }
+      // The time the user took to answer the questions is not work
+      emit('done', { code, ms: Date.now() - asked - (plan.permits?.waited ?? 0) });
+      res.end();
+    });
+
+    // A closed tab stops report/help turns. App turns go on: editing web/src can reload
+    // the page itself, and killing the agent there would leave half-written code.
+    res.on('close', () => {
+      if (!finished && plan.mode !== 'app') stopTurn(turn);
+    });
+  }
+
+  // Quick check by default; `live: true` sends one tiny prompt through the real CLI
+  async function handleChatTest(req, res) {
+    const body = await readJson(req);
+    const prov = getProvider(body.provider);
+    if (!prov?.bin) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: `CLI provider not installed: ${body.provider}`,
+        setupHint: { fr: 'Ce CLI n\'est pas installé sur cette machine.', en: 'This CLI is not installed on this machine.' },
+      });
+    }
+    const started = Date.now();
+    const fail = (error, setupHint, kind = 'other') =>
+      sendJson(res, 200, {
+        ok: false,
+        kind,
+        ms: Date.now() - started,
+        error,
+        // The other kinds of error already say what to do
+        setupHint: setupHint || (kind === 'other' && {
+          fr: `Ouvrez un terminal et vérifiez que "${path.basename(prov.bin)}" fonctionne et que vous êtes connecté.`,
+          en: `Open a terminal and check that "${path.basename(prov.bin)}" runs and that you are signed in.`,
+        }) || undefined,
+      });
+
+    if (prov.terminalOnly) return fail(terminalOnlyMessage(prov, body.lang), undefined, 'terminal');
+    const problem = await lockText(prov, body.lang === 'fr' ? 'fr' : 'en');
+    if (problem) return fail(problem, await checkLock(prov.id, prov.bin), 'hidden');
+
+    await discoverCliModels(true);
+    if (prov.setupHint) return fail('No OpenCode model available', prov.setupHint);
+    if (!body.live) {
+      const version = await execModelsAsync(prov.bin, ['--version']);
+      if (!version.trim()) return fail(`${prov.label} did not answer`);
+      return sendJson(res, 200, { ok: true, ms: Date.now() - started, version: version.trim().split('\n')[0] });
+    }
+
+    let child;
+    let plan;
+    try {
+      plan = await planChat({ ...body, mode: 'help' }, { rawPrompt: 'Reply with exactly: OK', emit: () => {} });
+      if (res.destroyed) return plan.release();
+      child = spawnPlan(plan);
+    } catch (err) {
+      plan?.release();
+      return fail(err.message);
+    }
+    let out = '';
+    let errOut = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { errOut += c; });
+    const id = randomUUID();
+    const turn = { child, permits: plan.permits, stopped: false };
+    runningTurns.set(id, turn);
+    const stop = () => { if (!turn.stopped) stopTurn(turn); };
+    res.once('close', stop);
+    const timer = setTimeout(stop, 60000);
+    child.on('error', (err) => { errOut += err.message; });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      res.off('close', stop);
+      runningTurns.delete(id);
+      plan.release();
+      if (res.destroyed) return;
+      if (turn.stopped || signal) return fail('No answer after 60 s');
+      const reply = stripAnsi(out).trim();
+      if (code !== 0 || !reply) {
+        const text = stripAnsi(errOut);
+        return fail(explainCliError(text, code, body.lang), undefined, classifyCliError(text));
+      }
+      return sendJson(res, 200, { ok: true, ms: Date.now() - started, reply: reply.slice(-200) });
+    });
+  }
+
+  const REVIEW_TIMEOUT_MS = 8 * 60_000;
+
+  /** The AI reads the pages of the preview and answers with notes. The page keeps them: nothing is written here. */
+  async function handleReview(req, res) {
+    const body = await readJson(req);
+    const lang = body.lang === 'fr' ? 'fr' : 'en';
+    const turnId = randomUUID();
+    const turn = { child: null, stopped: false };
+    runningTurns.set(turnId, turn);
+    // "Stop" in the page, or a closed tab
+    res.on('close', () => { if (!res.writableEnded) stopTurn(turn); });
+    let plan;
+    let pages;
+    try {
+      pages = readPages(body.pages);
+      plan = await planChat({ provider: body.provider, model: body.model, effort: body.effort, lang, mode: 'help' }, { review: pages, emit: () => {} });
+      turn.permits = plan.permits;
+      if (!turn.stopped) turn.child = spawnPlan(plan);
+    } catch (err) {
+      runningTurns.delete(turnId);
+      plan?.release();
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+    if (!turn.child) {
+      runningTurns.delete(turnId);
+      plan.release();
+      return;
+    }
+    const { child } = turn;
+    let answer = '';
+    let errOut = '';
+    let late = false;
+    const reader = answerReader(plan.prov.id, (text) => { answer += text; }, (text) => { errOut += text; });
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', reader.push);
+    child.stderr.on('data', (chunk) => { errOut += chunk; });
+    child.on('error', (err) => { errOut += err.message; });
+    const timer = setTimeout(() => {
+      late = true;
+      stopTurn(turn);
+    }, REVIEW_TIMEOUT_MS);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      reader.end();
+      runningTurns.delete(turnId);
+      plan.release();
+      try {
+        recordUsage(plan.prov.id, 0);
+      } catch (err) {
+        console.error(`Usage not counted: ${maskText(err.message)}`);
+      }
+      if (res.destroyed) return;
+      if (late) return sendJson(res, 502, { ok: false, error: lang === 'fr' ? `${plan.prov.label} n'a pas fini après 8 minutes. Réessayez avec moins de pages.` : `${plan.prov.label} did not finish after 8 minutes. Try again with fewer pages.` });
+      if (code !== 0) return sendJson(res, 502, { ok: false, error: explainCliError(stripAnsi(errOut), code, lang) });
+      const read = readFindings(stripAnsi(answer), pages);
+      if (!read) return sendJson(res, 502, { ok: false, error: lang === 'fr' ? `La réponse de ${plan.prov.label} n'est pas une relecture. Réessayez, ou choisissez un autre assistant.` : `The answer of ${plan.prov.label} is not a review. Try again, or choose another agent.` });
+      return sendJson(res, 200, { ok: true, ...read });
+    });
+  }
+
+  // Where the browser cannot print, the PDF opens in the program of the system, which can
+  let printRoot;
+
+  async function handleOpenPdf(req, res, url) {
+    const pdf = await readBody(req);
+    if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') return sendJson(res, 400, { ok: false, error: 'Not a PDF' });
+    const name = (url.searchParams.get('name') || '').replace(/[^\p{L}\p{N} ._-]/gu, '_').replace(/^[.\s-]+/, '').slice(0, 100) || 'report';
+    printRoot ??= mkdtempSync(path.join(os.tmpdir(), 'birt-print-'));
+    const PDF_DIR = path.join(printRoot, `birt-studio-print-${PORT}`);
+    mkdirSync(PDF_DIR, { recursive: true, mode: 0o700 });
+    const file = path.join(PDF_DIR, `${name}.pdf`);
+    writeFileSync(file, pdf, { mode: 0o600 });
+    const opened = await openFile(file);
+    return sendJson(res, 200, { ok: true, opened });
+  }
+
+  async function handleAppRollback(req, res) {
+    const { turnId, files } = await readJson(req);
+    const only = Array.isArray(files) ? files : null;
+    const escapes = (f) =>
+      typeof f !== 'string' || !path.resolve(APP_ROOT, f).startsWith(path.resolve(APP_ROOT) + path.sep);
+    if (only?.some(escapes)) {
+      return sendJson(res, 400, { ok: false, error: 'Path outside the repository' });
+    }
+    const turn = appTurns.get(turnId);
+    if (!turn?.after) {
+      return sendJson(res, 400, { ok: false, error: 'Unknown or unfinished AI turn' });
+    }
+    const result = await rollbackSnapshot(turn.before, turn.after, only);
+    return sendJson(res, 200, { ok: true, ...result });
+  }
+
+  async function handleChatRoute(req, res, url) {
+    const { pathname } = url;
+    if (req.method === 'POST' && pathname === '/api/open-pdf') return handleOpenPdf(req, res, url);
+    if (req.method === 'POST' && pathname === '/api/chat/approve') {
+      const { id, decision } = await readJson(req);
+      return sendJson(res, 200, { ok: gate.answer(id, decision) });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/chat/providers') {
+      const refresh = url.searchParams.get('refresh') === '1';
+      // Each CLI lookup has its own 8 s timeout
+      await discoverCliModels(refresh);
+      const problems = new Map(await Promise.all(PROVIDERS.filter((p) => p.bin).map(async (p) => [p.id, await checkLock(p.id, p.bin)])));
+      return sendJson(res, 200, {
+        providers: PROVIDERS.map((p) => ({
+          id: p.id,
+          label: p.label,
+          available: Boolean(p.bin),
+          bin: p.bin,
+          defaultModel: p.defaultModel || '',
+          models: (p.models || []).map((m) => ({
+            id: m.id,
+            label: m.label,
+            ...(m.group ? { group: m.group } : {}),
+            ...(m.efforts ? { efforts: m.efforts } : {}),
+            ...(m.free ? { free: true } : {}),
+            ...(m.pictures === false ? { pictures: false } : {}),
+            ...(p.id === 'opencode' ? { source: openCodeSource(m) } : {}),
+          })),
+          efforts: p.efforts || [],
+          ...(p.setupHint ? { setupHint: p.setupHint } : {}),
+          ...(p.sources ? { sources: p.sources } : {}),
+          ...(p.terminalOnly ? { terminalOnly: true } : {}),
+          // Hidden: BIRT Studio cannot promise that it stays away from the files and the terminal
+          ...(problems.get(p.id) ? { hidden: problems.get(p.id) } : {}),
+          ...(APP_AGENTS.includes(p.id) ? { appMode: true } : {}),
+          ...(PICTURE_AGENTS.includes(p.id) ? { pictures: true } : {}),
+          ...(WEB_AGENTS.includes(p.id) ? { web: true } : {}),
+        })),
+        mcpCommand: `${process.execPath} ${MCP_SCRIPT}`,
+      });
+    }
+
+    if (pathname === '/api/chat/files') {
+      try {
+        if (req.method === 'GET') {
+          const query = url.searchParams;
+          const found = attachments.part(query.get('chat'), query.get('id'), query.get('part'));
+          if (!found) return sendJson(res, 404, { ok: false, code: 'gone', error: 'File gone' });
+          res.writeHead(200, { 'Content-Type': found.type, 'Content-Length': found.data.length, 'Cache-Control': 'no-store' });
+          return res.end(found.data);
+        }
+        const body = await readJson(req, MAX_BODY);
+        if (req.method === 'POST') return sendJson(res, 200, { ok: true, file: attachments.add(body) });
+        if (req.method !== 'DELETE') return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+        if (body.chat) attachments.remove(body.chat);
+        else attachments.sweep(body);
+        return sendJson(res, 200, { ok: true });
+      } catch (err) {
+        return sendJson(res, err.status || 400, { ok: false, code: err.code, error: err.message });
+      }
+    }
+
+    if (pathname.startsWith('/api/chat')) {
+      try {
+        if (req.method === 'POST' && pathname === '/api/chat/open-terminal') return await handleOpenTerminal(req, res);
+        if (req.method === 'POST' && pathname === '/api/chat') return await handleChat(req, res);
+        if (req.method === 'POST' && pathname === '/api/chat/test') return await handleChatTest(req, res);
+        if (req.method === 'POST' && pathname === '/api/chat/review') return await handleReview(req, res);
+        if (req.method === 'POST' && pathname === '/api/chat/app-rollback') return await handleAppRollback(req, res);
+        if (req.method === 'POST' && pathname === '/api/chat/dry-run') {
+          const plan = await planChat(await readJson(req));
+          plan.release();
+          const args = plan.args.map((a) => (a === plan.prompt ? '<prompt>' : a));
+          return sendJson(res, 200, { ok: true, provider: plan.prov.id, mode: plan.mode, cwd: plan.cwd, args, files: plan.files, prompt: plan.prompt });
+        }
+        // The question before the web: the answer is kept here, for this conversation and this report. Without one: what it is now
+        if (req.method === 'POST' && pathname === '/api/chat/web') {
+          const { chat, answer, rule } = await readJson(req);
+          const { mark } = await reportMark(daemonFetch);
+          const given = answer === undefined ? webChats.answerOf(chat, mark) : webChats.setAnswer(chat, { answer, rule }, mark);
+          return sendJson(res, 200, { ok: true, answer: given && { answer: given.answer, rule: given.rule }, used: webChats.hasUsed(chat) });
+        }
+        if (req.method === 'POST' && pathname === '/api/chat/stop') {
+          const turn = runningTurns.get((await readJson(req)).turnId);
+          if (turn) stopTurn(turn);
+          return sendJson(res, 200, { ok: Boolean(turn) });
+        }
+        if (pathname === '/api/chat/report-changes') {
+          try {
+            if (req.method === 'GET') return sendJson(res, 200, { ok: true, runs: turnChanges.comparison(url.searchParams.get('turnId')) });
+            const snapshot = await turnChanges.revert((await readJson(req)).turnId);
+            broadcast('report-updated', { reason: 'revert' });
+            return sendJson(res, 200, snapshot);
+          } catch (err) {
+            return sendJson(res, err.code ? 409 : 400, { ok: false, error: err.message, code: err.code });
+          }
+        }
+        if (req.method === 'GET' && pathname === '/api/chat/app-changes') {
+          const turn = appTurns.get(url.searchParams.get('turnId'));
+          if (!turn) return sendJson(res, 404, { ok: false, error: 'Unknown AI turn' });
+          return sendJson(res, 200, await turn.card);
+        }
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    return false;
+  }
+
+  return { handleChatRoute, describeContext, shutdown };
+}

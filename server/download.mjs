@@ -1,5 +1,5 @@
 // Downloads one file whose size and content are known in advance. Another file is refused and erased.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs';
 import path from 'node:path';
 
@@ -9,7 +9,8 @@ const problem = (code, message = code) => Object.assign(new Error(message), { co
 /** The code of the error: stalled, network, checksum or disk. `abort` stops it with a reason of its own */
 export async function downloadFile({ url, to, size, sha256, abort, onBytes = () => {} }) {
   let got = 0;
-  const part = `${to}.${process.pid}.part`;
+  const part = `${to}.${randomBytes(12).toString('hex')}.part`;
+  let created = false;
   let out;
   let timer;
   const alive = () => {
@@ -30,7 +31,8 @@ export async function downloadFile({ url, to, size, sha256, abort, onBytes = () 
     if (!res.ok || !res.body) throw problem('network');
     const hash = createHash('sha256');
     disk(() => mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 }));
-    out = disk(() => openSync(part, 'w', 0o600));
+    out = disk(() => openSync(part, 'wx', 0o600));
+    created = true;
     for await (const chunk of res.body) {
       alive();
       got += chunk.length;
@@ -47,6 +49,6 @@ export async function downloadFile({ url, to, size, sha256, abort, onBytes = () 
   } finally {
     clearTimeout(timer);
     if (out !== undefined) closeSync(out);
-    rmSync(part, { force: true });
+    if (created) rmSync(part, { force: true });
   }
 }

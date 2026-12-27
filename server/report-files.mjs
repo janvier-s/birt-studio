@@ -238,7 +238,7 @@ export async function trashReport(typed, roots, { platform = process.platform, e
     const info = path.join(trash, 'info', `${kept}.trashinfo`);
     // Written first, as the standard asks: it says where the file comes from
     const day = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19);
-    await writeFile(info, `[Trash Info]\nPath=${file.split('/').map(encodeURIComponent).join('/')}\nDeletionDate=${day}\n`);
+    await writeFile(info, `[Trash Info]\nPath=${file.split('/').map(encodeURIComponent).join('/')}\nDeletionDate=${day}\n`, { flag: 'wx', mode: 0o600 });
     try {
       await move(file, path.join(trash, 'files', kept));
     } catch (err) {
