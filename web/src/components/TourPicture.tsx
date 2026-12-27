@@ -151,6 +151,14 @@ const PICTURES: Record<TourId, ReactNode> = {
       ))}
     </>
   ),
+  terminal: (
+    <>
+      <Box x={36} y={10} w={128} h={66} r={6} />
+      <Line d="M46 21l5 4-5 4" /><Bar x={57} y={23} w={48} fill={TINT} />
+      <Bar x={46} y={36} w={72} /><Bar x={46} y={44} w={56} /><Bar x={46} y={52} w={64} />
+      <Line d="M46 62l5 4-5 4" /><Bar x={57} y={61} w={5} h={10} fill={TINT} />
+    </>
+  ),
   code: (
     <>
       <Box x={36} y={10} w={128} h={66} r={6} />

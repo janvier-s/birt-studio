@@ -1,6 +1,6 @@
 # Spec: Terminal and AI chat
 
-Status: **approved on 2026-12-27**, not built yet. Plan: [TERMINAL_CHAT_PLAN.md](TERMINAL_CHAT_PLAN.md). Small change on top of [TERMINAL.md](TERMINAL.md).
+Status: **approved and built on 2026-12-27**, to be tested by the user. Plan: [TERMINAL_CHAT_PLAN.md](TERMINAL_CHAT_PLAN.md). Small change on top of [TERMINAL.md](TERMINAL.md).
 
 ## Why
 
