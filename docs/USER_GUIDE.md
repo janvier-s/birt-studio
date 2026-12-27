@@ -393,6 +393,7 @@ Le tableau donne les touches d'origine.
 | `Cmd+S` / `Ctrl+S` | Appliquer les modifications Code en attente et enregistrer le `.rptdesign` |
 | `Cmd+Z` / `Ctrl+Z` | Annuler (éditions visuelles, actions IA, renommage par lot, liaison par glisser-déposer et Appliquer XML) |
 | `Cmd+Shift+Z` / `Ctrl+Y` | Rétablir |
+| `Cmd+Shift+F` | Chercher dans tous les BIRT |
 | `F2` | Renommer l'élément sélectionné dans la Structure du corps (tout type d'élément) |
 | `Double-clic` (Structure) | Renommage rapide |
 | `Double-clic` (Canevas Label/Text) | Édition directe du texte (`Entrée` / `Cmd+Entrée` valide, `Échap` annule) |

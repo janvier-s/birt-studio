@@ -2,7 +2,7 @@ import { fill } from '../lib/data-text';
 import { accentVariables } from '../lib/color';
 import { getSetting, useSetting } from '../lib/settings';
 import { api } from '../api';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { startDrag } from '../lib/drag';
 import { createPortal } from 'react-dom';
 import {
@@ -55,10 +55,12 @@ import {
   FilePlus2,
   Files,
   Scissors,
+  FolderOpen,
 } from 'lucide-react';
 import { extraText } from '../lib/extra-text';
 import { CanvasSpelling } from './CanvasSpelling';
 import { CanvasNotes } from './CanvasNotes';
+import { workspaceFilesText } from '../lib/workspace-files-text';
 import type {
   BindTableColumnPayload,
   CreateDataSetPayload,
@@ -184,6 +186,8 @@ interface Props {
   setShowOutline: (open: boolean) => void;
   narrowWindow: boolean;
   sidebarSlot: HTMLElement | null;
+  /** What the "Files" section of the sidebar shows */
+  files: ReactNode;
 }
 
 type ZoomMode = 'fit' | number;
@@ -196,14 +200,14 @@ const FOLD_FORMAT = 720;
 /** Under this one, the folded buttons lose their names */
 const TINY_CANVAS = 460;
 
-type SidebarSection = 'structure' | 'data' | 'resources';
+type SidebarSection = 'files' | 'structure' | 'data' | 'resources';
 
 const SECTIONS_KEY = 'birt-studio-sidebar-sections';
 
 function getInitialSections(): SidebarSection[] {
   try {
     const saved = JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? 'null');
-    if (Array.isArray(saved)) return (['structure', 'data', 'resources'] as const).filter((id) => saved.includes(id));
+    if (Array.isArray(saved)) return (['files', 'structure', 'data', 'resources'] as const).filter((id) => saved.includes(id));
   } catch {
     // Not ours: the usual section
   }
@@ -253,6 +257,7 @@ export function VisualBuilder({
   setShowOutline,
   narrowWindow,
   sidebarSlot,
+  files,
 }: Props) {
   const keys = useKeys();
   const [accent] = useSetting('accent');
@@ -1023,6 +1028,7 @@ export function VisualBuilder({
               <span className="flex-1" />
               {(
                 [
+                  ['files', workspaceFilesText().section, FolderOpen],
                   ['structure', t.sidebarOutline, ListTree],
                   ['data', t.sidebarData, Database],
                   ['resources', t.reportResources, Folder],
@@ -1059,6 +1065,12 @@ export function VisualBuilder({
               dividerLabel={t.sidebarDivider}
               storageKey="birt-studio-sidebar-shares"
               sections={[
+                {
+                  id: 'files',
+                  title: workspaceFilesText().section,
+                  icon: <FolderOpen aria-hidden className="text-muted-foreground" />,
+                  body: files,
+                },
                 {
                   id: 'structure',
                   title: t.sidebarOutline,

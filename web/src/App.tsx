@@ -19,6 +19,7 @@ import {
   Sheet,
   FilePlus2,
   FolderOpen,
+  FolderSearch,
   Waypoints,
   Info,
   Keyboard,
@@ -41,7 +42,7 @@ import {
 } from 'lucide-react';
 import { DocumentPdf, FileCodeCorner } from './components/ui/extra-icons';
 import { meanReport, REPORT_CHANGED } from './lib/page-key';
-import { api, type ApiError, type InUse, type PasteMissing } from './api';
+import { api, type ApiError, type InUse, type PasteMissing, type WorkspaceMatch, type WorkspaceSearchFile } from './api';
 import { databasesOf } from './lib/database';
 import type { VersionChoice, VersionNeed } from './api';
 import { getMessages, type Lang } from './i18n';
@@ -69,6 +70,10 @@ import { actionFor, PAGE_ACTION, useKeys } from './lib/shortcuts';
 import { SECTION_TITLE_CLASS } from './components/ui/section-title';
 import { Tooltip } from './components/ui/tooltip';
 import { cn, FOCUS_RING } from './lib/cn';
+import { GlobalSearchDialog } from './components/GlobalSearchDialog';
+import { ReportFilesSidebar } from './components/ReportFilesSidebar';
+import { lineOfMatch } from './lib/workspace-files';
+import { workspaceFilesText } from './lib/workspace-files-text';
 import { startDrag } from './lib/drag';
 import { CodePanel, type CodePanelHandle } from './components/CodePanel';
 import { ReportRow } from './components/ReportRow';
@@ -310,6 +315,10 @@ export default function App() {
   const [tourAfterOpen, setTourAfterOpen] = useState<{ id: TourId; fromPath: string | null } | null>(null);
   /** The window that makes a new BIRT, with the template to start on */
   const [newBirt, setNewBirt] = useState<{ template?: string } | null>(null);
+  /** The window that searches all the BIRT files, with the folder it was opened from */
+  const [searchFrom, setSearchFrom] = useState<{ dir?: string } | null>(null);
+  const matchAsked = useRef<{ name: string; match: WorkspaceMatch; query: string } | null>(null);
+  const searchAll = (dir = report ? folderOf(report.path) : undefined) => setSearchFrom({ dir });
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [saveAsName, setSaveAsName] = useState('');
   const [saveAsFolder, setSaveAsFolder] = useState('');
@@ -643,6 +652,20 @@ export default function App() {
     }
   }
 
+  /** Its file is in the trash, and the user agreed to lose the rest: also what another tab changed since */
+  async function closeTrashed() {
+    closing.current = true;
+    try {
+      const now = await api.getReport();
+      await api.closeReport(now.path, now.xml);
+      clearReport();
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    } finally {
+      closing.current = false;
+    }
+  }
+
   async function afterSave(next: AfterSave) {
     if (next === CLOSE_REPORT) await closeReport();
     else await openPath(next);
@@ -730,7 +753,10 @@ export default function App() {
         }
         return;
       }
-      if (action === 'save') {
+      if (action === 'searchAll') {
+        e.preventDefault();
+        if (!document.querySelector('[role="dialog"]')) searchAll();
+      } else if (action === 'save') {
         e.preventDefault();
         handleSave();
       } else if (action === 'undo') {
@@ -755,7 +781,12 @@ export default function App() {
         handlePasteElement(selectedId ?? report.id);
       }
     };
-    const onPageAction = (e: Event) => ((e as CustomEvent).detail === 'save' ? void handleSave() : askRender());
+    const onPageAction = (e: Event) => {
+      const { detail } = e as CustomEvent;
+      if (detail === 'save') void handleSave();
+      else if (detail === 'searchAll') searchAll();
+      else askRender();
+    };
     window.addEventListener('keydown', onKey);
     window.addEventListener(PAGE_ACTION, onPageAction);
     return () => {
@@ -1133,6 +1164,7 @@ export default function App() {
   const [renameAsked, setRenameAsked] = useState<number | null>(null);
   const [revealAsked, setRevealAsked] = useState(0);
   const [scriptAsked, setScriptAsked] = useState<number | null>(null);
+  const [xmlLineAsked, setXmlLineAsked] = useState<number | null>(null);
   const [scriptPlace, setScriptPlace] = useState<{ name: string; line: number } | null>(null);
 
   function askAi(...refs: ChatRef[]) {
@@ -1152,6 +1184,30 @@ export default function App() {
     setScriptAsked(id);
     if (!visible.code) togglePanel('code');
   }
+
+  /** Shows a result of the search in all the files, in the open report */
+  function showMatch(match: WorkspaceMatch, query: string) {
+    if (!report) return;
+    const id = match.elementId !== undefined && elementSpot(report.xml, match.elementId) !== null ? match.elementId : null;
+    if (id !== null) handleSelect(id);
+    // The canvas does not show a query or a script
+    const inCode = visible.code || id === null || !visible.visual || match.kind === 'sql' || match.kind === 'scripts';
+    if (!inCode) return;
+    if (!visible.code) togglePanel('code');
+    setXmlLineAsked(lineOfMatch(report.xml, match, query));
+  }
+  function pickMatch(file: WorkspaceSearchFile, match: WorkspaceMatch, query: string) {
+    setSearchFrom(null);
+    if (report && (file.open || file.path === report.path)) return showMatch(match, query);
+    matchAsked.current = { name: file.name, match, query };
+    void requestOpen(file.path);
+  }
+  // The report of the chosen result is open
+  useEffect(() => {
+    const asked = matchAsked.current;
+    matchAsked.current = null;
+    if (asked && asked.name === report?.fileName) showMatch(asked.match, asked.query);
+  }, [opened]);
 
   async function cleanAxelorLogins() {
     try {
@@ -1302,6 +1358,7 @@ export default function App() {
   // The icons that a narrow window moves into a menu
   const narrowEntries: MenuEntry[] = [
     { id: 'newBirt', label: t.templates.newBirt, icon: <FilePlus2 aria-hidden />, onSelect: () => setNewBirt({}) },
+    { id: 'searchAll', label: workspaceFilesText().searchAll, icon: <FolderSearch aria-hidden />, onSelect: () => searchAll() },
     { id: 'saveAs', label: t.saveAs, icon: <SaveAll aria-hidden />, disabled: !report || saving, onSelect: openSaveAs },
     { id: 'versions', label: t.versions.open, icon: <Waypoints aria-hidden />, disabled: !report, onSelect: () => setVersionsOpen(true) },
     { id: 'download', label: downloadLabel, icon: <Download aria-hidden />, disabled: !preview?.download, onSelect: () => preview?.download?.() },
@@ -1396,6 +1453,9 @@ export default function App() {
             </IconButton>
             <IconButton label={t.templates.newBirtTip} side="bottom" className="under-960:hidden" onClick={() => setNewBirt({})}>
               <FilePlus2 aria-hidden />
+            </IconButton>
+            <IconButton label={withKeys({ label: workspaceFilesText().searchAll, shortcut: keys('searchAll') })} side="bottom" className="under-960:hidden" onClick={() => searchAll()}>
+              <FolderSearch aria-hidden />
             </IconButton>
             <IconButton
               label={saving ? t.saving : `${withKeys({ label: t.save, shortcut: keys('save') })}${isDirty ? ` · ${t.unsavedChanges}` : ''}`}
@@ -1640,6 +1700,8 @@ export default function App() {
                     scriptAsked={scriptAsked}
                     scriptPlace={scriptPlace}
                     onScriptShown={() => setScriptAsked(null)}
+                    xmlLineAsked={xmlLineAsked}
+                    onXmlLineShown={() => setXmlLineAsked(null)}
                     theme={theme}
                     t={t}
                     onApplyXml={handleApplyXml}
@@ -1684,6 +1746,18 @@ export default function App() {
                     setShowOutline={showSidebar}
                     narrowWindow={narrowWindow}
                     sidebarSlot={sidebarSlot}
+                    files={
+                      <ReportFilesSidebar
+                        folders={savedFolders}
+                        openPath={report.path}
+                        hasUnsaved={async () => isDirty || !!(await api.getReport().catch(() => null))?.needsSave}
+                        onOpen={(path) => void requestOpen(path)}
+                        onNew={() => setNewBirt({})}
+                        onSearch={searchAll}
+                        onOpenRenamed={(path) => void openPath(path)}
+                        onOpenTrashed={() => void closeTrashed()}
+                      />
+                    }
                     report={report}
                     selectedId={selectedId}
                     inspector={inspector}
@@ -1868,6 +1942,8 @@ export default function App() {
       ) : (
         (report || start !== 'loading') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={openTour} onAnswer={refreshTours} still={visible.ai} t={t} />
       )}
+
+      {searchFrom && <GlobalSearchDialog folders={savedFolders} dir={searchFrom.dir} onClose={() => setSearchFrom(null)} onPick={pickMatch} />}
 
       {newBirt && (
         <NewBirtDialog
