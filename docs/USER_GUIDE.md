@@ -454,13 +454,16 @@ Dans l'onglet **Git**, une ligne sous la branche dit ce qu'il y a à recevoir de
 
 Si vous et l'équipe avez changé le même BIRT, BIRT Studio ne mélange jamais les deux versions. Pour chaque BIRT, cliquez sur **Comparer**, puis choisissez **Garder la mienne** ou **Prendre celle** de l'équipe. L'autre version reste dans l'historique Git.
 
-- Si le BIRT ouvert change, son état actuel est d'abord gardé dans les **Versions locales**, puis le BIRT est relu. S'il a des modifications non enregistrées, rien n'est reçu.
+- Si le BIRT ouvert change, son état actuel est d'abord gardé dans les **Versions locales**, puis le BIRT est relu. **Annuler** ne revient pas avant la réception : utilisez **Restaurer** dans les versions. S'il a des modifications non enregistrées, rien n'est reçu.
 - Si un fichier qui arrive remplacerait un travail sans commit, ou un fichier que Git ne connaît pas, rien n'est reçu et ce fichier est nommé.
+- Si la réception s'arrête au milieu (disque plein, dossier fermé), BIRT Studio remet les fichiers comme avant. S'il ne peut pas tous les remettre, il les nomme : n'en faites pas de commit, libérez de la place ou ouvrez le dossier, puis cliquez de nouveau sur **Recevoir**.
 - Si un autre fichier (texte, `.properties`) a changé des deux côtés au même endroit, rien n'est reçu : la fusion se fait dans le terminal.
 - Avant un envoi, BIRT Studio cherche les mots de passe dans les BIRT et les fichiers `.properties` de tous les commits qui partent, même ceux faits dans le terminal. Il demande avant de les envoyer et dit seulement où ils sont.
+- L'envoi demande d'abord au serveur ce qu'il a. S'il manque là-bas plus de commits que ceux montrés, rien ne part et la liste est mise à jour.
+- Si vos propres réglages Git envoient à une autre adresse (`pushInsteadOf`, `pushurl`), c'est cette adresse qui est montrée. Si c'est le dépôt qui le demande, ou s'il y a plusieurs adresses, vous pouvez vérifier et recevoir, mais l'envoi se fait dans le terminal.
 - Au premier envoi d'une branche, l'adresse est montrée et une question est posée.
 - BIRT Studio ne demande et ne garde aucun mot de passe du serveur : Git utilise la connexion de votre ordinateur. Si elle est refusée, lancez `git fetch` dans le terminal, puis revenez vérifier.
-- **Arrêter** arrête l'échange avec le serveur, qui s'arrête aussi seul après 2 minutes. Pendant la mise en place des fichiers, ce bouton disparaît.
+- **Arrêter** arrête l'échange avec le serveur, qui s'arrête aussi seul après 2 minutes. Pendant la mise en place des fichiers, ce bouton disparaît. Après un envoi arrêté, le serveur travaille parfois encore : vérifiez de nouveau avant de renvoyer.
 - Si le dépôt a ses propres programmes (hooks, par exemple), ils sont nommés et rien n'est lancé avant votre accord.
 - Pour obtenir un dépôt la première fois (`git clone`) ou créer un dépôt sur un serveur, utilisez le terminal ou le site du serveur.
 

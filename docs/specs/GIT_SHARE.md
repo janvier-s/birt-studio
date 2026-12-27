@@ -44,6 +44,16 @@ In French: **Vérifier**, **Recevoir**, **Envoyer**, with "pull" and "push" in t
 - **Programs of the repository**: the question of step 1, now also for what runs when sending or receiving, and for a sign-in program or a connection command set by the repository itself.
 - **Slow or offline**: a **Stop** button, and a limit of 2 minutes, because a sign-in window may be open. After a stopped **Send**, the app checks what the server has before saying anything.
 - The address is shown without any password it holds, and so are the messages of the server.
+
+After the first review (2026-12-28):
+
+- **Only what the server says now counts.** Check and Send ask for its branches. The local copies of branches that it deleted hide nothing, neither from the list nor from the search for passwords. If more would go than what was shown, nothing is sent.
+- **After a stopped Send**, the app says that the commits are not there yet and may still arrive, unless nothing was sent.
+- **Receive that stops in the middle** (closed folder, full disk): what Git had written is put back, and only that. What cannot be put back is remembered, and the next Receive finishes. Closed folders and missing space are looked for before.
+- **The address to send to** can be another one when the settings of the user (global or system) say so: it is the one that is shown and asked. When the repository says so, only Send is off.
+- **What is really sent is searched**: `git replace`, grafts and the commit-graph are ignored.
+- **More settings are asked about**: proxies, servers that are not checked, cookies, redirects, push options, and those of Git LFS, also in `.lfsconfig`.
+- **A history with several common points**: a report changed here since one of them and by the team since another is a question too.
 - The AI can do none of this: no tool and no route.
 
 ## Approaches for two sides that both moved

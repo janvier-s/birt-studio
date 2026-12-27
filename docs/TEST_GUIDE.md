@@ -447,6 +447,9 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 | [ ] | **4.187** | **L'équipe envoie juste avant vous** | Ouvrez **Envoyer**, envoyez un commit depuis l'autre copie, puis confirmez. | Rien n'est envoyé ni remplacé. Il est demandé de recevoir d'abord. |
 | [ ] | **4.188** | **Mot de passe dans un ancien commit** | Dans le terminal, faites un commit d'un BIRT avec un mot de passe, puis un autre qui le retire. Cliquez sur **Envoyer**. | Une question nomme le fichier et la connexion, sans la valeur. **Annuler** vient en premier. |
 | [ ] | **4.189** | **Programme du dépôt** | Ajoutez un hook `pre-push` exécutable, ouvrez l'onglet, puis cliquez sur **Vérifier**. | À l'ouverture, rien n'est lancé et le serveur n'est pas interrogé. Au clic, le hook est nommé avant tout. |
+| [ ] | **4.190** | **Dossier fermé** | Retirez le droit d'écriture d'un dossier où un BIRT doit arriver, puis cliquez sur **Recevoir**. Rendez ce droit et recommencez. | Le dossier est nommé, et rien n'a changé. Ensuite, tout est reçu. |
+| [ ] | **4.191** | **Branche supprimée sur le serveur** | Envoyez une branche avec un mot de passe, supprimez-la sur le serveur, créez une autre branche à partir d'elle, puis **Vérifier** et **Envoyer**. | Tous les commits sont dans la liste, et le mot de passe est demandé. |
+| [ ] | **4.192** | **Annuler après avoir reçu** | Recevez un commit qui change le BIRT ouvert, puis appuyez sur Cmd+Z ou Ctrl+Z. | Rien ne change. L'ancien contenu est dans **Versions locales**. |
 
 ---
 
