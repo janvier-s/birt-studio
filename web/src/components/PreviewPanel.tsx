@@ -7,7 +7,7 @@ import { previewExtrasText } from '../lib/preview-extras-text';
 import { usePreviewShare } from '../lib/preview-share';
 import type { PreviewSnapshot } from '../lib/preview-channel';
 import { tellDone } from '../lib/notify-done';
-import { ConnectionsDialog, connectionText, useConnections } from './Connections';
+import { ConnectionsDialog, connectionText, readOnlyMessage, useConnections } from './Connections';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
@@ -291,6 +291,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [saved, setSaved] = useConnections(reportPath);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const paramsRef = useRef<Record<string, ParamValue>>({});
+  // The chosen connection refuses this BIRT: another try would say the same
+  const [refusal, setRefusal] = useState('');
+  const refused = !!errors && errors === refusal;
   const missingParam = missingParameter(errors);
 
   function updateParams(next: Record<string, ParamValue>) {
@@ -435,7 +438,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         ...(renderLocale !== 'auto' && { locale: renderLocale }),
         ...(renderTimeZone !== 'auto' && { timeZone: renderTimeZone }),
         ...(targetFormat === 'XLSX' && getSetting('excelSheets') === 'one' && { singleSheet: true }),
-        ...((targetFormat === 'PDFUA' || (targetFormat === 'PDF' && accessible)) && { pdfUa: true }),
+        ...((targetFormat === 'PDFUA' || (targetFormat === 'PDF' && accessible)) && { pdfUa: true, appLocale: document.documentElement.lang === 'fr' ? 'fr-FR' : 'en-US' }),
       });
       // A newer render has started: ignore this late answer
       if (seq !== renderSeq.current) {
@@ -499,7 +502,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         setPaused('pausedTrust');
         return;
       }
-      const message = code === 'READ_ONLY_CONNECTION' ? connectionText().readOnly : e.message || 'Render failed';
+      const message = code === 'READ_ONLY_CONNECTION' ? await readOnlyMessage() : e.message || 'Render failed';
+      if (seq !== renderSeq.current) return;
+      setRefusal(code === 'READ_ONLY_CONNECTION' ? message : '');
       setErrors(message);
       setProblems(code === 'READ_ONLY_CONNECTION' ? [] : problemsOf(e));
       tellDone(extraText().settings.renderFailed, since, reportName);
@@ -1038,9 +1043,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       {errors && !(missingParam && showParams && needed.length > 0) && (
         <InlineAlert
           tone={failed ? 'destructive' : 'warning'}
-          title={missingParam ? t.previewMissingParam.replace('{name}', missingParam) : failed ? renderProblem(errors, t) : t.renderWithErrors}
+          title={missingParam ? t.previewMissingParam.replace('{name}', missingParam) : refused ? errors : failed ? renderProblem(errors, t) : t.renderWithErrors}
           className="m-2 max-h-[60%] shrink-0 overflow-auto"
-          actions={
+          actions={refused ? <Button variant="outline" size="sm" onClick={() => setConnectionsOpen(true)}>{connectionText().title}</Button> : (
             <>
               {failed && (
                 <Button variant="outline" size="sm" disabled={loading} onClick={renderNow}>
@@ -1052,12 +1057,12 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
                 {detail ? t.hideDetail : t.showDetail}
               </Button>
             </>
-          }
+          )}
         >
           {problems.length > 0 && !missingParam && (
             <RenderProblems problems={problems} dataSets={dataSets} nameOf={nameOf} referenceOf={referenceOf} onSelect={onSelect} onOpenScript={onOpenScript} onFix={onFix} t={t} />
           )}
-          {detail && <p className="whitespace-pre-wrap font-mono text-detail">{errors}</p>}
+          {detail && !refused && <p className="whitespace-pre-wrap font-mono text-detail">{errors}</p>}
         </InlineAlert>
       )}
       {missingFonts.length > 0 && fontsHidden !== `${reportPath} ${missingFonts}` && (
@@ -1181,7 +1186,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           {writes.queries.map((q) => (
             <section key={q.name} className="mt-3">
               <h3 className="font-medium">{q.name}</h3>
-              {q.source && <p className="text-detail text-muted-foreground">{fill(t.safety.writesSource, { source: q.source })}</p>}
+              {q.source && <p className="text-detail text-muted-foreground">{fill(t.safety.writesSource, { source: usedConnection?.name ?? q.source })}</p>}
               <pre tabIndex={0} className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-control bg-field p-2 font-mono text-detail">{q.text}</pre>
             </section>
           ))}

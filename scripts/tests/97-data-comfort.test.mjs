@@ -259,6 +259,28 @@ describe('database, data set rules and variables', { concurrency: false }, () =>
     assert.equal((await items()).computedColumns.length, 2);
   });
 
+  test('a computed column is not a new column of the query, and an exact number stays exact', async () => {
+    const preview = async () => (await ok('/api/data/dataset/10/preview', { mode: 'live' })).columns;
+    writeFileSync(file, design({ body: TABLE }).replace(/SELECT \* FROM/, 'SELECT NAME, CAST(PRICE AS DECIMAL(10,2)) AS PRICE, QTY FROM').replace(column('PRICE', 'integer', 2), column('PRICE', 'decimal', 2)));
+    await ok('/api/open', { path: file });
+    await good(col({ op: 'add', name: 'DOUBLE_PRICE', dataType: 'decimal', expression: 'row["PRICE"] * 2' }));
+    const read = await preview();
+    assert.deepEqual(read.map((c) => [c.name, c.isComputed]), [['NAME', false], ['PRICE', false], ['QTY', false], ['DOUBLE_PRICE', true]]);
+    const listed = async () => (await items()).columns.map((c) => [c.name, c.dataType, c.isComputed]);
+    const right = [['NAME', 'string', false], ['PRICE', 'decimal', false], ['QTY', 'integer', false], ['DOUBLE_PRICE', 'decimal', true]];
+    assert.deepEqual(await listed(), right);
+    // Also when the page does not say which one is computed
+    await ok('/api/data/dataset/10/columns', { columns: read.map((c) => ({ ...c, isComputed: false })) });
+    assert.deepEqual(await listed(), right);
+    const { xml } = await report();
+    assert.equal(xml.split('<property name="name">DOUBLE_PRICE</property>').length, 2, 'written once, as a computed column');
+
+    // Eclipse lists it with the columns of the query
+    writeFileSync(file, xml.replace(/(<property name="name">QTY<\/property>\s*<property name="dataType">integer<\/property>\s*<\/structure>)/, `$1${column('DOUBLE_PRICE', 'decimal', 4)}`));
+    await ok('/api/open', { path: file });
+    assert.deepEqual(await listed(), right);
+  });
+
   test('one undo takes a new computed column away', async () => {
     const before = (await report()).xml;
     await good(col({ op: 'add', name: 'TOTAL', dataType: 'integer', expression: '1' }));

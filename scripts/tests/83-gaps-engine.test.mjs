@@ -111,6 +111,29 @@ describe('First gaps, engine side', { timeout: 170_000 }, () => {
     assert.equal(after.find((c) => c.name === 'x_CONCATENATE').separator, ' "+" ');
   });
 
+  test('joined texts are not cut after 1024 characters', async () => {
+    const rows = Array.from({ length: 60 }, (_, i) => `('CLIENT-${String(i).padStart(3, '0')}-${'x'.repeat(24)}','P',1)`).join(',');
+    writeFileSync(file, XML.replace(/\(VALUES [\s\S]*?\) AS v\(/, `(VALUES ${rows}) AS v(`));
+    assert.equal((await call('/api/open', { path: file })).status, 200);
+    await calculate('CONCATENATE', 'CLIENT', { separator: ', ' });
+    const text = (await shown()).split('CONCATENATE:')[1];
+    assert.equal(text.match(/CLIENT-\d{3}/g).length, 60, `${text.length} characters`);
+    assert.ok(text.length > 1500);
+    const { xml } = (await call('/api/report')).data;
+    assert.match(xml, /Separator[\s\S]*?Maxlength/, 'BIRT reads them by their place');
+  });
+
+  test('XML comments, which BIRT does not keep, are told until the file has none', async () => {
+    await reopen();
+    assert.equal((await call('/api/report')).data.hadXmlComments, false);
+    writeFileSync(file, XML.replace('SELECT v.CLIENT', 'SELECT /* <!-- not one --> */ v.CLIENT'));
+    assert.equal((await call('/api/open', { path: file })).data.hadXmlComments, false, 'in a query it is text');
+    writeFileSync(file, XML.replace('<body>', '<!-- the total -->\n<body>'));
+    assert.equal((await call('/api/open', { path: file })).data.hadXmlComments, true);
+    assert.equal((await call('/api/save', {})).status, 200);
+    assert.equal((await call('/api/report')).data.hadXmlComments, false);
+  });
+
   test('a new master page: same margins, landscape from the chosen element, one step to undo', async () => {
     await reopen();
     const made = await call('/api/master-page', { name: 'Annexe', orientation: 'landscape', from: 50 });
@@ -142,6 +165,24 @@ describe('First gaps, engine side', { timeout: 170_000 }, () => {
     // The second page has no footer of its own: only the first says "1" and "2"
     assert.match(await shown(), /Annexe|1 2/);
     assert.match(JSON.stringify((await call('/api/report')).data.masterPages), /"autoTextType":"total-page"/);
+  });
+
+  test('a page number and the number of pages share one line, also in a footer that has a grid', async () => {
+    const add = async (text) => {
+      const added = await call('/api/element/add', { type: 'AutoText', text, parentId: 2, slotName: 'pageFooter' });
+      assert.equal(added.status, 200, JSON.stringify(added.data));
+      return added.data;
+    };
+    writeFileSync(file, XML.replace(/<page-footer>.*<\/page-footer>/, '<page-footer><grid id="60"><column id="61"/><row id="62"><cell id="63"/></row></grid></page-footer>'));
+    assert.equal((await call('/api/open', { path: file })).status, 200);
+    await add('page-number');
+    await add('total-page');
+    const res = await stack.daemonFetch('/api/render', { method: 'POST', json: { format: 'HTML', params: {} } });
+    const html = await res.text();
+    assert.equal((await call('/api/report')).data.xml.match(/<property name="display">inline<\/property>/g).length, 2);
+    assert.match(html, /1/);
+    await call('/api/undo', {});
+    assert.doesNotMatch((await call('/api/report')).data.xml, /display|paddingRight/, 'one step to undo');
   });
 
   test('says at once that another program changed the file, not that the app saved it', async () => {

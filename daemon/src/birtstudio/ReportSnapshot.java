@@ -43,6 +43,7 @@ final class ReportSnapshot {
         CommandStack cs = currentDesign.getCommandStack();
         byte[] xml = serializeDesignBytes();
         out.put("needsSave", !Arrays.equals(xml, savedXml));
+        out.put("hadXmlComments", hasComments(new String(OpenReport.fileAtOpen, StandardCharsets.UTF_8)));
         out.put("canUndo", cs.canUndo() || !XML_UNDO.isEmpty());
         out.put("canRedo", cs.canRedo() || canRedoXml());
         out.put("undoLabel", cs.canUndo() ? cs.getUndoLabel() : (!XML_UNDO.isEmpty() ? "Apply XML" : null));
@@ -61,6 +62,14 @@ final class ReportSnapshot {
         out.put("axelorLogins", AxelorCredentials.find(currentDesign, text));
         out.put("xml", text);
         return out;
+    }
+
+    private static final java.util.regex.Pattern COMMENT = java.util.regex.Pattern.compile("<!\\[CDATA\\[.*?\\]\\]>|(<!--)", java.util.regex.Pattern.DOTALL);
+
+    /** BIRT does not keep the comments of a file: the next save loses them. The same text in a script is not one. */
+    static boolean hasComments(String xml) {
+        for (var found = COMMENT.matcher(xml); found.find();) if (found.group(1) != null) return true;
+        return false;
     }
 
     private static List<Map<String, Object>> serializeSlot(SlotHandle slot) {

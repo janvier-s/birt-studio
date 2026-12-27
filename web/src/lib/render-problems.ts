@@ -45,6 +45,7 @@ const RULES: [RegExp, keyof Causes][] = [
   [/Group on column: (.+?) is not a supported operation/, 'groupColumn'],
   [/Column binding "(.+?)" has referred to a data set column "(.+?)" which does not exist/, 'bindingColumn'],
   [/Invalid bound column name: (.+?)\.?(?:\n|$)/, 'unboundColumn'],
+  [/DDL\/write SQL blocked|^(?:Not rendered: this report has SQL|The query of this list may change|This query changes the database)/, 'writesQuery'],
   [/^Image (?:".*"|#\d+) has no address: it is not shown/, 'noImage'],
   [/The binding "(.+?)" is not (?:found|defined)/, 'unboundColumn'],
   [/DataSet "(.+?)" is not defined/, 'noDataSet'],
@@ -76,7 +77,7 @@ function sqlReason(text: string, causes: Causes): string {
   return text;
 }
 
-const knownProblem = (message: string, causes: Causes) => {
+export const knownProblem = (message: string, causes: Causes) => {
   for (const [pattern, key] of RULES) {
     const found = message.match(pattern);
     if (found) return causes[key].replace(/\{(\d)\}/g, (_, n) => {

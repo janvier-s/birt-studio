@@ -252,6 +252,8 @@ export function DataExplorer({
       <Compass aria-hidden className="size-3.5" />
     </button>
   );
+  // With a filter, there may be some that it hides
+  const none = (text: string) => empty(filter.trim() ? t.shortcuts.none : text);
   const empty = (text: string) => <p className="px-3 py-1 text-detail italic text-muted-foreground">{text}</p>;
 
   return (
@@ -271,7 +273,7 @@ export function DataExplorer({
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {heading(t.dataSources, addButton(t.newDataSource, () => setCreateSourceOpen(true)), 'data-sources')}
         {filteredSources.length === 0 ? (
-          empty(t.noDataSources)
+          none(t.noDataSources)
         ) : (
           <div role="tree" aria-label={t.dataSources} className="space-y-px">
             {filteredSources.map((ds, i) => (
@@ -299,7 +301,7 @@ export function DataExplorer({
 
         {heading(t.dataSets, addButton(t.newDataSet, () => setCreateDataSetOpen(true)), 'data-sets')}
         {filteredDataSets.length === 0 ? (
-          empty(t.noDataSets)
+          none(t.noDataSets)
         ) : (
           <div role="tree" aria-label={t.dataSets} className="space-y-px">
             {filteredDataSets.map((ds, i) => {
@@ -442,7 +444,7 @@ export function DataExplorer({
 
         {heading(t.parameters, addButton(parameterText().newParameter, () => setCreateParameterOpen(true)), 'data-parameters')}
         {filteredParams.length === 0 ? (
-          empty(t.noParameters)
+          none(t.noParameters)
         ) : (
           <div role="tree" aria-label={t.parameters} className="space-y-px">
             {filteredParams.map((param, i) => (
@@ -491,7 +493,7 @@ export function DataExplorer({
         {heading(comfort.variables.title, addButton(comfort.variables.add, () => setVariableOpen({})), 'data-variables')}
         {variableError && <InlineAlert className="mx-2" title={variableError} />}
         {variables.length === 0 ? (
-          empty(comfort.variables.none)
+          none(comfort.variables.none)
         ) : (
           <div role="tree" aria-label={comfort.variables.title} className="space-y-px">
             {variables.filter((v) => !q || `${v.name} ${v.value ?? ''}`.toLowerCase().includes(q)).map((v, i) => {

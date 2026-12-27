@@ -9,7 +9,7 @@ export const CONNECTION_TEXT = {
     writes: 'SQL qui modifie la base', never: 'Interdire', ask: 'Demander', allow: 'Autoriser',
     neverHint: 'Lecture seule. Un BIRT qui modifie la base n’est pas généré.', askHint: 'BIRT Studio montre les requêtes et vous demande à chaque fois.',
     allowHint: 'Aucune question. À réserver aux bases de développement.', ai: 'Autoriser aussi l’IA, sans me demander',
-    readOnly: 'Ce BIRT contient du SQL qui peut modifier la base, et la connexion choisie est en lecture seule. Vous pouvez le changer dans le menu, Base de données.',
+    readOnly: 'Rien n’a été exécuté : ce BIRT contient du SQL qui peut modifier la base, et la connexion « {name} » l’interdit. Pour changer cela, ouvrez Connexions enregistrées (menu de l’aperçu, Base de données), modifiez « {name} », puis « SQL qui modifie la base ».',
     problems: { NAME: 'Donnez un nom.', NAME_TAKEN: 'Ce nom existe déjà.', ADDRESS: 'L’adresse doit commencer par jdbc:', DRIVER: 'Indiquez le pilote.', NO_REPORT: 'Ouvrez d’abord un BIRT.' } as Record<string, string>,
   },
   en: {
@@ -22,7 +22,7 @@ export const CONNECTION_TEXT = {
     writes: 'SQL that changes the database', never: 'Refuse', ask: 'Ask', allow: 'Allow',
     neverHint: 'Read only. A BIRT that changes the database is not rendered.', askHint: 'BIRT Studio shows the queries and asks you each time.',
     allowHint: 'No question. Keep it for development databases.', ai: 'Allow the AI too, without asking me',
-    readOnly: 'This BIRT has SQL that may change the database, and the chosen connection only reads. You can change it in the menu, Database.',
+    readOnly: 'Nothing was run: this BIRT has SQL that may change the database, and the connection "{name}" refuses it. To change that, open Saved connections (menu of the preview, Database), edit "{name}", then "SQL that changes the database".',
     problems: { NAME: 'Give a name.', NAME_TAKEN: 'This name is taken.', ADDRESS: 'The address must start with jdbc:', DRIVER: 'Give the driver.', NO_REPORT: 'Open a BIRT first.' } as Record<string, string>,
   },
 };

@@ -37,6 +37,11 @@ const fr = {
     reload: 'Recharger',
     keep: 'Garder ma version',
   },
+  comments: {
+    file: 'Ce fichier contient des commentaires XML (<!-- ... -->). Le moteur d’Eclipse BIRT ne les garde pas : enregistrer les supprimera du fichier.',
+    typed: 'Le commentaire XML que vous avez écrit n’a pas été gardé : le moteur d’Eclipse BIRT retire les commentaires. Pour une note, utilisez la propriété « Commentaires » de l’élément.',
+    ok: 'Compris',
+  },
   chat: {
     edit: 'Corriger et renvoyer',
     again: 'Demander une autre réponse',
@@ -96,6 +101,11 @@ const en: typeof fr = {
     dirty: 'Reloading loses your unsaved changes.',
     reload: 'Reload',
     keep: 'Keep my version',
+  },
+  comments: {
+    file: 'This file has XML comments (<!-- ... -->). The Eclipse BIRT engine does not keep them: saving removes them from the file.',
+    typed: 'The XML comment you typed was not kept: the Eclipse BIRT engine removes comments. For a note, use the "Comments" property of the element.',
+    ok: 'Got it',
   },
   chat: {
     edit: 'Correct and send again',

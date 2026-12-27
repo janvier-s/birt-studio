@@ -127,6 +127,7 @@ final class ElementPlaces {
                     targetCell = factory.newCell();
                     cells.add(targetCell);
                 }
+                sideBySide(targetCell.getContent(), created);
                 targetCell.getContent().add(created);
             } else {
                 GridHandle wrapper = factory.newGridItem(null, 2, 1);
@@ -148,6 +149,15 @@ final class ElementPlaces {
             cs.rollback();
             throw e;
         }
+    }
+
+    /** "Page 1" then "3": two page numbers that share a cell stay on one line, as on the canvas. BIRT puts them one below the other. */
+    private static void sideBySide(SlotHandle cell, DesignElementHandle created) throws Exception {
+        if (!(created instanceof AutoTextHandle) || cell.getCount() == 0 || !(cell.get(cell.getCount() - 1) instanceof AutoTextHandle before)) return;
+        for (DesignElementHandle number : List.of(before, created)) {
+            if (!number.getPropertyHandle(StyleHandle.DISPLAY_PROP).isLocal()) number.setProperty(StyleHandle.DISPLAY_PROP, DesignChoiceConstants.DISPLAY_INLINE);
+        }
+        if (!before.getPropertyHandle(StyleHandle.PADDING_RIGHT_PROP).isLocal()) before.setProperty(StyleHandle.PADDING_RIGHT_PROP, "6pt");
     }
 
     private static SlotHandle resolveTargetSlot(DesignElementHandle targetParent, String slotName, Integer slotId) {

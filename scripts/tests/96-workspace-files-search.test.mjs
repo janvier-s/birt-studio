@@ -255,6 +255,15 @@ describe('Copy, rename and trash', () => {
 });
 
 describe('Search in all the files', () => {
+  test('"XML" finds tags, attributes and plain settings, not queries nor texts', () => {
+    const xml = '<a name="needle" id="1"><property name="color">needle</property><xml-property name="queryText"><![CDATA[SELECT <needle> FROM t]]></xml-property><text-property name="text">needle</text-property></a>';
+    const at = (kind) => searchXml(xml, { query: 'needle', kind }).matches.map((m) => m.kind);
+    assert.deepEqual(at('xml'), ['other', 'other']);
+    assert.deepEqual(at('all'), ['other', 'other', 'sql', 'labels']);
+    const field = '<list-property name="boundDataColumns"><structure><property name="needle">x</property></structure></list-property>';
+    assert.equal(searchXml(field, { query: 'needle', kind: 'xml' }).matches.length, 1, 'an attribute inside the fields');
+    assert.equal(searchXml(field, { query: 'x</', kind: 'xml' }).matches.length, 0);
+  });
   const brief = (res) => res.files.map((f) => [f.name, f.matches.map((m) => [m.kind, m.line, m.elementId])]);
   test('everything, with the kind and the element of each match', async () => {
     const res = await post('search', { query: 'customer' });

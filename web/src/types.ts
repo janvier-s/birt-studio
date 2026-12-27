@@ -289,6 +289,8 @@ export interface ReportSnapshot {
   title?: string | null;
   units?: string | null;
   needsSave?: boolean;
+  /** The file on disk has XML comments: BIRT does not keep them, the next save removes them */
+  hadXmlComments?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   undoLabel?: string | null;
