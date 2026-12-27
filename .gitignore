@@ -5,3 +5,5 @@ web/dist/
 *.log
 server/node_modules/
 *.tsbuildinfo
+scripts/tests-e2e/node_modules/
+scripts/tests-e2e/.cache/
