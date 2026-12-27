@@ -351,7 +351,7 @@ Dans **Réglages > Versions**, vous pouvez désactiver les versions automatiques
 
 ### Modèles et polices
 
-**Nouveau BIRT** propose des modèles qui fonctionnent sans base de données : facture, commande, bon de livraison, liste, lettre, étiquettes. Vous pouvez aussi enregistrer vos propres BIRT comme modèles. **Réglages > Polices** télécharge des polices libres pour le PDF. Le serveur qui produit le BIRT final doit avoir les mêmes polices.
+**Nouveau BIRT** propose des modèles qui fonctionnent sans base de données : facture, commande, bon de livraison, liste, lettre, étiquettes. Vous pouvez aussi enregistrer vos propres BIRT comme modèles. **Réglages > Polices** montre des polices gratuites, chacune dessinée avec ses propres lettres : cliquez sur **Télécharger** pour l’utiliser dans le PDF. **Détails** donne l’auteur et la licence. L’onglet **Sur cet ordinateur** montre les polices que vous avez déjà. Le serveur qui produit le BIRT final doit avoir les mêmes polices.
 
 ### Notes de l'éditeur de code
 

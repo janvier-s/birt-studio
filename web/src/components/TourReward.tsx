@@ -10,7 +10,6 @@ import { topicProgress, TOUR_IDS, type finishTour, type TOUR_TOPICS, type TourId
 import { Mascot } from './Mascot';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
-import { SECTION_TITLE_CLASS } from './ui/section-title';
 import './TourReward.css';
 
 export function TourProgress({ count, t }: { count: number; t: Messages }) {
@@ -31,6 +30,9 @@ export function TourProgress({ count, t }: { count: number; t: Messages }) {
   );
 }
 
+/** In French, 0 and 1 are singular */
+export const countText = (n: number, total: number, t: Messages) => fill(n < 2 ? t.tour.topicCountOne : t.tour.topicCount, { n: String(n), total: String(total) });
+
 type TopicProps = { topic: (typeof TOUR_TOPICS)[number]; done: readonly TourId[]; t: Messages };
 
 /** How many tours of a topic are done */
@@ -41,16 +43,7 @@ export function TopicCount({ topic, done, t }: TopicProps) {
     <span className={cn('flex items-center gap-1 text-detail tabular-nums text-muted-foreground', n === total && 'text-success')}>
       {n === total && <Award aria-hidden className="size-4" />}
       <span aria-hidden>{n}/{total}</span>
-      <span className="sr-only">{fill(t.tour.topicCount, { n: String(n), total: String(total) })}</span>
-    </span>
-  );
-}
-
-export function TopicHeading({ topic, done, t }: TopicProps) {
-  return (
-    <span className={cn(SECTION_TITLE_CLASS, 'flex items-center justify-between gap-3 text-muted-foreground')}>
-      {t.tour.topics[topic.id]}
-      <TopicCount topic={topic} done={done} t={t} />
+      <span className="sr-only">{countText(n, total, t)}</span>
     </span>
   );
 }

@@ -7,6 +7,7 @@ import { quotaColor, resetText, windowName } from '../../lib/quota';
 import type { AgentQuota } from '../../types';
 import { AgentLogo } from '../AgentLogo';
 import { IconButton } from '../ui/icon-button';
+import { GROUP_CARD } from './SettingRow';
 import { Spinner } from '../ui/spinner';
 
 /** What is left of each subscription, as the agents themselves say it. */
@@ -25,14 +26,14 @@ export function QuotaList({ first, small, lang, t }: { /** This agent comes firs
   return (
     <section data-setting={s.quota} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h3 className="text-dense font-semibold">{s.quota}</h3>
+        <h3 className="text-ui font-semibold">{s.quota}</h3>
         <span className="flex-1" />
         <IconButton label={s.quotaRefresh} disabled={asking} onClick={() => ask(true)}><RefreshCw aria-hidden className={cn(asking && 'animate-spin')} /></IconButton>
       </div>
       {failed && <p role="alert" className="text-dense text-destructive">{failed}</p>}
       {!agents && !failed && <div className="flex justify-center py-6"><Spinner /></div>}
-      {known.map((a) => (
-        <div key={a.id} className="rounded-card border border-border px-3 py-2.5">
+      {known.length > 0 && <div className={GROUP_CARD}>{known.map((a) => (
+        <div key={a.id} className={small ? 'px-3 py-2.5' : 'px-4 py-3'}>
           <div className="mb-1.5 flex items-baseline gap-2">
             <AgentLogo id={a.id} label={a.label} className="self-center" />
             <span className="text-dense font-medium">{a.label}</span>
@@ -54,7 +55,7 @@ export function QuotaList({ first, small, lang, t }: { /** This agent comes firs
             })}
           </div>
         </div>
-      ))}
+      ))}</div>}
       {!small && silent.length > 0 && <p className="text-detail text-muted-foreground">{s.quotaSilent.replace('{names}', silent.map((a) => a.label).join(', '))}</p>}
       {!small && <p className="text-detail text-muted-foreground">{s.quotaNote}</p>}
     </section>

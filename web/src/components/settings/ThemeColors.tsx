@@ -1,6 +1,6 @@
 // Adapted from Oleafly (src/components/settings/ThemeCustomization.tsx, commit fde5a8e), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useState, useSyncExternalStore } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { ChevronRight, RotateCcw } from 'lucide-react';
 import type { Messages } from '../../i18n';
 import { COLOR_NAMES, lookVariables, shownColor, type ColorName } from '../../lib/app-colors';
 import { BIRTIE, BIRTIE_NAMES, BIRTIE_PRESETS, type BirtieName } from '../../lib/birtie-colors';
@@ -16,11 +16,13 @@ import { SegmentedControl } from '../ui/segmented-control';
 import { SettingRow } from './SettingRow';
 
 /** The settings few people need, folded until asked for */
-/** `row`: the title is a whole card, clickable from edge to edge */
+/** `row`: the title is a whole row, clickable from edge to edge */
 function Advanced({ title, row, children }: { title: string; row?: boolean; children: React.ReactNode }) {
   return (
-    <details>
-      <summary className={cn('cursor-pointer text-dense text-muted-foreground hover:text-foreground', row ? 'rounded-card px-4 py-3 hover:bg-fill' : 'w-fit rounded-control', FOCUS_RING)}>{title}</summary>
+    <details className="group">
+      <summary className={cn('cursor-pointer text-dense text-muted-foreground hover:text-foreground', row ? 'flex list-none items-center justify-between gap-4 px-4 py-3 font-medium text-foreground' : 'w-fit rounded-control', FOCUS_RING, row && 'focus-visible:-outline-offset-2')}>
+        {title}{row && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />}
+      </summary>
       <div className={row ? 'px-4 pb-3 pt-2' : 'mt-2'}>{children}</div>
     </details>
   );
@@ -103,7 +105,7 @@ export function ThemeColors({ t }: { t: Messages }) {
   }
 
   return (
-    <div className="rounded-card border border-border">
+    <div data-setting={s.title}>
     <Advanced row title={s.title}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-detail text-muted-foreground">{s.hint}</p>

@@ -56,6 +56,11 @@ test('no tour text uses an em dash, and each tour has a takeaway', () => {
   }
 });
 
+test('one finished tour is counted in the singular in French', () => {
+  assert.equal(TOUR_TEXT.fr.topicCountOne, '{n} tuto terminé sur {total}');
+  assert.equal(TOUR_TEXT.fr.topicCount, '{n} tutos terminés sur {total}');
+});
+
 test('missing steps are jumped over, in both directions', () => {
   const missing = new Set([1, 2, 5]);
   assert.equal(stepAfter(0, 1, 6, missing), 3);

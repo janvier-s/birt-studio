@@ -15,7 +15,7 @@ import { IconButton } from '../ui/icon-button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Select } from '../ui/select';
 import { Tabs } from '../ui/tabs';
-import { SettingRow, Switch } from './SettingRow';
+import { SettingGroup, SettingRow, Switch } from './SettingRow';
 import { BirtieColors, ThemeColors } from './ThemeColors';
 
 export function LookSection({ tab, onTab, t }: { tab: LookTab; onTab: (tab: LookTab) => void; t: Messages }) {
@@ -27,14 +27,13 @@ export function LookSection({ tab, onTab, t }: { tab: LookTab; onTab: (tab: Look
     <>
       <Tabs label={s.look} idBase="settings-look" value={tab} onValueChange={onTab} className="h-9 shrink-0 border-b border-border" tabs={LOOK_TABS.map((value) => ({ value, label: s.lookTabs[value] }))} />
       {tab === 'code' && <CodeSample label={s.sample} />}
-      <div role="tabpanel" id={`settings-look-panel-${tab}`} className={cn('flex flex-col gap-2', tab === 'code' && 'min-h-0 flex-1 overflow-y-auto')}>
+      <div role="tabpanel" id={`settings-look-panel-${tab}`} className={cn('flex flex-col gap-6', tab === 'code' && 'min-h-64 flex-1 overflow-y-auto')}>
         {groups.map((group) => (
-          <section key={group} className="flex flex-col gap-2">
-            <h3 className="mt-2 text-detail font-semibold uppercase tracking-wide text-muted-foreground">{s.groups[group]}</h3>
+          <SettingGroup key={group} title={group === 'theme' ? undefined : s.groups[group]}>
             {tab === 'app' && group === 'theme' && <Theme t={t} />}
             {rows.filter((row) => row.group === group).map((row) => <Row key={row.name} row={row} t={t} />)}
             {tab === 'app' && group === 'theme' && <><ThemeColors t={t} /><BirtieColors t={t} /></>}
-          </section>
+          </SettingGroup>
         ))}
         <ResetPage names={names} t={t} />
       </div>
@@ -46,7 +45,7 @@ function ResetPage({ names, t }: { names: SettingName[]; t: Messages }) {
   // Read again at each change: the parent has no reason to
   useSetting(names[0]);
   return (
-    <div className="flex justify-end pt-1">
+    <div className="flex shrink-0 justify-end">
       <Button variant="outline" size="sm" onClick={() => resetSome(names)}><RotateCcw aria-hidden />{t.settings.resetPage}</Button>
     </div>
   );

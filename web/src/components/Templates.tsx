@@ -12,6 +12,7 @@ import { EmptyState, LoadingState } from './ui/empty';
 import { Field, Input } from './ui/field';
 import { InlineAlert } from './ui/inline-alert';
 import { SECTION_TITLE_CLASS } from './ui/section-title';
+import { SettingHeading } from './settings/SettingRow';
 
 interface Card {
   id: string;
@@ -162,50 +163,51 @@ export function TemplatesPage({ reportName, onNewBirt, t }: { reportName?: strin
   );
   return (
     <>
-      <p className="text-dense text-muted-foreground">{own.intro}</p>
       {failed && <p role="alert" className="text-dense text-destructive">{failed}</p>}
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-        <Title>{own.ownTitle}</Title>
-        {reportName && <Button variant="outline" size="sm" onClick={() => setSaving(true)}><BookmarkPlus aria-hidden />{own.saveOpen}</Button>}
-      </div>
-      <div role="status">{notice && <p className="text-dense text-success">{notice}</p>}</div>
-      {list && mine.length === 0 && <EmptyState compact icon={<BookmarkPlus />} title={own.ownNone} className="rounded-card border border-dashed border-border" />}
-      {mine.length > 0 && (
-        <>
-          <p className="text-detail text-muted-foreground">{own.ownOrigin}</p>
-          <Grid>
-            {mine.map((card) => {
-              const ask = asking === card.id;
-              return (
-                <li key={card.id}>
-                  <TemplateCard card={card} t={t} actions={
-                    <>
-                      {use(card)}
-                      <Button
-                        variant={ask ? 'destructive' : 'outline'}
-                        size="sm"
-                        aria-label={fill(ask ? own.removeOneAsk : own.removeOne, { name: card.name })}
-                        onBlur={() => setAsking('')}
-                        onClick={() => {
-                          setAsking(ask ? '' : card.id);
-                          setNotice('');
-                          if (ask) void api.removeTemplate(card.id).then(setList, (e) => setFailed(problemText(e, t)));
-                        }}
-                      >
-                        <Trash2 aria-hidden />{ask ? own.removeAsk : own.remove}
-                      </Button>
-                    </>
-                  } />
-                </li>
-              );
-            })}
-          </Grid>
-        </>
-      )}
-      <div className="mt-3"><Title>{own.oursTitle}</Title></div>
-      <p className="text-detail text-muted-foreground">{own.oursOrigin}</p>
-      {list && <Grid>{ours.map((card) => <li key={card.id}><TemplateCard card={card} t={t} actions={use(card)} /></li>)}</Grid>}
-      <p className="mt-1 text-detail text-muted-foreground">{own.outside}</p>
+      <section className="flex shrink-0 flex-col gap-2.5">
+        <SettingHeading
+          hint={mine.length > 0 && own.ownOrigin}
+          aside={reportName && <Button variant="outline" size="sm" onClick={() => setSaving(true)}><BookmarkPlus aria-hidden />{own.saveOpen}</Button>}
+        >
+          {own.ownTitle}
+        </SettingHeading>
+        <div role="status">{notice && <p className="text-dense text-success">{notice}</p>}</div>
+        {list && mine.length === 0 && <EmptyState compact icon={<BookmarkPlus />} title={own.ownNone} className="rounded-card border border-dashed border-border" />}
+        {mine.length > 0 && (
+            <Grid>
+              {mine.map((card) => {
+                const ask = asking === card.id;
+                return (
+                  <li key={card.id}>
+                    <TemplateCard card={card} t={t} actions={
+                      <>
+                        {use(card)}
+                        <Button
+                          variant={ask ? 'destructive' : 'outline'}
+                          size="sm"
+                          aria-label={fill(ask ? own.removeOneAsk : own.removeOne, { name: card.name })}
+                          onBlur={() => setAsking('')}
+                          onClick={() => {
+                            setAsking(ask ? '' : card.id);
+                            setNotice('');
+                            if (ask) void api.removeTemplate(card.id).then(setList, (e) => setFailed(problemText(e, t)));
+                          }}
+                        >
+                          <Trash2 aria-hidden />{ask ? own.removeAsk : own.remove}
+                        </Button>
+                      </>
+                    } />
+                  </li>
+                );
+              })}
+            </Grid>
+        )}
+      </section>
+      <section className="flex shrink-0 flex-col gap-2.5">
+        <SettingHeading hint={own.oursOrigin}>{own.oursTitle}</SettingHeading>
+        {list && <Grid>{ours.map((card) => <li key={card.id}><TemplateCard card={card} t={t} actions={use(card)} /></li>)}</Grid>}
+        <p className="text-detail text-muted-foreground">{own.outside}</p>
+      </section>
       {saving && reportName && (
         <SaveTemplateDialog
           reportName={reportName}

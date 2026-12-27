@@ -278,7 +278,7 @@ const DICT = {
       rendered: '{format} generated in {ms} ms', renderedErrors: '{format} generated, with errors', opened: 'Opened: {name}', saved: 'Saved: {name}',
     },
     storage: {
-      intro: 'What BIRT Studio keeps on this computer, besides your BIRT files.', browser: 'In the browser', browserHint: 'Settings, conversations, recent files and values of the parameters.', folder: 'Folder: {folder}',
+      intro: 'What BIRT Studio keeps on this computer, besides your BIRT files.', browser: 'In the browser', browserHint: 'Settings, conversations, recent files and values of the parameters.', folder: 'Folder', folderHint: 'Everything is there, except what the browser keeps.', total: 'Total',
       items: {
         settings: ['AI settings', 'Permissions, instructions and outside agents.'], annotations: ['PDF annotations', 'One file for each annotated BIRT.'], usage: ['AI usage', 'Messages and changes, by day and by agent.'],
         connections: ['Saved connections', 'Addresses and passwords of your databases.'], trusted: ['Trusted BIRT files', 'Those you allowed to run Java.'], web: ['Web searches', 'Your answers about sensitive data.'], versions: ['Versions', 'The earlier states of your BIRT files. See the Versions page.'], fonts: ['Downloaded fonts', 'See the Fonts page.'], templates: ['Your templates', 'See the Templates page.'],
@@ -717,6 +717,13 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
       search: 'Search a setting', searchNone: 'No setting found.', resetOne: 'Back to the default', resetPage: 'Reset this page', systemFont: 'System default', accentOwn: 'Colour of the theme', accentFree: 'Other colour', sample: 'Example',
       swatches: ['Green', 'Purple', 'Pink', 'Orange', 'Teal'],
       openCode: 'Editor settings...', openVisual: 'Visual settings...', openPreview: 'Preview settings...', showNames: 'Show names', openPanels: 'Panel settings...', openSidebar: 'Sidebar settings',
+      intros: {
+        general: 'The language, what opens at startup, and your report folders.',
+        look: 'The theme, the text, and what each panel shows.',
+        ai: 'What the AI may do, the agents you use, and what they receive.',
+        about: 'The version you are using, its code and its licence.',
+      },
+      parts: { interface: 'Interface', opening: 'Opening and data', extras: 'Extras', own: 'Your settings', behaviour: 'Behaviour', messages: 'With each message', history: 'Conversations', keeping: 'What is kept', space: 'On this computer' },
       title: 'Settings', fonts: 'Fonts', templates: 'Templates', tours: 'Guided tours', versions: 'Versions', general: 'General', look: 'Appearance', ai: 'AI', shortcuts: 'Shortcuts', storage: 'Storage', journal: 'Log', about: 'About',
       eclipseTerms: 'Eclipse BIRT terms in English', eclipseTermsHint: 'Keep Eclipse BIRT names (Outline, Data, Properties, Body, Grid, Border, Height...) in English in the French interface.',
       lang: 'Language', langHint: 'Language of the interface. The report does not change.',
@@ -1299,7 +1306,7 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
       rendered: '{format} généré en {ms} ms', renderedErrors: '{format} généré, avec des erreurs', opened: 'Ouvert : {name}', saved: 'Enregistré : {name}',
     },
     storage: {
-      intro: 'Ce que BIRT Studio garde sur cet ordinateur, en plus de vos fichiers BIRT.', browser: 'Dans le navigateur', browserHint: 'Réglages, conversations, fichiers récents et valeurs des paramètres.', folder: 'Dossier : {folder}',
+      intro: 'Ce que BIRT Studio garde sur cet ordinateur, en plus de vos fichiers BIRT.', browser: 'Dans le navigateur', browserHint: 'Réglages, conversations, fichiers récents et valeurs des paramètres.', folder: 'Dossier', folderHint: 'Tout y est, sauf ce que garde le navigateur.', total: 'Total',
       items: {
         settings: ['Réglages de l’IA', 'Permissions, instructions et agents extérieurs.'], annotations: ['Annotations du PDF', 'Un fichier par BIRT annoté.'], usage: ['Utilisation de l’IA', 'Messages et changements, par jour et par agent.'],
         connections: ['Connexions enregistrées', 'Adresses et mots de passe de vos bases de données.'], trusted: ['BIRT de confiance', 'Ceux que vous avez autorisés à exécuter du Java.'], web: ['Recherches sur le web', 'Vos réponses sur les données sensibles.'], versions: ['Versions', 'Les états antérieurs de vos BIRT. Voir la page Versions.'], fonts: ['Polices téléchargées', 'Voir la page Polices.'], templates: ['Vos modèles', 'Voir la page Modèles.'],
@@ -1738,6 +1745,13 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       search: 'Chercher un réglage', searchNone: 'Aucun réglage trouvé.', resetOne: 'Remettre la valeur de départ', resetPage: 'Rétablir cette page', systemFont: 'Par défaut du système', accentOwn: 'Couleur du thème', accentFree: 'Autre couleur', sample: 'Exemple',
       swatches: ['Vert', 'Violet', 'Rose', 'Orange', 'Sarcelle'],
       openCode: 'Réglages de l’éditeur...', openVisual: 'Réglages du visuel...', openPreview: 'Réglages de l’aperçu...', showNames: 'Afficher les noms', openPanels: 'Réglages des panneaux...', openSidebar: 'Réglages de la barre latérale',
+      intros: {
+        general: 'La langue, ce qui s’ouvre au démarrage et vos dossiers de BIRT.',
+        look: 'Le thème, le texte et ce que montre chaque panneau.',
+        ai: 'Ce que l’IA peut faire, les agents que vous utilisez et ce qu’ils reçoivent.',
+        about: 'La version que vous utilisez, son code et sa licence.',
+      },
+      parts: { interface: 'Interface', opening: 'Ouverture et données', extras: 'En plus', own: 'Vos réglages', behaviour: 'Comportement', messages: 'Avec chaque message', history: 'Conversations', keeping: 'Ce qui est gardé', space: 'Sur cet ordinateur' },
       title: 'Réglages', fonts: 'Polices', templates: 'Modèles', tours: 'Tutos interactifs', versions: 'Versions', general: 'Général', look: 'Apparence', ai: 'IA', shortcuts: 'Raccourcis', storage: 'Stockage', journal: 'Journal', about: 'À propos',
       eclipseTerms: 'Termes Eclipse BIRT en anglais', eclipseTermsHint: 'Gardez les noms Eclipse BIRT (Outline, Data, Properties, Body, Grid, Border, Height...) en anglais. Les commandes et les explications restent en français.',
       lang: 'Langue', langHint: 'Langue de l’interface. Le BIRT ne change pas.',

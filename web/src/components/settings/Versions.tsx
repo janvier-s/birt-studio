@@ -9,7 +9,7 @@ import { LoadingState } from '../ui/empty';
 import { IconButton } from '../ui/icon-button';
 import { InlineAlert } from '../ui/inline-alert';
 import { SegmentedControl } from '../ui/segmented-control';
-import { SettingRow, Switch } from './SettingRow';
+import { CopyPath, SettingGroup, SettingRow, Switch } from './SettingRow';
 
 const DAYS = [7, 30, 90, 365, 0];
 
@@ -47,31 +47,35 @@ export function Versions({ lang, t }: { lang: Lang; t: Messages }) {
     <>
       {!kept.git && <InlineAlert tone="warning" title={t.versions.noGit} actions={<Button variant="outline" size="sm" onClick={() => void show(api.versionSettings())}>{t.versions.retry}</Button>}>{t.versions.noGitHint}</InlineAlert>}
       {failed && <InlineAlert title={failed} />}
-      <SettingRow title={own.auto} hint={own.autoHint} control={<Switch label={own.auto} checked={kept.auto} disabled={busy} onChange={(auto) => void show(api.saveVersionSettings({ auto }))} />} />
-      <SettingRow title={own.days} hint={own.daysHint}>
-        <SegmentedControl label={own.days} value={String(kept.days)} onValueChange={(days) => void show(api.saveVersionSettings({ days: Number(days) }))} options={DAYS.map((d) => ({ value: String(d), label: own.dayNames[d] }))} />
-      </SettingRow>
-      <SettingRow title={own.content} hint={own.contentHint}>
-        <p className="select-text break-all text-detail text-muted-foreground">{fill(own.folder, { folder: kept.folder })}</p>
-      </SettingRow>
-      <SettingRow title={own.space} hint={own.spaceHint} control={<span className="font-mono text-dense text-muted-foreground">{sizeText(total, lang)}</span>}>
-        {kept.reports.length === 0 ? <p className="text-dense text-muted-foreground">{own.none}</p> : (
-          <ul className="max-h-60 divide-y divide-border overflow-y-auto">
-            {kept.reports.map((r) => (
-              <li key={r.id} className="flex items-center gap-3 py-1.5 text-dense">
-                <span className="min-w-0 flex-1" title={r.path}>
-                  <span className="block truncate">{r.name}</span>
-                  <span className="block truncate text-detail text-muted-foreground">
-                    {[!r.exists && own.gone, kept.git && t.versions.lostLine(r.count), r.named > 0 && own.named(r.named), sizeText(r.bytes, lang)].filter(Boolean).join(' · ')}
+      <SettingGroup title={t.settings.parts.keeping}>
+        <SettingRow title={own.auto} hint={own.autoHint} control={<Switch label={own.auto} checked={kept.auto} disabled={busy} onChange={(auto) => void show(api.saveVersionSettings({ auto }))} />} />
+        <SettingRow title={own.days} hint={own.daysHint}>
+          <SegmentedControl className="w-fit" label={own.days} value={String(kept.days)} onValueChange={(days) => void show(api.saveVersionSettings({ days: Number(days) }))} options={DAYS.map((d) => ({ value: String(d), label: own.dayNames[d] }))} />
+        </SettingRow>
+        <SettingRow title={own.content} hint={own.contentHint}>
+          <CopyPath label={own.folder} path={kept.folder} t={t} />
+        </SettingRow>
+      </SettingGroup>
+      <SettingGroup title={t.settings.parts.space}>
+        <SettingRow title={own.space} hint={own.spaceHint} control={<span className="text-dense tabular-nums text-muted-foreground">{sizeText(total, lang)}</span>}>
+          {kept.reports.length === 0 ? <p className="text-dense text-muted-foreground">{own.none}</p> : (
+            <ul className="max-h-60 divide-y divide-border overflow-y-auto">
+              {kept.reports.map((r) => (
+                <li key={r.id} className="flex items-center gap-3 py-1.5 text-dense">
+                  <span className="min-w-0 flex-1" title={r.path}>
+                    <span className="block truncate">{r.name}</span>
+                    <span className="block truncate text-detail text-muted-foreground">
+                      {[!r.exists && own.gone, kept.git && t.versions.lostLine(r.count), r.named > 0 && own.named(r.named), sizeText(r.bytes, lang)].filter(Boolean).join(' · ')}
+                    </span>
                   </span>
-                </span>
-                {removeButton(r.id, fill(own.removeOne, { name: r.name }), r.id)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </SettingRow>
-      <SettingRow title={own.all} hint={own.allHint} control={removeButton('all', own.allButton)} />
+                  {removeButton(r.id, fill(own.removeOne, { name: r.name }), r.id)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </SettingRow>
+        <SettingRow title={own.all} hint={own.allHint} control={removeButton('all', own.allButton)} />
+      </SettingGroup>
     </>
   );
 }

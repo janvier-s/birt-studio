@@ -9,6 +9,7 @@ import type { AiContext } from '../../types';
 import { IconButton } from '../ui/icon-button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Spinner } from '../ui/spinner';
+import { GROUP_CARD } from './SettingRow';
 
 type Mode = 'report' | 'help' | 'app';
 type PartName = keyof Messages['settings']['context']['parts'] | 'files';
@@ -49,13 +50,13 @@ export function Context({ lang, t }: { lang: Lang; t: Messages }) {
       </div>
       {failed && <p role="alert" className="text-dense text-destructive">{failed}</p>}
       {!context && !failed && <Spinner />}
-      {context && shown.map((id) => {
+      {context && <div className={GROUP_CARD}>{shown.map((id) => {
         const [title, hint] = id === 'files' ? t.files.context : s.parts[id];
         const sent = id === 'others' || id === 'history' || id === 'files' || id === 'request';
         const chars = id === 'tools' ? context.toolsSize : text(id).length;
         return (
-          <details key={id} data-setting={title} className="group rounded-card border border-border bg-background">
-            <summary className={cn('flex cursor-pointer list-none items-center gap-2 rounded-card px-3 py-2.5', FOCUS_RING)}>
+          <details key={id} data-setting={title} className="group">
+            <summary className={cn('flex cursor-pointer list-none items-center gap-2 rounded-card px-4 py-3', FOCUS_RING, 'focus-visible:-outline-offset-2')}>
               <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
               <span className="min-w-0 flex-1">
                 <span className="block text-dense font-medium text-foreground">{title}</span>
@@ -64,19 +65,19 @@ export function Context({ lang, t }: { lang: Lang; t: Messages }) {
               {!sent && chars > 0 && <span className="shrink-0 text-detail text-muted-foreground">{size(chars)}</span>}
             </summary>
             {id === 'tools' && context.tools.length > 0 ? (
-              <ul className="max-h-80 select-text overflow-y-auto border-t border-border px-3 py-2">
+              <ul className="max-h-80 select-text overflow-y-auto border-t border-border px-4 py-2">
                 {context.tools.map((tool) => (
                   <li key={tool.name} className="py-1 text-detail text-muted-foreground"><code className="font-mono text-foreground">{tool.name}</code> {tool.description}</li>
                 ))}
               </ul>
             ) : (
-              <pre tabIndex={0} className="max-h-80 select-text overflow-y-auto whitespace-pre-wrap border-t border-border px-3 py-2.5 font-mono text-detail leading-relaxed [overflow-wrap:anywhere]">
+              <pre tabIndex={0} className="max-h-80 select-text overflow-y-auto whitespace-pre-wrap border-t border-border px-4 py-3 font-mono text-detail leading-relaxed [overflow-wrap:anywhere]">
                 {sent ? hint : id === 'tools' ? s.toolsNone : text(id) || s.empty}
               </pre>
             )}
           </details>
         );
-      })}
+      })}</div>}
       {context && <p className="text-dense text-foreground">{s.total} : {size(total)}</p>}
       <p className="text-detail text-muted-foreground">{s.note}</p>
     </>

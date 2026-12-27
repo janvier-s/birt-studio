@@ -17,7 +17,7 @@ import { Tabs } from '../ui/tabs';
 import { AgentLogo } from '../AgentLogo';
 import { Context } from './Context';
 import { QuotaList } from './Quota';
-import { SettingRow, Switch } from './SettingRow';
+import { GROUP_CARD, SettingGroup, SettingHeading, SettingRow, Switch } from './SettingRow';
 import { VoiceTab } from './VoiceTab';
 import { openForAgent } from '../../lib/run-in-terminal';
 
@@ -41,7 +41,7 @@ export function AiSection({ tab, onTab, lang, t }: { tab: AiTab; onTab: (tab: Ai
         tabs={(['assistant', 'agents', 'tools', 'context', 'voice', 'usage'] as const).map((value) => ({ value, label: s.aiTabs[value] }))}
       />
       {error && <p role="alert" className="text-detail text-destructive">{error}</p>}
-      <div role="tabpanel" id={`settings-ai-panel-${tab}`} className="flex flex-col gap-2">
+      <div role="tabpanel" id={`settings-ai-panel-${tab}`} className="flex flex-col gap-6">
         {tab === 'assistant' && <Assistant t={t} save={save} />}
         {tab === 'agents' && <Agents lang={lang} t={t} />}
         {tab === 'tools' && <Tools t={t} save={save} />}
@@ -74,46 +74,52 @@ function Assistant({ t, save }: { t: Messages; save: Save }) {
 
   return (
     <>
-      <SettingRow title={s.instructions} hint={s.instructionsHint}>
-        <textarea
-          aria-label={s.instructions}
-          rows={4}
-          maxLength={4000}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={s.instructionsExample}
-          className={cn('block w-full resize-y rounded-control border border-border bg-field px-2 py-1.5 text-dense text-foreground placeholder:text-muted-foreground', FOCUS_RING)}
+      <SettingGroup title={s.parts.behaviour}>
+        <SettingRow title={s.instructions} hint={s.instructionsHint}>
+          <textarea
+            aria-label={s.instructions}
+            rows={4}
+            maxLength={4000}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={s.instructionsExample}
+            className={cn('block w-full resize-y rounded-control border border-border bg-field px-2 py-1.5 text-dense text-foreground placeholder:text-muted-foreground', FOCUS_RING)}
+          />
+          <div className="mt-2 flex justify-end">
+            <Button variant="primary" size="sm" disabled={!changed} onClick={() => void save({ instructions: text.trim() })}>{s.save}</Button>
+          </div>
+        </SettingRow>
+        <SettingRow title={t.aiLevel} hint={s.levelHint} control={<Level label={t.aiLevel} value={settings.reportLevel} t={t} onChange={(reportLevel) => void save({ reportLevel })} />} />
+        {!settings.packaged && <SettingRow title={t.aiModeAppBadge} hint={t.aiModeAppDesc} control={<Switch label={t.aiModeAppBadge} checked={settings.appMode} onChange={(appMode) => void save({ appMode })} />} />}
+      </SettingGroup>
+      <SettingGroup title={s.parts.messages}>
+        <SettingRow title={s.join} hint={s.joinHint} control={<Switch label={s.join} checked={join === 'on'} onChange={(on) => setJoin(on ? 'on' : 'off')} />} />
+        <SettingRow title={s.share} hint={s.shareHint} control={<Switch label={s.share} checked={share === 'on'} onChange={(on) => setShare(on ? 'on' : 'off')} />} />
+      </SettingGroup>
+      <SettingGroup title={s.parts.history}>
+        <SettingRow title={s.keep} hint={s.keepHint} control={<Switch label={s.keep} checked={keep === 'on'} onChange={(on) => setKeep(on ? 'on' : 'off')} />} />
+        <SettingRow
+          title={s.clear}
+          hint={clearing === 'done' ? s.cleared : s.clearHint}
+          control={
+            <Button
+              variant={clearing === 'ask' ? 'destructive' : 'outline'}
+              size="sm"
+              disabled={clearing === 'done'}
+              onBlur={() => clearing === 'ask' && setClearing('no')}
+              onClick={() => {
+                if (clearing === 'ask') {
+                  clearHistory();
+                  api.sweepChatFiles({ browser: browserId(), all: true }).catch(() => {});
+                }
+                setClearing(clearing === 'ask' ? 'done' : 'ask');
+              }}
+            >
+              {clearing === 'ask' ? s.clearConfirm : s.clearButton}
+            </Button>
+          }
         />
-        <div className="mt-2 flex justify-end">
-          <Button variant="primary" size="sm" disabled={!changed} onClick={() => void save({ instructions: text.trim() })}>{s.save}</Button>
-        </div>
-      </SettingRow>
-      <SettingRow title={t.aiLevel} hint={s.levelHint} control={<Level label={t.aiLevel} value={settings.reportLevel} t={t} onChange={(reportLevel) => void save({ reportLevel })} />} />
-      <SettingRow title={s.join} hint={s.joinHint} control={<Switch label={s.join} checked={join === 'on'} onChange={(on) => setJoin(on ? 'on' : 'off')} />} />
-      <SettingRow title={s.share} hint={s.shareHint} control={<Switch label={s.share} checked={share === 'on'} onChange={(on) => setShare(on ? 'on' : 'off')} />} />
-      <SettingRow title={s.keep} hint={s.keepHint} control={<Switch label={s.keep} checked={keep === 'on'} onChange={(on) => setKeep(on ? 'on' : 'off')} />} />
-      <SettingRow
-        title={s.clear}
-        hint={clearing === 'done' ? s.cleared : s.clearHint}
-        control={
-          <Button
-            variant={clearing === 'ask' ? 'destructive' : 'outline'}
-            size="sm"
-            disabled={clearing === 'done'}
-            onBlur={() => clearing === 'ask' && setClearing('no')}
-            onClick={() => {
-              if (clearing === 'ask') {
-                clearHistory();
-                api.sweepChatFiles({ browser: browserId(), all: true }).catch(() => {});
-              }
-              setClearing(clearing === 'ask' ? 'done' : 'ask');
-            }}
-          >
-            {clearing === 'ask' ? s.clearConfirm : s.clearButton}
-          </Button>
-        }
-      />
-      {!settings.packaged && <SettingRow title={t.aiModeAppBadge} hint={t.aiModeAppDesc} control={<Switch label={t.aiModeAppBadge} checked={settings.appMode} onChange={(appMode) => void save({ appMode })} />} />}
+      </SettingGroup>
     </>
   );
 }
@@ -127,7 +133,7 @@ function Agents({ lang, t }: { lang: Lang; t: Messages }) {
   }, []);
   if (failed) return <p role="alert" className="text-dense text-destructive">{failed}</p>;
   if (!agents) return <Spinner />;
-  return installedFirst(agents).map((agent) => <AgentRow key={agent.id} agent={agent} lang={lang} t={t} />);
+  return <SettingGroup>{installedFirst(agents).map((agent) => <AgentRow key={agent.id} agent={agent} lang={lang} t={t} />)}</SettingGroup>;
 }
 
 function AgentRow({ agent, lang, t }: { agent: ChatProvider; lang: Lang; t: Messages }) {
@@ -229,7 +235,7 @@ function Tools({ t, save }: { t: Messages; save: Save }) {
     api.chatProviders(false).then((res) => setCommand(res.mcpCommand)).catch(() => {});
   }, []);
   return (
-    <>
+    <SettingGroup>
       <SettingRow title="BIRT Studio" hint={s.ownTools} control={<span className="flex items-center gap-1 text-dense text-success"><Check aria-hidden className="size-3.5" />{s.active}</span>} />
       <SettingRow
         title={s.outside}
@@ -241,7 +247,7 @@ function Tools({ t, save }: { t: Messages; save: Save }) {
         }
       />
       <SettingRow title={t.aiExternal} hint={s.externalHint} control={<Level label={t.aiExternal} value={settings.externalLevel} t={t} onChange={(externalLevel) => void save({ externalLevel })} />} />
-    </>
+    </SettingGroup>
   );
 }
 
@@ -257,26 +263,29 @@ function Usage({ lang, t }: { lang: Lang; t: Messages }) {
   return (
     <>
       <QuotaList lang={lang} t={t} />
-      <h3 className="mt-3 text-dense font-semibold">{s.usageHere}</h3>
-      {!rows ? <Spinner /> : rows.length === 0 ? (
-        <p className="py-6 text-center text-dense text-muted-foreground">{s.usageNone}</p>
-      ) : (
-        <table className="w-full text-left text-dense">
-          <thead className="text-detail text-muted-foreground">
-            <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-2 [&>th]:py-1.5 [&>th]:font-medium">
-              <th>{s.usageDays}</th><th className="text-right">{s.usageMessages}</th><th className="text-right">{s.usageChanges}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className="[&>td]:border-b [&>td]:border-border-soft [&>td]:px-2 [&>td]:py-1.5">
-                <td>{r.label}</td><td className="text-right tabular-nums">{number(r.messages)}</td><td className="text-right tabular-nums">{number(r.changes)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <p className="text-detail text-muted-foreground">{s.usageNote}</p>
+      <section className="flex flex-col gap-2.5">
+        <SettingHeading hint={s.usageNote}>{s.usageHere}</SettingHeading>
+        {!rows ? <Spinner /> : rows.length === 0 ? (
+          <p className="py-6 text-center text-dense text-muted-foreground">{s.usageNone}</p>
+        ) : (
+          <div className={GROUP_CARD}>
+            <table className="w-full text-left text-dense">
+              <thead className="text-detail text-muted-foreground">
+                <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-4 [&>th]:py-2 [&>th]:font-medium">
+                  <th>{s.usageDays}</th><th className="text-right">{s.usageMessages}</th><th className="text-right">{s.usageChanges}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className="[&>td]:border-b [&>td]:border-border-soft [&>td]:px-4 [&>td]:py-2 last:[&>td]:border-b-0">
+                    <td>{r.label}</td><td className="text-right tabular-nums">{number(r.messages)}</td><td className="text-right tabular-nums">{number(r.changes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
   );
 }

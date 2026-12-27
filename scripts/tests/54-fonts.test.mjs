@@ -9,6 +9,7 @@ import { ROOT_DIR, startTestStack } from './_harness.mjs';
 import { FONT_CATALOG, FONT_SOURCE } from '../../server/font-catalog.mjs';
 import { createFontLibrary } from '../../server/font-library.mjs';
 import { FONT_SAMPLES } from '../../web/src/lib/font-samples.ts';
+import { ENGLISH_SAMPLES, FONT_TITLES } from '../../web/src/lib/font-titles.ts';
 
 const BARCODE = 'librebarcode39text';
 const FIXTURES = path.join(ROOT_DIR, 'scripts/tests/fixtures');
@@ -38,6 +39,8 @@ test('the list: pinned files from one place, free licences, a sample of each', (
   for (const font of FONT_CATALOG) {
     assert.ok(['OFL-1.1', 'Apache-2.0'].includes(font.license), font.id);
     assert.ok(FONT_SAMPLES[font.id], `sample of ${font.id}`);
+    // After a new font in the catalogue: uv run scripts/draw-font-titles.py
+    assert.ok((FONT_TITLES[font.id] && ENGLISH_SAMPLES[font.id]) || font.kind === 'barcode', `name and English sample of ${font.id}`);
     for (const [name, , , size, sha] of font.files) assert.ok(/^[\w-]+\.ttf$/.test(name) && size > 0 && /^[0-9a-f]{64}$/.test(sha), name);
   }
 });

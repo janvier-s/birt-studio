@@ -1,6 +1,6 @@
 # Spec: Settings
 
-Status: **window built on 2026-12-25**, from the approved AI panel mockup: Général, Apparence, IA (Assistant, Agents, Outils, Utilisation), À propos. Not built: agent order, model order, code text size (it stays a button in the code panel), the shortcuts page, other MCP servers for the chat, and the number of tokens. This is step 4 of [DESIGN_FORK.md](DESIGN_FORK.md). It comes after [TOOLBARS.md](TOOLBARS.md).
+Status: **window built on 2026-12-25**, redesigned on 2026-12-27 (see [The window](#the-window)), from the approved AI panel mockup: Général, Apparence, IA (Assistant, Agents, Outils, Utilisation), À propos. Not built: agent order, model order, code text size (it stays a button in the code panel), the shortcuts page, other MCP servers for the chat, and the number of tokens. This is step 4 of [DESIGN_FORK.md](DESIGN_FORK.md). It comes after [TOOLBARS.md](TOOLBARS.md).
 
 Source studied: Oleafly at commit `a02c591`, the settings window of the installed app 0.5.0, and the Oleafly documentation. Revised on 2026-12-24 after a full audit of Oleafly's settings: nothing is dropped without a reason, see [Every Oleafly setting](#every-oleafly-setting-one-by-one).
 
@@ -22,11 +22,16 @@ Source studied: Oleafly at commit `a02c591`, the settings window of the installe
 ## The window
 
 - Opened by a **Réglages** button (`Settings`) in the top bar, just before "...". The language moves from "..." to here.
-- Same look as Oleafly: a centred dialog with a blurred background, sections on the left with the chosen one filled in the accent colour, and on the right one card per setting: name, one line of help, control on the right.
-- Size: 860 x 640px at most, left column 190px. Under 700px wide, the sections become a menu at the top.
+- A centred dialog with a blurred background. Left: the search and the sections, in small groups, the chosen one in neutral grey, so that the accent colour is left to the page. Right: the title of the page and one line that says what it is for, always visible, then the page.
+- Settings that belong together share **one card** with thin lines between them (`SettingGroup` and `SettingRow`, in `SettingRow.tsx`): name, one line of help, control on the right. Never a box for each setting.
+- **What is browsed is shown, not listed**: themes, templates, tours and fonts are pictures or samples.
+- **Tutos interactifs**: a large card for the tour to take now (the one left in the middle, or the next one) with Birtie, its steps, the only filled button of the page and the overall progress. Then the topics of [TOURS.md](TOURS.md), each tour as a tile with a small drawing (`TourPicture.tsx`). The whole tile starts the tour. A finished tour is dimmed, with a tick and **Revoir**.
+- **Polices**: the advice about the server in one line, its details and the folder to copy on demand. Then two tabs: the free fonts, each with its name drawn in its own letters, a filter by kind, one action or state, and **Détails** (author, licence, size, link); and the fonts of the computer, with a search. The names are drawn in advance by `scripts/draw-font-titles.py`: nothing is loaded from the network to show them.
+- **Stockage**: the total, then what takes the most room first.
+- The search and the links from other places find a setting by `data-setting`, also when its page is still loading.
+- Size: 1060 x 820px at most, left column 212px. Under about 700px wide, the sections go on top.
 - `Esc` closes it. It opens again on the last section used, until the page is reloaded.
 - At the bottom of **Général**: **Rétablir les réglages par défaut**, with a confirmation. It keeps recent files, panel sizes and chosen models.
-- No search field: with 5 sections it is not needed. To be looked at again when all 8 exist.
 - A **Réglages** button in the chat bar opens the **IA** section directly (to be added to TOOLBARS.md).
 
 ## The sections, now and later

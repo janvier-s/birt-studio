@@ -18,9 +18,8 @@ import { IconButton } from '../ui/icon-button';
 import { InlineAlert } from '../ui/inline-alert';
 import { MenuKeys } from '../ui/kbd';
 import { SegmentedControl } from '../ui/segmented-control';
-import { SECTION_TITLE_CLASS } from '../ui/section-title';
 import { cn, FOCUS_RING } from '../../lib/cn';
-import { SettingRow } from './SettingRow';
+import { CopyPath, GROUP_CARD, SettingGroup, SettingHeading, SettingRow } from './SettingRow';
 
 /** Click, then press the new keys. Escape, or a click elsewhere, leaves them as they were. */
 function KeyButton({ row, recording, onRecord, onKeys, t }: { row: ShortcutRow; recording: boolean; onRecord: (on: boolean) => void; onKeys: (keys: string) => void; t: Messages }) {
@@ -80,19 +79,18 @@ export function Shortcuts({ t }: { t: Messages }) {
           <RotateCcw aria-hidden /> {own.resetAll}
         </Button>
       </div>
-      <p className="text-detail text-muted-foreground">{own.intro}</p>
       {rows.length === 0 && <EmptyState compact title={t.shortcuts.none} />}
       {SHORTCUT_PLACES.map((place) => {
         const here = rows.filter((r) => r.place === place);
         return here.length > 0 && (
-          <section key={place}>
-            <h3 className={cn(SECTION_TITLE_CLASS, 'mb-1.5 text-muted-foreground')}>{own.places[place]}</h3>
-            <ul className="divide-y divide-border rounded-card border border-border bg-background">
+          <section key={place} className="flex shrink-0 flex-col gap-2.5">
+            <SettingHeading>{own.places[place]}</SettingHeading>
+            <ul className={GROUP_CARD}>
               {here.map((r) => {
                 const { id } = r;
                 const ask = asked && asked.id === id ? asked : null;
                 return (
-                  <li key={id ?? r.keys} data-setting={r.label} data-shortcut={id} className="px-3 py-1.5 text-dense">
+                  <li key={id ?? r.keys} data-setting={r.label} data-shortcut={id} className="px-4 py-1.5 text-dense">
                     <div className="flex min-h-7 items-center gap-1">
                       <span className="flex-1">{r.label}</span>
                       {id && keysOf(id, changed) !== defaultKeys(id) && (
@@ -154,15 +152,15 @@ export function Journal({ lang, t }: { lang: Lang; t: Messages }) {
 
   return (
     <>
-      <p className="text-dense text-muted-foreground">{own.intro}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Input type="search" aria-label={own.search} placeholder={own.search} value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-40 flex-1" />
-        <SegmentedControl label={own.level} value={level} onValueChange={setLevel} options={[{ value: 'all', label: own.all }, { value: 'warning', label: own.warnings }, { value: 'error', label: own.errors }]} />
+      <div className="flex shrink-0 flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input type="search" aria-label={own.search} placeholder={own.search} value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-40 flex-1" />
+          <SegmentedControl label={own.level} value={level} onValueChange={setLevel} options={[{ value: 'all', label: own.all }, { value: 'warning', label: own.warnings }, { value: 'error', label: own.errors }]} />
       </div>
       {shown.length === 0 ? <EmptyState compact title={all.length ? t.shortcuts.none : own.empty} /> : (
-        <ul className="divide-y divide-border rounded-card border border-border bg-background">
+        <ul className={GROUP_CARD}>
           {shown.map((e) => (
-            <li key={e.id} className="flex gap-3 px-3 py-2 text-dense">
+            <li key={e.id} className="flex gap-3 px-4 py-2 text-dense">
               <time className="shrink-0 font-mono text-detail text-muted-foreground">{time.format(e.at)}</time>
               <div className="min-w-0 flex-1 select-text break-words">
                 <span className={cn('mr-2 font-medium', tone[e.level])}>{own.levels[e.level]}</span>{e.text}
@@ -172,14 +170,17 @@ export function Journal({ lang, t }: { lang: Lang; t: Messages }) {
           ))}
         </ul>
       )}
+      </div>
       {draft != null ? (
-        <SettingRow title={own.exportTitle} hint={own.exportHint}>
-          <textarea readOnly aria-label={own.exportTitle} value={draft} rows={8} className="w-full resize-y rounded-control border border-border bg-field p-2 font-mono text-detail" />
-          <div className="mt-2 flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>{t.cancel}</Button>
-            <Button variant="primary" size="sm" onClick={save}><Download aria-hidden />{t.save}</Button>
-          </div>
-        </SettingRow>
+        <SettingGroup>
+          <SettingRow title={own.exportTitle} hint={own.exportHint}>
+            <textarea readOnly aria-label={own.exportTitle} value={draft} rows={8} className="w-full resize-y rounded-control border border-border bg-field p-2 font-mono text-detail" />
+            <div className="mt-2 flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>{t.cancel}</Button>
+              <Button variant="primary" size="sm" onClick={save}><Download aria-hidden />{t.save}</Button>
+            </div>
+          </SettingRow>
+        </SettingGroup>
       ) : (
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={!all.length} onClick={() => setDraft(logText(all))}><Download aria-hidden />{own.export}</Button>
@@ -203,16 +204,45 @@ export function Storage({ lang, t }: { lang: Lang; t: Messages }) {
   };
   const more: Record<string, [string, string]> = { attachments: t.files.storage, voice: t.voice.storage, tools: aiSetupText(lang).storage };
   const browser = Object.keys(localStorage).filter((key) => key.startsWith('birt-studio-')).reduce((sum, key) => sum + 2 * (key.length + (localStorage.getItem(key)?.length ?? 0)), 0);
-  const value = (bytes: number) => <span className="font-mono text-dense text-muted-foreground">{size(bytes)}</span>;
+  // The largest first: they are what one looks for
+  const rows = [
+    { name: 'browser', text: [own.browser, own.browserHint], bytes: browser },
+    ...(kept?.items ?? []).map((item) => ({ name: item.name, text: own.items[item.name] ?? more[item.name] ?? [item.name, ''], bytes: item.bytes })),
+  ].sort((a, b) => b.bytes - a.bytes);
+  const total = rows.reduce((sum, row) => sum + row.bytes, 0);
   return (
     <>
-      <p className="text-dense text-muted-foreground">{own.intro}</p>
-      <SettingRow title={own.browser} hint={own.browserHint} control={value(browser)} />
-      {failed && <p role="alert" className="text-dense text-destructive">{failed}</p>}
-      {kept?.items.map((item) => (
-        <SettingRow key={item.name} title={(own.items[item.name] ?? more[item.name] ?? [item.name, ''])[0]} hint={(own.items[item.name] ?? more[item.name] ?? [item.name, ''])[1]} control={value(item.bytes)} />
-      ))}
-      {kept && <p className="select-text text-detail text-muted-foreground">{fill(own.folder, { folder: kept.folder })}</p>}
+      {failed && <p role="alert" className="shrink-0 text-dense text-destructive">{failed}</p>}
+      <SettingGroup>
+        {kept && (
+          <div className="flex items-baseline justify-between gap-4 px-4 py-3">
+            <span className="text-dense font-medium">{own.total}</span>
+            <span className="text-[20px] font-semibold tabular-nums leading-7 tracking-tight">{size(total)}</span>
+          </div>
+        )}
+        {rows.map((row) => (
+          <SettingRow
+            key={row.name}
+            title={row.text[0]}
+            hint={row.text[1]}
+            control={
+              <span className="flex items-center gap-3">
+                {kept && row.bytes > 0 && (
+                  <span aria-hidden className="h-1.5 w-24 overflow-hidden rounded-full bg-fill">
+                    <span className="block h-full min-w-1.5 rounded-full bg-link" style={{ width: `${(100 * row.bytes) / rows[0].bytes}%` }} />
+                  </span>
+                )}
+                <span className={cn('w-16 text-right text-dense tabular-nums', row.bytes > 0 ? 'text-foreground' : 'text-muted-foreground')}>{size(row.bytes)}</span>
+              </span>
+            }
+          />
+        ))}
+      </SettingGroup>
+      {kept && (
+        <SettingGroup>
+          <SettingRow title={own.folder} hint={own.folderHint}><CopyPath path={kept.folder} t={t} /></SettingRow>
+        </SettingGroup>
+      )}
     </>
   );
 }

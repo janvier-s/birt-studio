@@ -12,7 +12,7 @@ import { Button } from '../ui/button';
 import { IconButton } from '../ui/icon-button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Spinner } from '../ui/spinner';
-import { SettingRow } from './SettingRow';
+import { SettingGroup, SettingRow } from './SettingRow';
 
 const LINK = cn('rounded-control text-link underline underline-offset-2', FOCUS_RING);
 const ENGINE_PAGE = 'https://github.com/ggml-org/whisper.cpp/releases';
@@ -38,26 +38,28 @@ export function VoiceTab({ lang, t }: { lang: Lang; t: Messages }) {
       <p className="text-dense text-muted-foreground">{s.intro}</p>
       {failed && <p role="alert" className="text-dense text-destructive">{failed}</p>}
       {!state && !failed && <Spinner />}
-      {state && (
-        <>
-          <SettingRow title={s.model} hint={s.modelHint}>
-            <ul className="divide-y divide-border-soft overflow-hidden rounded-card border border-border">
-              {state.models.map((m) => (
-                <ModelRow key={m.id} model={m} engineFolder={state.engineFolder} used={used === m.id} onUse={() => setChosen(m.id)} show={show} lang={lang} t={t} />
-              ))}
-            </ul>
-            <p className="mt-2 text-detail text-muted-foreground">{s.source}</p>
-            <p className="mt-1 flex flex-wrap gap-x-4 text-detail">
-              {state.models.map((m) => <a key={m.id} className={LINK} href={m.page} target="_blank" rel="noreferrer noopener">{fill(s.sourcePage, { name: s.names[m.id] })}</a>)}
-            </p>
-          </SettingRow>
-        </>
-      )}
-      <SettingRow
-        title={s.language}
-        hint={s.languageHint}
-        control={<SegmentedControl label={s.language} value={language} onValueChange={setLanguage} options={(['app', 'fr', 'en', 'auto'] as const).map((value) => ({ value, label: s.languages[value] }))} />}
-      />
+      <SettingGroup>
+        {state && (
+          <>
+            <SettingRow title={s.model} hint={s.modelHint}>
+              <ul className="divide-y divide-border-soft overflow-hidden rounded-control border border-border">
+                {state.models.map((m) => (
+                  <ModelRow key={m.id} model={m} engineFolder={state.engineFolder} used={used === m.id} onUse={() => setChosen(m.id)} show={show} lang={lang} t={t} />
+                ))}
+              </ul>
+              <p className="mt-2 text-detail text-muted-foreground">{s.source}</p>
+              <p className="mt-1 flex flex-wrap gap-x-4 text-detail">
+                {state.models.map((m) => <a key={m.id} className={LINK} href={m.page} target="_blank" rel="noreferrer noopener">{fill(s.sourcePage, { name: s.names[m.id] })}</a>)}
+              </p>
+            </SettingRow>
+          </>
+        )}
+        <SettingRow
+          title={s.language}
+          hint={s.languageHint}
+          control={<SegmentedControl label={s.language} value={language} onValueChange={setLanguage} options={(['app', 'fr', 'en', 'auto'] as const).map((value) => ({ value, label: s.languages[value] }))} />}
+        />
+      </SettingGroup>
     </>
   );
 }
