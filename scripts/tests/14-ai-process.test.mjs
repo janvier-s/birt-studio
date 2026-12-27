@@ -64,6 +64,7 @@ describe('AI process', () => {
     rmSync(pidFile, { force: true });
     const answer = chat('CASE_SLEEP EXIT_143', 'code').then((r) => r.text());
     await started();
+    assert.equal((await chat('CASE_SPLIT', 'code')).status, 409);
     assert.equal((await stop('code')).ok, true);
     assert.deepEqual(events(await answer).filter((e) => e.type === 'error'), []);
   });

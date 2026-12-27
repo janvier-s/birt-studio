@@ -1,9 +1,11 @@
 // Files the user joins to a message of the AI chat. Each conversation has its own private folder, removed with it. The page
 // turns a file into what an agent can read: text, or PNG and JPEG pictures. Everything is checked again here.
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { maskSecrets } from './ai-permissions.mjs';
+import { checkStore, writePrivate } from './studio-home.mjs';
+import { maskText } from './redact.mjs';
+export { maskText };
 
 export const LIMITS = {
   files: 8, // in one message
@@ -40,34 +42,6 @@ export function cleanName(name) {
   if (!plain) return 'file';
   const end = /\.[\p{L}\p{N}]{1,12}$/u.exec(plain)?.[0] ?? '';
   return [...plain.slice(0, plain.length - end.length)].slice(0, 100).join('') + end;
-}
-
-const SECRET = '(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)';
-
-const NAMED = `\\bname="[^"<>]{0,80}${SECRET}[^"<>]{0,80}"`;
-const any = (source) => new RegExp(source, 'gi');
-// Each part has a longest length: without it, some texts would take minutes and stop the server
-const IN_NAMED = any(`(<([\\w-]{1,40})\\s[^<>]{0,300}${NAMED}[^<>]{0,300}>)(?!\\s{0,50}<)[^<]*(</\\2>)`);
-const PARAMETER = any(`<scalar-parameter\\s[^<>]{0,300}${NAMED}[\\s\\S]{0,20000}?</scalar-parameter>`);
-const IN_TAG = any(`(<([\\w.:-]{0,60}${SECRET}[\\w.:-]{0,60})(?:\\s[^<>]{0,300})?>)(?!\\s{0,50}<)[^<]*(</\\2>)`);
-const QUOTED = any(`(${SECRET}[\\w.-]{0,60}["']?\\s{0,20}[:=]\\s{0,20})("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*')`);
-const PLAIN = any(`(${SECRET}[\\w.-]{0,60}["']?[ \\t]{0,20}[:=][ \\t]{0,20})(?!["']?\\*\\*\\*)[^\\s;,&}]+`);
-
-/** The passwords and keys of a text, in the usual ways of writing them: XML of a report, JSON, YAML, properties, addresses. */
-export function maskText(text) {
-  const kept = String(text)
-    .replace(/-----BEGIN ([A-Z ]{0,30}PRIVATE KEY)-----[\s\S]*?(-----END \1-----|$)/g, '-----BEGIN $1-----\n***\n-----END $1-----')
-    // <property name="odaPassword">x</property>, also "encrypted" ones: base64 is not a secret
-    .replace(IN_NAMED, '$1***$3')
-    // The default value of a parameter named so
-    .replace(PARAMETER, (one) => one.replace(/(<value(?:\s[^<>]{0,300})?>)[^<]*(<\/value>)/gi, '$1***$2').replace(/(<property name="defaultValue"[^<>]{0,300}>)[^<]*(<\/property>)/gi, '$1***$2'))
-    // <password>x</password>
-    .replace(IN_TAG, '$1***$3')
-    // "password": "x", password = 'a b'
-    .replace(QUOTED, (_, start, value) => `${start}${value[0]}***${value[0]}`)
-    // password: x, db.password=x
-    .replace(PLAIN, '$1***');
-  return maskSecrets(kept).replace(/\*{4,}/g, '***');
 }
 
 /** Only the start of a long text goes to the AI. A password can be cut at the very end of what is masked: that end is dropped. */
@@ -110,10 +84,14 @@ const count = (x) => (Number.isInteger(x) && x > 0 ? x : 0);
 export function createAttachments(folder) {
   const chatFolder = (chat) => {
     if (!isChat(chat)) throw new FileRefusal('chat');
-    return path.join(folder, chat);
+    return checkStore(path.join(checkStore(folder), chat));
   };
   const write = (file, data) => writeFileSync(file, data, { mode: 0o600, flag: 'wx' });
-  const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
+  const contents = (file, encoding) => {
+    if (!lstatSync(file).isFile()) throw new FileRefusal('gone');
+    return readFileSync(file, encoding);
+  };
+  const read = (file) => JSON.parse(contents(file, 'utf8'));
 
   /** Keeps one file of a message. Returns what the page shows; never a path. */
   function add({ chat, browser, name, kind, size, pages, text = '', pictures = [] }) {
@@ -131,7 +109,7 @@ export function createAttachments(folder) {
 
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'chat.json').length >= LIMITS.chat) throw new FileRefusal('chatFull');
-    writeFileSync(path.join(dir, 'chat.json'), JSON.stringify({ browser }), { mode: 0o600 });
+    writePrivate(path.join(dir, 'chat.json'), JSON.stringify({ browser }));
     const id = randomBytes(8).toString('hex');
     ready.forEach((p, i) => write(path.join(dir, `${id}-${i}`), p.data));
     if (kept) write(path.join(dir, `${id}.txt`), kept);
@@ -151,15 +129,15 @@ export function createAttachments(folder) {
   /** null when it is gone */
   function find(chat, id) {
     if (!isChat(chat) || !isId(id)) return null;
-    const dir = path.join(folder, chat);
     try {
-      return { ...read(path.join(dir, `${id}.json`)), dir };
+      const dir = chatFolder(chat);
+      return { ...read(path.join(dir, `${id}.json`)), dir, id };
     } catch {
       return null;
     }
   }
-  const textOf = (file) => (file.chars ? readFileSync(path.join(file.dir, `${file.id}.txt`), 'utf8') : '');
-  const pictureOf = (file, i) => ({ type: file.types[i], data: readFileSync(path.join(file.dir, `${file.id}-${i}`)) });
+  const textOf = (file) => (file.chars ? contents(path.join(file.dir, `${file.id}.txt`), 'utf8') : '');
+  const pictureOf = (file, i) => ({ type: file.types[i], data: contents(path.join(file.dir, `${file.id}-${i}`)) });
 
   /** What the page shows again: `part` is "text" or the number of a picture */
   function part(chat, id, wanted) {
@@ -180,7 +158,7 @@ export function createAttachments(folder) {
     let removed = 0;
     let names = [];
     try {
-      names = readdirSync(folder);
+      names = readdirSync(checkStore(folder));
     } catch {
       // No file was ever joined
     }
@@ -188,6 +166,7 @@ export function createAttachments(folder) {
       if (!isChat(name)) continue;
       const dir = path.join(folder, name);
       try {
+        checkStore(dir);
         if (read(path.join(dir, 'chat.json')).browser !== browser) continue;
         if (!all && (keep.includes(name) || now - statSync(dir).mtimeMs < SWEEP_AFTER_MS)) continue;
       } catch {

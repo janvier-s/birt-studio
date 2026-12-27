@@ -1,10 +1,9 @@
 // The web, for one message at a time (the globe of the chat). The user first says whether the report gives access to real
 // data. What that answer forbids is not given to the AI at all: an instruction would not be enough. Everything is decided
 // here, from what the page asks: the page only draws the globe and the question.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { hashOf } from './studio-home.mjs';
+import { hashOf, writePrivate } from './studio-home.mjs';
 
 export const WEB_AGENTS = ['claude', 'codex'];
 export const WEB_ANSWERS = ['yes', 'structure', 'no', 'unknown', 'other'];
@@ -79,10 +78,7 @@ export function createWebChats(file) {
   function markUsed(id) {
     if (used.has(id)) return;
     used.add(id);
-    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const next = `${file}.${process.pid}.tmp`;
-    writeFileSync(next, JSON.stringify([...used].slice(-MAX_CHATS)), { mode: 0o600 });
-    renameSync(next, file);
+    writePrivate(file, JSON.stringify([...used].slice(-MAX_CHATS)));
   }
 
   /** The answer given in this conversation, for this report as it is now */

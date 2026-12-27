@@ -1,7 +1,8 @@
 // The templates a new report starts from: the ones of BIRT Studio, in this folder, and the ones of the user, in the folder
 // of BIRT Studio on the computer (template.rptdesign, info.json and the picture of each).
+import { checkStore, writePrivate } from './studio-home.mjs';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { filesBeside, withoutSecrets } from './template-secrets.mjs';
@@ -27,12 +28,15 @@ export function createTemplates({ home }) {
   const folder = path.join(home, 'templates');
 
   function own() {
-    if (!existsSync(folder)) return [];
+    if (!existsSync(checkStore(folder))) return [];
     return readdirSync(folder).flatMap((id) => {
       try {
+        if (!/^[0-9a-f]{12}$/.test(id) || !lstatSync(path.join(folder, id)).isDirectory()) return [];
+        const regular = (file) => lstatSync(path.join(folder, id, file), { throwIfNoEntry: false })?.isFile();
+        if (!regular('info.json') || !regular('template.rptdesign')) return [];
         const { name, description, created } = JSON.parse(readFileSync(path.join(folder, id, 'info.json'), 'utf8'));
-        const picture = Object.keys(PICTURES).map((type) => `preview.${type}`).find((file) => existsSync(path.join(folder, id, file)));
-        return /^[0-9a-f]{12}$/.test(id) && existsSync(path.join(folder, id, 'template.rptdesign')) ? [{ id, name: line(name, 80), description: line(description, 200), created, picture }] : [];
+        const picture = Object.keys(PICTURES).map((type) => `preview.${type}`).find(regular);
+        return [{ id, name: line(name, 80), description: line(description, 200), created, picture }];
       } catch {
         // A damaged one is left alone, and not offered
         return [];
@@ -68,9 +72,9 @@ export function createTemplates({ home }) {
     /** A ready-to-open demo report inside the app home folder, never touching user files */
     demo() {
       const dir = path.join(home, 'demo');
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      mkdirSync(checkStore(dir), { recursive: true, mode: 0o700 });
       const target = path.join(dir, 'facture-demo.rptdesign');
-      writeFileSync(target, readFileSync(find('facture').file), { mode: 0o600 });
+      writePrivate(target, readFileSync(find('facture').file));
       return { path: target };
     },
 
@@ -82,7 +86,7 @@ export function createTemplates({ home }) {
       if (!title) throw problem('TEMPLATE_NAME', 'The template needs a name');
       const image = pictureOf(picture);
       const clean = withoutSecrets(xml);
-      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      mkdirSync(checkStore(folder), { recursive: true, mode: 0o700 });
       const next = mkdtempSync(path.join(home, 'template-'));
       try {
         writeFileSync(path.join(next, 'template.rptdesign'), clean.xml, { mode: 0o600 });

@@ -2,6 +2,8 @@
 // with it (ai-gate.mjs). When something is not recognised, it asks.
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { maskSecrets, maskText } from './redact.mjs';
+export { maskSecrets };
 
 // A tool without a class is refused
 export const TOOL_CLASSES = {
@@ -209,25 +211,18 @@ export function outsidePath(value, { reportPath, workspace }) {
   return root && (place === root || place.startsWith(root + path.sep)) ? null : place;
 }
 
-export function maskSecrets(text) {
-  return String(text)
-    .replace(/((?:password|passwd|pwd|secret|token|key)\s*=\s*)[^;&?\s]+/gi, '$1***')
-    .replace(/(\/\/[^/@:\s]+:)[^@/\s]+@/g, '$1***@')
-    .replace(/(jdbc:oracle:\w+:[^/@\s]+\/)[^@\s]+@/gi, '$1***@');
-}
-
-const SECRET_FIELD = /password|passwd|secret|token/i;
+const SECRET_FIELD = /password|passwd|passphrase|secret|token|(?:api|access|private)[_-]?key|^pwd$|^authorization$/i;
 
 /** The agent never receives a password stored in the report. */
-export function hideSecrets(value, name = '') {
-  if (Array.isArray(value)) return value.map((v) => hideSecrets(v, name));
+export function hideSecrets(value) {
+  if (Array.isArray(value)) return value.map(hideSecrets);
   if (value && typeof value === 'object') {
     const secret = SECRET_FIELD.test(value.name || '');
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, (secret && /^(value|localValue|defaultValue)$/.test(k)) || SECRET_FIELD.test(k) ? (v ? '***' : v) : hideSecrets(v, k)]),
+      Object.entries(value).map(([k, v]) => [k, (secret && /^(value|localValue|defaultValues?|values)$/.test(k)) || SECRET_FIELD.test(k) ? (v ? '***' : v) : hideSecrets(v)]),
     );
   }
-  return typeof value === 'string' && /jdbc:|:\/\//i.test(value) ? maskSecrets(value) : value;
+  return typeof value === 'string' ? maskText(value) : value;
 }
 
 // ---- One field of an element ----
