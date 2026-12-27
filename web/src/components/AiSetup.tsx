@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Download, KeyRound, Sparkles, X } from 'lucide-react';
+import { usePolledStatus } from '../hooks/usePolledStatus';
 import { api, type AiSetupState } from '../api';
 import type { Lang } from '../i18n';
 import { fill } from '../lib/data-text';
@@ -13,15 +14,18 @@ import { openForAgent } from '../lib/run-in-terminal';
 export function AiSetup({ lang, onReady }: { lang: Lang; onReady: (search: boolean) => Promise<boolean> }) {
   const s = aiSetupText(lang);
   const [step, setStep] = useState<'choose' | 'free' | 'paid'>('choose');
-  const [state, setState] = useState<AiSetupState | null>(null);
-  const [failed, setFailed] = useState('');
+  const { state, failed, setFailed, show } = usePolledStatus<AiSetupState>();
   const [asked, setAsked] = useState(false);
   const [terminal, setTerminal] = useState<{ opened: boolean; command: string } | null>(null);
   const [looking, setLooking] = useState(false);
   const [missing, setMissing] = useState(false);
-  const show = (answer: Promise<AiSetupState>) => answer.then((next) => { setState(next); setFailed(''); }, (e) => setFailed(e.message));
 
-  useEffect(() => void show(api.aiSetup()), []);
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    void show(api.aiSetup());
+    return () => { live.current = false; };
+  }, []);
   const working = Boolean(state?.step);
   useEffect(() => {
     if (!working) return;
@@ -44,14 +48,16 @@ export function AiSetup({ lang, onReady }: { lang: Lang; onReady: (search: boole
   const open = async (id: string, action: 'install' | 'login') => {
     setMissing(false);
     try {
-      setTerminal(await openForAgent(id, action));
+      const result = await openForAgent(id, action);
+      if (live.current) setTerminal(result);
     } catch (e) {
-      setFailed((e as Error).message);
+      if (live.current) setFailed((e as Error).message);
     }
   };
   const look = async () => {
     setLooking(true);
     const found = await onReady(true).catch(() => false);
+    if (!live.current) return;
     setLooking(false);
     setMissing(!found);
     if (!found) void show(api.aiSetup());

@@ -53,7 +53,6 @@ interface Props {
   databases: ElementNode[];
   selectedId: number | null;
   inspector: ElementInspector | null;
-  theme: 'light' | 'dark';
   t: Messages;
   /** `onSnapshot` gets the XML as BIRT writes it back, before the panel receives it */
   onApplyXml: (xml: string, onSnapshot?: (xml: string) => void) => Promise<void>;
@@ -114,7 +113,7 @@ const TextSizeIcon = ({ sign }: { sign: string }) => (
 );
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, databases, selectedId, inspector, theme, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, xmlLineAsked, onXmlLineShown, onSettings, onAskAi, element, nameOf },
+  { report, xml, databases, selectedId, inspector, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, xmlLineAsked, onXmlLineShown, onSettings, onAskAi, element, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');

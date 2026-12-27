@@ -22,7 +22,7 @@ export const isSingleReference = (expression: string) => SINGLE_REFERENCE.test(e
 
 /** The columns and parameters the text reads and the report does not have in this place. */
 export function unknownNames(text: string, context: Pick<ExpressionContext, 'columns' | 'parameters'>): string[] {
-  const code = text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/g, (whole, quoted) => quoted ?? ' ');
+  const code = text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/g, (_whole, quoted) => quoted ?? ' ');
   const reference = new RegExp(String.raw`(?<![\w$.])(dataSetRow|row(?:\._outer)*|params)\[\s*(${QUOTED})\s*\]`, 'g');
   const known = new Set([
     ...context.columns.map((c) => `${c.insert.slice(0, c.insert.indexOf('['))} ${c.name}`),

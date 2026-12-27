@@ -1,6 +1,7 @@
 // Adapted from Oleafly (src/components/settings/ai/DictationTab.tsx and composer/DictationModelTable.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
 import { useEffect, useState } from 'react';
 import { Check, Download, RefreshCw, Trash2, X } from 'lucide-react';
+import { usePolledStatus } from '../../hooks/usePolledStatus';
 import { api } from '../../api';
 import type { Lang, Messages } from '../../i18n';
 import { fileSize } from '../../lib/chat-files';
@@ -19,11 +20,9 @@ const ENGINE_PAGE = 'https://github.com/ggml-org/whisper.cpp/releases';
 
 export function VoiceTab({ lang, t }: { lang: Lang; t: Messages }) {
   const s = t.voice.settings;
-  const [state, setState] = useState<VoiceState | null>(null);
-  const [failed, setFailed] = useState('');
+  const { state, failed, show } = usePolledStatus<VoiceState>();
   const [chosen, setChosen] = useSetting('voiceModel');
   const [language, setLanguage] = useSetting('voiceLanguage');
-  const show = (asked: Promise<VoiceState>) => asked.then((next) => { setState(next); setFailed(''); }, (e) => setFailed(e.message));
   useEffect(() => void show(api.voice()), []);
   const loading = state?.models.some((m) => m.state === 'loading');
   useEffect(() => {

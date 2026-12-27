@@ -589,7 +589,6 @@ export function DataExplorer({
       {/* Create Data Set Modal */}
       {createDataSetOpen && (
         <CreateDataSetModal
-          taken={report.dataSets.map((d) => d.name ?? '')}
           dataSources={report.dataSources}
           t={t}
           onClose={() => setCreateDataSetOpen(false)}
@@ -774,13 +773,11 @@ const SCRIPT_COLUMNS = [
 ];
 
 function CreateDataSetModal({
-  taken,
   dataSources,
   t,
   onClose,
   onSubmit,
 }: {
-  taken: string[];
   dataSources: ElementNode[];
   t: Messages;
   onClose: () => void;

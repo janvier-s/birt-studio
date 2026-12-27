@@ -125,11 +125,12 @@ function Assistant({ t, save }: { t: Messages; save: Save }) {
 }
 
 function Agents({ lang, t }: { lang: Lang; t: Messages }) {
-  const s = t.settings;
   const [agents, setAgents] = useState<ChatProvider[] | null>(null);
   const [failed, setFailed] = useState('');
   useEffect(() => {
-    api.chatProviders(false).then((res) => setAgents(res.providers), (e) => setFailed(e.message));
+    let live = true;
+    api.chatProviders(false).then((res) => live && setAgents(res.providers), (e) => live && setFailed(e.message));
+    return () => { live = false; };
   }, []);
   if (failed) return <p role="alert" className="text-dense text-destructive">{failed}</p>;
   if (!agents) return <Spinner />;

@@ -574,10 +574,10 @@ export const api = {
     }
     const blob = await res.blob();
     if (format !== 'PDF') return { format, html: null, pdf: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
-    const pdfUrl = URL.createObjectURL(blob);
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
     const map = key ? await apiFetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+    const pdfUrl = URL.createObjectURL(blob);
     return { format, html: null, pdf: blob, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
   },
 };
