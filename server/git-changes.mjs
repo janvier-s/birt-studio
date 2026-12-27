@@ -15,9 +15,9 @@ const SHOWN = 200;
 const SUMMARISED = 30;
 const AT_ONCE = 8;
 // Git can keep names in one form of Unicode and the disk in another
-const same = (name) => name.normalize('NFC');
+export const same = (name) => name.normalize('NFC');
 const lower = (name) => same(name).toLowerCase();
-const isReportName = (name) => REPORT_EXTENSIONS.includes(path.posix.extname(name).toLowerCase());
+export const isReportName = (name) => REPORT_EXTENSIONS.includes(path.posix.extname(name).toLowerCase());
 const problem = (code, message, more) => Object.assign(new Error(message), { code, ...more });
 const isMissing = (err) => ['ENOENT', 'ENOTDIR'].includes(err.code);
 const isInside = (root, file) => file === root || file.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
@@ -286,18 +286,23 @@ async function settle({ root, tree, settings, git }, changes) {
 
 /** Map of name -> text, for small contents of Git, read together */
 async function smallTexts(git, blobs) {
-  const texts = new Map();
-  if (!blobs.length) return texts;
+  return new Map([...await readBlobs(git, blobs)].map(([blob, data]) => [blob, data.toString('utf8')]));
+}
+
+/** Map of name -> bytes, for contents of Git read together. One that is not on this computer is left out */
+export async function readBlobs(git, blobs) {
+  const contents = new Map();
+  if (!blobs.length) return contents;
   const out = await git.feed(`${[...new Set(blobs)].join('\n')}\n`, 'cat-file', '--batch');
   for (let at = 0; at < out.length;) {
     const end = out.indexOf(10, at);
     const [, blob, size] = /^([0-9a-f]+) blob (\d+)$/.exec(out.toString('latin1', at, end)) ?? [];
     at = end + 1;
     if (!blob) continue; // Not on this computer
-    texts.set(blob, out.toString('utf8', at, at + Number(size)));
+    contents.set(blob, out.subarray(at, at + Number(size)));
     at += Number(size) + 1;
   }
-  return texts;
+  return contents;
 }
 
 // ---- What a report uses ----
@@ -514,18 +519,30 @@ export async function compareChange(report, name, { xml } = {}) {
 }
 
 const TOO_LONG = 8000;
+/** How its bytes are read as a text, or null for a picture for example. `first`: at least its first bytes */
+function encodingOf(first, name) {
+  if (first[0] === 0xff && first[1] === 0xfe) return 'utf-16le';
+  if (first[0] === 0xfe && first[1] === 0xff) return 'utf-16be';
+  return first.subarray(0, TOO_LONG).includes(0) && !isReportName(name) ? null : 'utf-8';
+}
+const decoded = (data, encoding) => (encoding === 'utf-8' ? data.toString('utf8') : new TextDecoder(encoding).decode(data));
+
+/** The text in these bytes, or null when they hold none */
+export function textIn(data, name) {
+  const encoding = encodingOf(data, name);
+  return encoding && decoded(data, encoding);
+}
+
 /** The text of a file, or null when it holds none: a picture, or a link */
-async function textOf(file, name) {
+export async function textOf(file, name) {
   const info = await lstat(file);
   if (!info.isFile()) return null;
   const start = [];
   for await (const part of createReadStream(file, { end: TOO_LONG - 1 })) start.push(part);
-  const first = Buffer.concat(start);
-  const wide = first[0] === 0xff && first[1] === 0xfe ? 'utf-16le' : first[0] === 0xfe && first[1] === 0xff ? 'utf-16be' : null;
-  if (!wide && first.includes(0) && !isReportName(name)) return null;
+  const encoding = encodingOf(Buffer.concat(start), name);
+  if (!encoding) return null;
   if (info.size > MAX_BYTES) throw problem('TOO_LARGE', 'This file is too large', { paths: [name] });
-  const data = await readFile(file);
-  return wide ? new TextDecoder(wide).decode(data) : data.toString('utf8');
+  return decoded(await readFile(file), encoding);
 }
 
 /** The texts of these files, to look for passwords: { path, text }. Without pictures, links and files that are gone. */
@@ -586,6 +603,34 @@ export async function chosenFiles(report, files, { xml } = {}) {
 export async function lastOf(repository, change) {
   const blob = change.blob ?? change.old?.blob;
   return blob ? lastText(repository, blob) : null;
+}
+
+/**
+ * Among these names, those that receiving would lose: changed, deleted or staged here, or in the place of a new file, also one
+ * that Git ignores. `removed`: the names that go away. Where only a filter could tell, Git looks itself, and refuses.
+ */
+export async function atRisk(root, names, removed = new Set()) {
+  const repository = await openRepository(root);
+  const { git, head, tree } = repository;
+  const { statusOf } = openDisk(repository);
+  const isThere = async (file) => lstat(file).then(() => true, (err) => !isMissing(err));
+  const staged = new Set((await git('diff-index', '--cached', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', head, '--')).split('\0'));
+  const changes = await inTurn(names, (name) => statusOf(same(name)));
+  await settle(repository, changes);
+  const found = new Set();
+  await inTurn([...names.entries()], async ([i, name]) => {
+    const change = changes[i];
+    if (staged.has(name) || (change && !['same', 'unknown'].includes(change.state))) return found.add(name);
+    if (tree.has(same(name))) return undefined;
+    if (await isThere(path.join(root, name))) return found.add(name);
+    // A file or a link where a folder must come
+    for (let dir = path.posix.dirname(name); dir !== '.'; dir = path.posix.dirname(dir)) {
+      const info = await lstat(path.join(root, dir)).catch(() => null);
+      if (info && !info.isDirectory() && !removed.has(dir)) found.add(dir);
+    }
+    return undefined;
+  });
+  return [...found].sort();
 }
 
 /** The reports of this folder that are not as in the last commit: { [absolute path]: 'changed' or 'new' }. Empty without Git. */

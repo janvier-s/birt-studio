@@ -1,0 +1,271 @@
+// Receives the commits of the team and sends those of the user: the only place that uses the network with Git, and only after
+// a click. With their own setup, as in user-git.mjs. Nothing set by the repository runs before their yes, and no file of theirs
+// changes before the last command of `receive`.
+import { readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isReportName, same } from './git-changes.mjs';
+import { maskText } from './redact.mjs';
+import { hashOf } from './studio-home.mjs';
+import { checkPrograms, contentOf, heard, isActive, last, oneAtATime, problem, repositoryOf, repositoryPrograms, RUNS, userGit } from './user-git.mjs';
+import { EXACT, readGit } from './versions.mjs';
+
+const LIMIT = 120_000; // A window to sign in may be open
+const SHOWN = 50;
+// Never a download from another address, nor work left behind
+const QUIET = ['fetch.bundleURI=', 'gc.auto=0', 'maintenance.auto=false', 'submodule.recurse=false'].flatMap((setting) => ['-c', setting]);
+
+const trimmed = (text) => text.replace(/\n$/, '');
+const isYes = (value) => /^(true|yes|on|[1-9]\d*)$/i.test(value ?? '');
+
+// ---- The server ----
+
+const ADDRESS = /^((?:[\w-]+::)*[a-z][\w+.-]*:\/\/)([^/?#]*)([\s\S]*)$/i;
+
+/** { shown, secrets }: an address without the name and the password in it, and these. The name alone can be a key */
+export function plainAddress(address) {
+  const [, start, place, rest] = ADDRESS.exec(address) ?? [];
+  if (!start) return { shown: maskText(address), secrets: [] };
+  const all = place + rest;
+  // A password with a "/" that is not coded goes on after the name of the server
+  const isCut = !place.includes('@') && rest.includes('@') && /:(?!\d*$)/.test(place);
+  const end = isCut ? all.lastIndexOf('@') : place.lastIndexOf('@');
+  const own = end < 0 ? '' : all.slice(0, end);
+  const colon = own.indexOf(':');
+  const secrets = colon < 0 ? [own] : [own.slice(colon + 1), own];
+  const read = secrets.map((one) => {
+    try {
+      return decodeURIComponent(one);
+    } catch {
+      return one;
+    }
+  });
+  return { shown: maskText(start + all.slice(end + 1)), secrets: [...new Set([...secrets, ...read])].filter(Boolean) };
+}
+
+/** The local name of what the server has in `to`, as the settings of this server say */
+function trackingOf(settings, name, to) {
+  const full = `refs/heads/${to}`;
+  for (const { value } of settings.filter((s) => s.name === `remote.${name}.fetch`)) {
+    const [from, into] = value.replace(/^\+/, '').split(':');
+    // Anywhere else, it could be a branch of the user
+    if (!into?.startsWith('refs/remotes/')) continue;
+    if (from === full) return into;
+    const [start, end] = from.split('*');
+    if (end !== undefined && full.length >= start.length + end.length && full.startsWith(start) && full.endsWith(end)) return into.replace('*', () => full.slice(start.length, full.length - end.length));
+  }
+  return `refs/remotes/${name}/${to}`;
+}
+
+/** { name, to, isPublished, raw, blocked }: where this branch is sent, and where it is received from */
+async function serverOf(settings, branch, cwd) {
+  const names = [...new Set(settings.map((s) => /^remote\.([\s\S]+)\.url$/.exec(s.name)?.[1]).filter(Boolean))];
+  const follows = last(settings, `branch.${branch}.remote`);
+  const merges = settings.filter((s) => s.name === `branch.${branch}.merge`).map((s) => s.value);
+  const isPublished = Boolean(follows && merges.length);
+  const name = follows ?? (names.length > 1 ? names.find((one) => one === 'origin') : names[0]);
+  if (name === undefined) return { blocked: names.length ? 'MANY_SERVERS' : 'NO_SERVER' };
+  const to = isPublished ? merges[0].replace(/^refs\/heads\//, '') : branch;
+  const server = { name, to, isPublished, blocked: null };
+  // A folder of this repository, an address without a name, several branches at once
+  if (!names.includes(name) || name.startsWith('-') || merges.length > 1 || (isPublished && !merges[0].startsWith('refs/heads/'))) return { ...server, blocked: 'OTHER_ADDRESS' };
+  const [from, sent] = await Promise.all([[], ['--push']].map(async (which) => {
+    const { code, out, said } = await userGit(['remote', 'get-url', ...which, '--all', '--', name], { cwd });
+    if (code !== 0) throw problem('GIT_FAILED', heard(said).slice(0, 400));
+    return trimmed(out);
+  }));
+  const pushes = last(settings, `branch.${branch}.pushremote`) ?? last(settings, 'remote.pushdefault') ?? name;
+  const goesElsewhere = sent !== from || from.includes('\n') || pushes !== name || isYes(last(settings, `remote.${name}.mirror`));
+  return { ...server, raw: from.split('\n')[0], blocked: goesElsewhere ? 'OTHER_ADDRESS' : null };
+}
+
+/** A server that is a folder of this computer runs its own checks here, when it takes the commits */
+async function folderPrograms(raw, root) {
+  let folder;
+  try {
+    folder = /^file:\/\//i.test(raw) ? fileURLToPath(raw) : /^([a-z][\w+.-]*:\/\/|[\w-]+::)/i.test(raw) ? null : path.resolve(root, raw);
+  } catch {
+    return [];
+  }
+  const isFolder = (at) => statSync(at, { throwIfNoEntry: false })?.isDirectory();
+  if (!folder || !isFolder(folder)) return [];
+  const at = isFolder(path.join(folder, '.git')) ? path.join(folder, '.git') : folder;
+  const hooks = path.join(at, 'hooks');
+  const names = isFolder(hooks) ? readdirSync(hooks).filter((name) => !name.endsWith('.sample') && isActive(path.join(hooks, name))) : [];
+  // Its settings can name others
+  const { out } = await userGit(['config', '--file', path.join(at, 'config'), '-z', '--list'], { cwd: root });
+  const settings = out.split('\0').map((line) => line.split('\n')).filter(([name]) => RUNS.test(name));
+  return [
+    ...names.map((name) => ({ name: `${name} (${folder})`, value: contentOf(path.join(hooks, name)) })),
+    ...settings.map(([name, ...value]) => ({ name: `${name} (${folder})`, value: value.join('\n') })),
+  ];
+}
+
+// ---- The state ----
+
+const checked = new Map(); // place -> { at, isGone }: what the server said, since BIRT Studio started
+
+/** One line for each commit of `range`, the newest first: { commits, more } */
+async function commitsOf(git, range) {
+  const [list, count] = await Promise.all([
+    git('log', `-${SHOWN}`, '--no-patch', '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--format=%H%x00%ct%x00%an%x00%s', ...range, '--'),
+    git('rev-list', '--count', ...range, '--'),
+  ]);
+  const commits = new Map(list.split('\n').filter(Boolean).map((line) => {
+    const [id, date, author, subject] = line.split('\0');
+    return [id, { id, subject: maskText(subject), author, at: Number(date) * 1000, reports: [], others: 0 }];
+  }));
+  if (commits.size) {
+    const names = await git.feed(`${[...commits.keys()].join('\n')}\n`, 'diff-tree', '--stdin', '-r', '-z', '--root', '--no-renames', '--name-only');
+    let current;
+    for (const part of names.toString('utf8').split('\0')) {
+      if (commits.has(part)) current = commits.get(part);
+      else if (part && isReportName(part)) current.reports.push(part);
+      else if (part) current.others++;
+    }
+  }
+  return { commits: [...commits.values()], more: Number(count) - commits.size };
+}
+
+/** What the server is known to have, as commit ids */
+const onServer = async (git, name) => (await git('for-each-ref', '--format=%(objectname)', `refs/remotes/${name}/`)).split('\n').filter(Boolean);
+
+/** All that is known without the network. What only this file needs is in `own`. */
+async function readShare(report) {
+  const around = await repositoryOf(report);
+  const { root, settings, repositoryBlocked } = around;
+  const git = readGit(path.join(root, 'x'));
+  const branch = trimmed(await git('symbolic-ref', '-q', 'HEAD').catch(() => '')).replace(/^refs\/heads\//, '');
+  const nothing = { server: null, branch, to: branch, place: '', isPublished: false, checkedAt: null, head: null, theirs: null, receive: [], send: [], moreReceive: 0, moreSend: 0, both: [], open: '', blocked: null };
+  if (!branch) return { ...nothing, blocked: repositoryBlocked ?? 'NO_BRANCH', own: { root, git, settings, programs: { programs: [] } } };
+  const { name, to, isPublished, raw, blocked: noServer } = await serverOf(settings, branch, root);
+  const id = async (ref) => trimmed(await git('rev-parse', '-q', '--verify', `${ref}^{commit}`).catch(() => '')) || null;
+  const head = await id('HEAD');
+  const { shown, secrets } = plainAddress(raw ?? '');
+  const own = { root, git, settings, secrets, raw };
+  if (!name) return { ...nothing, head, blocked: repositoryBlocked && repositoryBlocked !== 'NO_IDENTITY' ? repositoryBlocked : noServer, own };
+  // The same commits can go to another place: a yes is also about this one
+  const place = hashOf(JSON.stringify([name, shown, branch, to]));
+  const { at: checkedAt = null, isGone = false } = checked.get(`${root}\0${place}`) ?? {};
+  const tracking = trackingOf(settings, name, to);
+  const theirs = isGone ? null : await id(tracking);
+  const [receive, send] = !head ? [] : await Promise.all([
+    theirs ? commitsOf(git, [theirs, `^${head}`]) : null,
+    commitsOf(git, [head, ...(theirs ? [theirs] : [...new Set(await onServer(git, name))]).map((one) => `^${one}`)]),
+  ]);
+  const blocked = repositoryBlocked && repositoryBlocked !== 'NO_IDENTITY' ? repositoryBlocked
+    : noServer ?? (!head ? 'NO_COMMIT' : isGone && isPublished ? 'UPSTREAM_GONE' : repositoryBlocked);
+  const open = same(path.relative(root, around.file).split(path.sep).join('/'));
+  return {
+    server: { name, address: shown }, branch, to, place, isPublished, checkedAt, head, theirs, open, blocked, both: [],
+    receive: receive?.commits ?? [], send: send?.commits ?? [], moreReceive: receive?.more ?? 0, moreSend: send?.more ?? 0,
+    own: { ...own, name, tracking },
+  };
+}
+
+const shown = ({ own, ...share }) => share;
+
+/**
+ * Where the current branch stands with the server, without the network. { server: null or { name, address }, branch, to, place,
+ * isPublished, checkedAt, head, theirs, receive, send, moreReceive, moreSend, both, open, blocked }. `to`: the branch of the
+ * server. `place`: a mark of the server and the two branches. `both`: as in `incoming`. `blocked`: why nothing is possible, as a code.
+ */
+export const shareState = async (report) => shown(await readShare(report));
+
+/** Asks before what the repository would run to receive and send */
+async function askPrograms({ own: { root, settings, name, raw } }, allowed) {
+  const more = [
+    ...(/^[\w-]+::/.test(raw) ? [{ name: `remote.${name}.url`, value: raw }] : []),
+    ...await folderPrograms(raw, root),
+  ];
+  const found = await repositoryPrograms(root, settings, root, 'share', more);
+  // A setting can have an address in its name
+  const programs = found.programs.map((one) => maskText(one.replace(/(\/\/)[^/]*@/g, '$1')));
+  checkPrograms(root, { ...found, programs }, allowed, 'share');
+}
+
+// ---- The network ----
+
+const working = new Map(); // root -> what can be stopped: { control, ended }
+
+/**
+ * One action at a time for a repository, that `stopNetwork` can stop. `work(task)`: `task.run` runs Git until `limit`, `task.again()`
+ * gives a new time after a stop, and `task.keep()` says that from here nothing may stop it.
+ */
+async function stoppable(root, { limit = LIMIT, grace }, work) {
+  const task = { control: new AbortController(), until: 0 };
+  const all = working.get(root) ?? new Set();
+  working.set(root, all.add(task));
+  task.again = (ms = limit) => Object.assign(task, { control: new AbortController(), until: Date.now() + ms });
+  task.keep = () => all.delete(task);
+  task.check = () => {
+    if (task.control.signal.aborted) throw problem('STOPPED', 'Stopped');
+  };
+  task.run = async (args, options) => {
+    const { signal } = task.control;
+    try {
+      // Git speaks the language of the user, and its answers are told apart by their words
+      return await userGit([...QUIET, ...args], { cwd: root, until: task.until, signal, ...(grace && { grace }), ...options, env: { LC_ALL: 'C', ...options?.env } });
+    } catch (err) {
+      // By force or not: nothing here holds a file of the user
+      if (err.code === 'FORCED') throw problem(signal.aborted ? 'STOPPED' : 'TOO_SLOW', err.message);
+      throw err;
+    }
+  };
+  task.ended = oneAtATime(root, async () => {
+    task.check();
+    task.until = Date.now() + limit;
+    return work(task);
+  }).finally(() => {
+    all.delete(task);
+    if (!all.size && working.get(root) === all) working.delete(root);
+  });
+  return task.ended;
+}
+
+/** Stops what uses the network for this repository, and waits for its end. Files that are being put in place are not stopped. */
+export async function stopNetwork(report) {
+  const { root } = await repositoryOf(report);
+  const tasks = [...(working.get(root) ?? [])];
+  for (const { control } of tasks) control.abort();
+  await Promise.allSettled(tasks.map(({ ended }) => ended));
+}
+
+const REASONS = [
+  ['OLD_GIT', /unknown option|usage: git (fetch|push|merge)/],
+  ['UNKNOWN_HOST', /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/],
+  ['SIGN_IN', /could not read (Username|Password)|terminal prompts disabled|Authentication failed|Permission denied \(|Permission denied, please|returned error: 40[13]\b|HTTP 40[13]\b/],
+  ['OFFLINE', /Could not resolve|Network is (unreachable|down)|Connection (refused|timed out|reset)|Failed to connect|Couldn't connect|Operation timed out|No route to host|Temporary failure in name resolution|nodename nor servname|unable to look up/i],
+  ['NOT_FOUND', /Repository not found|does not appear to be a git repository|repository '[^\n]*' (not found|does not exist)|returned error: 404\b|not a git repository/i],
+];
+/** Why the server gave nothing, as a code. The words of the server itself ("remote:") are not those of Git */
+const reasonOf = (said) => REASONS.find(([, words]) => words.test(said.replace(/^remote:.*$/gm, '')))?.[0] ?? 'REFUSED';
+
+const refusal = (said, { own: { secrets } }, code = reasonOf(said), known = []) => problem(code, 'Git refused', { said: heard(said, [], [...secrets, ...known]) });
+
+const remember = ({ place, own: { root } }, isGone = false) => checked.set(`${root}\0${place}`, { at: Date.now(), isGone });
+
+/** Asks the server for this one branch, and nothing else */
+async function fetchNow(share, task) {
+  const { to, own: { name, tracking } } = share;
+  // The "+" is for the local copy of what the server has. An empty "--refmap": no other name is written
+  const { code, said } = await task.run(['fetch', '--no-tags', '--no-prune', '--no-recurse-submodules', '--no-auto-maintenance', '--no-write-fetch-head', '--refmap=', '--', name, `+refs/heads/${to}:${tracking}`]);
+  const isGone = code !== 0 && /couldn't find remote ref refs\/heads\//i.test(said);
+  if (code !== 0 && !isGone) throw refusal(said, share);
+  remember(share, isGone);
+}
+
+const blocks = (code) => problem(code, `Not possible now: ${code}`);
+
+/** Asks the server what is new. No file and no branch of the user changes. `limit` and `grace`: for the tests. */
+export async function check(report, { allowPrograms, ...times } = {}) {
+  const { root } = await repositoryOf(report);
+  return stoppable(root, times, async (task) => {
+    const share = await readShare(report);
+    // The branch may be back
+    if (share.blocked && share.blocked !== 'UPSTREAM_GONE') throw blocks(share.blocked);
+    await askPrograms(share, allowPrograms);
+    await fetchNow(share, task);
+    return shareState(report);
+  });
+}
