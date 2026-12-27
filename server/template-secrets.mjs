@@ -8,14 +8,14 @@ const nameIn = (tag) => decode(/\bname="([^"]*)"/.exec(tag)?.[1] ?? '');
 /** The elements that hold a value, with the name of what holds them: a connection, a data set, a parameter */
 const OWNER = /<((?:oda|script|derived|joint|cube)-data-source|(?:oda|script|derived|joint)-data-set|scalar-parameter)\b[^>]*>[\s\S]*?<\/\1>/g;
 
-/** { xml, found }: the report without its passwords, and where they were (names of connections, data sets and parameters; '' for the rest). `each` is given every value: never to be shown */
+/** { xml, found }: the report without its passwords, and where they were (names of connections, data sets and parameters; '' for the rest). `each` is given every value and where it was: a value is never to be shown */
 export function withoutSecrets(source, each = () => {}) {
   const found = new Set();
   const clean = (part, owner) => {
     const drop = (whole, value) => {
       if (!value.trim()) return whole;
       found.add(owner);
-      each(value);
+      each(value, owner);
       return '';
     };
     return part
@@ -30,13 +30,13 @@ export function withoutSecrets(source, each = () => {}) {
       .replace(/((?:password|passwd|pwd|secret|token)\s*=\s*)([^;&?\s"'<>]+)/gi, (whole, start, value) => {
         if (/^(null|true|false|\$\{)/.test(value) || !/jdbc:|:\/\//i.test(part)) return whole;
         found.add(owner);
-        each(value);
+        each(value, owner);
         return start;
       })
-      .replace(/(\/\/[^/@:\s"'<>]+):([^@/\s"'<>]+)@/g, (_, start, value) => (found.add(owner), each(value), `${start}@`))
-      .replace(/(jdbc:oracle:\w+:[^/@\s"'<>]+)\/([^@\s"'<>]+)@/gi, (_, start, value) => (found.add(owner), each(value), `${start}@`))
+      .replace(/(\/\/[^/@:\s"'<>]+):([^@/\s"'<>]+)@/g, (_, start, value) => (found.add(owner), each(value, owner), `${start}@`))
+      .replace(/(jdbc:oracle:\w+:[^/@\s"'<>]+)\/([^@\s"'<>]+)@/gi, (_, start, value) => (found.add(owner), each(value, owner), `${start}@`))
       // A script or a formula: setPassword("x"), password = "x", params["password"] = "x", "password", "x"
-      .replace(/((?:password|passwd|\bpwd|passphrase|secret|token|mot_?de_?passe)\w*(?:"|'|&quot;)?\]?\s*(?:=|:|\(|,)\s*)("|'|&quot;)((?:(?!\2)[^\n])+)\2/gi, (_, start, quote, value) => (found.add(owner), each(value), `${start}${quote}${quote}`));
+      .replace(/((?:password|passwd|\bpwd|passphrase|secret|token|mot_?de_?passe)\w*(?:"|'|&quot;)?\]?\s*(?:=|:|\(|,)\s*)("|'|&quot;)((?:(?!\2)[^\n])+)\2/gi, (_, start, quote, value) => (found.add(owner), each(value, owner), `${start}${quote}${quote}`));
   };
   const parameter = (whole, owner) => {
     if (!SECRET_NAME.test(owner) && !/<property name="concealValue">true</.test(whole)) return whole;
@@ -44,7 +44,7 @@ export function withoutSecrets(source, each = () => {}) {
       const text = value.replace(/<[^>]*>/g, '');
       if (!text.trim()) return list;
       found.add(owner);
-      each(text);
+      each(text, owner);
       return '';
     });
   };

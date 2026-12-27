@@ -1,5 +1,8 @@
 // Versions for the page, including automatic snapshots of successful saves and PDF renders.
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { withoutSecrets } from './template-secrets.mjs';
+import { commitReport, gitState, startRepository } from './user-git.mjs';
 import { findGit, reportCommits, userRepository } from './versions.mjs';
 import { summarize } from './version-summary.mjs';
 
@@ -55,14 +58,57 @@ export function watchDaemon(get, versions, failed) {
   };
 }
 
-/** Answers /api/versions and /api/settings/versions. False for any other address. */
-export function versionRoutes({ versions, daemonJson, readJson, sendJson, now = Date.now }) {
+/** What holds a password that the last commit does not have: names only, '' for the rest of the report */
+function newSecrets(texts, last) {
+  const known = new Set();
+  withoutSecrets(last ?? '', (value) => known.add(value.trim()));
+  const names = new Set();
+  for (const text of texts) withoutSecrets(text, (value, owner) => known.has(value.trim()) || names.add(owner));
+  return [...names];
+}
+
+/** Answers /api/versions and /api/settings/versions. False for any other address. `changed(report)`: its Git history has. */
+export function versionRoutes({ versions, daemonJson, readJson, sendJson, changed = () => {}, now = Date.now }) {
   /** The report open in the daemon, when it is the one the page means */
   async function openReport(req) {
     const current = await daemonJson('/api/report');
     const meant = decode(req.headers['x-birt-report']);
     if (meant && meant !== current.path) throw refuse('REPORT_CHANGED', 'This was meant for another report, which is no longer open.');
-    return { report: current.path, xml: Buffer.from(current.xml) };
+    return { report: current.path, xml: Buffer.from(current.xml), unsaved: current.needsSave };
+  }
+
+  /** The history of the user's own repository. Only a click in the page leads here: the AI has no route and no tool for it. */
+  async function changeGit(req, [action, step]) {
+    if (action === 'commit' && !step) {
+      const { message, allowSecrets, allowPrograms } = await readJson(req);
+      const { report, xml, unsaved } = await openReport(req);
+      // The commit takes the file of the disk: it must be what the page shows
+      const file = await daemonJson('/api/file-state');
+      if (file.path !== report) throw refuse('REPORT_CHANGED', 'Another report is open now.');
+      if (file.changed || file.missing) throw refuse('FILE_CHANGED', 'Another program changed this file.');
+      if (unsaved) throw refuse('UNSAVED', 'This report has changes that are not saved.');
+      const state = await gitState(report);
+      if (!state.repository) throw refuse('NO_REPOSITORY', 'This report is not in a Git repository');
+      if (state.blocked) throw refuse(state.blocked, `Not possible now: ${state.blocked}`);
+      const secrets = newSecrets([xml.toString('utf8'), await readFile(report, 'utf8')], state.last);
+      if (secrets.length && allowSecrets !== true) throw Object.assign(refuse('ASK_SECRETS', 'This report holds a password'), { secrets });
+      const made = await commitReport(report, { message, allowPrograms });
+      changed(report);
+      return made;
+    }
+    if (action === 'start' && !step) {
+      const { report } = await openReport(req);
+      const made = await startRepository(report);
+      changed(report);
+      return made;
+    }
+    if (action && step === 'restore') {
+      const { report, xml } = await openReport(req);
+      const wanted = await reportCommits(report, action);
+      await versions.save({ report, xml, kind: 'restore' });
+      return { xml: wanted };
+    }
+    throw refuse('NOT_FOUND', 'Unknown address', 404);
   }
 
   async function settingsPage() {
@@ -79,7 +125,7 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, now = 
       return settingsPage();
     }
 
-    const [id, action] = pathname.slice('/api/versions/'.length).split('/');
+    const [id, action, ...rest] = pathname.slice('/api/versions/'.length).split('/');
     if (method !== 'GET' && method !== 'DELETE') {
       if (!findGit()) throw refuse('NO_GIT', 'Git is not installed');
       if (!id) {
@@ -87,6 +133,7 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, now = 
         const { version, isNew } = await versions.save({ ...(await openReport(req)), kind: 'manual', name });
         return { id: version.id, isNew };
       }
+      if (id === 'git') return changeGit(req, [action, ...rest]);
       const { report, xml } = await openReport(req);
       if (id === 'adopt') await versions.adopt(report, String((await readJson(req)).from));
       else if (action === 'name') await versions.setName(report, id, (await readJson(req)).name);
@@ -105,6 +152,11 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, now = 
       const current = await daemonJson('/api/report');
       if (current.path !== report) throw refuse('REPORT_CHANGED', 'Another report is open now.');
       if (!action) return { commits: await reportCommits(report) };
+      if (action === 'state') {
+        const { last, ...state } = await gitState(report);
+        if (!state.repository) return state;
+        return { ...state, summary: last === null ? null : summarize(last, current.xml), secrets: newSecrets([current.xml], last) };
+      }
       const xml = await reportCommits(report, action);
       return { xml, current: current.xml, summary: summarize(current.xml, xml) };
     }
@@ -133,7 +185,7 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, now = 
     try {
       sendJson(res, 200, { ok: true, ...(await answer(req, url)) });
     } catch (err) {
-      sendJson(res, err.status ?? (err.code ? 409 : 400), { ok: false, error: err.message, code: err.code });
+      sendJson(res, err.status ?? (err.code ? 409 : 400), { ok: false, error: err.message, code: err.code, said: err.said, programs: err.programs, secrets: err.secrets });
     }
     return true;
   };

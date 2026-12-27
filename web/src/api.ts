@@ -8,7 +8,7 @@ import { parseProblems } from './lib/render-problems';
 import type { RenderStatus } from './lib/render-wait';
 import type { Note } from './lib/annotations';
 import type { Finding, ReviewPage } from './lib/pdf-review';
-import type { ReportCommit, VersionList, VersionSettings, VersionSummary } from './lib/versions';
+import type { GitState, ReportCommit, VersionList, VersionSettings, VersionSummary } from './lib/versions';
 import type { FontLibrary } from './lib/font-library';
 import type { TemplateCheck, TemplateList } from './lib/templates';
 import type { WebAnswer } from './lib/web-search';
@@ -45,7 +45,10 @@ import type {
 } from './types';
 
 /** `code` names the errors that the page explains itself, with `detail` in its message */
-export type ApiError = Error & { code?: string; detail?: string; /** Of a render: where it was */ phase?: string | null };
+export type ApiError = Error & { code?: string; detail?: string; /** Of a render: where it was */ phase?: string | null } & GitRefusal;
+
+/** Of a commit: what Git or a check answered, the programs or the passwords to ask about */
+type GitRefusal = { said?: string; programs?: string[]; secrets?: string[] };
 
 /** Detail of PARAM_NAME, PARAM_LEFT and IN_USE errors: the element, and what uses it */
 export type InUse = { name: string; ids: number[] };
@@ -58,11 +61,11 @@ export type WritingQueries = { mark: string; queries: { name: string; source: st
 export type VersionNeed = { from: string; to: string; birt: string; features: string[]; keepable: boolean };
 export type VersionChoice = 'keep' | 'raise';
 
-const apiError = (message: string, code?: string, detail?: string): ApiError => {
+const apiError = (message: string, code?: string, detail?: string, { said, programs, secrets }: GitRefusal = {}): ApiError => {
   // With a code the page asks a question: not a failure
   // An empty window asks too: nothing is wrong
   if (!message.startsWith('No report open')) logEvent(code ? 'warning' : 'error', message);
-  return Object.assign(new Error(styleError(code, detail, document.documentElement.lang) ?? message), { code, detail });
+  return Object.assign(new Error(styleError(code, detail, document.documentElement.lang) ?? message), { code, detail, said, programs, secrets });
 };
 
 /** The latest edit of an element: reading an expression waits for it */
@@ -85,7 +88,7 @@ async function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T>
   });
   const data = await res.json();
   if (!res.ok) {
-    throw apiError(data.error || `HTTP ${res.status}`, data.code, data.detail);
+    throw apiError(data.error || `HTTP ${res.status}`, data.code, data.detail, data);
   }
   return data as T;
 }
@@ -479,6 +482,12 @@ export const api = {
   reportCommits: (report: string) => jsonReq<{ commits: ReportCommit[] }>(`/api/versions/git?${new URLSearchParams({ report })}`),
   compareCommit: (report: string, id: string) =>
     jsonReq<{ xml: string; current: string; summary: VersionSummary }>(`/api/versions/git/${id}?${new URLSearchParams({ report })}`),
+  gitState: (report: string) => jsonReq<GitState>(`/api/versions/git/state?${new URLSearchParams({ report })}`),
+  gitCommit: (commit: { message: string; allowSecrets?: boolean; allowPrograms?: boolean }) =>
+    jsonReq<{ id: string; subject: string }>('/api/versions/git/commit', { method: 'POST', body: JSON.stringify(commit) }),
+  gitStart: () => jsonReq<{ root: string }>('/api/versions/git/start', { method: 'POST', body: '{}' }),
+  /** As restoreVersion, from a commit */
+  restoreCommit: (id: string) => jsonReq<{ xml: string }>(`/api/versions/git/${id}/restore`, { method: 'POST', body: '{}' }),
   compareVersion: (report: string, id: string) =>
     jsonReq<{ xml: string; current: string; summary: VersionSummary }>(`/api/versions/${id}?${new URLSearchParams({ report })}`),
   saveVersion: (name: string) => jsonReq<{ id: string; isNew: boolean }>('/api/versions', { method: 'POST', body: JSON.stringify({ name }) }),
