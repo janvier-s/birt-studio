@@ -131,6 +131,12 @@ export function ConnectionsDialog({ saved, onChange, onClose }: { saved: SavedCo
 }
 
 /** The list, and the connection chosen for the open BIRT */
+/** Why the chosen connection refused to run the SQL of the report, and where to change it */
+export async function readOnlyMessage(): Promise<string> {
+  const saved = await api.connections().catch(() => null);
+  return connectionText().readOnly.replaceAll('{name}', () => saved?.connections.find((c) => c.id === saved.chosen)?.name ?? '?');
+}
+
 export function useConnections(reportPath: string | null | undefined) {
   const [saved, setSaved] = useState<SavedConnections>({ connections: [], chosen: null });
   useEffect(() => {

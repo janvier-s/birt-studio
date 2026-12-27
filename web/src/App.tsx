@@ -1,5 +1,7 @@
 import { ProblemText } from './components/ProblemText';
 import { FILE_CHANGED, FileChangedBar } from './components/FileChangedBar';
+import { XmlCommentsBar } from './components/XmlCommentsBar';
+import { hasXmlComments } from './lib/xml-comments';
 import { NewPageDialog, type NewPage } from './components/NewPageDialog';
 import { extraText } from './lib/extra-text';
 import { previewExtrasText } from './lib/preview-extras-text';
@@ -1174,9 +1176,12 @@ export default function App() {
     return left;
   }
 
+  const [typedComments, setTypedComments] = useState({ path: '', count: 0 });
+
   async function handleApplyXml(xml: string, onSnapshot?: (xml: string) => void) {
     const before = report?.xml ?? '';
     const snap = await api.applyXml(xml, report?.path);
+    if (hasXmlComments(xml)) setTypedComments((was) => ({ path: snap.path, count: was.path === snap.path ? was.count + 1 : 1 }));
     onSnapshot?.(snap.xml);
     await showReplaced(snap, before);
   }
@@ -1719,6 +1724,7 @@ export default function App() {
       )}
 
       {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void openPath(report.path)} />}
+      {report && <XmlCommentsBar key={`comments ${report.path}`} inFile={!!report.hadXmlComments} typed={typedComments.path === report.path ? typedComments.count : 0} />}
       {report && axelor.mode !== 'off' && <AxelorLogins key={report.path} report={report} onClean={cleanAxelorLogins} t={t} />}
 
       {report && openError && !pickerOpen && (

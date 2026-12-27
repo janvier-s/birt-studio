@@ -12,6 +12,9 @@ import java.util.Set;
 final class Calculations {
     private static final String SEPARATOR = "Separator";
     private static final String ASCENDING = "ascending";
+    private static final String MAX_LENGTH = "Maxlength";
+    /** Without it BIRT stops at 1024 characters, and says nothing */
+    private static final String LONGEST = "100000";
     private static final Set<String> WITH_ARGUMENTS = Set.of("COUNTDISTINCT", "FIRST", "LAST", "CONCATENATE", "RANK");
 
     private Calculations() {}
@@ -54,8 +57,18 @@ final class Calculations {
      * to count texts because they are not numbers.
      */
     static void settle(ComputedColumnHandle column) throws Exception {
-        if (column == null || column.getAggregateFunction() == null || column.getExpression() == null) return;
-        if (!WITH_ARGUMENTS.contains(column.getAggregateFunction().toUpperCase(java.util.Locale.ROOT)) || argument(column, "Expression") != null) return;
+        if (column == null || column.getAggregateFunction() == null) return;
+        String function = column.getAggregateFunction().toUpperCase(java.util.Locale.ROOT);
+        if (!WITH_ARGUMENTS.contains(function)) return;
+        if (column.getExpression() != null && argument(column, "Expression") == null) nameArguments(column);
+        if ("CONCATENATE".equals(function) && argument(column, "Expression") != null && argument(column, MAX_LENGTH) == null) {
+            // BIRT reads them by their place: the separator goes before
+            if (argument(column, SEPARATOR) == null) set(column, SEPARATOR, "\"\"");
+            set(column, MAX_LENGTH, LONGEST);
+        }
+    }
+
+    private static void nameArguments(ComputedColumnHandle column) throws Exception {
         String formula = column.getExpression();
         // BIRT reads them by their place: the column goes first
         Map<String, String> others = new LinkedHashMap<>();

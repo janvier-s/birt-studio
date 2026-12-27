@@ -114,6 +114,22 @@ describe('Lists of report parameters', { timeout: 180_000 }, () => {
     assert.equal((await param('Etat')).choices.length, 3);
   });
 
+  test('a list read by a query is sorted by what is shown, unless the query gives an order', async () => {
+    const rows = (values) => `(VALUES ${values}) AS v(CODE, NOM)`;
+    await query('Melange', `SELECT CODE, NOM FROM ${rows("(1,'Zoé'),(2,'émile'),(3,'Fanny'),(4,'Alain')")}`);
+    await query('Range', `SELECT CODE, NOM FROM ${rows("(1,'Zoé'),(2,'émile'),(3,'Fanny'),(4,'Alain')")} ORDER BY CODE DESC`);
+    await query('Nombres', `SELECT CODE, NOM FROM ${rows("(10,'a'),(9,'b'),(100,'c')")}`);
+    await make({ name: 'PMelange', dataType: 'integer', list: { dataSet: 'Melange', valueColumn: 'CODE', labelColumn: 'NOM' } });
+    await make({ name: 'PRange', dataType: 'integer', list: { dataSet: 'Range', valueColumn: 'CODE', labelColumn: 'NOM' } });
+    await make({ name: 'PNombres', dataType: 'integer', list: { dataSet: 'Nombres', valueColumn: 'CODE' } });
+    const got = await lists();
+    const of = (name) => labels(Array.isArray(got) ? got.find((l) => l.name === name) : got[name]);
+    assert.deepEqual(of('PMelange'), ['Alain', 'émile', 'Fanny', 'Zoé']);
+    assert.deepEqual(of('PRange'), ['Alain', 'Fanny', 'émile', 'Zoé']);
+    assert.deepEqual(of('PNombres'), ['9', '10', '100']);
+    for (let i = 0; i < 6; i++) await post('/api/undo');
+  });
+
   test('a wrong fixed list is refused with its reason', async () => {
     const url = '/api/data/parameter';
     await refused(url, { name: 'X', dataType: 'string', choices: [] }, 'LIST_EMPTY');
@@ -132,7 +148,7 @@ describe('Lists of report parameters', { timeout: 180_000 }, () => {
     assert.deepEqual((await param('Pays')).list, { dataSet: 'Pays', valueColumn: 'CODE', labelColumn: 'COUNTRY' });
     const { Pays, Etat } = await lists();
     assert.equal(Etat, undefined, 'a fixed list needs no query');
-    assert.deepEqual(Pays.choices, [{ value: 'FR', label: 'France' }, { value: 'BE', label: 'Belgique' }, { value: 'CI', label: "Côte d'Ivoire" }]);
+    assert.deepEqual(Pays.choices, [{ value: 'BE', label: 'Belgique' }, { value: 'CI', label: "Côte d'Ivoire" }, { value: 'FR', label: 'France' }]);
   });
 
   test('two lists of one query follow one another without any "?"', async () => {

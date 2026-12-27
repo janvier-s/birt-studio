@@ -205,7 +205,7 @@ final class DataService {
                 if (obj instanceof ComputedColumnHandle cch) {
                     String name = cch.getName();
                     if (name == null || name.isBlank()) continue;
-                    if (byName.containsKey(name)) continue;
+                    // Eclipse also lists it with the columns of the query: it stays a computed one
                     Map<String, Object> col = new LinkedHashMap<>();
                     col.put("name", name);
                     col.put("dataType", normalizeDataType(cch.getDataType()));
@@ -220,6 +220,14 @@ final class DataService {
         } catch (Exception ignored) {}
 
         return new ArrayList<>(byName.values());
+    }
+
+    private static Set<String> computedNames(DataSetHandle dsh) {
+        Set<String> names = new HashSet<>();
+        for (Iterator<?> it = dsh.computedColumnsIterator(); it != null && it.hasNext();) {
+            if (it.next() instanceof ComputedColumnHandle c && c.getName() != null) names.add(c.getName());
+        }
+        return names;
     }
 
     private static void addResultSetCol(
@@ -565,13 +573,21 @@ final class DataService {
 
     /** Replaces the known columns by those a preview read. Titles, aliases and computed columns stay. */
     static void keepColumns(ReportDesignHandle design, DataSetHandle dsh, Object columns) throws Exception {
-        List<Map<?, ?>> read = new ArrayList<>();
+        List<Map<String, Object>> read = new ArrayList<>();
         Set<String> names = new HashSet<>();
+        Set<String> computed = computedNames(dsh);
+        Map<String, Object> known = new HashMap<>();
+        for (Map<String, Object> c : extractDataSetColumns(dsh)) known.put(str(c.get("name"), ""), c.get("dataType"));
         if (columns instanceof List<?> l) {
             for (Object o : l) {
                 if (!(o instanceof Map<?, ?> c) || Boolean.TRUE.equals(c.get("isComputed"))) continue;
-                read.add(c);
-                names.add(str(c.get("name"), ""));
+                String name = str(c.get("name"), "");
+                if (computed.contains(name)) continue;
+                String type = str(c.get("dataType"), "string");
+                // A driver reads a small DECIMAL as a float: the exact type of the report is not lost for that
+                if ("float".equals(normalizeDataType(type)) && "decimal".equals(known.get(name))) type = "decimal";
+                read.add(Map.of("name", name, "dataType", type));
+                names.add(name);
             }
         }
         if (read.isEmpty()) throw new IllegalArgumentException("No column to keep.");
@@ -864,6 +880,8 @@ final class DataService {
                             if (cn != null && dn != null) hintDisplayByName.put(cn, dn);
                         }
 
+                        // BIRT does not say it of the columns added to a query
+                        Set<String> computed = computedNames(dsh);
                         List<Map<String, Object>> liveColumns = new ArrayList<>();
                         List<String> colNames = new ArrayList<>();
                         if (meta != null) {
@@ -885,7 +903,7 @@ final class DataService {
                                 cm.put("name", colName);
                                 cm.put("dataType", colType);
                                 cm.put("displayName", label);
-                                cm.put("isComputed", meta.isComputedColumn(i));
+                                cm.put("isComputed", meta.isComputedColumn(i) || computed.contains(colName));
                                 cm.put("expression", null);
                                 liveColumns.add(cm);
                                 colNames.add(colName);

@@ -14,6 +14,7 @@ const stored = new Map();
 globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, String(v)), removeItem: (k) => void stored.delete(k) };
 const { SETTINGS, getSetting, resetSettings, setSetting } = await import('../../web/src/lib/settings.ts');
 const { settingsFromText, settingsToText } = await import('../../web/src/lib/settings-file.ts');
+const { hasXmlComments } = await import('../../web/src/lib/xml-comments.ts');
 const { judgedWords, wordsIn } = await import('../../web/src/lib/code-hints.ts');
 const { EXTRA_TEXTS } = await import('../../web/src/lib/extra-text.ts');
 const { shortcutList } = await import('../../web/src/lib/shortcuts.ts');
@@ -55,6 +56,13 @@ describe('A file changed by another program', () => {
   });
 });
 
+test('a comment typed in the XML is seen, not the same text in a script', () => {
+  assert.equal(hasXmlComments('<a><!-- x --></a>'), true);
+  assert.equal(hasXmlComments('<a><![CDATA[<!-- x -->]]></a>'), false);
+  assert.equal(hasXmlComments('<a><![CDATA[x]]><!-- y --><![CDATA[z]]></a>'), true);
+  assert.ok(EXTRA_TEXTS.fr.comments.file && EXTRA_TEXTS.en.comments.typed);
+});
+
 describe('Settings in a file', () => {
   test('come back the same, without the folders of this computer', () => {
     resetSettings();
@@ -65,10 +73,24 @@ describe('Settings in a file', () => {
     setSetting('notifyDone', 'on');
     const text = settingsToText();
     assert.ok(!text.includes('someone'));
-    assert.deepEqual(Object.keys(JSON.parse(text).settings).sort(), ['codeFontSize', 'excelSheets', 'zoom']);
+    const portable = Object.keys(SETTINGS).filter((name) => !['folders', 'notifyDone'].includes(name));
+    assert.deepEqual(Object.keys(JSON.parse(text).settings).sort(), portable.sort());
     resetSettings();
-    assert.deepEqual(settingsFromText(text), { loaded: 3, skipped: 0 });
+    assert.deepEqual(settingsFromText(text), { loaded: portable.length, skipped: 0 });
     assert.deepEqual([getSetting('zoom'), getSetting('codeFontSize'), getSetting('excelSheets')], ['125', 17, 'one']);
+  });
+
+  test('a value left at its default comes back too, also from an older file that did not name it', () => {
+    resetSettings();
+    const text = settingsToText();
+    for (const file of [text, '{"kind":"birt-studio-settings","version":1,"settings":{}}']) {
+      setSetting('zoom', '150');
+      setSetting('folders', ['/Users/someone/private']);
+      assert.ok(settingsFromText(file));
+      assert.equal(getSetting('zoom'), '100');
+      assert.deepEqual([...getSetting('folders')], ['/Users/someone/private'], 'the folders of this computer stay');
+    }
+    resetSettings();
   });
 
   test('a wrong file or a wrong value changes nothing', () => {

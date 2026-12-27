@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { wholePath } from './folders.mjs';
 
 export const REPORT_EXTENSIONS = ['.rptdesign', '.rpttemplate', '.rptlibrary'];
-export const SEARCH_KINDS = ['all', 'sql', 'scripts', 'labels', 'fields'];
+export const SEARCH_KINDS = ['all', 'sql', 'scripts', 'labels', 'fields', 'xml'];
 const MAX_FILE = 20 * 1024 * 1024;
 const MAX_DEPTH = 6;
 const MAX_FILES = 5000;
@@ -287,6 +287,11 @@ const CONTENT = {
 };
 const FIELD_USE = /\b(?:row|dataSetRow|params)\s*\[[^\]\n]*\]/g;
 
+/** The tags with their attributes, and the comments. A "<" in a query or a script (CDATA) opens nothing. */
+const markupOf = (xml) => [...xml.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<(?:"[^"]*"|'[^']*'|[^'">])*>/g)]
+  .filter((m) => !m[0].startsWith('<![CDATA['))
+  .map((m) => [m.index, m.index + m[0].length]);
+
 /** Where each kind of content is: [start, end] pairs, in order */
 function regionsOf(xml) {
   const regions = {};
@@ -372,6 +377,7 @@ export function searchXml(xml, { query, kind = 'all', caseSensitive = false, lim
   if (!pattern.test(xml)) return { matches, more: false };
   pattern.lastIndex = 0;
   const regions = regionsOf(xml);
+  const markup = kind === 'xml' ? markupOf(xml) : [];
   let steps = null;
   const lines = [0];
   for (let i = xml.indexOf('\n'); i >= 0; i = xml.indexOf('\n', i + 1)) lines.push(i + 1);
@@ -380,8 +386,10 @@ export function searchXml(xml, { query, kind = 'all', caseSensitive = false, lim
     const start = m.index;
     const end = start + m[0].length;
     if (within(regions.bytes, start, end)) continue;
-    const found = kind === 'all'
-      ? ['sql', 'scripts', 'labels', 'fields'].find((k) => within(regions[k], start, end)) ?? 'other'
+    const content = ['sql', 'scripts', 'labels', 'fields'].find((k) => within(regions[k], start, end)) ?? 'other';
+    // "XML": the tags and their attributes, and the settings no other choice shows
+    const found = kind === 'all' ? content
+      : kind === 'xml' ? (content === 'other' || within(markup, start, end) ? 'other' : null)
       : within(regions[kind], start, end) ? kind : null;
     if (!found) continue;
     if (matches.length >= limit) return { matches, more: true };

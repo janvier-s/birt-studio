@@ -142,6 +142,24 @@ describe('Lists, dynamic text and styles', { timeout: 180_000 }, () => {
     assert.equal(await xml(), before);
   });
 
+  test('coloured rows keep what the row already had from its style', async () => {
+    const rule = '<list-property name="highlightRules"><structure><property name="operator">eq</property><property name="backgroundColor">#FF0000</property><expression name="testExpr" type="javascript">row["CLIENT"]</expression><simple-property-list name="value1"><value type="javascript">"Client1"</value></simple-property-list></structure></list-property>';
+    await open({ body: TABLE, styles: `<style name="Ancien" id="90">${rule}<property name="fontWeight">bold</property><property name="color">#112233</property></style>` });
+    await trust();
+    await ok('/api/element/32/property', { name: 'style', value: 'Ancien' });
+    const before = await xml();
+    await ok('/api/style', { name: 'Rayures', properties: { color: '#445566' }, stripes: { color: '#EEF2FF', start: 'second' }, applyTo: [32] });
+    assert.equal((await property(32, 'style')).value, 'Rayures');
+    assert.equal((await property(32, 'fontWeight')).value, 'bold');
+    assert.equal((await property(32, 'color')).value.toUpperCase(), '#445566', 'what the new style says wins');
+    const page = await html();
+    assert.equal((page.match(/background-color:\s*rgb\(238, 242, 255\)/g) ?? []).length, 1, 'the second coloured row');
+    assert.equal((page.match(/background-color:\s*(?:red|rgb\(255, 0, 0\))/g) ?? []).length, 1, 'the rule of the old style stays above');
+    assert.match(page, /font-weight:\s*bold/);
+    await ok('/api/undo', {});
+    assert.equal(await xml(), before);
+  });
+
   test('a style that cannot be made or applied says why, and changes nothing', async () => {
     await open({ styles: '<style name="a" id="70"/>', body: TABLE });
     const before = await xml();

@@ -104,6 +104,14 @@ describe('PowerPoint and accessible PDF', () => {
     assert.match(pdf, /Facture client/);
   });
 
+  test('without a chosen language, an accessible PDF says the one of the app, unless the report has its own', async () => {
+    const lang = async () => (await render({ format: 'PDF', pdfUa: true, appLocale: 'fr-FR' })).bytes.toString('latin1').match(/\/Lang\s*\(([^)]*)\)/)[1].toLowerCase();
+    await open('Automatique.rptdesign');
+    assert.equal(await lang(), 'fr-fr');
+    await open('Titre.rptdesign', report('<property name="locale">de</property>'));
+    assert.equal(await lang(), 'de');
+  });
+
   test('the title and the language of the report are kept', async () => {
     await open('Titre.rptdesign', report('<text-property name="title">Bilan annuel</text-property><property name="locale">de</property>'));
     const pdf = (await render({ format: 'PDF', pdfUa: true })).bytes.toString('latin1');

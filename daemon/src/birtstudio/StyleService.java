@@ -2,6 +2,7 @@ package birtstudio;
 
 import org.eclipse.birt.report.model.api.*;
 import org.eclipse.birt.report.model.api.activity.SemanticException;
+import org.eclipse.birt.report.model.api.core.IStructure;
 import org.eclipse.birt.report.model.api.css.CssStyleSheetHandle;
 import org.eclipse.birt.report.model.api.css.StyleSheetException;
 import org.eclipse.birt.report.model.api.elements.DesignChoiceConstants;
@@ -90,6 +91,7 @@ final class StyleService {
             if (body.get("applyTo") instanceof List<?> ids) {
                 for (Object id : ids) {
                     if (!(design.getElementByID(((Number) id).longValue()) instanceof ReportElementHandle item) || !item.getDefn().hasStyle()) throw new IllegalArgumentException("Element #" + id + " takes no style.");
+                    if (body.get("stripes") instanceof Map<?, ?>) keepLook(item, target);
                     item.setStyle(target);
                 }
             }
@@ -99,6 +101,28 @@ final class StyleService {
             cs.rollback();
             throw e;
         }
+    }
+
+    /** An element has one style: what its present style gives and coloured rows do not is written on the element itself. */
+    private static void keepLook(ReportElementHandle item, SharedStyleHandle next) throws Exception {
+        SharedStyleHandle old = item.getStyle();
+        if (old == null || next.getName().equals(old.getName())) return;
+        Set<String> given = localsOf(next).keySet();
+        for (String property : localsOf(old).keySet()) {
+            if (!given.contains(property) && !item.getPropertyHandle(property).isLocal()) item.setProperty(property, old.getProperty(property));
+        }
+        PropertyHandle own = item.getPropertyHandle(StyleHandle.HIGHLIGHT_RULES_PROP);
+        List<StructureHandle> had = StructureService.entries(old.getPropertyHandle(StyleHandle.HIGHLIGHT_RULES_PROP));
+        if (own.isLocal() || had.stream().allMatch(StyleService::isStripe)) return;
+        // The last rule wins: a colour that warns stays above the coloured rows
+        List<IStructure> rules = new ArrayList<>();
+        for (StructureHandle rule : StructureService.entries(next.getPropertyHandle(StyleHandle.HIGHLIGHT_RULES_PROP))) rules.add(rule.getStructure().copy());
+        for (StructureHandle rule : had) if (!isStripe(rule)) rules.add(rule.getStructure().copy());
+        for (IStructure rule : rules) own.addItem(rule);
+    }
+
+    private static boolean isStripe(StructureHandle entry) {
+        return entry instanceof HighlightRuleHandle rule && rule.getTestExpression() != null && EVERY_OTHER.matcher(rule.getTestExpression()).matches();
     }
 
     private static SharedStyleHandle ownStyle(ReportDesignHandle design, String name) {
@@ -122,10 +146,7 @@ final class StyleService {
         PropertyHandle rules = style.getPropertyHandle(StyleHandle.HIGHLIGHT_RULES_PROP);
         int at = -1;
         List<StructureHandle> entries = StructureService.entries(rules);
-        for (int i = 0; i < entries.size() && at < 0; i++) {
-            if (entries.get(i) instanceof HighlightRuleHandle rule && rule.getTestExpression() != null
-                && EVERY_OTHER.matcher(rule.getTestExpression()).matches()) at = i;
-        }
+        for (int i = 0; i < entries.size() && at < 0; i++) if (isStripe(entries.get(i))) at = i;
         if (!(wanted instanceof Map<?, ?> stripes)) {
             if (at >= 0) rules.removeItem(at);
             return;

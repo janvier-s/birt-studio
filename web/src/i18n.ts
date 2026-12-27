@@ -118,6 +118,7 @@ const DICT = {
     renderWithErrors: "Rendered, but BIRT reported errors",
     renderShowElement: 'Show {name}',
     renderCauses: {
+      writesQuery: 'This query may change the database: it was not run.',
       noImage: 'The image has no file or address yet: it is not shown.',
       groupColumn: 'The group uses the column "{1}", which is not linked to the table.',
       bindingColumn: 'The linked column "{1}" reads "{2}", which the data set does not have.',
@@ -971,7 +972,7 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
     previewShowingRows: 'Showing {shown} of {total} rows',
     previewFallbackPrefix: 'Real data unavailable, these rows are made up:',
     previewDdlTitle: 'This query may change the database',
-    previewDdlDesc: 'It has a command that creates, changes or erases something (DROP, CREATE, ALTER or TRUNCATE). BIRT Studio did not run it, to protect your data.',
+    previewDdlDesc: 'It has a command that creates, changes or erases something (DROP, CREATE, UPDATE...) or runs a procedure. BIRT Studio did not run it, to protect your data.',
     previewSwitchMock: 'Show made-up rows',
     previewRunAnyway: 'Run it anyway',
     previewNoRows: 'The query brings back no row.',
@@ -1139,6 +1140,7 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
     renderWithErrors: "Aperçu généré, mais BIRT signale des erreurs",
     renderShowElement: 'Voir {name}',
     renderCauses: {
+      writesQuery: 'Cette requête peut modifier la base : elle n’a pas été lancée.',
       noImage: 'L’image n’a pas encore de fichier ni d’adresse : elle n’est pas affichée.',
       groupColumn: 'Le groupe utilise la colonne « {1} », qui n’est pas liée au tableau.',
       bindingColumn: 'La colonne liée « {1} » lit « {2} », absente du jeu de données.',
@@ -2003,7 +2005,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
     previewShowingRows: '{shown} sur {total} lignes',
     previewFallbackPrefix: 'Vraies données indisponibles, ces lignes sont inventées :',
     previewDdlTitle: 'Cette requête peut modifier la base',
-    previewDdlDesc: 'Elle contient une commande qui crée, change ou efface quelque chose (DROP, CREATE, ALTER ou TRUNCATE). BIRT Studio ne l’a pas lancée, pour protéger vos données.',
+    previewDdlDesc: 'Elle contient une commande qui crée, change ou efface quelque chose (DROP, CREATE, UPDATE...) ou lance une procédure. BIRT Studio ne l’a pas lancée, pour protéger vos données.',
     previewSwitchMock: 'Voir des lignes inventées',
     previewRunAnyway: 'La lancer quand même',
     previewNoRows: 'La requête ne rapporte aucune ligne.',
