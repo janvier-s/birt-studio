@@ -36,7 +36,7 @@ final class References {
         for (int i = 0; i < out.size(); i++) {
             for (Object o : out.get(i).getDefn().getProperties()) {
                 IElementPropertyDefn p = (IElementPropertyDefn) o;
-                if (!BirtDaemon.holdsElements(p) || !(out.get(i).getProperty(p.getName()) instanceof List<?> held)) continue;
+                if (!ElementInspector.holdsElements(p) || !(out.get(i).getProperty(p.getName()) instanceof List<?> held)) continue;
                 for (Object one : held) if (one instanceof DesignElementHandle h && seen.add(h.getElement())) out.add(h);
             }
         }

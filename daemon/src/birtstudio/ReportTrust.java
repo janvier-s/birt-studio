@@ -188,7 +188,7 @@ final class ReportTrust {
         all.put(path, hash(Path.of(report)));
         while (all.size() > 500) all.remove(all.keySet().iterator().next());
         Files.createDirectories(file().getParent());
-        Path fresh = Files.createTempFile(file().getParent(), "trusted-", ".tmp", BirtDaemon.ownerOnly("rw-------"));
+        Path fresh = Files.createTempFile(file().getParent(), "trusted-", ".tmp", LocalAccess.ownerOnly("rw-------"));
         Files.writeString(fresh, Json.stringify(all));
         Files.move(fresh, file(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }

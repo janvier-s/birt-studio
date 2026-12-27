@@ -53,6 +53,24 @@ echo "Compiling Java BIRT daemon with ECJ (JDK 25)..."
   "$ROOT/daemon/src/birtstudio/ParameterService.java" \
   "$ROOT/daemon/src/birtstudio/ParameterList.java" \
   "$ROOT/daemon/src/birtstudio/MappedPdfEmitter.java" \
+  "$ROOT/daemon/src/birtstudio/Engines.java" \
+  "$ROOT/daemon/src/birtstudio/LocalAccess.java" \
+  "$ROOT/daemon/src/birtstudio/Http.java" \
+  "$ROOT/daemon/src/birtstudio/OpenReport.java" \
+  "$ROOT/daemon/src/birtstudio/ReportFiles.java" \
+  "$ROOT/daemon/src/birtstudio/SlowWork.java" \
+  "$ROOT/daemon/src/birtstudio/ReportSnapshot.java" \
+  "$ROOT/daemon/src/birtstudio/ElementInspector.java" \
+  "$ROOT/daemon/src/birtstudio/ElementEdits.java" \
+  "$ROOT/daemon/src/birtstudio/ElementPlaces.java" \
+  "$ROOT/daemon/src/birtstudio/TableOps.java" \
+  "$ROOT/daemon/src/birtstudio/ElementImage.java" \
+  "$ROOT/daemon/src/birtstudio/ReportRender.java" \
+  "$ROOT/daemon/src/birtstudio/ReportRoutes.java" \
+  "$ROOT/daemon/src/birtstudio/ElementRoutes.java" \
+  "$ROOT/daemon/src/birtstudio/DesignRoutes.java" \
+  "$ROOT/daemon/src/birtstudio/DataRoutes.java" \
+  "$ROOT/daemon/src/birtstudio/RenderRoutes.java" \
   "$ROOT/daemon/src/birtstudio/BirtDaemon.java"
 
 # Registers the PDF emitter with the BIRT engine

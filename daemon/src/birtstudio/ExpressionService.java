@@ -162,7 +162,7 @@ final class ExpressionService {
     /** {value, was, report}: `was` is the text the edit started from, in the report at that path. */
     static void requireUnchanged(Object edit, String current) {
         if (!(edit instanceof Map<?, ?> m)) return;
-        if (m.get("report") != null && !m.get("report").equals(BirtDaemon.currentPath)) {
+        if (m.get("report") != null && !m.get("report").equals(OpenReport.currentPath)) {
             throw new Conflict("OTHER_REPORT", "Another report is open now.");
         }
         if (m.get("was") != null && !m.get("was").equals(current == null ? "" : current)) {
