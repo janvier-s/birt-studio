@@ -1,6 +1,6 @@
 import { Button } from '../ui/button';
 import { cn, FOCUS_RING } from '../../lib/cn';
-import { Building2, ClipboardCheck, CircleHelp, Pencil, Search, ShieldOff, Sparkles, Wrench } from 'lucide-react';
+import { Building2, ClipboardCheck, CircleHelp, Lightbulb, Pencil, Search, ShieldOff, Sparkles, Wrench } from 'lucide-react';
 import type { Lang, Messages } from '../../i18n';
 import { axelorText } from '../../lib/axelor-mode';
 import { COMMANDS, type ChatMode } from '../../lib/slash-commands';
@@ -17,10 +17,11 @@ interface Props {
   canSend: boolean;
   send: (text: string) => void;
   showAbilities: () => void;
+  showIdeas: () => void;
   modeQuickPrompts: readonly string[];
 }
 
-export function ChatWelcome({ mode, t, lang, sharing, tabCount, axelor, hasRefs, canSend, send, showAbilities, modeQuickPrompts }: Props) {
+export function ChatWelcome({ mode, t, lang, sharing, tabCount, axelor, hasRefs, canSend, send, showAbilities, showIdeas, modeQuickPrompts }: Props) {
   const welcome = mode === 'help' ? t.aiWelcomeHelp : t.aiWelcome;
   const { audit } = axelorText(lang);
   return (
@@ -43,10 +44,16 @@ export function ChatWelcome({ mode, t, lang, sharing, tabCount, axelor, hasRefs,
         </div>
       )}
       {mode !== 'app' && (
-        <Button variant="outline" size="sm" className="mx-auto rounded-full px-3" onClick={showAbilities}>
-          <Sparkles aria-hidden className="text-link" />
-          {t.aiAbilities.button}
-        </Button>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button variant="outline" size="sm" className="rounded-full px-3" onClick={showAbilities}>
+            <Sparkles aria-hidden className="text-link" />
+            {t.aiAbilities.button}
+          </Button>
+          <Button variant="outline" size="sm" className="rounded-full px-3" onClick={showIdeas}>
+            <Lightbulb aria-hidden className="text-link" />
+            {t.aiAbilities.ideas.button}
+          </Button>
+        </div>
       )}
       {mode !== 'app' ? (
         <div className="space-y-2.5" data-tour="ai-welcome">

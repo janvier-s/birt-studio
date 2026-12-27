@@ -522,6 +522,27 @@ const DICT = {
     aiAbilities: {
       button: 'What I can do',
       openChat: 'Open an Act tab',
+      ideas: {
+        button: 'Prompt ideas',
+        close: 'Close the ideas',
+        report: '**Give me a goal, not just one change.** I can chain the steps: read, edit, render, and correct. Choose an idea: it goes into the message box, where you can adapt it before sending.',
+        help: '**Here are some questions to start from.** Choose one: it goes into the message box, where you can adapt it before sending. Nothing changes in your report.',
+        reportList: [
+          { title: 'Repair', prompt: 'The preview fails. Find out why, fix it, and render again until it works.' },
+          { title: 'Build from a model', prompt: 'Build this layout in my report, using my data set. I am attaching a PDF or a picture of the model.' },
+          { title: 'From data to table', prompt: 'Add a query for unpaid invoices, filter it with a customer parameter, and show the result in a table.' },
+          { title: 'Group and total', prompt: 'Group the lines by category, with a subtotal for each group and a grand total at the end.' },
+          { title: 'Business rules', prompt: 'Show overdue invoices in red, and hide the discount column when there is no discount.' },
+          { title: 'Clean up', prompt: 'Give every element a clear name, use one format for dates and amounts, and turn repeated formatting into styles.' },
+          { title: 'Check before delivery', prompt: 'Check this report before delivery, fix what is safe, and list what is left for me to decide.' },
+        ],
+        helpList: [
+          { title: 'Investigate a total', prompt: 'Why is this total wrong? Trace it back to the query and explain each step.' },
+          { title: 'Find the source', prompt: 'Where does each column of this table come from? Go from the query to the page.' },
+          { title: 'Take over a report', prompt: 'I have just been given this report. Explain its data, its structure, its scripts, and what to watch out for.' },
+          { title: 'Prepare a change', prompt: 'I want to add a subtotal for each customer. What would have to change, and what could break?' },
+        ],
+      },
       tabs: 'I also see the latest messages of your other tabs, so you can talk to me about them.',
       report: {
         text: `**Here is what I can do in your report.**
@@ -618,6 +639,7 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
       total: 'Add a total or a subtotal',
       style: 'Make fonts, colours and margins consistent',
       fix: 'Fix the error of the last render',
+      ideas: 'Examples of requests to adapt',
       new: 'New chat in a new tab',
       clear: 'Clear this chat',
       history: 'Find an earlier conversation',
@@ -1555,6 +1577,27 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
     aiAbilities: {
       button: 'Ce que je peux faire',
       openChat: 'Ouvrir un onglet Agir',
+      ideas: {
+        button: 'Idées de demandes',
+        close: 'Fermer les idées',
+        report: '**Donnez-moi un objectif, pas seulement un changement.** Je peux enchaîner les étapes : lire, modifier, générer l’aperçu et corriger. Choisissez une idée : elle se place dans la zone de message, où vous pouvez l’adapter avant l’envoi.',
+        help: '**Voici des questions pour commencer.** Choisissez-en une : elle se place dans la zone de message, où vous pouvez l’adapter avant l’envoi. Rien ne change dans votre BIRT.',
+        reportList: [
+          { title: 'Réparer', prompt: 'L’aperçu échoue. Trouve pourquoi, corrige, et relance l’aperçu jusqu’à ce qu’il fonctionne.' },
+          { title: 'Partir d’un modèle', prompt: 'Reproduis cette mise en page dans mon BIRT, avec mon jeu de données. Je joins un PDF ou une image du modèle.' },
+          { title: 'Des données au tableau', prompt: 'Ajoute une requête pour les factures impayées, filtre-la avec un paramètre client, et affiche le résultat dans un tableau.' },
+          { title: 'Grouper et totaliser', prompt: 'Groupe les lignes par catégorie, avec un sous-total par groupe et un total général à la fin.' },
+          { title: 'Règles métier', prompt: 'Affiche en rouge les factures en retard, et masque la colonne remise quand il n’y a aucune remise.' },
+          { title: 'Faire le ménage', prompt: 'Donne un nom clair à chaque élément, utilise un seul format pour les dates et les montants, et transforme les mises en forme répétées en styles.' },
+          { title: 'Vérifier avant livraison', prompt: 'Vérifie ce BIRT avant sa livraison, corrige ce qui est sans risque, et liste ce que je dois décider.' },
+        ],
+        helpList: [
+          { title: 'Enquêter sur un total', prompt: 'Pourquoi ce total est-il faux ? Remonte jusqu’à la requête et explique chaque étape.' },
+          { title: 'Retrouver la source', prompt: 'D’où vient chaque colonne de ce tableau ? Pars de la requête et va jusqu’à la page.' },
+          { title: 'Reprendre un BIRT', prompt: 'On vient de me confier ce BIRT. Explique ses données, sa structure, ses scripts et les points à surveiller.' },
+          { title: 'Préparer un changement', prompt: 'Je veux ajouter un sous-total par client. Que faudrait-il changer, et qu’est-ce qui pourrait casser ?' },
+        ],
+      },
       tabs: 'Je vois aussi les derniers messages de vos autres onglets : vous pouvez m’en parler.',
       report: {
         text: `**Voici ce que je peux faire dans votre BIRT.**
@@ -1651,6 +1694,7 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
       total: 'Ajouter un total ou un sous-total',
       style: 'Harmoniser polices, couleurs et marges',
       fix: 'Corriger l’erreur du dernier aperçu',
+      ideas: 'Des exemples de demandes à adapter',
       new: 'Nouvelle conversation dans un nouvel onglet',
       clear: 'Effacer cette conversation',
       history: 'Retrouver une conversation',

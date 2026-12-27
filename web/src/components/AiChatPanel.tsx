@@ -15,6 +15,7 @@ import {
   Eraser,
   FileText,
   History,
+  Lightbulb,
   MessageSquareShare,
   MessagesSquare,
   MoreHorizontal,
@@ -46,7 +47,7 @@ import { TypedText } from './TypedText';
 import { QuotaMeter } from './QuotaMeter';
 import { SegmentedControl } from './ui/segmented-control';
 import { ApprovalCard, PermissionList } from './ApprovalCard';
-import type { AiLevel, AiSettings, ApprovalDecision, ChatMessage, ChatProvider, ChatSource, ChatTestResult } from '../types';
+import type { AiLevel, AiSettings, ApprovalDecision, ChatMessage, ChatProvider, ChatSource, ChatTestResult, Diagnostics, ReportSnapshot } from '../types';
 import type { Lang, Messages } from '../i18n';
 import { addRef, keepRefs, MAX_CODE, readRefs, withRefs, type ChatRef } from '../lib/chat-refs';
 import { matchCommands, parseCommand, type ChatCommandId, type ChatMode, type CommandId, type RequestId } from '../lib/slash-commands';
@@ -68,6 +69,8 @@ import { ChatQueue } from './ChatQueue';
 import { AttachButton, DropHere, FileChips, FileNotes, fileProblem, useFileDrop, useMessageFiles } from './ChatFiles';
 import { openForAgent } from '../lib/run-in-terminal';
 import { ChatWelcome } from './chat/ChatWelcome';
+import { PromptIdeas } from './chat/PromptIdeas';
+import { reportIdeas } from '../lib/report-ideas';
 import { AppChangesCard } from './chat/AppChangesCard';
 import { PickMenu } from './chat/PickMenu';
 import { RefTags } from './chat/RefTags';
@@ -79,6 +82,10 @@ interface Props {
   reportName: string;
   reportPath: string;
   reportXml: string;
+  /** For the ideas made for this report: its content, the last check and the selected element */
+  report: ReportSnapshot | null;
+  diagnostics: Diagnostics | null;
+  selectedId: number | null;
   /** Takes back what an answer changed */
   onRevertTurn: (turnId: string) => Promise<void>;
   /** The selected element: its name, and the text that points the agent at it */
@@ -279,7 +286,7 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
   ));
 }
 
-function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn, selection, axelor, lang, t, insert, onInserted, tab, active, bar, others, onMode, onNews, onNewTab, onOpen, onChat, onContinue, tabCount }: ViewProps) {
+function ChatView({ report, diagnostics, selectedId, onSettings, reportName, reportPath, reportBlob, onRevertTurn, selection, axelor, lang, t, insert, onInserted, tab, active, bar, others, onMode, onNews, onNewTab, onOpen, onChat, onContinue, tabCount }: ViewProps) {
   const mode = tab.mode;
   const settings = useAiSettings();
   const [keepHistory] = useSetting('aiKeepHistory');
@@ -301,6 +308,18 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   const [input, setInput] = useState(() => sessionStorage.getItem(tabKey('input', tab.id)) || '');
   const [refs, setRefs] = useState<ChatRef[]>(() => readRefs(sessionStorage.getItem(tabKey('refs', tab.id))));
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Below the messages, and not one of them: the agent never reads the ideas
+  const [ideasOpen, setIdeasOpen] = useState(false);
+  const ideasRef = useRef<HTMLElement>(null);
+  const showsIdeas = ideasOpen && mode !== 'app';
+  const ownIdeas = useMemo(
+    () => (showsIdeas && report ? reportIdeas(report, { help: mode === 'help', selectedId, diagnostics, lang }) : []),
+    [showsIdeas, report, mode, selectedId, diagnostics, lang],
+  );
+  const lastIdea = useRef<string | null>(null);
+  useEffect(() => {
+    if (showsIdeas) ideasRef.current?.scrollIntoView({ block: 'start' });
+  }, [showsIdeas]);
   const [picked, setPicked] = useState(0);
   const [listClosed, setListClosed] = useState(false);
   const commands = listClosed ? [] : matchCommands(input, lang, mode, axelor);
@@ -644,6 +663,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   function chatCommand(id: ChatCommandId) {
     setInput('');
     const run: Record<ChatCommandId, () => void> = {
+      ideas: showIdeas,
       new: onNewTab,
       clear: clearChat,
       history: () => setShowHistory(true),
@@ -843,6 +863,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     };
 
     const nextHistory = again && !base ? messages : [...before, userMsg];
+    setIdeasOpen(false);
     setMessages([...nextHistory, assistantMsg]);
     setStreaming(true);
     onStart?.();
@@ -978,6 +999,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
   /** The conversation stays in the history */
   function clearChat() {
     leaveChat();
+    setIdeasOpen(false);
     setChatId(crypto.randomUUID());
     setMessages([]);
     inputRef.current?.focus();
@@ -987,6 +1009,7 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     setShowHistory(false);
     if (c.id === chatId || onOpen(c)) return;
     leaveChat();
+    setIdeasOpen(false);
     if (c.mode) onMode(c.mode);
     setChatId(c.id);
     setMessages(c.messages);
@@ -1011,6 +1034,24 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
     const id = crypto.randomUUID();
     setTyping(id);
     setMessages([{ id, role: 'assistant', author: 'BIRT Studio', content: text.text.replace('{level}', levelHints[level]).replace('{tabs}', sharing ? `\n\n${t.aiAbilities.tabs}` : ''), suggestions: [...text.next] }]);
+  }
+
+  function showIdeas() {
+    setShowHistory(false);
+    setIdeasOpen(true);
+    ideasRef.current?.scrollIntoView({ block: 'start' });
+  }
+
+  /** Not sent: the idea is an example to adapt. It replaces another idea, never what the user wrote. */
+  function writeIdea(prompt: string) {
+    const last = lastIdea.current;
+    lastIdea.current = prompt;
+    setInput((old) => (!old.trim() || old === last ? prompt : `${old.trimEnd()}\n\n${prompt}`));
+    requestAnimationFrame(() => {
+      const box = inputRef.current;
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    });
   }
 
   /** The last answer goes to the other kind of chat, as a starting point */
@@ -1152,12 +1193,12 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             onReady={async (search) => (!search || (await fetchProviders(true))) && fetchProviders()}
           />
         )}
-        {!needsSetup && messages.length === 0 && (
+        {!needsSetup && messages.length === 0 && !showsIdeas && (
           // Centred in the empty conversation, and scrollable when the panel is short
           <ChatWelcome
             mode={mode} t={t} lang={lang} sharing={sharing} tabCount={tabCount}
             axelor={axelor} hasRefs={refs.length > 0} canSend={canSend}
-            send={send} showAbilities={showAbilities} modeQuickPrompts={modeQuickPrompts}
+            send={send} showAbilities={showAbilities} showIdeas={showIdeas} modeQuickPrompts={modeQuickPrompts}
           />
         )}
 
@@ -1236,6 +1277,12 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
                   {m.suggestions.map((q) => (
                     <Button key={q} variant="outline" size="sm" className="h-auto min-h-7 max-w-full whitespace-normal rounded-full px-3 py-1 text-left" disabled={!canSend} onClick={() => send(q)}>{q}</Button>
                   ))}
+                  {!showsIdeas && (
+                    <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={showIdeas}>
+                      <Lightbulb aria-hidden />
+                      {t.aiAbilities.ideas.button}
+                    </Button>
+                  )}
                   {mode === 'help' && (
                     <Button variant="primary" size="sm" className="mt-1.5" onClick={onChat}>
                       <Sparkles aria-hidden />
@@ -1253,6 +1300,9 @@ function ChatView({ onSettings, reportName, reportPath, reportBlob, onRevertTurn
             </div>
           );
         })}
+        {!needsSetup && showsIdeas && (
+          <PromptIdeas ref={ideasRef} own={ownIdeas} help={mode === 'help'} onPick={writeIdea} onClose={() => { setIdeasOpen(false); inputRef.current?.focus(); }} lang={lang} t={t} />
+        )}
         <div ref={endRef} />
       </div>
 

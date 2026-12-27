@@ -19,6 +19,7 @@ export const COMMANDS = [
   { id: 'total', group: 'change', fr: 'total', en: 'total' },
   { id: 'style', group: 'change', fr: 'style', en: 'style' },
   { id: 'fix', group: 'change', fr: 'corriger', en: 'fix' },
+  { id: 'ideas', group: 'chat', fr: 'idées', en: 'ideas' },
   { id: 'new', group: 'chat', fr: 'nouveau', en: 'new' },
   { id: 'clear', group: 'chat', fr: 'effacer', en: 'clear' },
   { id: 'history', group: 'chat', fr: 'historique', en: 'history' },
@@ -36,10 +37,11 @@ const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{
 
 /**
  * Requests are about the report: not in Developer mode, and in Help mode only those that change nothing.
+ * The ideas are about the report too.
  * `axelor`: off for a report that is not made for it.
  */
 export const commandsFor = (mode: ChatMode, axelor = true) =>
-  COMMANDS.filter((c) => (axelor || c.id !== 'axelor') && (c.group === 'chat' || mode === 'report' || (mode === 'help' && c.group === 'read')));
+  COMMANDS.filter((c) => (axelor || c.id !== 'axelor') && (mode !== 'app' || c.id !== 'ideas') && (c.group === 'chat' || mode === 'report' || (mode === 'help' && c.group === 'read')));
 
 /** The command a message starts with and the text after it, or null for a normal message. */
 export function parseCommand(text: string, mode: ChatMode = 'report', axelor = true): { id: CommandId; rest: string } | null {

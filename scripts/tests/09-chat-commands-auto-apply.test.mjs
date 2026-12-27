@@ -8,6 +8,8 @@ describe('Chat commands', () => {
 
   test('a known command is recognised in both languages, anything else is a normal message', () => {
     assert.deepEqual(parseCommand('/nouveau'), { id: 'new', rest: '' });
+    for (const text of ['/idées', '/idees', '/ideas']) assert.deepEqual(parseCommand(text), { id: 'ideas', rest: '' });
+    assert.equal(parseCommand('/ideas', 'app'), null);
     assert.deepEqual(parseCommand('  /CLEAR \n'), { id: 'clear', rest: '' });
     assert.deepEqual(parseCommand('/vérifier'), { id: 'check', rest: '' });
     assert.deepEqual(parseCommand('/total par client\net par mois'), { id: 'total', rest: 'par client\net par mois' });

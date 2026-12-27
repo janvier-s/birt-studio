@@ -332,6 +332,7 @@ const en = {
       title: 'AI: Act & Understand', about: 'Explore safely in Understand mode, ask for edits in Act mode, and control permissions.',
       steps: {
         panel: ['AI assistant', 'The AI can explain your report or edit it for you. This tour sends no request to the AI.'],
+        paste: ['No more copy-paste', 'No need to copy code into ChatGPT and back. The assistant already sees your open report: ask here, it edits the report and checks the result, and you can undo.'],
         mode: ['Act and Understand modes', 'Use `Act` to let the AI edit your report. Use `Understand` for read-only questions, with zero risk of editing the file.'],
         agent: ['Agent and model', 'This menu lets you choose the agent and model that answer your requests. Some models also offer a reasoning level.'],
         level: ['Permissions', 'Choose whether the AI reads only, asks before each edit (`Review first`), or applies edits directly (with Undo).'],
@@ -767,6 +768,7 @@ const fr: typeof en = {
       title: 'Tuto IA : Agir et Comprendre', about: 'Explorer sans risque en mode Comprendre, demander des modifications en mode Agir et régler les permissions.',
       steps: {
         panel: ['Assistant IA', 'L’IA peut expliquer votre BIRT ou le modifier pour vous. Ce tuto n’envoie aucune requête à l’IA.'],
+        paste: ['Fini le copier-coller', 'Plus besoin de copier du code dans ChatGPT. L’assistant voit déjà votre BIRT ouvert : demandez ici, il le modifie, vérifie le résultat, et vous pouvez annuler.'],
         mode: ['Modes Agir et Comprendre', 'Utilisez `Agir` pour modifier le BIRT avec l’IA. Utilisez `Comprendre` pour poser des questions en lecture seule, sans aucun risque.'],
         agent: ['Agent et modèle', 'Ce menu permet de choisir l’agent et le modèle qui répondent à vos requêtes. Certains modèles proposent aussi un niveau de réflexion.'],
         level: ['Permissions', 'Choisissez si l’IA lit seulement, demande votre accord avant chaque changement (`Demander avant`), ou applique directement (avec Annuler).'],
