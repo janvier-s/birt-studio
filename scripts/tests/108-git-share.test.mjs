@@ -151,11 +151,12 @@ describe('What there is to receive and to send', () => {
     const undo = (...args) => git('config', '--unset-all', ...args);
     for (const [name, value] of [['remote.origin.pushurl', at('other.git')], ['remote.pushDefault', 'backup'], ['branch.main.pushRemote', 'backup'], ['remote.origin.mirror', 'true'], [`url.${at('x')}.pushInsteadOf`, at('server.git')]]) {
       git('config', name, value);
-      await blocked('OTHER_ADDRESS');
+      // Only sending: see "an address to send to, set by the repository"
+      assert.deepEqual((({ blocked: all, sendBlocked }) => [all, sendBlocked])(await shareState(report)), [null, 'OTHER_ADDRESS']);
       undo(name);
     }
     git('remote', 'set-url', '--add', 'origin', at('second.git'));
-    await blocked('OTHER_ADDRESS');
+    assert.equal((await shareState(report)).sendBlocked, 'OTHER_ADDRESS');
     git('remote', 'set-url', '--delete', 'origin', at('second.git'));
     git('config', 'branch.main.remote', '.');
     await blocked('OTHER_ADDRESS');
@@ -259,7 +260,9 @@ describe('The server and its address', () => {
     script(path.join(own, 'ssh'), 'echo "ssh: Could not resolve hostname git.example.test: nodename nor servname provided" >&2; exit 255');
     await refused(check(report), 'OFFLINE');
     git('remote', 'set-url', 'origin', at('nowhere.git'));
-    await refused(check(report), 'NOT_FOUND');
+    // Nothing is known of a folder that is not found: asked first
+    await refused(check(report), 'ASK_PROGRAMS');
+    await refused(check(report, { allowPrograms: true }), 'NOT_FOUND');
   });
 
   test('a server that never answers: the time limit, and Stop', async () => {
@@ -344,7 +347,7 @@ describe('The programs of a repository that sends and receives', () => {
     await refused(check(report), 'ASK_PROGRAMS', (err) => assert.deepEqual(err.programs, [`pre-receive (${at('server.git')})`]));
     await check(report, { allowPrograms: true });
     gitIn(at('server.git'), 'config', 'core.hooksPath', '/elsewhere');
-    await refused(check(report), 'ASK_PROGRAMS', (err) => assert.equal(err.programs.length, 2));
+    await refused(check(report), 'ASK_PROGRAMS', (err) => assert.deepEqual(err.programs, [`core.hookspath (${at('server.git')})`])); // Those of "hooks" do not run any more
   });
 });
 
@@ -915,7 +918,7 @@ describe('Send', () => {
       await until(() => fs.existsSync(at(name)));
       await stopNetwork(report);
     };
-    await Promise.all([refused(go({ allowPrograms: true, grace: [500, 500] }), 'STOPPED'), stopWhen('pre-receive')]);
+    await Promise.all([refused(go({ allowPrograms: true, grace: [500, 500] }), 'MAY_ARRIVE'), stopWhen('pre-receive')]);
     assert.equal(onServer(), before);
     assert.equal((await shareState(report)).send.length, 1);
     fs.rmSync(path.join(at('server.git'), 'hooks', 'pre-receive'));
@@ -965,5 +968,444 @@ describe('Send', () => {
     } finally {
       await server.stop();
     }
+  });
+});
+
+describe('What a review found', () => {
+  const secret = (value) => `    <property name="odaPassword">${value}</property>\n`;
+  const order = ({ head: from, theirs: to, place }, more) => ({ head: from, theirs: to, place, ...more });
+  const sendNow = async (more) => send(report, order(await check(report, { allowPrograms: true }), more));
+  const receiveNow = async (more) => receive(report, order(await check(report, { allowPrograms: true }), more));
+  const onServer = (ref = 'main') => head(at('server.git'), ref);
+  const onServerNow = () => gitIn(at('server.git'), 'for-each-ref', '--format=%(refname:short)').trim().split('\n');
+  const settingsOfUser = (text) => fs.appendFileSync(path.join(own, '.gitconfig'), text);
+  const nothingMoves = async (action) => {
+    const before = everything();
+    await action();
+    assert.equal(everything(), before);
+  };
+
+  // 1
+  test('a branch deleted on the server hides nothing: its commits are counted, and its password is asked about', async () => {
+    git('checkout', '-q', '-b', 'old');
+    commit('mine', 'Old', { 'invoice.rptdesign': design('x', secret('hunterold')) });
+    git('push', '-q', '-u', 'origin', 'old');
+    gitIn(at('server.git'), 'update-ref', '-d', 'refs/heads/old');
+    gitIn(at('server.git'), 'gc', '-q', '--prune=now');
+    git('checkout', '-q', '-b', 'next');
+    commit('mine', 'Next', { 'invoice.rptdesign': design('y') });
+    assert.equal((await shareState(report)).send.length, 3); // Never asked: nothing is known to be there
+    const seen = await check(report);
+    assert.deepEqual(seen.send.map((c) => c.subject), ['Next', 'Old']);
+    await refused(send(report, order(seen, { publish: true })), 'ASK_SECRETS', (err) => assert.deepEqual(err.secrets.map((s) => s.path), ['invoice.rptdesign']));
+    assert.deepEqual(onServerNow(), ['main']);
+    assert.ok(head(work, 'refs/remotes/origin/old')); // Left to the user
+    // The same in a branch that the server knows
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--ff-only', 'old');
+    await refused(sendNow(), 'ASK_SECRETS');
+  });
+
+  test('more would go than what was shown: nothing is sent, and the list is right again', async () => {
+    git('checkout', '-q', '-b', 'old');
+    commit('mine', 'Old', { 'a.txt': '1' });
+    git('push', '-q', '-u', 'origin', 'old');
+    git('checkout', '-q', '-b', 'next');
+    commit('mine', 'Next', { 'a.txt': '2' });
+    const seen = await check(report);
+    assert.deepEqual(seen.send.map((c) => c.subject), ['Next']);
+    gitIn(at('server.git'), 'update-ref', '-d', 'refs/heads/old');
+    await refused(send(report, order(seen, { publish: true })), 'MOVED');
+    assert.deepEqual([onServerNow(), (await shareState(report)).send.map((c) => c.subject)], [['main'], ['Next', 'Old']]);
+    // The team took a commit back
+    git('checkout', '-q', 'main');
+    const first = head();
+    commit('mine', 'Back', { 'b.txt': '1' });
+    git('push', '-q');
+    commit('mine', 'After', { 'b.txt': '2' });
+    const now = await check(report);
+    gitIn(at('server.git'), 'update-ref', 'refs/heads/main', first);
+    await refused(send(report, order(now)), 'MOVED');
+    assert.equal(onServer(), first);
+    assert.deepEqual((await shareState(report)).send.map((c) => c.subject), ['After', 'Back']);
+    // Or the whole branch
+    const last = await check(report);
+    gitIn(at('server.git'), 'branch', '-m', 'main', 'renamed');
+    await refused(send(report, order(last)), 'MOVED');
+    assert.deepEqual([onServerNow(), (await shareState(report)).blocked], [['renamed'], 'UPSTREAM_GONE']);
+  });
+
+  // 2
+  test('stopped while the server works: never "it does not have them"', async () => {
+    script(path.join(at('server.git'), 'hooks', 'pre-receive'), `trap '' INT TERM; touch "${at('started')}"; sleep 4`);
+    const before = onServer();
+    const id = commit('mine', 'Mine', { 'a.txt': '1' });
+    const server = await startGitServer(base);
+    try {
+      gitIn(at('server.git'), 'config', 'http.receivepack', 'true');
+      git('remote', 'set-url', 'origin', server.url('server.git'));
+      const seen = await check(report);
+      const running = refused(send(report, order(seen, { grace: [500, 500] })), 'MAY_ARRIVE');
+      const isStarted = until(() => fs.existsSync(at('started')));
+      await isStarted;
+      await stopNetwork(report);
+      await running;
+      assert.equal(onServer(), before);
+      await until(() => onServer() === id); // It did arrive
+      assert.equal((await check(report)).send.length, 0);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  // 3
+  const shut = (name) => fs.chmodSync(path.join(work, name), 0o555);
+  const open = (name) => fs.chmodSync(path.join(work, name), 0o755);
+  const filterOnce = (body) => { // Its trial works, then `body` runs
+    const flag = at('flag');
+    settingsOfUser(`[filter "x"]\nclean = cat\nsmudge = ${script(path.join(own, 'smudge'), `if test -f "${flag}"; then ${body}; echo "no space left" >&2; exit 1; fi; exec cat`)}\nrequired = true\n`);
+    fs.appendFileSync(path.join(work, '.git', 'info', 'attributes'), '*.bin filter=x\n');
+    return async () => fs.writeFileSync(flag, '');
+  };
+  const more = { 'a/one.txt': '1\n', 'a/gone.txt': 'g\n', 'b/two.txt': '1\n', 'b/run.sh': 'x\n' };
+  const arriving = { 'a/one.txt': '2\n', 'a/gone.txt': null, 'a/new/deep.txt': 'n\n', 'b/two.txt': '2\n', 'b/new.txt': 'n\n', 'z.bin': 'z\n' };
+  const teamHas = () => {
+    commit('mine', 'more', more);
+    fs.chmodSync(path.join(work, 'b/run.sh'), 0o755);
+    git('commit', '-qam', 'run');
+    git('push', '-q');
+    gitIn(at('marie'), 'pull', '-q');
+    return theirs('Theirs', arriving);
+  };
+
+  test('a folder that cannot be written: said before anything moves', async () => {
+    teamHas();
+    shut('b');
+    try {
+      await nothingMoves(() => refused(receiveNow(), 'CANNOT_WRITE', (err) => assert.deepEqual(err.paths, ['b'])));
+    } finally {
+      open('b');
+    }
+  });
+
+  test('stopped in the middle: what Git had changed is put back, and nothing else', async () => {
+    const id = teamHas();
+    put('mine', 'notes.txt', 'edited');
+    put('mine', 'staged.txt', 'staged');
+    git('add', 'staged.txt');
+    put('mine', 'staged.txt', 'and edited');
+    put('mine', 'a/loose.txt', 'mine');
+    // A folder closed at the last moment
+    try {
+      await nothingMoves(() => refused(receiveNow({ beforeMove: async () => shut('b') }), 'REFUSED'));
+    } finally {
+      open('b');
+    }
+    // A filter that fails after the others are written
+    const breaks = filterOnce(':');
+    await nothingMoves(() => refused(receiveNow({ beforeMove: breaks }), 'REFUSED', (err) => assert.match(err.said, /no space left/)));
+    assert.deepEqual([read('a/one.txt'), fs.existsSync(path.join(work, 'a/new')), read('a/gone.txt'), read('a/loose.txt'), fs.statSync(path.join(work, 'b/run.sh')).mode & 0o111], ['1\n', false, 'g\n', 'mine', 0o111]);
+    fs.rmSync(at('flag'));
+    assert.equal((await receiveNow()).id, id);
+  });
+
+  test('what the user wrote meanwhile is never touched, and the next Receive finishes what could not be put back', async () => {
+    const id = teamHas();
+    const breaks = filterOnce(`printf late > "${path.join(work, 'b/two.txt')}"; chmod 555 "${path.join(work, 'a')}"`);
+    const before = git('ls-files', '--stage');
+    try {
+      await refused(receiveNow({ beforeMove: breaks }), 'LEFT_CHANGED', (err) => assert.deepEqual(err.paths, ['a/gone.txt', 'a/one.txt', 'b/two.txt']));
+    } finally {
+      open('a');
+    }
+    assert.deepEqual([read('b/two.txt'), read('a/one.txt'), git('ls-files', '--stage')], ['late', '2\n', before]);
+    fs.rmSync(at('flag'));
+    // What is of the user is still named; what is of Git is not
+    await refused(receiveNow(), 'WOULD_REPLACE', (err) => assert.deepEqual(err.paths, ['b/two.txt']));
+    assert.equal(read('b/two.txt'), 'late');
+    git('checkout', '-q', '--', 'b/two.txt');
+    assert.equal((await receiveNow()).id, id);
+    assert.deepEqual([read('a/one.txt'), fs.existsSync(path.join(work, 'a/gone.txt')), git('status', '--porcelain')], ['2\n', false, '']);
+  });
+
+  test('a file that Git had only begun to write, as on a full disk, is put back', async () => {
+    teamHas();
+    const long = '0123456789'.repeat(60_000);
+    const id = theirs('Long', { 'b/two.txt': long, 'b/new.txt': long });
+    const cut = (name) => `printf %s "${long.slice(0, 7)}" > "${path.join(work, name)}"`;
+    const breaks = filterOnce(`${cut('b/two.txt')}; ${cut('b/new.txt')}`);
+    await nothingMoves(() => refused(receiveNow({ beforeMove: breaks }), 'REFUSED'));
+    fs.rmSync(at('flag'));
+    assert.equal((await receiveNow()).id, id);
+  });
+
+  test('there is not enough space: known before anything moves', async () => {
+    const { closedAmong, hasRoom } = await import('../../server/git-put-back.mjs');
+    assert.deepEqual([hasRoom(work, 1), hasRoom(work, Number.MAX_SAFE_INTEGER)], [true, false]);
+    // One that is only for reading can be replaced
+    fs.chmodSync(report, 0o444);
+    assert.deepEqual(closedAmong(work, ['invoice.rptdesign', 'new/way/a.txt']), []);
+  });
+
+  // 4
+  test('new capital letters, or a file in the place of a folder, and Git stops in the middle: all is as before', async (t) => {
+    if (!fs.existsSync(path.join(work, 'INVOICE.rptdesign'))) return t.skip('capital letters make another file here');
+    commit('mine', 'more', { 'dir/a.txt': '1', 'dir/deep/b.txt': '1' });
+    git('push', '-q');
+    gitIn(at('marie'), 'pull', '-q');
+    gitIn(at('marie'), 'mv', 'notes.txt', 'Notes.txt');
+    gitIn(at('marie'), 'rm', '-q', '-r', 'dir');
+    const id = theirs('Theirs', { dir: 'now a file', 'z.bin': 'z' });
+    const breaks = filterOnce(':');
+    const names = fs.readdirSync(work).sort();
+    await nothingMoves(() => refused(receiveNow({ beforeMove: breaks }), 'REFUSED'));
+    assert.deepEqual([fs.readdirSync(work).sort(), read('dir/deep/b.txt')], [names, '1']);
+    fs.rmSync(at('flag'));
+    assert.equal((await receiveNow()).id, id);
+  });
+
+  test('the team changes only the capital letters of a name, or turns a folder into a file', async (t) => {
+    if (!fs.existsSync(path.join(work, 'INVOICE.rptdesign'))) return t.skip('capital letters make another file here');
+    commit('mine', 'more', { 'dir/a.txt': '1', 'dir/deep/b.txt': '1' });
+    git('push', '-q');
+    gitIn(at('marie'), 'pull', '-q');
+    const rename = (from, to) => gitIn(at('marie'), 'mv', from, to);
+    rename('notes.txt', 'Notes.txt');
+    rename('sub', 'Sub.tmp');
+    rename('Sub.tmp', 'Sub');
+    const id = theirs('Renamed', { 'a.txt': '1' });
+    put('mine', 'notes.txt', 'edited');
+    await nothingMoves(() => refused(receiveNow(), 'WOULD_REPLACE', (err) => assert.ok(err.paths.includes('notes.txt'))));
+    git('checkout', '-q', '--', 'notes.txt');
+    assert.equal((await receiveNow()).id, id);
+    assert.deepEqual([fs.readdirSync(work).filter((name) => /notes|sub/i.test(name)), git('status', '--porcelain')], [['Notes.txt', 'Sub'], '']);
+    // A folder that becomes a file
+    gitIn(at('marie'), 'rm', '-q', '-r', 'dir');
+    const next = theirs('File', { dir: 'now a file' });
+    fs.appendFileSync(path.join(work, '.git', 'info', 'exclude'), 'ignored.*\n');
+    put('mine', 'dir/deep/ignored.txt', 'mine');
+    await nothingMoves(() => refused(receiveNow(), 'WOULD_REPLACE', (err) => assert.deepEqual(err.paths, ['dir/deep/ignored.txt'])));
+    fs.rmSync(path.join(work, 'dir/deep/ignored.txt'));
+    assert.equal((await receiveNow()).id, next);
+    assert.deepEqual([read('dir'), git('status', '--porcelain')], ['now a file', '']);
+  });
+
+  // 5
+  test('a server that is a folder is found as Git finds it, and its checks are asked about', async () => {
+    const real = at('server.git');
+    fs.cpSync(real, at('odd.git#a'), { recursive: true });
+    gitIn(base, 'init', '-q', '--separate-git-dir', at('apart.git'), 'linked');
+    for (const folder of [real, at('odd.git#a'), at('apart.git')]) script(path.join(folder, 'hooks', 'pre-receive'), 'exit 0');
+    const asks = { [at('server')]: real, [`file://localhost${real}`]: real, [`file://${at('odd.git#a')}`]: at('odd.git#a'), [`file://${at('server%2Egit')}`]: real, [at('linked')]: at('apart.git'), '../server': real };
+    for (const [address, folder] of Object.entries(asks)) {
+      git('remote', 'set-url', 'origin', address);
+      await refused(check(report), 'ASK_PROGRAMS', (err) => assert.deepEqual(err.programs, [`pre-receive (${folder})`], address));
+    }
+    // A local address without a folder that we know: asked, before Git is
+    git('remote', 'set-url', 'origin', at('nowhere'));
+    await refused(check(report), 'ASK_PROGRAMS', (err) => assert.deepEqual(err.programs, ['remote.origin.url']));
+    // Only another computer knows these
+    git('remote', 'set-url', 'origin', 'https://127.0.0.1:1/a.git');
+    await refused(check(report), 'OFFLINE');
+  });
+
+  test('the checks that a server names elsewhere: asked again when one changes', async () => {
+    const hooks = path.join(at('server.git'), 'own-hooks');
+    gitIn(at('server.git'), 'config', 'core.hooksPath', 'own-hooks');
+    script(path.join(hooks, 'pre-receive'), 'exit 0');
+    await refused(check(report), 'ASK_PROGRAMS', (err) => assert.ok(err.programs.includes(`pre-receive (${at('server.git')})`)));
+    await check(report, { allowPrograms: true });
+    await check(report);
+    script(path.join(hooks, 'pre-receive'), 'exit 0 # changed');
+    await refused(check(report), 'ASK_PROGRAMS');
+  });
+
+  // 6
+  test('a content or a commit that Git was told to read as another one: what is really sent is searched', async () => {
+    commit('mine', 'Mine', { 'invoice.rptdesign': design('x', secret('hunterreal')) });
+    put('mine', 'clean.txt', design('x'));
+    git('replace', git('rev-parse', 'HEAD:invoice.rptdesign').trim(), git('hash-object', '-w', 'clean.txt').trim());
+    await refused(sendNow(), 'ASK_SECRETS');
+    git('replace', '-d', git('rev-parse', 'HEAD~0:invoice.rptdesign').trim());
+    // The commit with it is hidden from the history: by a replacement, then by a graft
+    commit('mine', 'Clean', { 'invoice.rptdesign': design('y') });
+    git('replace', '--graft', 'HEAD', 'origin/main');
+    assert.equal((await check(report)).send.length, 2);
+    await refused(sendNow(), 'ASK_SECRETS');
+    git('replace', '-d', 'HEAD');
+    fs.writeFileSync(path.join(work, '.git', 'info', 'grafts'), `${head()} ${head(work, 'origin/main')}\n`);
+    assert.equal((await check(report)).send.length, 2);
+    await refused(sendNow(), 'ASK_SECRETS');
+  });
+
+  test('a report that Git was told to read as another one: receiving puts the real one', async () => {
+    commit('mine', 'Mine', { 'm.txt': '1' });
+    const id = theirs('Theirs', { 'sub/order.rptdesign': design('real') });
+    await check(report);
+    put('mine', 'fake.txt', design('fake'));
+    git('replace', git('rev-parse', `${id}:sub/order.rptdesign`).trim(), git('hash-object', '-w', 'fake.txt').trim());
+    await receiveNow();
+    assert.equal(read('sub/order.rptdesign'), design('real'));
+  });
+
+  // 7
+  test('an address to send to, set by the user: it is shown, and it is the one that is asked', async () => {
+    gitIn(base, 'clone', '-q', '--bare', 'server.git', 'push.git');
+    theirs('Theirs', { 't.txt': '1' });
+    settingsOfUser(`[url "${at('push.git')}"]\npushInsteadOf = ${at('server.git')}\n`);
+    const seen = await check(report);
+    assert.deepEqual([seen.blocked, seen.sendBlocked, seen.server], [null, null, { name: 'origin', address: at('server.git'), sendAddress: at('push.git') }]);
+    await receive(report, order(seen));
+    const id = commit('mine', 'Mine', { 'm.txt': '1' });
+    // That place has less than the other: more would go than what was shown
+    await refused(sendNow(), 'MOVED');
+    const now = await shareState(report);
+    assert.deepEqual(now.send.map((c) => c.subject), ['Mine', 'Theirs']);
+    await send(report, order(now));
+    assert.deepEqual([head(at('push.git'), 'main'), onServer() === id], [id, false]);
+    // A new branch: the question says where it really goes
+    git('checkout', '-q', '-b', 'fresh');
+    commit('mine', 'Fresh', { 'f.txt': '1' });
+    await refused(sendNow(), 'ASK_PUBLISH', (err) => assert.equal(err.address, at('push.git')));
+    await sendNow({ publish: true });
+    assert.equal(head(at('push.git'), 'fresh'), head());
+    assert.deepEqual(onServerNow(), ['main']);
+    // It cannot be reached: Check and Receive still work
+    git('checkout', '-q', 'main');
+    fs.renameSync(at('push.git'), at('away.git'));
+    commit('marie', 'More', { 't.txt': '2' });
+    gitIn(at('marie'), 'push', '-q', `file://${at('server.git')}`, 'HEAD:main');
+    assert.equal((await check(report, { allowPrograms: true })).receive.length, 1);
+  });
+
+  test('an address to send to, set by the repository: Check and Receive work, Send does not', async () => {
+    const id = theirs('Theirs', { 't.txt': '1' });
+    const settings = [['remote.origin.pushurl', at('other.git')], ['remote.pushDefault', 'backup'], ['branch.main.pushRemote', 'backup'], ['remote.origin.mirror', 'true'], [`url.${at('x')}.pushInsteadOf`, at('server.git')]];
+    for (const [name, value] of settings) {
+      git('config', name, value);
+      const allow = { allowPrograms: /^url/.test(name) };
+      const seen = await check(report, allow);
+      assert.deepEqual([seen.blocked, seen.sendBlocked, seen.receive.length], [null, 'OTHER_ADDRESS', 1], name);
+      await refused(send(report, order(seen, allow)), 'OTHER_ADDRESS');
+      git('config', '--unset-all', name);
+    }
+    git('remote', 'set-url', '--add', 'origin', at('second.git'));
+    const seen = await check(report);
+    assert.equal(seen.sendBlocked, 'OTHER_ADDRESS');
+    assert.equal((await receive(report, order(seen))).id, id);
+  });
+
+  // 8
+  test('a copy of one branch only: a new branch is followed after it is sent', async () => {
+    gitIn(base, 'clone', '-q', '--single-branch', `file://${at('server.git')}`, 'single');
+    work = at('single');
+    report = path.join(work, 'invoice.rptdesign');
+    git('checkout', '-q', '-b', 'fresh');
+    commit('single', 'Fresh', { 'a.txt': '1' });
+    const done = await sendNow({ publish: true });
+    assert.deepEqual([done.isPublished, done.send], [true, []]);
+    commit('single', 'More', { 'a.txt': '2' });
+    await sendNow();
+    assert.equal(onServer('fresh'), head());
+  });
+
+  // 9
+  test('a way to merge set for the branch or for all: the branch goes to the very commit that was meant', async () => {
+    for (const [i, [name, value]] of [['branch.main.mergeOptions', '-s ours'], ['pull.twohead', 'ours'], ['branch.main.mergeOptions', '--no-commit --no-ff']].entries()) {
+      const id = theirs(`Theirs ${i}`, { 'a.txt': String(i) });
+      git('config', name, value);
+      await receiveNow();
+      assert.deepEqual([head(), read('a.txt'), git('status', '--porcelain')], [id, String(i), ''], `${name} ${value}`);
+      git('config', '--unset', name);
+    }
+    git('checkout', '-q', '-b', 'a=b');
+    git('branch', '-q', '--set-upstream-to=origin/main');
+    git('config', 'branch.a=b.mergeOptions', '-s ours');
+    const id = theirs('Theirs', { 'a.txt': 'x' });
+    await receiveNow();
+    assert.equal(head(), id);
+  });
+
+  test('a commit that a program makes right after the merge is not a failure', async () => {
+    const id = theirs('Theirs', { 'a.txt': '1' });
+    hook('post-merge', 'git commit -q --allow-empty -m after');
+    assert.equal((await receiveNow({ allowPrograms: true })).id, id);
+    assert.equal(head(work, 'HEAD~1'), id);
+  });
+
+  // 10
+  test('settings of the repository that send the work or the sign-in elsewhere are asked about', async () => {
+    const all = { 'http.proxy': 'http://x.test', 'http.https://h.test/.proxy': 'http://x.test', 'http.sslVerify': 'false', 'http.sslCAInfo': '/x', 'http.sslCAPath': '/x', 'http.cookieFile': '/x', 'http.saveCookies': 'true', 'http.curloptResolve': 'h.test:443:127.0.0.1', 'http.followRedirects': 'true', 'push.pushOption': 'ci.skip',
+      'lfs.url': 'http://x.test', 'lfs.pushurl': 'http://x.test', 'remote.origin.lfsurl': 'http://x.test', 'remote.origin.lfspushurl': 'http://x.test', 'remote.lfsdefault': 'x', 'remote.lfspushdefault': 'x', 'lfs.standalonetransferagent': 'x', 'lfs.https://h.test.standalonetransferagent': 'x', 'lfs.customtransfer.x.path': '/x', 'lfs.customtransfer.x.args': 'x', 'lfs.extension.x.clean': '/x', 'lfs.extension.x.smudge': '/x' };
+    for (const [name, value] of Object.entries(all)) {
+      git('config', name, value);
+      await refused(check(report), 'ASK_PROGRAMS', (err) => assert.deepEqual(err.programs.map((p) => p.toLowerCase()), [name.toLowerCase()]));
+      git('config', '--unset', name);
+    }
+    for (const [name, value] of [['http.sslVerify', 'true'], ['http.saveCookies', 'false'], ['http.followRedirects', 'initial'], ['http.proxy', '']]) git('config', name, value);
+    await check(report);
+  });
+
+  test('".lfsconfig" in the repository, of here or arriving: asked about when Git LFS is used', async () => {
+    put('mine', '.lfsconfig', '[lfs]\nurl = http://x.test\n[lfs]\nfetchexclude = x\n');
+    await check(report);
+    settingsOfUser('[filter "lfs"]\nclean = cat\nsmudge = cat\n');
+    await refused(check(report), 'ASK_PROGRAMS', (err) => assert.deepEqual(err.programs, ['lfs.url (.lfsconfig)']));
+    fs.rmSync(path.join(work, '.lfsconfig'));
+    await check(report);
+    theirs('Theirs', { '.lfsconfig': '[lfs]\npushurl = http://x.test\n' });
+    const seen = await check(report);
+    await nothingMoves(() => refused(receive(report, order(seen)), 'ASK_PROGRAMS', (err) => assert.deepEqual(err.programs, ['lfs.pushurl (.lfsconfig)'])));
+  });
+
+  // 11
+  test('the checks of the team can read accents, and what Git says is still understood', async () => {
+    commit('mine', 'Mine', { 'a.txt': '1' });
+    hook('pre-push', `locale charmap > "${at('charmap')}"; echo "$LANGUAGE" >> "${at('charmap')}"`);
+    const old = process.env.LANG;
+    process.env.LANG = 'fr_FR.UTF-8';
+    try {
+      await sendNow({ allowPrograms: true });
+    } finally {
+      if (old === undefined) delete process.env.LANG;
+      else process.env.LANG = old;
+    }
+    assert.equal(fs.readFileSync(at('charmap'), 'utf8'), 'UTF-8\nC\n');
+    git('remote', 'set-url', 'origin', 'https://127.0.0.1:1/a.git');
+    await refused(check(report, { allowPrograms: true }), 'OFFLINE');
+  });
+
+  test('the words for files that only the terminal can put together are true', async () => {
+    commit('mine', 'Mine', { 'notes.txt': 'mine', 'invoice.rptdesign': design('mine') });
+    theirs('Theirs', { 'notes.txt': 'theirs', 'invoice.rptdesign': design('theirs') });
+    await refused(receiveNow({ choices: { 'invoice.rptdesign': 'mine' } }), 'OTHER_CONFLICTS', (err) => assert.deepEqual(err.paths, ['notes.txt']));
+    assert.throws(() => git('pull', '-q', '--no-rebase', '--no-commit'));
+    git('checkout', 'MERGE_HEAD', '--', 'invoice.rptdesign');
+    put('mine', 'notes.txt', 'both');
+    git('add', 'notes.txt');
+    git('commit', '-q', '-m', 'Both');
+    assert.deepEqual([read('invoice.rptdesign'), read('notes.txt'), git('status', '--porcelain'), (await check(report)).receive], [design('theirs'), 'both', '', []]);
+  });
+
+  // 12
+  test('a history with two common points: a report that Git would mix is a question', async () => {
+    const lines = (a, b) => `<report>\n${a}\n1\n2\n3\n4\n5\n6\n7\n8\n${b}\n</report>\n`;
+    commit('mine', 'base', { 'x.rptdesign': lines('a', 'b') });
+    git('push', '-q');
+    gitIn(at('marie'), 'pull', '-q');
+    commit('mine', 'm1', { 'x.rptdesign': lines('a-mine', 'b') });
+    const other = theirs('t1', { 'x.rptdesign': lines('a', 'b-theirs') });
+    await check(report);
+    // Each one takes the commit of the other, and keeps its own report
+    gitIn(at('marie'), 'fetch', '-q', at('mine'), 'main');
+    gitIn(at('marie'), 'merge', '-q', '-s', 'ours', '-m', 'cross', 'FETCH_HEAD');
+    gitIn(at('marie'), 'push', '-q', 'origin', 'HEAD');
+    git('merge', '-q', '-s', 'ours', '-m', 'cross', other);
+    const seen = await check(report);
+    assert.equal(git('merge-base', '--all', seen.head, seen.theirs).trim().split('\n').length, 2);
+    assert.deepEqual(seen.both.map((b) => b.path), ['x.rptdesign']);
+    await nothingMoves(() => refused(receive(report, order(seen)), 'ASK_SIDES'));
+    await receive(report, order(seen, { choices: { 'x.rptdesign': 'theirs' } }));
+    assert.equal(read('x.rptdesign'), lines('a', 'b-theirs'));
   });
 });

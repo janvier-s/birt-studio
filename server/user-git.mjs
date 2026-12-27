@@ -135,9 +135,9 @@ export function userGit(args, { cwd, input = '', until = Date.now() + LIMIT, gra
 
 // ---- What the settings say ----
 
-/** The settings as Git reads them for this user, those in included files too. Reading them runs nothing. */
-export async function readSettings(cwd) {
-  const { code, out, said } = await userGit(['config', '--list', '-z', '--show-scope'], { cwd });
+/** The settings as Git reads them for this user, those in included files too. Reading them runs nothing. `options`: those of Git, before its command. */
+export async function readSettings(cwd, options = []) {
+  const { code, out, said } = await userGit([...options, 'config', '--list', '-z', '--show-scope'], { cwd });
   if (code !== 0) throw problem('GIT_FAILED', maskText(said).slice(0, 400));
   const parts = out.split('\0');
   const all = [];
@@ -158,9 +158,9 @@ function hasIdentity(settings) {
 }
 
 /** An address of the settings: Git itself follows its "~" */
-async function settingPath(settings, name, cwd) {
+export async function settingPath(settings, name, cwd, options = []) {
   if (!last(settings, name)) return null;
-  const { code, out } = await userGit(['config', '-z', '--type=path', '--get', name], { cwd });
+  const { code, out } = await userGit([...options, 'config', '-z', '--type=path', '--get', name], { cwd });
   return code === 0 ? out.replace(/\0$/, '') : last(settings, name);
 }
 
@@ -174,8 +174,12 @@ const OTHER_MOMENTS = new Set(['applypatch-msg', 'pre-applypatch', 'post-applypa
   'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update', 'push-to-checkout', 'post-rewrite', 'sendemail-validate', 'fsmonitor-watchman',
   'p4-changelist', 'p4-prepare-changelist', 'p4-post-changelist', 'p4-pre-submit']);
 
+// Where Git LFS takes the files from, sends them to, and through what
+export const LFS = 'lfs\\.(url|pushurl)|remote\\..+\\.(lfsurl|lfspushurl)|remote\\.(lfsdefault|lfspushdefault)|lfs\\.(.+\\.)?standalonetransferagent|lfs\\.customtransfer\\..+\\.(path|args)|lfs\\.extension\\..+\\.(clean|smudge)';
+
 // What sending and receiving can run besides. A setting that changes an address decides where the commits go
-const SHARE_RUNS = new RegExp(`${RUNS.source}|^(core\\.(sshcommand|gitproxy|askpass|alternaterefscommand)|credential\\.(.+\\.)?helper|filter\\..+\\.smudge|merge\\..+\\.driver|remote\\..+\\.(uploadpack|receivepack|vcs|proxy)|url\\..+\\.(insteadof|pushinsteadof))$`, 's');
+// or what they bring along, and so do a proxy, a server that is not checked, and those of Git LFS
+const SHARE_RUNS = new RegExp(`${RUNS.source}|^(core\\.(sshcommand|gitproxy|askpass|alternaterefscommand)|credential\\.(.+\\.)?helper|filter\\..+\\.smudge|merge\\..+\\.driver|remote\\..+\\.(uploadpack|receivepack|vcs|proxy)|url\\..+\\.(insteadof|pushinsteadof)|push\\.pushoption|http\\.(.+\\.)?(proxy|sslverify|sslcainfo|sslcapath|cookiefile|savecookies|curloptresolve|followredirects)|${LFS})$`, 's');
 const MOMENTS = {
   commit: { runs: RUNS, others: OTHER_MOMENTS, key: (root) => root },
   share: {
@@ -238,7 +242,10 @@ export const contentOf = (file) => {
 export async function repositoryPrograms(root, settings, cwd, moment = 'commit', more = []) {
   const { runs, others } = MOMENTS[moment];
   // An empty helper only takes away those before it
-  const isOff = ({ name, value }) => (name === 'core.fsmonitor' && NOT_A_PROGRAM.test(value)) || (moment === 'share' && /^credential\..*helper$/s.test(name) && !value);
+  const isOff = ({ name, value }) => (name === 'core.fsmonitor' && NOT_A_PROGRAM.test(value)) || (moment === 'share' && (
+    (/^(credential\..*helper|http\..*(proxy|cookiefile))$/s.test(name) && !value)
+    || (/^http\..*sslverify$/s.test(name) && /^(true|yes|on|[1-9]\d*)$/i.test(value))
+    || (/^http\..*(savecookies|followredirects)$/s.test(name) && /^(|false|no|off|0|initial)$/i.test(value))));
   const own = [...settings.filter((s) => s.ofRepository && runs.test(s.name.toLowerCase()) && !isOff(s)), ...more];
   const common = path.resolve(cwd, (await readGit(path.join(cwd, 'x'))('rev-parse', '--git-common-dir')).replace(/\n$/, ''));
   const named = await settingPath(settings, 'core.hookspath', cwd);

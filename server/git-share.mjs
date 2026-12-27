@@ -1,14 +1,15 @@
 // Receives the commits of the team and sends those of the user: the only place that uses the network with Git, and only after
 // a click. With their own setup, as in user-git.mjs. Nothing set by the repository runs before their yes, and no file of theirs
 // changes before the last command of `receive`.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { atRisk, inTurn, isReportName, readBlobs, same, textIn, textOf } from './git-changes.mjs';
+import { closedAmong, hasRoom, keepUnfinished, lookBefore, NO_FILE, putBack, unfinishedIn, writeApart } from './git-put-back.mjs';
 import { maskText } from './redact.mjs';
 import { hashOf } from './studio-home.mjs';
-import { checkPrograms, contentOf, heard, isActive, last, oneAtATime, problem, readSettings, repositoryOf, repositoryPrograms, RUNS, userGit } from './user-git.mjs';
+import { checkPrograms, contentOf, heard, isActive, last, LFS, oneAtATime, problem, readSettings, repositoryOf, repositoryPrograms, RUNS, settingPath, userGit } from './user-git.mjs';
 import { secretsIn, withoutSecrets } from './template-secrets.mjs';
 import { EXACT, isReport, MAX_BYTES, pointerIn, readGit } from './versions.mjs';
 import { summarize } from './version-summary.mjs';
@@ -17,7 +18,27 @@ const LIMIT = 120_000; // A window to sign in may be open
 const PLACING = 600_000; // Git LFS can download while the files are put in place
 const SHOWN = 50;
 // Never a download from another address, nor work left behind
-const QUIET = ['fetch.bundleURI=', 'gc.auto=0', 'maintenance.auto=false', 'submodule.recurse=false'].flatMap((setting) => ['-c', setting]);
+const QUIET = ['fetch.bundleURI=', 'transfer.bundleURI=false', 'core.commitGraph=false', 'gc.auto=0', 'maintenance.auto=false', 'submodule.recurse=false'].flatMap((setting) => ['-c', setting]);
+
+// What is sent is the real content of a commit and its real parents, never what `git replace` or a graft shows in their place.
+// A list of commits kept apart (commit-graph) could be wrong too. A path under a file: no graft, and Git says nothing about it
+const REAL = { GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: path.join(os.devNull, 'none') };
+const gitIn = (root, env) => readGit(path.join(root, 'x'), { ...REAL, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.commitGraph', GIT_CONFIG_VALUE_0: 'false', ...env });
+
+let speech = null;
+/** Git answers in English, to be understood, and its checks can still read accents */
+function spoken() {
+  if (speech) return speech;
+  let all = '';
+  try {
+    if (process.platform !== 'win32') all = execFileSync('locale', ['-a'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+  } catch { /* Not known here */ }
+  const plain = all.split('\n').find((name) => /^C\.utf-?8$/i.test(name));
+  const { LC_ALL, LC_CTYPE, LANG } = process.env;
+  const letters = LC_ALL || LC_CTYPE || LANG || (process.platform === 'darwin' ? 'UTF-8' : undefined);
+  speech = plain ? { LC_ALL: plain, LANGUAGE: 'C' } : { LC_ALL: undefined, LC_CTYPE: letters, LC_MESSAGES: 'C', LANGUAGE: 'C' };
+  return speech;
+}
 
 const trimmed = (text) => text.replace(/\n$/, '');
 const isYes = (value) => /^(true|yes|on|[1-9]\d*)$/i.test(value ?? '');
@@ -61,7 +82,10 @@ function trackingOf(settings, name, to) {
   return `refs/remotes/${name}/${to}`;
 }
 
-/** { name, to, isPublished, raw, blocked }: where this branch is sent, and where it is received from */
+/**
+ * { name, to, isPublished, raw, sendRaw, blocked, sendBlocked }: where this branch is received from, and where it is sent. `sendRaw`:
+ * the address to send to, the same one most of the time. Another one is followed only when the settings of the user say so.
+ */
 async function serverOf(settings, branch, cwd) {
   const names = [...new Set(settings.map((s) => /^remote\.([\s\S]+)\.url$/.exec(s.name)?.[1]).filter(Boolean))];
   const follows = last(settings, `branch.${branch}.remote`);
@@ -78,36 +102,103 @@ async function serverOf(settings, branch, cwd) {
     if (code !== 0) throw problem('GIT_FAILED', heard(said).slice(0, 400));
     return trimmed(out);
   }));
+  const raw = from.split('\n')[0];
   const pushes = last(settings, `branch.${branch}.pushremote`) ?? last(settings, 'remote.pushdefault') ?? name;
-  const goesElsewhere = sent !== from || from.includes('\n') || pushes !== name || isYes(last(settings, `remote.${name}.mirror`));
-  return { ...server, raw: from.split('\n')[0], blocked: goesElsewhere ? 'OTHER_ADDRESS' : null };
+  const isElsewhere = sent !== raw;
+  const isSetHere = settings.some((s) => s.ofRepository && (s.name === `remote.${name}.pushurl` || /^url\.[\s\S]+\.(push)?insteadof$/.test(s.name)));
+  // Given as an address, Git could change it once more
+  const isExact = async () => trimmed((await userGit(['ls-remote', '--get-url', '--', sent], { cwd })).out) === sent;
+  const isLost = sent.includes('\n') || pushes !== name || isYes(last(settings, `remote.${name}.mirror`)) || (isElsewhere && (isSetHere || !(await isExact())));
+  return { ...server, raw, sendRaw: isLost ? raw : sent, sendBlocked: isLost ? 'OTHER_ADDRESS' : null };
 }
 
-/** A server that is a folder of this computer runs its own checks here, when it takes the commits */
-async function folderPrograms(raw, root) {
-  let folder;
-  try {
-    folder = /^file:\/\//i.test(raw) ? fileURLToPath(raw) : /^([a-z][\w+.-]*:\/\/|[\w-]+::)/i.test(raw) ? null : path.resolve(root, raw);
-  } catch {
-    return [];
+const isFolder = (at) => statSync(at, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const isFile = (at) => statSync(at, { throwIfNoEntry: false })?.isFile() ?? false;
+
+/** The path in an address of this computer, or null for one of another computer. As Git reads it: the name of a computer in "file://" is left out */
+function localPath(raw, root) {
+  if (/^file:\/\//i.test(raw)) {
+    const [, drive, rest] = /^file:\/\/(?:\/?([a-z]:.*)|[^/]*(\/.*)?)$/is.exec(raw) ?? [];
+    return decodeURIComponent(drive ?? rest ?? '');
   }
-  const isFolder = (at) => statSync(at, { throwIfNoEntry: false })?.isDirectory();
-  if (!folder || !isFolder(folder)) return [];
-  const at = isFolder(path.join(folder, '.git')) ? path.join(folder, '.git') : folder;
-  const hooks = path.join(at, 'hooks');
-  const names = isFolder(hooks) ? readdirSync(hooks).filter((name) => !name.endsWith('.sample') && isActive(path.join(hooks, name))) : [];
-  // Its settings can name others
-  const { out } = await userGit(['config', '--file', path.join(at, 'config'), '-z', '--list'], { cwd: root });
-  const settings = out.split('\0').map((line) => line.split('\n')).filter(([name]) => RUNS.test(name));
-  return [
-    ...names.map((name) => ({ name: `${name} (${folder})`, value: contentOf(path.join(hooks, name)) })),
-    ...settings.map(([name, ...value]) => ({ name: `${name} (${folder})`, value: value.join('\n') })),
-  ];
+  if (/^([a-z][\w+.-]*:\/\/|[\w-]+::)/i.test(raw)) return null;
+  // "computer:path", but not "C:/path" on Windows, nor a colon after a "/"
+  if (/^[^/]*:/.test(raw) && !(process.platform === 'win32' && /^[a-z]:/i.test(raw))) return null;
+  if (/^~(\/|$)/.test(raw)) return path.join(os.homedir(), raw.slice(1));
+  return path.resolve(root, raw);
+}
+
+/** The folder where Git keeps what is at this path, tried under the same names and in the same order as Git does. Null when there is none. */
+function gitFolderAt(place) {
+  const isRepository = (dir) => isFile(path.join(dir, 'HEAD')) && (isFolder(path.join(dir, 'objects')) || isFile(path.join(dir, 'commondir')));
+  for (const end of ['/.git', '', '.git/.git', '.git']) {
+    const at = `${place}${end}`;
+    if (isFolder(at) && isRepository(at)) return at;
+    if (!isFile(at)) continue;
+    const named = /^gitdir: ([\s\S]+?)[\r\n]*$/.exec(readFileSync(at, 'latin1').slice(0, 5000));
+    const to = named && path.resolve(path.dirname(at), Buffer.from(named[1], 'latin1').toString('utf8'));
+    return to && isRepository(to) ? to : null;
+  }
+  return null;
+}
+
+/**
+ * A server that is a folder of this computer runs its own checks here, when it takes the commits. When this folder is not
+ * found, nothing can be said of them: the address itself is asked about.
+ */
+async function folderPrograms(raw, root, name) {
+  const unknown = [{ name: `remote.${name}.url`, value: raw }];
+  let at;
+  try {
+    const place = localPath(raw, root);
+    if (place === null) return [];
+    at = gitFolderAt(place);
+  } catch {
+    return unknown;
+  }
+  if (!at) return unknown;
+  try {
+    const common = isFile(path.join(at, 'commondir')) ? path.resolve(at, readFileSync(path.join(at, 'commondir'), 'utf8').trim()) : at;
+    const options = [`--git-dir=${at}`];
+    const settings = await readSettings(root, options);
+    const named = await settingPath(settings, 'core.hookspath', root, options);
+    const hooks = named === null ? path.join(common, 'hooks') : path.resolve(at, named);
+    // Those of the user themselves, in a folder of their own, are not a surprise
+    const isTheirs = named !== null && path.isAbsolute(named) && !settings.findLast((s) => s.name === 'core.hookspath').ofRepository && !hooks.startsWith(path.dirname(common) + path.sep);
+    const names = !isTheirs && isFolder(hooks) ? readdirSync(hooks).filter((one) => !one.endsWith('.sample') && isFile(path.join(hooks, one)) && isActive(path.join(hooks, one))).sort() : [];
+    const own = settings.filter((s) => s.ofRepository && (RUNS.test(s.name.toLowerCase()) || /^(core\.alternaterefscommand|filter\..+\.smudge)$/s.test(s.name)) && !(s.name === 'core.fsmonitor' && !/\D{6}/.test(s.value)));
+    const folder = path.basename(at) === '.git' ? path.dirname(at) : at;
+    return [
+      ...names.map((one) => ({ name: `${one} (${folder})`, value: contentOf(path.join(hooks, one)) })),
+      // A program of this folder that a setting names: its content counts
+      ...own.map((s) => ({ name: `${s.name} (${folder})`, value: JSON.stringify([s.value, ...s.value.split(/["'\s]+/).filter(Boolean).map((word) => contentOf(path.resolve(at, word)))]) })),
+    ];
+  } catch {
+    return unknown;
+  }
+}
+
+/** Git LFS also follows a file of the repository: the one of here, and those of the commits that are here or arriving */
+async function lfsPrograms({ theirs, own: { root, git, settings } }) {
+  if (!settings.some((s) => s.name.startsWith('filter.lfs.'))) return [];
+  const here = isFile(path.join(root, '.lfsconfig')) ? readFileSync(path.join(root, '.lfsconfig'), 'utf8') : '';
+  const texts = [here, ...await Promise.all(['HEAD', theirs].filter(Boolean).map((id) => git('cat-file', 'blob', `${id}:.lfsconfig`).catch(() => '')))];
+  const found = [];
+  for (const input of new Set(texts.filter(Boolean))) {
+    const { out } = await userGit(['config', '--file', '-', '-z', '--list'], { cwd: root, input });
+    for (const line of out.split('\0')) {
+      const [name, ...value] = line.split('\n');
+      if (new RegExp(`^(${LFS})$`, 's').test(name)) found.push({ name: `${name} (.lfsconfig)`, value: value.join('\n') });
+    }
+  }
+  return found;
 }
 
 // ---- The state ----
 
-const checked = new Map(); // place -> { at, isGone }: what the server said, since BIRT Studio started
+// key -> { at, isGone, heads, sendHeads }: what the server said, since BIRT Studio started. `heads`: Map of its branches -> their
+// commits. `sendHeads`: those of the address to send to, when it is another one and was asked
+const checked = new Map();
 
 /** One line for each commit of `range`, the newest first: { commits, more } */
 async function commitsOf(git, range) {
@@ -131,31 +222,45 @@ async function commitsOf(git, range) {
   return { commits: [...commits.values()], more: Number(count) - commits.size };
 }
 
-/** What the server is known to have, as commit ids */
-const onServer = async (git, name) => (await git('for-each-ref', '--format=%(objectname)', `refs/remotes/${name}/`)).split('\n').filter(Boolean);
+/** Those of these commits that are on this computer */
+async function onlyHere(git, ids) {
+  if (!ids.length) return [];
+  const lines = (await git.feed(`${ids.join('\n')}\n`, 'cat-file', '--batch-check=%(objectname) %(objecttype)')).toString('latin1').split('\n');
+  return [...new Set(lines.filter((line) => line.endsWith(' commit')).map((line) => line.split(' ')[0]))].sort();
+}
+
+/**
+ * The commits that need not be sent: those of this branch on the server, or of all its branches when it does not have this one.
+ * Only what the server said counts: a local copy (refs/remotes) stays when the server deletes a branch.
+ */
+const baseOf = (git, heads, to) => onlyHere(git, heads?.has(to) ? [heads.get(to)] : [...heads?.values() ?? []]);
 
 /** All that is known without the network. What only this file needs is in `own`. */
 async function readShare(report) {
   const around = await repositoryOf(report);
   const { root, settings, repositoryBlocked } = around;
-  const git = readGit(path.join(root, 'x'));
+  const git = gitIn(root);
   const branch = trimmed(await git('symbolic-ref', '-q', 'HEAD').catch(() => '')).replace(/^refs\/heads\//, '');
-  const nothing = { server: null, branch, to: branch, place: '', isPublished: false, checkedAt: null, head: null, theirs: null, receive: [], send: [], moreReceive: 0, moreSend: 0, both: [], open: '', blocked: null };
+  const nothing = { server: null, branch, to: branch, place: '', isPublished: false, checkedAt: null, head: null, theirs: null, receive: [], send: [], moreReceive: 0, moreSend: 0, both: [], open: '', blocked: null, sendBlocked: null };
   if (!branch) return { ...nothing, blocked: repositoryBlocked ?? 'NO_BRANCH', own: { root, git, settings, programs: { programs: [] } } };
-  const { name, to, isPublished, raw, blocked: noServer } = await serverOf(settings, branch, root);
+  const { name, to, isPublished, raw, sendRaw, sendBlocked = null, blocked: noServer } = await serverOf(settings, branch, root);
   const id = async (ref) => trimmed(await git('rev-parse', '-q', '--verify', `${ref}^{commit}`).catch(() => '')) || null;
   const head = await id('HEAD');
-  const { shown, secrets } = plainAddress(raw ?? '');
-  const own = { root, git, settings, secrets, raw };
+  const [{ shown, secrets: some }, { shown: sendAddress, secrets: more }] = [raw, sendRaw].map((one) => plainAddress(one ?? ''));
+  const secrets = [...new Set([...some, ...more])];
+  const isElsewhere = sendRaw !== raw;
+  const own = { root, git, settings, secrets, raw, sendRaw, isElsewhere };
   if (!name) return { ...nothing, head, blocked: repositoryBlocked && repositoryBlocked !== 'NO_IDENTITY' ? repositoryBlocked : noServer, own };
-  // The same commits can go to another place: a yes is also about this one
-  const place = hashOf(JSON.stringify([name, shown, branch, to]));
-  const { at: checkedAt = null, isGone = false } = checked.get(`${root}\0${place}`) ?? {};
+  const key = `${root}\0${JSON.stringify([name, shown, sendAddress, branch, to])}`;
+  const { at: checkedAt = null, isGone = false, heads, sendHeads } = checked.get(key) ?? {};
   const tracking = trackingOf(settings, name, to);
   const theirs = isGone ? null : await id(tracking);
+  const base = isElsewhere && sendHeads ? await baseOf(git, sendHeads, to) : theirs ? [theirs] : await baseOf(git, heads, to);
+  // The same commits can go to another place, or more of them: a yes is also about this one, and about what is not sent
+  const place = hashOf(JSON.stringify([name, shown, sendAddress, branch, to, base]));
   const [receive, send] = !head ? [] : await Promise.all([
     theirs ? commitsOf(git, [theirs, `^${head}`]) : null,
-    commitsOf(git, [head, ...(theirs ? [theirs] : [...new Set(await onServer(git, name))]).map((one) => `^${one}`)]),
+    commitsOf(git, [head, ...base.map((one) => `^${one}`)]),
   ]);
   // Only when both moved. A history that cannot tell says why when receiving
   const both = receive?.commits.length && send?.commits.length ? (await incoming(root, { head, theirs }).catch(() => ({ both: [] }))).both : [];
@@ -163,9 +268,9 @@ async function readShare(report) {
     : noServer ?? (!head ? 'NO_COMMIT' : isGone && isPublished ? 'UPSTREAM_GONE' : repositoryBlocked);
   const open = same(path.relative(root, around.file).split(path.sep).join('/'));
   return {
-    server: { name, address: shown }, branch, to, place, isPublished, checkedAt, head, theirs, open, blocked, both,
+    server: { name, address: shown, ...(isElsewhere && { sendAddress }) }, branch, to, place, isPublished, checkedAt, head, theirs, open, blocked, sendBlocked, both,
     receive: receive?.commits ?? [], send: send?.commits ?? [], moreReceive: receive?.more ?? 0, moreSend: send?.more ?? 0,
-    own: { ...own, name, tracking },
+    own: { ...own, name, tracking, key, base },
   };
 }
 
@@ -173,17 +278,17 @@ const shown = ({ own, ...share }) => share;
 
 /**
  * Where the current branch stands with the server, without the network. { server: null or { name, address }, branch, to, place,
- * isPublished, checkedAt, head, theirs, receive, send, moreReceive, moreSend, both, open, blocked }. `to`: the branch of the
- * server. `place`: a mark of the server and the two branches. `both`: as in `incoming`. `blocked`: why nothing is possible, as a code.
+ * isPublished, checkedAt, head, theirs, receive, send, moreReceive, moreSend, both, open, blocked, sendBlocked }. `server` also has
+ * `sendAddress` when it is another one. `to`: the branch of the server. `place`: a mark of the server, the two branches and what
+ * is already there. `both`: as in `incoming`. `blocked`: why nothing is possible, as a code. `sendBlocked`: why only sending is not.
  */
 export const shareState = async (report) => shown(await readShare(report));
 
 /** Asks before what the repository would run to receive and send */
-async function askPrograms({ own: { root, settings, name, raw } }, allowed) {
-  const more = [
-    ...(/^[\w-]+::/.test(raw) ? [{ name: `remote.${name}.url`, value: raw }] : []),
-    ...await folderPrograms(raw, root),
-  ];
+async function askPrograms(share, allowed) {
+  const { root, settings, name, raw, sendRaw } = share.own;
+  const more = await lfsPrograms(share);
+  for (const address of new Set([raw, sendRaw])) more.push(...(/^[\w-]+::/.test(address) ? [{ name: `remote.${name}.url`, value: address }] : await folderPrograms(address, root, name)));
   const found = await repositoryPrograms(root, settings, root, 'share', more);
   // A setting can have an address in its name
   const programs = found.programs.map((one) => maskText(one.replace(/(\/\/)[^/]*@/g, '$1')));
@@ -212,8 +317,7 @@ async function stoppable(root, { limit = LIMIT, grace }, work) {
   task.run = async (args, options) => {
     const { signal } = task.control;
     try {
-      // Git speaks the language of the user, and its answers are told apart by their words
-      return await userGit([...QUIET, ...args], { cwd: root, until: task.until, signal, ...(grace && { grace }), ...options, env: { LC_ALL: 'C', ...options?.env } });
+      return await userGit([...QUIET, ...args], { cwd: root, until: task.until, signal, ...(grace && { grace }), ...options, env: { ...spoken(), ...REAL, ...options?.env } });
     } catch (err) {
       // By force or not: nothing here holds a file of the user
       if (err.code === 'FORCED') throw problem(signal.aborted ? 'STOPPED' : 'TOO_SLOW', err.message);
@@ -240,7 +344,7 @@ export async function stopNetwork(report) {
 }
 
 const REASONS = [
-  ['OLD_GIT', /unknown option|usage: git (fetch|push|merge)/],
+  ['OLD_GIT', /unknown option|usage: git (fetch|push|merge|ls-remote)/],
   ['UNKNOWN_HOST', /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/],
   ['SIGN_IN', /could not read (Username|Password)|terminal prompts disabled|Authentication failed|Permission denied \(|Permission denied, please|returned error: 40[13]\b|HTTP 40[13]\b/],
   ['OFFLINE', /Could not resolve|Network is (unreachable|down)|Connection (refused|timed out|reset)|Failed to connect|Couldn't connect|Operation timed out|No route to host|Temporary failure in name resolution|nodename nor servname|unable to look up/i],
@@ -248,21 +352,31 @@ const REASONS = [
 ];
 /** Git never spoke to the server: nothing can have arrived there */
 const NEVER_REACHED = /Could not resolve|Failed to connect|Couldn't connect|connect to host [^\n]* port|No route to host|Network is (unreachable|down)/i;
+/** The line was cut: the server may have the commits, and still be at work on them */
+const CUT = /^fatal:|RPC failed|hung up|disconnect|early EOF|Broken pipe|timed out/im;
 /** Why the server gave nothing, as a code. The words of the server itself ("remote:") are not those of Git */
 const reasonOf = (said) => REASONS.find(([, words]) => words.test(said.replace(/^remote:.*$/gm, '')))?.[0] ?? 'REFUSED';
 
 const refusal = (said, { own: { secrets } }, code = reasonOf(said), known = []) => problem(code, 'Git refused', { said: heard(said, [], [...secrets, ...known]) });
 
-const remember = ({ place, own: { root } }, isGone = false) => checked.set(`${root}\0${place}`, { at: Date.now(), isGone });
+const remember = ({ own: { key } }, news) => checked.set(key, { isGone: false, ...checked.get(key), at: Date.now(), ...news });
 
-/** Asks the server for this one branch, and nothing else */
-async function fetchNow(share, task) {
+/** The branches of the server now, at the address where the commits come from or at the one where they go: Map of name -> commit */
+async function askHeads(share, task, address = share.own.name) {
+  const { code, out, said } = await task.run(['ls-remote', '--heads', '--', address]);
+  if (code !== 0) throw refusal(said, share);
+  return new Map(out.split('\n').map((line) => /^([0-9a-f]{40,64})\trefs\/heads\/(.+)$/.exec(line)).filter(Boolean).map(([, id, name]) => [name, id]));
+}
+const askWhereSent = (share, task) => askHeads(share, task, share.own.isElsewhere ? share.own.sendRaw : share.own.name);
+
+/** Asks the server for this one branch, and nothing else. `heads`: its branches, when they were asked just before */
+async function fetchNow(share, task, heads) {
   const { to, own: { name, tracking } } = share;
   // The "+" is for the local copy of what the server has. An empty "--refmap": no other name is written
   const { code, said } = await task.run(['fetch', '--no-tags', '--no-prune', '--no-recurse-submodules', '--no-auto-maintenance', '--no-write-fetch-head', '--refmap=', '--', name, `+refs/heads/${to}:${tracking}`]);
   const isGone = code !== 0 && /couldn't find remote ref refs\/heads\//i.test(said);
   if (code !== 0 && !isGone) throw refusal(said, share);
-  remember(share, isGone);
+  remember(share, { isGone, ...(heads && { heads }) });
 }
 
 /** What the user saw is still so. If not, their yes was for something else */
@@ -280,14 +394,14 @@ export async function check(report, { allowPrograms, ...times } = {}) {
     // The branch may be back
     if (share.blocked && share.blocked !== 'UPSTREAM_GONE') throw blocks(share.blocked);
     await askPrograms(share, allowPrograms);
-    await fetchNow(share, task);
+    // The address to send to is not asked here: receiving never waits for it. Send asks it
+    await fetchNow(share, task, await askHeads(share, task));
     return shareState(report);
   });
 }
 
 // ---- Two sides that both moved ----
 
-const NO_FILE = '000000';
 /** Map of path -> { mode, id } from one commit to another, for each file that differs. A mode of zeros: not there any more */
 async function changesBetween(git, from, to) {
   const parts = (await git('diff-tree', '-r', '-z', '--raw', '--no-abbrev', '--no-renames', from, to)).split('\0');
@@ -306,20 +420,16 @@ const isAncestor = (git, old, id) => git('merge-base', '--is-ancestor', old, id)
  * that each side changed, { path, mine, theirs, authors }, with 'changed' or 'deleted' for a side. `root`: the folder of the repository.
  */
 export async function incoming(root, { head, theirs }) {
-  const git = readGit(path.join(root, 'x'));
+  const git = gitIn(root);
   const bases = (await git('merge-base', '--all', head, theirs).catch(() => '')).split('\n').filter(Boolean);
   if (!bases.length) throw problem('NOT_COMPLETE', 'The history has no common point');
   const between = await changesBetween(git, head, theirs);
-  const [paths, both] = [new Set(), new Map()];
-  for (const base of bases) {
-    const [mine, other] = await Promise.all([changesBetween(git, base, head), changesBetween(git, base, theirs)]);
-    for (const [name, { mode }] of other) {
-      if (!between.has(name)) continue; // The same result on both sides
-      paths.add(name);
-      const side = (one) => (one === NO_FILE ? 'deleted' : 'changed');
-      if (mine.has(name) && isReportName(name)) both.set(name, { path: name, mine: side(mine.get(name).mode), theirs: side(mode) });
-    }
-  }
+  // All that a side changed since one of the common points. With several of them, Git first mixes these, so a report changed here
+  // since one and there since another is a question too. Else one side is as in all of them, and Git takes the other
+  const [mine, other] = await Promise.all([head, theirs].map(async (side) => new Map((await inTurn(bases, async (base) => [...await changesBetween(git, base, side)])).flat())));
+  const paths = new Set([...other.keys()].filter((name) => between.has(name))); // Else the same result on both sides
+  const how = (mode) => (mode === NO_FILE ? 'deleted' : 'changed');
+  const both = new Map([...paths].filter((name) => mine.has(name) && isReportName(name)).map((name) => [name, { path: name, mine: how(mine.get(name).mode), theirs: how(other.get(name).mode) }]));
   const named = await inTurn([...both.values()], async (one) => {
     const authors = await git(...EXACT, 'log', '--no-show-signature', '--format=%an', theirs, `^${head}`, '--', one.path);
     return { ...one, authors: [...new Set(authors.split('\n').filter(Boolean))] };
@@ -335,8 +445,8 @@ const MERGED = { en: 'Merge the work of the team', fr: 'Fusion du travail de lâ€
  * 'theirs' for each report of `both`, never mixed, also where Git could. Changes no file, no branch and nothing that is staged.
  * `from`: the name of the server and its branch. `run`: Git with the setup of the user, for their name, signature and merge programs.
  */
-export async function buildMerge(root, { head, theirs, choices = {}, lang = 'en', from = '', run = (args, options) => userGit(args, { cwd: root, ...options }), secrets = [] }) {
-  const git = readGit(path.join(root, 'x'));
+export async function buildMerge(root, { head, theirs, choices = {}, lang = 'en', from = '', run = (args, options) => userGit(args, { cwd: root, ...options, env: { ...REAL, ...options?.env } }), secrets = [] }) {
+  const git = gitIn(root);
   if (await isAncestor(git, head, theirs)) return theirs;
   const [major, minor] = (/(\d+)\.(\d+)/.exec(await git('version')) ?? [0, 0, 0]).slice(1).map(Number);
   if (major < 2 || (major === 2 && minor < 38)) throw problem('OLD_GIT', 'This Git is too old to merge');
@@ -357,7 +467,7 @@ export async function buildMerge(root, { head, theirs, choices = {}, lang = 'en'
   const folder = mkdtempSync(path.join(os.tmpdir(), 'birt-git-'));
   let tree;
   try {
-    const apart = readGit(path.join(root, 'x'), { GIT_INDEX_FILE: path.join(folder, 'index') });
+    const apart = gitIn(root, { GIT_INDEX_FILE: path.join(folder, 'index') });
     const plain = [...EXACT, '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', '-c', 'index.sparse=false'];
     await apart(...plain, 'read-tree', mixed);
     const sides = { mine: await changesBetween(git, theirs, head), theirs: await changesBetween(git, head, theirs) };
@@ -430,6 +540,8 @@ async function valuesIn(git, files) {
 const LINK_TO_REPOSITORY = '160000';
 const headOf = async (git) => trimmed(await git('rev-parse', '-q', '--verify', 'HEAD').catch(() => ''));
 
+const gitDirOf = async (git) => trimmed(await git('rev-parse', '--absolute-git-dir'));
+
 /** Those that this computer does not have: without them Git would stop in the middle */
 async function areAllHere(git, ids) {
   if (!ids.length) return true;
@@ -444,27 +556,53 @@ async function rehearse({ own: { root, git, settings, secrets } }, target, names
   if (!names.length || !settings.some((s) => /^filter\..+\.(smudge|process)$/s.test(s.name) && s.value)) return;
   const folder = mkdtempSync(path.join(os.tmpdir(), 'birt-git-'));
   try {
-    const files = path.join(folder, 'files');
-    mkdirSync(files);
-    const env = { GIT_INDEX_FILE: path.join(folder, 'index') };
-    const apart = [`--git-dir=${trimmed(await git('rev-parse', '--absolute-git-dir'))}`, `--work-tree=${files}`, ...EXACT, ...[`core.hooksPath=${os.devNull}`, 'core.fsmonitor=false', 'core.splitIndex=false', 'core.sparseCheckout=false', 'index.sparse=false'].flatMap((one) => ['-c', one])];
-    for (const [args, input] of [[['read-tree', target]], [['checkout-index', '--force', '-z', '--stdin'], names.map((name) => `${name}\0`).join('')]]) {
-      const { code, said } = await task.run([...apart, ...args], { cwd: root, env, input });
-      if (code !== 0) throw refusal(said, { own: { secrets } }, 'REFUSED');
-    }
+    const failed = await writeApart({ gitDir: await gitDirOf(git), commit: target, names, folder, run: task.run });
+    if (failed) throw refusal(failed.said, { own: { secrets } }, 'REFUSED');
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 }
 
-/** The last command of `receive`, and the only one that changes the files: all of them or none. Nothing stops it before its end. */
-async function putInPlace({ own: { root, git, secrets } }, { head, target, names, removed }, { limit, grace, onLate }) {
+const sizesOf = async (git, ids) => (ids.length ? (await git.feed(`${ids.join('\n')}\n`, 'cat-file', '--batch-check=%(objectsize)')).toString('latin1').split('\n').reduce((all, size) => all + (Number(size) || 0), 0) : 0);
+
+/** What would stop Git in the middle, and can be seen before */
+async function checkRoom({ own: { root, git } }, files) {
+  const closed = closedAmong(root, files.map(([name]) => name));
+  if (closed.length) throw problem('CANNOT_WRITE', 'These places cannot be written', { paths: closed.map((name) => (name === '.' ? path.basename(root) : name)) });
+  const [old, fresh] = await Promise.all([['oldMode', 'old'], ['mode', 'id']].map(([mode, id]) => sizesOf(git, files.filter(([, c]) => c[mode] !== NO_FILE).map(([, c]) => c[id]))));
+  if (!hasRoom(root, fresh - old)) throw problem('DISK_FULL', 'No space left');
+}
+
+/** Git, without a stop: what puts files back is short, and must reach its end */
+const calmly = (root) => (args, options) => userGit([...QUIET, ...args], { cwd: root, until: Date.now() + PLACING, ...options, env: { ...spoken(), ...REAL, ...options?.env } });
+
+/** Those that a Receive left here and that are still as it left them go back to the last commit first. Those of the user are not touched. */
+async function finishLast({ own: { root, git } }, head) {
+  const last = unfinishedIn(root);
+  if (!last) return;
+  if (last.head !== head || !(await onlyHere(git, [last.target])).length) return keepUnfinished(root, null);
+  const changes = await changesBetween(git, head, last.target);
+  const staged = new Set((await git('diff-index', '--cached', '-r', '-z', '--name-only', '--no-renames', head, '--')).split('\0'));
+  const files = new Map(last.names.filter((name) => changes.has(name) && !staged.has(name)).map((name) => [name, changes.get(name)]));
+  const { left } = await putBack({ root, gitDir: await gitDirOf(git), head, target: last.target, files, before: null, run: calmly(root) });
+  if (left.length) throw problem('LEFT_CHANGED', 'Files of the last Receive cannot be put back', { paths: left });
+  return keepUnfinished(root, null);
+}
+
+/**
+ * The last command of `receive`, and the only one that changes the files. Nothing stops it before its end. When Git cannot reach
+ * it, what it had changed is put back.
+ */
+async function putInPlace({ branch, own: { root, git, secrets } }, { head, target, files, names, removed }, { limit, grace, onLate }) {
   const isThere = async () => (await headOf(git)) === target;
-  let said = '';
+  // A name with "=" cannot be given with -c
+  const noOptions = branch.includes('=') ? [`--config-env=branch.${branch}.mergeOptions=NO_OPTIONS`] : ['-c', `branch.${branch}.mergeOptions=`];
+  const before = lookBefore(root, names);
+  let [said, code] = ['', null];
   try {
-    ({ said } = await userGit([...QUIET, 'merge', '--ff-only', '--no-squash', '--no-overwrite-ignore', '--no-autostash', '--no-verify-signatures', '--no-stat', target], {
+    ({ said, code } = await userGit([...QUIET, ...noOptions, '-c', 'pull.twohead=recursive', 'merge', '--ff-only', '--no-squash', '--no-overwrite-ignore', '--no-autostash', '--no-verify-signatures', '--no-stat', target], {
       // Once the branch has moved, only the programs that run after it are left: these can be stopped
-      cwd: root, env: { LC_ALL: 'C' }, until: Date.now() + limit, mayStop: () => isThere().catch(() => false), ...(grace && { grace }),
+      cwd: root, env: { ...spoken(), ...REAL, NO_OPTIONS: '' }, until: Date.now() + limit, mayStop: () => isThere().catch(() => false), ...(grace && { grace }),
     }));
   } catch (err) {
     if (err.code === 'STILL_WORKING') {
@@ -473,11 +611,18 @@ async function putInPlace({ own: { root, git, secrets } }, { head, target, names
     } else if (!['TOO_SLOW', 'FORCED'].includes(err.code)) throw err;
   }
   const now = await headOf(git);
-  if (now === target) return;
-  if (now !== head) throw problem('MOVED', 'A commit was made in the meantime');
-  // Git refused. The files are looked at again: they must be as before
-  const left = await atRisk(root, names, removed);
-  if (left.length) throw problem(/would be (overwritten|removed)/.test(said) ? 'WOULD_REPLACE' : 'LEFT_CHANGED', 'Files are not as in the last commit', { paths: left, said: heard(said, [], secrets) });
+  // A program that runs after the merge can make a commit
+  if (now === target || (now !== head && await isAncestor(git, target, now))) return;
+  if (now !== head) throw problem(code === 0 ? 'NOT_AS_MEANT' : 'MOVED', 'The branch is not where it was meant to be');
+  // Git looked first, and touched nothing
+  if (/would be (overwritten|removed)/.test(said)) {
+    const taken = await atRisk(root, names, removed);
+    if (taken.length) throw problem('WOULD_REPLACE', 'Files of here would be replaced', { paths: taken });
+  }
+  const { left, others } = await putBack({ root, gitDir: await gitDirOf(git), head, target, files: new Map(files), before, run: calmly(root) });
+  if (left.length) keepUnfinished(root, { head, target, names: left });
+  const all = [...new Set([...left, ...others])].sort();
+  if (all.length) throw problem('LEFT_CHANGED', 'Files are not as in the last commit', { paths: all, said: heard(said, [], secrets) });
   throw refusal(said, { own: { secrets } }, 'REFUSED');
 }
 
@@ -507,10 +652,12 @@ export async function receive(report, { head, theirs, place, choices, lang, allo
       const arriving = files.filter(([, c]) => c.mode !== NO_FILE);
       const removed = new Set(files.filter(([, c]) => c.mode === NO_FILE).map(([one]) => one));
       if (!(await areAllHere(git, arriving.map(([, c]) => c.id)))) throw problem('NOT_COMPLETE', 'Some contents are not on this computer');
+      await finishLast(share, head);
       const taken = await atRisk(root, names, removed);
       if (taken.length) throw problem('WOULD_REPLACE', 'Files of here would be replaced', { paths: taken });
       const openName = names.find((one) => same(one) === open);
       if (removed.has(openName)) throw problem('OPEN_DELETED', 'The open report would go away', { paths: [openName] });
+      await checkRoom(share, files);
       await rehearse(share, target, arriving.map(([one]) => one), task);
       task.check();
       const isOpenChanged = openName !== undefined;
@@ -523,7 +670,7 @@ export async function receive(report, { head, theirs, place, choices, lang, allo
         placing.add(root);
         tellLate(err);
       };
-      await putInPlace(share, { head, target, names, removed }, { limit: longest, grace: times.grace, onLate });
+      await putInPlace(share, { head, target, files, names, removed }, { limit: longest, grace: times.grace, onLate });
       return { id: target, paths: [...changes.keys()], isOpenChanged };
     } catch (err) {
       // A program can print the files it was given
@@ -578,11 +725,12 @@ async function filesOf(git, commits) {
 
 /**
  * The passwords that would leave: { secrets, values }. `secrets`: { path, names, unread } for each file with one that the
- * server does not have in the same files, or that could not be searched. Names only. `values`: all of them, only to hide them.
+ * server does not have in the same files (`heads`: its branches now, `to`: the one that is sent), or that could not be searched. Names only. `values`: all of them, only to hide them.
  */
-async function secretsToSend({ head, theirs, own: { root, git, name } }, task) {
-  const known = [...new Set([...(theirs ? [theirs] : []), ...await onServer(git, name)])];
-  const commits = (await git.feed(`${[head, ...known.map((id) => `^${id}`)].join('\n')}\n`, 'rev-list', '--stdin')).toString('latin1').split('\n').filter(Boolean);
+async function secretsToSend({ head, own: { root, git } }, heads, to, task) {
+  const known = await onlyHere(git, [...heads.values()]);
+  const theirs = heads.get(to);
+  const commits = await commitsAfter(git, head, known);
   if (!commits.length) return { secrets: [], values: new Set() };
   const { files, touched } = await filesOf(git, commits);
   const there = (theirs ? await git('ls-tree', '-r', '-z', '--full-tree', theirs) : '').split('\0').flatMap((line) => {
@@ -617,12 +765,43 @@ async function secretsToSend({ head, theirs, own: { root, git, name } }, task) {
   return { secrets: secrets.sort((a, b) => (a.path < b.path ? -1 : 1)), values };
 }
 
+/** The commits of `head` that are not in the known ones */
+const commitsAfter = async (git, head, known) => (await git.feed(`${[head, ...known.map((id) => `^${id}`)].join('\n')}\n`, 'rev-list', '--stdin')).toString('latin1').split('\n').filter(Boolean);
+
 /** After an end that says nothing sure, only the server knows: true when it has this commit. Throws when it cannot be asked. */
 async function hasArrived(share, head, task) {
-  await fetchNow(share, task);
-  const now = trimmed(await share.own.git('rev-parse', '-q', '--verify', share.own.tracking).catch(() => ''));
-  const { isGone } = checked.get(`${share.own.root}\0${share.place}`);
-  return !isGone && now !== '' && isAncestor(share.own.git, head, now);
+  const { to, own: { git, isElsewhere, sendRaw } } = share;
+  const there = (await askWhereSent(share, task)).get(to);
+  if (!there) return false;
+  if (!isElsewhere) await fetchNow(share, task);
+  // The team may have gone on from it
+  else if (there !== head) await task.run(['fetch', '--no-tags', '--no-recurse-submodules', '--no-auto-maintenance', '--no-write-fetch-head', '--refmap=', '--', sendRaw, `refs/heads/${to}`]);
+  return isAncestor(git, head, there);
+}
+
+/**
+ * What the server has just now, as `askHeads` says it, when what would go is no more than what the user saw. Else nothing is sent:
+ * the state then shows the new list.
+ */
+async function checkServer(share, head, report, task) {
+  const { to, isPublished, own: { git, base, isElsewhere } } = share;
+  const heads = await askWhereSent(share, task);
+  const there = heads.get(to);
+  const isGone = isPublished && !there && !isElsewhere;
+  const isBehind = !there || await isAncestor(git, there, head);
+  if (isBehind && !isGone) {
+    const [now, shown] = await Promise.all([await baseOf(git, heads, to), base].map((known) => commitsAfter(git, head, known)));
+    const wasShown = new Set(shown);
+    if (now.every((id) => wasShown.has(id))) return heads;
+  }
+  // The next state is made of this
+  if (isElsewhere) remember(share, { sendHeads: heads });
+  else if (there) await fetchNow(share, task, heads);
+  else remember(share, { isGone: true, heads });
+  if (isBehind) throw problem('MOVED', 'More would be sent than what was shown');
+  if (isElsewhere) await fetchNow(share, task);
+  if ((await shareState(report)).receive.length) throw problem('RECEIVE_FIRST', 'The team has sent something');
+  throw blocks(isElsewhere ? 'OTHER_ADDRESS' : 'MOVED');
 }
 
 /**
@@ -633,15 +812,20 @@ export async function send(report, { head, theirs, place, publish, allowSecrets,
   const { root } = await repositoryOf(report);
   return stoppable(root, times, async (task) => {
     const share = await readShare(report);
-    if (share.blocked) throw blocks(share.blocked);
+    if (share.blocked ?? share.sendBlocked) throw blocks(share.blocked ?? share.sendBlocked);
     checkSeen(share, { head, theirs, place }, ['head', 'theirs', 'place']);
-    const { server, branch, to, isPublished, own: { git, name, tracking } } = share;
+    const { server, branch, to, isPublished, own: { git, name, tracking, isElsewhere } } = share;
     if (share.receive.length) throw problem('RECEIVE_FIRST', 'The team has sent something');
-    if (isPublished && share.theirs && !share.send.length) throw problem('NOTHING_TO_SEND', 'Nothing to send');
-    if (!isPublished && publish !== true) throw problem('ASK_PUBLISH', 'The server does not have this branch', { address: server.address, branch: to });
-    const { secrets, values } = await secretsToSend(share, task);
-    if (secrets.length && allowSecrets !== true) throw problem('ASK_SECRETS', 'A file holds a password', { secrets });
+    if (isPublished && share.own.base.length && !share.send.length) throw problem('NOTHING_TO_SEND', 'Nothing to send');
+    const askPublish = () => {
+      if (publish !== true) throw problem('ASK_PUBLISH', 'The server does not have this branch', { address: server.sendAddress ?? server.address, branch: to });
+    };
+    if (!isPublished) askPublish();
     await askPrograms(share, allowPrograms);
+    const heads = await checkServer(share, head, report, task);
+    if (!heads.has(to)) askPublish();
+    const { secrets, values } = await secretsToSend(share, heads, to, task);
+    if (secrets.length && allowSecrets !== true) throw problem('ASK_SECRETS', 'A file holds a password', { secrets });
     // The search can be long: the place is looked at again
     checkSeen(await readShare(report), { place }, ['place']);
 
@@ -670,14 +854,21 @@ export async function send(report, { head, theirs, place, publish, allowSecrets,
       const isThere = await hasArrived(share, head, task).catch(() => {
         throw problem('SEND_UNKNOWN', 'The server cannot be asked', { said: failed.said });
       });
-      if (!isThere) throw failed;
+      // A server that has the commits can still be at work on them after the line is closed
+      if (!isThere) throw failed.code === 'REFUSED' && !CUT.test(said) ? failed : problem('MAY_ARRIVE', 'Not there yet', { said: failed.said });
     }
-    remember(share);
+    remember(share, { isGone: false, [isElsewhere ? 'sendHeads' : 'heads']: new Map(heads).set(to, head) });
     // Not followed by the settings of this server: read from it
     const known = trimmed(await git('rev-parse', '-q', '--verify', tracking).catch(() => ''));
     if (!known || !(await isAncestor(git, head, known))) await fetchNow(share, task).catch(() => {});
     // The one setting that is written, after the yes that said so
-    if (!isPublished) await userGit(['branch', `--set-upstream-to=${tracking}`, '--', branch], { cwd: root });
+    if (!isPublished && (await userGit(['branch', `--set-upstream-to=${tracking}`, '--', branch], { cwd: root })).code !== 0) {
+      // A copy of one branch only: Git does not see the others as branches of the server
+      for (const [setting, value] of [['remote', name], ['merge', `refs/heads/${to}`]]) {
+        const { code, said: why } = await userGit(['config', '--replace-all', `branch.${branch}.${setting}`, value], { cwd: root });
+        if (code !== 0) throw problem('NOT_FOLLOWED', 'Sent, but not followed', { said: heard(why) });
+      }
+    }
     return shareState(report);
   });
 }

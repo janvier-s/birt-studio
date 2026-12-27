@@ -112,6 +112,10 @@ describe('Receiving and sending from the page', () => {
     assert.ok(xml.includes('>one<'));
     await reopen();
     assert.ok((await call('/api/report', { method: 'GET' })).xml.includes('>two<'));
+    // Undo does not go back over what was received: the old content is in the versions only
+    await call('/api/undo');
+    const now = await call('/api/report', { method: 'GET' });
+    assert.deepEqual([now.xml.includes('>two<'), now.needsSave], [true, false]);
   });
 
   test('a version that cannot be kept: nothing is received', async () => {

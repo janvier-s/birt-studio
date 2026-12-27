@@ -607,22 +607,41 @@ export async function lastOf(repository, change) {
 
 /**
  * Among these names, those that receiving would lose: changed, deleted or staged here, or in the place of a new file, also one
- * that Git ignores. `removed`: the names that go away. Where only a filter could tell, Git looks itself, and refuses.
+ * that Git ignores. `removed`: the names that go away: a new name that is the same file with other capital letters takes nothing
+ * away, nor does one in the place of a folder that is left empty. Where only a filter could tell, Git looks itself, and refuses.
  */
 export async function atRisk(root, names, removed = new Set()) {
   const repository = await openRepository(root);
   const { git, head, tree } = repository;
   const { statusOf } = openDisk(repository);
-  const isThere = async (file) => lstat(file).then(() => true, (err) => !isMissing(err));
+  /** Null when nothing is there, undefined when it cannot be seen */
+  const lookAt = (name) => lstat(path.join(root, name), { bigint: true }).catch((err) => (isMissing(err) ? null : undefined));
+  const going = new Map([...removed].map((name) => [lower(name), name]));
   const staged = new Set((await git('diff-index', '--cached', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', head, '--')).split('\0'));
   const changes = await inTurn(names, (name) => statusOf(same(name)));
   await settle(repository, changes);
   const found = new Set();
+  /** The files of this folder that do not go away: Git ignores some, and knows nothing of others */
+  const staying = async (dir) => (await Promise.all((await readdir(path.join(root, dir), { withFileTypes: true })).map(async (one) => {
+    const name = `${dir}/${one.name}`;
+    if (one.isDirectory()) return staying(name);
+    return same(going.get(lower(name)) ?? '') === same(name) ? [] : [name];
+  }))).flat();
   await inTurn([...names.entries()], async ([i, name]) => {
     const change = changes[i];
     if (staged.has(name) || (change && !['same', 'unknown'].includes(change.state))) return found.add(name);
     if (tree.has(same(name))) return undefined;
-    if (await isThere(path.join(root, name))) return found.add(name);
+    const info = await lookAt(name);
+    if (info?.isDirectory()) {
+      for (const one of await staying(name).catch(() => [name])) found.add(one);
+      return undefined;
+    }
+    if (info !== null) {
+      // Its old name is looked at in its own turn: changed, it is found there
+      const old = info && going.get(lower(name));
+      const before = old && old !== name ? await lookAt(old) : null;
+      return before && before.ino === info.ino && before.dev === info.dev ? undefined : found.add(name);
+    }
     // A file or a link where a folder must come
     for (let dir = path.posix.dirname(name); dir !== '.'; dir = path.posix.dirname(dir)) {
       const info = await lstat(path.join(root, dir)).catch(() => null);
