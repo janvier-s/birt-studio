@@ -783,6 +783,7 @@ export function useStudio() {
     const page = type === 'AutoText' ? (report.masterPages.find((p) => p.id === opts?.pageId) ?? report.masterPages[0]) : undefined;
     const toFooter = !!page && parentId !== page.id && !findNodeInReport({ ...report, body: [] }, parentId);
     try {
+      setErrorMsg(null);
       const res = await api.addElement({
         parentId: toFooter ? page.id : parentId,
         type,
@@ -949,6 +950,7 @@ export function useStudio() {
   async function handleDeleteElement(id: number, agreed = false) {
     if (!report) return;
     try {
+      setErrorMsg(null);
       const res = await api.deleteElement(id, agreed);
       showReport(res.report);
       handleSelect(report.id);

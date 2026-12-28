@@ -485,3 +485,29 @@ flow('17. Duplicate, delete, undo: what is selected, and a new preview after eac
   await edit('ControlOrMeta+z', 'POST', /\/undo$/);
   await app.element(twin).waitFor();
 });
+
+/** The next call to `url` is refused, and `act` makes it. Gives the message on screen */
+async function refused({ page }, url, act) {
+  await page.route(url, (route) => route.fulfill({ status: 400, json: { error: 'Refused for the test' } }), { times: 1 });
+  await act();
+  const message = page.getByRole('alert').filter({ hasText: 'BIRT n’a pas pu le faire' });
+  await message.waitFor();
+  return message;
+}
+
+flow('18. An element added, deleted or cut takes the earlier error away', {}, async ({ app }) => {
+  const { page } = app;
+  const refuseTwin = () => refused(app, '**/duplicate', () => page.keyboard.press('ControlOrMeta+d'));
+  const insert = () => app.panel('visual').getByRole('button', { name: 'Insérer : Label', exact: true }).click();
+  for (const act of [insert, () => page.keyboard.press('Delete'), () => page.keyboard.press('ControlOrMeta+x')]) {
+    await app.element(TITLE).click();
+    // Delete and cut wait for its properties
+    await page.locator('[data-tour="properties"]').getByText(/ #29$/).waitFor();
+    const refusal = await refuseTwin();
+    await act();
+    await unsaved(app, true);
+    await refusal.waitFor({ state: 'hidden' });
+    await page.keyboard.press('ControlOrMeta+z');
+    await unsaved(app, false);
+  }
+});
