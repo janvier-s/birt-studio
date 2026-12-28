@@ -680,6 +680,72 @@ flow('22. The window of the columns keeps its form until the new name is agreed 
   assert.match(await inEngine(), /<property name="name">Renamed<\/property>[\s\S]*?row\["TOTALREVENUE"\]/);
 });
 
+const REFUSED = { mark: 'mark', queries: [{ name: 'Orders', text: 'DELETE FROM orders', source: null }] };
+const refusal = (error, code, detail) => ({ status: 409, json: { error, code, detail } });
+
+/** Answers the first renders of the page in place of the engine, `null` for never. Gives the formats asked so far. */
+async function answerRenders({ page }, answers) {
+  const asked = [];
+  await page.route('**/api/render', async (route) => {
+    asked.push(route.request().postDataJSON().format);
+    if (asked.length > answers.length) return route.continue();
+    const answer = answers[asked.length - 1];
+    if (answer) await route.fulfill(answer);
+  });
+  return asked;
+}
+async function askWord(app) {
+  await app.button('Télécharger').click();
+  await app.page.getByRole('menuitem', { name: /Word/ }).click();
+}
+
+for (const [n, end, answer] of [
+  [23, 'fails', refusal('Word said no', 'RENDER_FAILED')],
+  [24, 'is stopped', refusal('Stopped', 'RENDER_STOPPED')],
+  [25, 'is refused', refusal('Writes', 'DDL_BLOCKED', REFUSED)],
+]) {
+  flow(`${n}. The preview starts again after a Word file that ${end}`, { panels: ['visual', 'preview'], settings: { 'auto-render': 'off' } }, async ({ app }) => {
+    const asked = await answerRenders(app, [null, answer]);
+    await app.render('PDF');
+    await until('the preview asked', () => asked.length === 1);
+    await askWord(app);
+    if (n === 25) await app.page.getByRole('button', { name: 'Ne pas exécuter' }).click();
+    await app.panel('preview').locator('canvas').first().waitFor({ timeout: RENDER_MS });
+    assert.deepEqual(asked, ['PDF', 'DOCX', 'PDF']);
+    // The pages do not hide why there is no file
+    if (n === 23) assert.ok(await app.panel('preview').getByText('Word said no').first().isVisible());
+  });
+}
+
+flow('26. The preview about to start waits for a Word file', { panels: ['visual', 'preview'], settings: { 'auto-render-delay': '5000' } }, async ({ app }) => {
+  const no = refusal('Word said no', 'RENDER_FAILED');
+  const asked = await answerRenders(app, [no, no]);
+  // The first file is also the agreement to read the database: the edit then schedules a preview
+  await askWord(app);
+  await app.panel('preview').getByText('Word said no').first().waitFor();
+  await app.edit(TITLE, 'Edited title');
+  await askWord(app);
+  await until('the preview asked after it', () => asked.length === 3);
+  assert.deepEqual(asked, ['DOCX', 'DOCX', 'PDF']);
+});
+
+flow('27. Nothing said of a report stays under the next one', { panels: ['visual', 'preview'], settings: { 'auto-render': 'off' } }, async ({ app }) => {
+  const other = newReport('27-other');
+  const preview = app.panel('preview');
+  await answerRenders(app, [{
+    contentType: 'text/html',
+    headers: { 'x-render-missing-fonts': encodeURIComponent('["Ghost Sans"]'), 'x-render-errors': 'Oops' },
+    body: '<p>First report</p>',
+  }]);
+  await app.render('HTML');
+  await preview.getByText(/Ghost Sans/).waitFor();
+  await pickAnother(app, other);
+  await app.button(/27-other/).waitFor();
+  await until('no word on the fonts of the first report', async () => (await preview.getByText(/Ghost Sans/).count()) === 0, 3000);
+  assert.equal(await preview.getByRole('alert').count(), 0);
+  assert.equal(await preview.getByText(/n’est plus à jour/).count(), 0);
+});
+
 // ---- Opening, saving, closing and switching: docs/specs/REPORT_LIFECYCLE.md ----
 
 const FILES = { 'sidebar-sections': '["files","structure","data"]' };

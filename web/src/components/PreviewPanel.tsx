@@ -1,5 +1,5 @@
 import { getSetting, useSetting } from '../lib/settings';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronUp, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast, Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet, Accessibility, AppWindow, ListTree, Presentation, SquareSplitHorizontal } from 'lucide-react';
 import { extraText } from '../lib/extra-text';
@@ -22,11 +22,12 @@ import { logEvent } from '../lib/log';
 import { askTrust } from '../lib/trust';
 import { cn } from '../lib/cn';
 import { renderProblem } from '../lib/plain-error';
-import { problemsOf, type RenderProblem } from '../lib/render-problems';
+import { problemsOf } from '../lib/render-problems';
+import { isBusy, isOffice, nothingRendered, renderStep, startsIn, type OfficeFormat, type RenderEvent, type RenderTarget } from '../lib/render-state';
 import { renderText } from '../lib/render-text';
 import { RenderProblems } from './RenderProblems';
 import { RenderEnded, RenderProgress } from './RenderProgress';
-import { stageOf, type RenderEnd } from '../lib/render-stages';
+import { stageOf } from '../lib/render-stages';
 import { api, type ApiError, type ParameterChoices, type WritingQueries } from '../api';
 import { agreeToConnect, mayConnect } from '../lib/database';
 import { fill } from '../lib/data-text';
@@ -50,9 +51,6 @@ import type { Messages } from '../i18n';
 import { useHtmlPreview } from './preview/useHtmlPreview';
 import type { OutputFormat } from './preview/output-format';
 import { PageNavigation } from './preview/PageNavigation';
-
-/** Made to be downloaded, not shown. PDFUA: a PDF for screen readers, whatever the setting of the preview says */
-export type OfficeFormat = 'DOCX' | 'XLSX' | 'PPTX' | 'PDFUA';
 
 /** What the top bar and the status bar show of the preview */
 export interface PreviewState {
@@ -117,48 +115,46 @@ function saveFile(url: string, name: string, own = false) {
 export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, revealAsked, onAskText, onFix, onOpenScript, onFonts, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({});
   const [showParams, setShowParams] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [running, setRunning] = useState<{ id: string; since: number; format: string } | null>(null);
-  /** The last render, when it gave nothing: where it ended */
-  const [ended, setEnded] = useState<{ at: number; end: RenderEnd; format: string } | null>(null);
-  /** The last stage the engine told */
-  const reached = useRef(0);
-  const runningId = useRef('');
-  const [renderMs, setRenderMs] = useState<number | null>(null);
-  const [errors, setErrors] = useState<string>('');
-  const [problems, setProblems] = useState<RenderProblem[]>([]);
-  // The last render failed: the pages on screen are those of the one before
-  const [failed, setFailed] = useState(false);
-  const [detail, setDetail] = useState(false);
-  const [missingFonts, setMissingFonts] = useState<string[]>([]);
+  const [render, setRender] = useState(nothingRendered);
+  /** The same, read at once by an answer that comes between two drawings */
+  const live = useRef(render);
+  const send = useCallback((event: RenderEvent) => {
+    live.current = renderStep(live.current, event);
+    setRender(live.current);
+  }, []);
+  const { run, last, pages: made, failed, question, needed, detail, previousPdf } = render;
+  const busy = isBusy(render);
+  const paused = render.next?.step === 'paused' ? render.next.why : null;
+  const said = render.exported ?? (last && last.end !== 'stopped' ? last.said : null);
+  const errors = said?.text ?? '';
+  const missingParam = missingParameter(errors);
+  /** The last preview, when it gave nothing: where it ended */
+  const ended = last?.end === 'stopped' || (last?.end === 'failed' && !missingParameter(last.said.text)) ? last : null;
+  const pdf = made?.format === 'PDF' ? made : null;
+  const pdfUrl = pdf?.url ?? null;
+  const html = made?.format === 'HTML' ? made.html : null;
+  const renderMs = made && !failed ? made.ms : null;
+  const missingFonts = made && !failed ? made.fonts : [];
   // Said once per report and list of fonts
   const [fontsHidden, setFontsHidden] = useState('');
   const [renderLocale] = useSetting('renderLocale');
   const [renderTimeZone] = useSetting('renderTimeZone');
-  const [renderedAt, setRenderedAt] = useState<Date | null>(null);
-  // The parameters the report was missing. They stay in place while they are typed.
-  const [needed, setNeeded] = useState<string[]>([]);
   const [otherParams, setOtherParams] = useState(false);
-  const [pdf, setPdf] = useState<{ url: string; areas: PdfArea[] } | null>(null);
-  const pdfUrl = pdf?.url ?? null;
-  /** The last PDF of this report, and the one before it, to compare them */
-  const lastPdf = useRef<Blob | null>(null);
-  const [previousPdf, setPreviousPdf] = useState<Blob | null>(null);
   const [comparing, setComparing] = useState(false);
   const [outlineSize, setOutlineSize] = useState(0);
   const [outlineOpen, setOutlineOpen] = useState(false);
-  const [snapshot, setSnapshot] = useState<PreviewSnapshot | null>(null);
+  const snapshot = useMemo<PreviewSnapshot | null>(
+    () => made && { report: reportName ?? '', at: made.at, ...(made.format === 'PDF' ? { format: 'PDF', pdf: made.blob } : { format: 'HTML', html: made.html ?? undefined }) },
+    [made],
+  );
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [accessibleSetting] = useSetting('pdfAccessible');
   const accessible = format === 'PDF' && accessibleSetting === 'on';
   const [htmlWidth, setHtmlWidth] = useState(0);
-  const [html, setHtml] = useState<string | null>(null);
-  const prevUrlRef = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
   const [picked, setPicked] = useState<PickedText | null>(null);
   const forget = useCallback(() => setPicked(null), []);
   useEffect(forget, [format, renderVersion]);
-  const renderSeq = useRef(0);
   const [pages, setPages] = useState<{ current: number; total: number } | null>(null);
   const viewer = useRef<PdfHandle>(null);
   const keys = useKeys();
@@ -274,21 +270,11 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const toggleDark = () => {
     setDark(dark ? 'off' : 'on');
   };
-  const delayed = useRef<number>(undefined);
   const shownReport = useRef<string | undefined>(undefined);
-  // Why a change was not rendered by itself
-  const [paused, setPaused] = useState<'pausedStopped' | 'pausedOff' | 'pausedDatabase' | 'pausedWrites' | 'pausedTrust' | null>(null);
-  // Queries that change the database wait for an answer, at every render
-  const [writes, setWrites] = useState<(WritingQueries & { format: OutputFormat | OfficeFormat }) | null>(null);
   // Read by the delayed render, which must not use the values of the previous report
   const [saved, setSaved] = useConnections(reportPath);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const paramsRef = useRef<Record<string, ParamValue>>({});
-  // The chosen connection refuses this BIRT: another try would say the same
-  const [refusal, setRefusal] = useState('');
-  const refused = !!errors && errors === refusal;
-  const missingParam = missingParameter(errors);
-
   function updateParams(next: Record<string, ParamValue>) {
     paramsRef.current = next;
     setParamValues(next);
@@ -299,24 +285,24 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     if (reportPath) keepParams(reportPath, parameters, paramsRef.current);
   }
 
-  function showPdf(url: string | null, areas: PdfArea[] = []) {
-    if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
-    prevUrlRef.current = url;
-    setPdf(url ? { url, areas } : null);
-    if (!url) setPages(null);
+  // Its address is given back when other pages take its place, and at the end
+  useEffect(() => {
+    if (!pdfUrl) return setPages(null);
+    return () => URL.revokeObjectURL(pdfUrl);
+  }, [pdfUrl]);
+
+  /** What was rendered of this report, and what is on its way, is not wanted any more */
+  function forgetReport() {
+    stopRun();
+    send({ type: 'otherReport' });
   }
 
   useEffect(() => {
     return () => {
-      // A late PDF must take the stale-response path, which revokes its URL.
-      renderSeq.current++;
       listSeq.current++;
-      stop(runningId.current);
-      runningId.current = '';
-      if (prevUrlRef.current) {
-        URL.revokeObjectURL(prevUrlRef.current);
-        prevUrlRef.current = null;
-      }
+      // An answer to the trust question comes too late
+      shownReport.current = undefined;
+      forgetReport();
     };
   }, []);
 
@@ -326,23 +312,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     if (sameReport) return;
     // Never leave the pages of another report on screen
     shownReport.current = reportPath;
-    renderSeq.current++;
-    stop(runningId.current);
-    runningId.current = '';
-    showPdf(null);
-    lastPdf.current = null;
-    setPreviousPdf(null);
-    setSnapshot(null);
-    setHtml(null);
-    setErrors('');
-    setFailed(false);
-    setRenderedAt(null);
-    setNeeded([]);
-    setWrites(null);
-    setPaused(null);
-    setEnded(null);
-    setRenderMs(null);
-    setLoading(false);
+    forgetReport();
   }, [parameters, reportPath]);
 
   // ---- The lists that a query gives ----
@@ -398,144 +368,105 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     if (reportPath) agreeToConnect(reportPath, databases);
     // The same agreement lets the lists be read
     if (showParams && listsWait) void readLists(false);
-    void runRender(format);
+    void startRender(format);
   }
 
   /** Its work is not wanted any more: the engine is free for the next one */
-  function stop(id: string) {
-    if (id) void api.stopRender(id).catch(() => {});
+  function stopRun() {
+    if (live.current.run) void api.stopRender(live.current.run.id).catch(() => {});
   }
 
-  /** What the last render was made from */
-  const rendered = useRef('');
+  /** What a preview is made from now */
+  const source = `${format} ${renderVersion} ${renderLocale} ${renderTimeZone} ${accessible}`;
 
   function exportAs(target: OfficeFormat) {
     if (reportPath) agreeToConnect(reportPath, databases);
-    void runRender(target);
+    void startRender(target);
   }
 
-  async function runRender(targetFormat: OutputFormat | OfficeFormat = format, acceptWrites?: string, askedByUser = true) {
-    const office = targetFormat !== 'PDF' && targetFormat !== 'HTML';
-    const engineFormat = targetFormat === 'PDFUA' ? 'PDF' : targetFormat;
-    // The engine makes one file at a time: a preview on its way starts again after this one
-    const interrupted = office && loading;
+  async function startRender(target: RenderTarget, acceptWrites?: string, askedByUser = true) {
     const since = Date.now();
-    const seq = ++renderSeq.current;
-    clearTimeout(delayed.current);
-    stop(runningId.current);
     const id = crypto.randomUUID();
-    runningId.current = id;
-    setRunning({ id, since: Date.now(), format: engineFormat });
-    setEnded(null);
-    reached.current = 0;
-    setLoading(true);
-    setPaused(null);
-    setWrites(null);
-    if (!office) rendered.current = `${targetFormat} ${renderVersion} ${renderLocale} ${renderTimeZone} ${accessible}`;
+    stopRun();
+    send({ type: 'started', run: { id, since, target, at: 0 }, from: source });
     try {
-      const res = await api.render(engineFormat, paramsRef.current, acceptWrites, id, {
+      const res = await api.render(target === 'PDFUA' ? 'PDF' : target, paramsRef.current, acceptWrites, id, {
         ...(renderLocale !== 'auto' && { locale: renderLocale }),
         ...(renderTimeZone !== 'auto' && { timeZone: renderTimeZone }),
-        ...(targetFormat === 'XLSX' && getSetting('excelSheets') === 'one' && { singleSheet: true }),
-        ...((targetFormat === 'PDFUA' || (targetFormat === 'PDF' && accessible)) && { pdfUa: true, appLocale: document.documentElement.lang === 'fr' ? 'fr-FR' : 'en-US' }),
+        ...(target === 'XLSX' && getSetting('excelSheets') === 'one' && { singleSheet: true }),
+        ...((target === 'PDFUA' || (target === 'PDF' && accessible)) && { pdfUa: true, appLocale: document.documentElement.lang === 'fr' ? 'fr-FR' : 'en-US' }),
       });
       // A newer render has started: ignore this late answer
-      if (seq !== renderSeq.current) {
+      if (live.current.run?.id !== id) {
         if (res.pdfUrl) URL.revokeObjectURL(res.pdfUrl);
         return;
       }
       tellDone(extraText().settings.renderDone, since, reportName);
-      if (!office) setRenderMs(res.renderMs);
       logEvent(res.errors ? 'warning' : 'info', fill(res.errors ? t.journal.renderedErrors : t.journal.rendered, { format: res.format, ms: String(Math.round(res.renderMs)) }), res.errors || undefined);
-      setErrors(res.errors);
-      setProblems(res.problems);
-      const file = office ? res.file ?? res.pdf : null;
-      if (file) {
+      const said = res.errors ? { text: res.errors, problems: res.problems } : null;
+      if (isOffice(target)) {
         if (res.pdfUrl) URL.revokeObjectURL(res.pdfUrl);
-        saveFile(URL.createObjectURL(file), targetFormat === 'PDFUA' ? `${baseName}-accessible.pdf` : `${baseName}.${res.format.toLowerCase()}`, true);
-        if (interrupted) void runRender(format, undefined, false);
+        saveFile(URL.createObjectURL((res.file ?? res.pdf)!), target === 'PDFUA' ? `${baseName}-accessible.pdf` : `${baseName}.${res.format.toLowerCase()}`, true);
+        send({ type: 'done', id, said, pages: null });
         return;
       }
-      setMissingFonts(res.missingFonts);
-      setFailed(false);
-      setDetail(false);
-      setRenderedAt(new Date());
       // The form that opened by itself makes room for the pages
-      if (needed.length) {
-        setNeeded([]);
-        setShowParams(false);
-      }
-      if (targetFormat === 'PDF') {
-        showPdf(res.pdfUrl, res.areas);
-        setHtml(null);
-        setPreviousPdf(lastPdf.current);
-        lastPdf.current = res.pdf;
-        setSnapshot({ report: reportName ?? '', format: 'PDF', pdf: res.pdf ?? undefined, at: Date.now() });
-      } else {
-        const page = res.html && chartsAsPictures(res.html);
-        setHtml(page);
-        showPdf(null);
-        setSnapshot({ report: reportName ?? '', format: 'HTML', html: page ?? undefined, at: Date.now() });
-      }
+      if (live.current.needed.length) setShowParams(false);
+      const about = { ms: res.renderMs, fonts: res.missingFonts, at: Date.now() };
+      send({
+        type: 'done', id, said,
+        pages: target === 'PDF' ? { ...about, format: 'PDF', url: res.pdfUrl!, areas: res.areas, blob: res.pdf! } : { ...about, format: 'HTML', html: res.html && chartsAsPictures(res.html) },
+      });
     } catch (e: any) {
-      if (seq !== renderSeq.current) return;
+      if (live.current.run?.id !== id) return;
       const { code, detail: asked, phase } = e as ApiError;
-      const at = phase ? stageOf(phase as Parameters<typeof stageOf>[0]) : reached.current;
+      const at = phase ? stageOf(phase as Parameters<typeof stageOf>[0]) : undefined;
       if (code === 'DDL_BLOCKED' && asked) {
-        setErrors('');
-        if (askedByUser) setWrites({ ...(asked as unknown as WritingQueries), format: targetFormat });
-        setPaused('pausedWrites');
+        send({ type: 'refused', id, why: 'pausedWrites', question: askedByUser ? { ...(asked as unknown as WritingQueries), target } : null });
         return;
       }
       if (code === 'RENDER_STOPPED') {
-        setErrors('');
-        setPaused('pausedStopped');
-        // The pages on screen are still those of the report
-        if (office) setPaused(null);
-        else setEnded({ at, end: 'stopped', format: targetFormat });
+        send({ type: 'stopped', id, at });
         return;
       }
       if (code === 'REPORT_TRUST') {
-        setErrors('');
-        if (askedByUser) askTrust(e, () => { if (seq === renderSeq.current) void runRender(targetFormat, acceptWrites); });
-        setPaused('pausedTrust');
+        send({ type: 'refused', id, why: 'pausedTrust', question: null });
+        if (askedByUser) {
+          askTrust(e, () => {
+            if (shownReport.current !== reportPath) return;
+            send({ type: 'trusted' });
+            void startRender(target, acceptWrites);
+          });
+        }
         return;
       }
-      const message = code === 'READ_ONLY_CONNECTION' ? await readOnlyMessage() : e.message || 'Render failed';
-      if (seq !== renderSeq.current) return;
-      setRefusal(code === 'READ_ONLY_CONNECTION' ? message : '');
-      setErrors(message);
-      setProblems(code === 'READ_ONLY_CONNECTION' ? [] : problemsOf(e));
+      const refused = code === 'READ_ONLY_CONNECTION';
+      const text = refused ? await readOnlyMessage() : e.message || 'Render failed';
+      if (live.current.run?.id !== id) return;
       tellDone(extraText().settings.renderFailed, since, reportName);
-      const missing = missingParameter(message);
-      if (!office) {
-        setMissingFonts([]);
-        setFailed(true);
-        setRenderMs(null);
-      }
-      if (!missing && !office) setEnded({ at, end: 'failed', format: targetFormat });
-      if (missing) {
-        setNeeded(parameters.map((p) => p.name || '').filter((name) => name === missing || (!paramsRef.current[name] && parameters.some((p) => p.name === name && p.isRequired))));
-        setShowParams(true);
-      }
-    } finally {
-      if (runningId.current === id) runningId.current = '';
-      if (seq === renderSeq.current) setLoading(false);
+      const missing = missingParameter(text);
+      if (missing) setShowParams(true);
+      send({
+        type: 'failed', id, at, said: { text, problems: refused ? [] : problemsOf(e), refused },
+        needed: missing ? parameters.map((p) => p.name || '').filter((name) => name === missing || (!paramsRef.current[name] && parameters.some((p) => p.name === name && p.isRequired))) : [],
+      });
     }
   }
 
   useEffect(() => {
     if (renderVersion === 0) return;
-    if (!autoRender) {
-      if (rendered.current && rendered.current !== `${format} ${renderVersion} ${renderLocale} ${renderTimeZone} ${accessible}`) setPaused('pausedOff');
-      return;
-    }
+    if (!autoRender) return send({ type: 'changedOff', from: source });
     const why = dataSets.some((d) => d.hasDdlStatements) ? 'pausedWrites' : mayConnect(reportPath || '', databases) ? null : 'pausedDatabase';
-    setPaused(why);
-    if (why) return;
-    delayed.current = window.setTimeout(() => runRender(format, undefined, false), Number(getSetting('autoRenderDelay')));
-    return () => clearTimeout(delayed.current);
+    send({ type: 'changed', why, wait: Number(getSetting('autoRenderDelay')) });
   }, [renderVersion, format, autoRender, renderLocale, renderTimeZone, accessible]);
+
+  // The only place where a preview starts by itself
+  const wait = startsIn(render);
+  useEffect(() => {
+    if (wait === null) return;
+    const timer = window.setTimeout(() => void startRender(format, undefined, false), wait);
+    return () => clearTimeout(timer);
+  }, [render.next, wait]);
 
   useEffect(() => {
     if (!renderAsked) return;
@@ -554,7 +485,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     markHtml()?.[0]?.scrollIntoView({ block: 'center' });
   }, [revealAsked]);
 
-  const openDetached = usePreviewShare({ report: reportName ?? '', status: loading ? 'rendering' : failed ? 'failed' : 'idle', snapshot });
+  const openDetached = usePreviewShare({ report: reportName ?? '', status: busy ? 'rendering' : failed ? 'failed' : 'idle', snapshot });
   const detach = () => setPopupBlocked(!openDetached());
 
   const baseName = (reportName || 'report').replace(/\.[^.]+$/, '');
@@ -569,9 +500,9 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const output = failed ? null : shownOutput;
 
   useEffect(() => {
-    onState({ busy: loading, error: errors, rendered: Boolean(output), hasPdf: format === 'PDF' && Boolean(pdfUrl && output), download: output ? handleDownload : null, exportAs });
+    onState({ busy, error: errors, rendered: Boolean(output), hasPdf: format === 'PDF' && Boolean(pdfUrl && output), download: output ? handleDownload : null, exportAs });
     // With the values and the languages of now
-  }, [loading, errors, output, pdfUrl, format, reportName, reportPath, renderVersion, renderLocale, renderTimeZone, accessible, databases]);
+  }, [busy, errors, output, pdfUrl, format, reportName, reportPath, renderVersion, renderLocale, renderTimeZone, accessible, databases]);
 
   useEffect(() => () => onState(null), []);
 
@@ -802,7 +733,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         />
       )}
 
-      {paused && !loading && (
+      {paused && !busy && (
         <InlineAlert
           tone="warning"
           className="m-2 shrink-0"
@@ -811,29 +742,29 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
         />
       )}
 
-      {errors && !(missingParam && showParams && needed.length > 0) && (
+      {said && !(missingParam && showParams && needed.length > 0) && (
         <InlineAlert
           tone={failed ? 'destructive' : 'warning'}
-          title={missingParam ? t.previewMissingParam.replace('{name}', missingParam) : refused ? errors : failed ? renderProblem(errors, t) : t.renderWithErrors}
+          title={missingParam ? t.previewMissingParam.replace('{name}', missingParam) : said.refused ? errors : failed ? renderProblem(errors, t) : t.renderWithErrors}
           className="m-2 max-h-[60%] shrink-0 overflow-auto"
-          actions={refused ? <Button variant="outline" size="sm" onClick={() => setConnectionsOpen(true)}>{connectionText().title}</Button> : (
+          actions={said.refused ? <Button variant="outline" size="sm" onClick={() => setConnectionsOpen(true)}>{connectionText().title}</Button> : (
             <>
               {failed && (
-                <Button variant="outline" size="sm" disabled={loading} onClick={renderNow}>
-                  {loading ? <Spinner /> : <RefreshCw aria-hidden />}
+                <Button variant="outline" size="sm" disabled={busy} onClick={renderNow}>
+                  {busy ? <Spinner /> : <RefreshCw aria-hidden />}
                   {t.retry}
                 </Button>
               )}
-              <Button variant="outline" size="sm" aria-expanded={detail} onClick={() => setDetail((v) => !v)}>
+              <Button variant="outline" size="sm" aria-expanded={detail} onClick={() => send({ type: 'detail' })}>
                 {detail ? t.hideDetail : t.showDetail}
               </Button>
             </>
           )}
         >
-          {problems.length > 0 && !missingParam && (
-            <RenderProblems problems={problems} dataSets={dataSets} nameOf={nameOf} referenceOf={referenceOf} onSelect={onSelect} onOpenScript={onOpenScript} onFix={onFix} t={t} />
+          {said.problems.length > 0 && !missingParam && (
+            <RenderProblems problems={said.problems} dataSets={dataSets} nameOf={nameOf} referenceOf={referenceOf} onSelect={onSelect} onOpenScript={onOpenScript} onFix={onFix} t={t} />
           )}
-          {detail && !refused && <p className="whitespace-pre-wrap font-mono text-detail">{errors}</p>}
+          {detail && !said.refused && <p className="whitespace-pre-wrap font-mono text-detail">{errors}</p>}
         </InlineAlert>
       )}
       {missingFonts.length > 0 && fontsHidden !== `${reportPath} ${missingFonts}` && (
@@ -849,17 +780,17 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           }
         />
       )}
-      {failed && shownOutput && renderedAt && (
+      {failed && shownOutput && made && (
         <p className="shrink-0 px-3 pb-1.5 text-detail text-muted-foreground">
-          {t.lastGoodRender.replace('{time}', renderedAt.toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' }))}
+          {t.lastGoodRender.replace('{time}', new Date(made.at).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' }))}
         </p>
       )}
 
       <div className="flex-1 min-h-0 bg-desk relative">
-        {loading && running && <RenderProgress key={running.id} {...running} over={Boolean(shownOutput)} onStage={(at) => { reached.current = at; }} onStop={() => stop(running.id)} t={t} />}
-        {!loading && ended && !shownOutput && <RenderEnded {...ended} />}
+        {run && <RenderProgress key={run.id} id={run.id} since={run.since} format={run.target === 'PDFUA' ? 'PDF' : run.target} over={Boolean(shownOutput)} onStage={(at) => send({ type: 'stage', id: run.id, at })} onStop={stopRun} t={t} />}
+        {!busy && ended && !shownOutput && <RenderEnded at={ended.at} end={ended.end} format={ended.target} />}
         {/* Faded while they are not the pages of the report as it is now */}
-        <div className={cn('h-full transition-opacity', (loading || failed) && 'opacity-50')}>
+        <div className={cn('h-full transition-opacity', (busy || failed) && 'opacity-50')}>
         {format === 'PDF' && pdf && (
           <PdfViewer
             dark={dark}
@@ -936,27 +867,27 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
             t={t}
           />
         )}
-        {!pdfUrl && !html && !loading && !errors && !paused && (
+        {!pdfUrl && !html && !busy && !errors && !paused && (
           <EmptyState icon={<FileText />} title={t.renderEmptyHint} className="absolute inset-0" />
         )}
       </div>
 
-      {writes && (
+      {question && (
         <Dialog
           title={t.safety.writesTitle}
           closeLabel={t.closeDialog}
-          onClose={() => setWrites(null)}
+          onClose={() => send({ type: 'declined' })}
           closeOnBackdrop={false}
           className="max-w-2xl"
           footer={
             <>
-              <Button variant="ghost" size="sm" autoFocus onClick={() => setWrites(null)}>{t.safety.writesRefuse}</Button>
-              <Button variant="outline" size="sm" className="text-destructive" onClick={() => void runRender(writes.format, writes.mark)}>{t.safety.writesRun}</Button>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => send({ type: 'declined' })}>{t.safety.writesRefuse}</Button>
+              <Button variant="outline" size="sm" className="text-destructive" onClick={() => void startRender(question.target, question.mark)}>{t.safety.writesRun}</Button>
             </>
           }
         >
           <p>{t.safety.writesText}</p>
-          {writes.queries.map((q) => (
+          {question.queries.map((q) => (
             <section key={q.name} className="mt-3">
               <h3 className="font-medium">{q.name}</h3>
               {q.source && <p className="text-detail text-muted-foreground">{fill(t.safety.writesSource, { source: usedConnection?.name ?? q.source })}</p>}
