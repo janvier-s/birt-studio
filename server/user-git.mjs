@@ -20,7 +20,7 @@ const GRACE = [10_000, 5000];
 const MAX_SAID = 8000;
 const TRUSTED = path.join(HOME, 'trusted-repositories.json');
 
-const problem = (code, message, more) => Object.assign(new Error(message), { code, ...more });
+export const problem = (code, message, more) => Object.assign(new Error(message), { code, ...more });
 const exists = (file) => Boolean(statSync(file, { throwIfNoEntry: false }));
 
 // ---- Git with the setup of the user ----
@@ -74,13 +74,18 @@ async function stopAll(child, grace) {
   return false;
 }
 
-/** { code, out, said }: never throws because Git refused. At `until`, all is stopped: TOO_SLOW, or FORCED when files may be left as a check had them. */
-function userGit(args, { cwd, input = '', until = Date.now() + LIMIT, grace = GRACE }) {
+/**
+ * { code, out, said }: never throws because Git refused. At `until`, all is stopped: TOO_SLOW, or FORCED when files may be left as a check had them.
+ * `signal`: stopped the same way when the user asks (STOPPED). `mayStop`: asked at `until`. When it says no, Git goes on, and
+ * STILL_WORKING is thrown with `ended`, a promise of its end.
+ */
+export function userGit(args, { cwd, input = '', until = Date.now() + LIMIT, grace = GRACE, env, signal, mayStop }) {
   const git = findGit();
   if (!git) return Promise.reject(problem('NO_GIT', 'Git is not installed'));
+  if (signal?.aborted) return Promise.reject(problem('STOPPED', 'Stopped'));
   return new Promise((resolve, reject) => {
     // Its own group: stopped whole, and no terminal to ask in
-    const child = spawn(git, args, { cwd, env: userEnvironment(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !WINDOWS });
+    const child = spawn(git, args, { cwd, env: { ...userEnvironment(), ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !WINDOWS });
     const out = [];
     const said = [];
     let size = 0;
@@ -92,17 +97,33 @@ function userGit(args, { cwd, input = '', until = Date.now() + LIMIT, grace = GR
     child.stderr.on('data', keep(said));
     child.stdin.on('error', () => {}); // It stopped before reading everything: its exit says why
     let late = false;
-    const timer = setTimeout(() => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', asked);
+    };
+    const stop = (code) => {
+      if (late) return;
       late = true;
-      void stopAll(child, grace).then((clean) => reject(problem(clean ? 'TOO_SLOW' : 'FORCED', 'Git took too long')));
+      done();
+      void stopAll(child, grace).then((clean) => reject(problem(clean ? code : 'FORCED', code === 'STOPPED' ? 'Stopped' : 'Git took too long')));
+    };
+    const asked = () => stop('STOPPED');
+    signal?.addEventListener('abort', asked);
+    const ended = new Promise((over) => child.once('close', over).once('error', over));
+    const timer = setTimeout(async () => {
+      if (!mayStop || await mayStop()) return stop('TOO_SLOW');
+      if (late) return;
+      late = true;
+      done();
+      reject(problem('STILL_WORKING', 'Git is still working', { ended }));
     }, Math.max(0, until - Date.now()));
     child.on('error', (err) => {
-      clearTimeout(timer);
+      done();
       reject(problem('GIT_FAILED', err.message));
     });
     const end = (code) => {
       if (late) return;
-      clearTimeout(timer);
+      done();
       resolve({ code, out: Buffer.concat(out).toString('utf8'), said: Buffer.concat([...said, ...out]).toString('utf8') });
     };
     child.on('close', end);
@@ -114,9 +135,9 @@ function userGit(args, { cwd, input = '', until = Date.now() + LIMIT, grace = GR
 
 // ---- What the settings say ----
 
-/** The settings as Git reads them for this user, those in included files too. Reading them runs nothing. */
-export async function readSettings(cwd) {
-  const { code, out, said } = await userGit(['config', '--list', '-z', '--show-scope'], { cwd });
+/** The settings as Git reads them for this user, those in included files too. Reading them runs nothing. `options`: those of Git, before its command. */
+export async function readSettings(cwd, options = []) {
+  const { code, out, said } = await userGit([...options, 'config', '--list', '-z', '--show-scope'], { cwd });
   if (code !== 0) throw problem('GIT_FAILED', maskText(said).slice(0, 400));
   const parts = out.split('\0');
   const all = [];
@@ -126,7 +147,7 @@ export async function readSettings(cwd) {
   }
   return all;
 }
-const last = (settings, name) => settings.findLast((s) => s.name === name)?.value;
+export const last = (settings, name) => settings.findLast((s) => s.name === name)?.value;
 
 function hasIdentity(settings) {
   const { env } = process;
@@ -137,23 +158,37 @@ function hasIdentity(settings) {
 }
 
 /** An address of the settings: Git itself follows its "~" */
-async function settingPath(settings, name, cwd) {
+export async function settingPath(settings, name, cwd, options = []) {
   if (!last(settings, name)) return null;
-  const { code, out } = await userGit(['config', '-z', '--type=path', '--get', name], { cwd });
+  const { code, out } = await userGit([...options, 'config', '-z', '--type=path', '--get', name], { cwd });
   return code === 0 ? out.replace(/\0$/, '') : last(settings, name);
 }
 
 // ---- What the repository would run ----
 
 // Git 2.54 also reads checks in the settings (hook.<name>.command)
-const RUNS = /^(core\.(hookspath|fsmonitor)|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|filter\..+\.(clean|process)|hook\..+\.command|gc\.recentobjectshook)$/;
+export const RUNS = /^(core\.(hookspath|fsmonitor)|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|filter\..+\.(clean|process)|hook\..+\.command|gc\.recentobjectshook)$/;
 const NOT_A_PROGRAM = /^(|true|yes|on|1|false|no|off|0)$/i;
 // Known, and never at a commit. An unknown one is told.
 const OTHER_MOMENTS = new Set(['applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-merge-commit', 'pre-rebase', 'post-checkout', 'post-merge', 'pre-push',
   'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update', 'push-to-checkout', 'post-rewrite', 'sendemail-validate', 'fsmonitor-watchman',
   'p4-changelist', 'p4-prepare-changelist', 'p4-post-changelist', 'p4-pre-submit']);
 
-function isActive(file) {
+// Where Git LFS takes the files from, sends them to, and through what
+export const LFS = 'lfs\\.(url|pushurl)|remote\\..+\\.(lfsurl|lfspushurl)|remote\\.(lfsdefault|lfspushdefault)|lfs\\.(.+\\.)?standalonetransferagent|lfs\\.customtransfer\\..+\\.(path|args)|lfs\\.extension\\..+\\.(clean|smudge)';
+
+// What sending and receiving can run besides. A setting that changes an address decides where the commits go
+// or what they bring along, and so do a proxy, a server that is not checked, and those of Git LFS
+const SHARE_RUNS = new RegExp(`${RUNS.source}|^(core\\.(sshcommand|gitproxy|askpass|alternaterefscommand)|credential\\.(.+\\.)?helper|filter\\..+\\.smudge|merge\\..+\\.driver|remote\\..+\\.(uploadpack|receivepack|vcs|proxy)|url\\..+\\.(insteadof|pushinsteadof)|push\\.pushoption|http\\.(.+\\.)?(proxy|sslverify|sslcainfo|sslcapath|cookiefile|savecookies|curloptresolve|followredirects)|${LFS})$`, 's');
+const MOMENTS = {
+  commit: { runs: RUNS, others: OTHER_MOMENTS, key: (root) => root },
+  share: {
+    runs: SHARE_RUNS, key: (root) => `share:${root}`,
+    others: new Set([...OTHER_MOMENTS, 'pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-auto-gc'].filter((name) => !['pre-push', 'post-merge'].includes(name))),
+  },
+};
+
+export function isActive(file) {
   if (WINDOWS) return true;
   try {
     accessSync(file, constants.X_OK);
@@ -192,7 +227,7 @@ function follow(file, folders) {
   return { at, through };
 }
 
-const contentOf = (file) => {
+export const contentOf = (file) => {
   try {
     return hashOf(readFileSync(file).toString('latin1'));
   } catch {
@@ -200,9 +235,18 @@ const contentOf = (file) => {
   }
 };
 
-/** { programs, mark }: their names, and a mark that changes when one of their files does. What these call in turn cannot all be followed. */
-async function repositoryPrograms(root, settings, cwd) {
-  const own = settings.filter((s) => s.ofRepository && RUNS.test(s.name.toLowerCase()) && !(s.name === 'core.fsmonitor' && NOT_A_PROGRAM.test(s.value)));
+/**
+ * { programs, mark }: their names, and a mark that changes when one of their files does. What these call in turn cannot all be followed.
+ * `moment`: 'commit', or 'share' to receive and send. `more`: others found elsewhere, { name, value }.
+ */
+export async function repositoryPrograms(root, settings, cwd, moment = 'commit', more = []) {
+  const { runs, others } = MOMENTS[moment];
+  // An empty helper only takes away those before it
+  const isOff = ({ name, value }) => (name === 'core.fsmonitor' && NOT_A_PROGRAM.test(value)) || (moment === 'share' && (
+    (/^(credential\..*helper|http\..*(proxy|cookiefile))$/s.test(name) && !value)
+    || (/^http\..*sslverify$/s.test(name) && /^(true|yes|on|[1-9]\d*)$/i.test(value))
+    || (/^http\..*(savecookies|followredirects)$/s.test(name) && /^(|false|no|off|0|initial)$/i.test(value))));
+  const own = [...settings.filter((s) => s.ofRepository && runs.test(s.name.toLowerCase()) && !isOff(s)), ...more];
   const common = path.resolve(cwd, (await readGit(path.join(cwd, 'x'))('rev-parse', '--git-common-dir')).replace(/\n$/, ''));
   const named = await settingPath(settings, 'core.hookspath', cwd);
   const { at: folder, through } = follow(named === null ? path.join(common, 'hooks') : path.isAbsolute(named) ? named : `${root}${path.sep}${named}`, [root, common]);
@@ -210,7 +254,7 @@ async function repositoryPrograms(root, settings, cwd) {
   const theirs = named !== null && ['global', 'system'].includes(settings.findLast((s) => s.name === 'core.hookspath').scope) && !through;
   const filesIn = (dir) => {
     try {
-      return readdirSync(dir).filter((name) => !name.endsWith('.sample') && !OTHER_MOMENTS.has(name.replace(/\.exe$/i, '')) && statSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile()).sort().map((name) => path.join(dir, name));
+      return readdirSync(dir).filter((name) => !name.endsWith('.sample') && !others.has(name.replace(/\.exe$/i, '')) && statSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile()).sort().map((name) => path.join(dir, name));
     } catch (err) {
       if (['ENOENT', 'ENOTDIR'].includes(err.code)) return [];
       throw err;
@@ -225,7 +269,7 @@ async function repositoryPrograms(root, settings, cwd) {
     mark: hashOf(JSON.stringify([
       folder, hooks, files.map((file) => [file, contentOf(file)]),
       // A setting names a program: when it is a file of the repository, its content counts
-      own.map((s) => [s.name, s.value, s.value.split(/["'\s]+/).filter(Boolean).map((word) => contentOf(path.resolve(root, word)))]),
+      own.map((s) => [s.name, s.value, (moment === 'share' ? s.value.replace(/^!/, '') : s.value).split(/["'\s]+/).filter(Boolean).map((word) => contentOf(path.resolve(root, word)))]),
     ])),
   };
 }
@@ -239,19 +283,21 @@ function readTrusted() {
   }
 }
 
-const asked = new Map(); // root -> the mark the user was asked about
+const asked = new Map(); // moment and root -> the mark the user was asked about
 
-function checkPrograms(root, { programs, mark }, allowed) {
+/** A yes is for one moment: one for commits says nothing about sending and receiving */
+export function checkPrograms(root, { programs, mark }, allowed, moment = 'commit') {
   if (!programs.length) return;
+  const key = MOMENTS[moment].key(root);
   const trusted = readTrusted();
-  if (Object.hasOwn(trusted, root) && trusted[root] === mark) return;
+  if (Object.hasOwn(trusted, key) && trusted[key] === mark) return;
   // They can change between the question and its answer
-  if (allowed !== true || (asked.has(root) && asked.get(root) !== mark)) {
-    asked.set(root, mark);
-    throw problem('ASK_PROGRAMS', 'This repository runs programs at a commit', { programs });
+  if (allowed !== true || (asked.has(key) && asked.get(key) !== mark)) {
+    asked.set(key, mark);
+    throw problem('ASK_PROGRAMS', moment === 'commit' ? 'This repository runs programs at a commit' : 'This repository runs programs to send or receive', { programs });
   }
-  asked.delete(root);
-  writePrivate(TRUSTED, `${JSON.stringify({ ...trusted, [root]: mark }, null, 2)}\n`);
+  asked.delete(key);
+  writePrivate(TRUSTED, `${JSON.stringify({ ...trusted, [key]: mark }, null, 2)}\n`);
 }
 
 // ---- The state ----
@@ -407,7 +453,7 @@ export async function gitState(report) {
 // ---- Writing ----
 
 const lines = new Map(); // folder -> the end of its last work: the commits of a repository wait for each other
-function oneAtATime(key, work) {
+export function oneAtATime(key, work) {
   const mine = (lines.get(key) ?? Promise.resolve()).then(work);
   const end = mine.catch(() => {});
   lines.set(key, end);
@@ -428,9 +474,9 @@ function printed(value) {
   return [value, plain, ...coded].map((one) => one.trim());
 }
 
-/** What Git or a check said, without the passwords: the usual ways to write them, and those of these files */
-function heard(said, texts = []) {
-  const values = new Set();
+/** What Git or a check said, without the passwords: the usual ways to write them, those of these files, and `known` ones */
+export function heard(said, texts = [], known = []) {
+  const values = new Set([...known].flatMap(printed));
   for (const { path: name, text: content } of texts) secretsIn(content, name, (value) => printed(value).forEach((one) => values.add(one)));
   let text = said.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
   for (const value of [...values].filter((v) => v.length > 3).sort((a, b) => b.length - a.length)) text = text.replaceAll(value, '***');

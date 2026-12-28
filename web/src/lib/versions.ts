@@ -66,6 +66,41 @@ export type GitChanges = {
   outside: { path: string; usedBy: string; reason: 'outside' | 'ignored' | 'nested' }[];
 };
 export type ChosenFile = Pick<GitChange, 'path' | 'mark' | 'from'>;
+/** `reports`: those it changes. `others`: how many other files */
+export type ShareCommit = { id: string; subject: string; author: string; at: number; reports: string[]; others: number };
+/** A report changed here and by the team. `authors`: who changed it there */
+export type BothSides = { path: string; mine: 'changed' | 'deleted'; theirs: 'changed' | 'deleted'; authors: string[] };
+/** Where the branch stands with the server of the team. Nothing here asks the server but a Check. */
+export type Share = {
+  /** `sendAddress`: only when the user's own settings send to another address */
+  server: { name: string; address: string; sendAddress?: string } | null;
+  branch: string;
+  /** The branch of the server */
+  to: string;
+  /** A mark of the server and the two branches: a yes is about them too */
+  place: string;
+  /** False: the server does not have this branch from here yet */
+  isPublished: boolean;
+  /** Null: not since BIRT Studio started */
+  checkedAt: number | null;
+  head: string | null;
+  theirs: string | null;
+  receive: ShareCommit[];
+  send: ShareCommit[];
+  moreReceive: number;
+  moreSend: number;
+  both: BothSides[];
+  /** The open report, from the root of the repository */
+  open: string;
+  /** Why nothing is possible, as a code */
+  blocked: string | null;
+  /** Why only sending is not possible */
+  sendBlocked: string | null;
+};
+/** Where a file holds passwords, never their values. `unread`: it could not be searched */
+export type SecretFile = { path: string; names: string[]; unread?: boolean };
+/** What the user saw, and that they say yes to */
+export type ShareSeen = Pick<Share, 'head' | 'theirs' | 'place'>;
 export type LostVersions = { id: string; name: string; path: string; count: number; latest: number };
 export type VersionList = {
   git: boolean;
@@ -86,6 +121,9 @@ export type VersionSettings = {
 
 /** A window event with { report, problem? }: the versions changed, or one could not be saved */
 export const VERSIONS_CHANGED = 'birt-versions';
+
+/** A window event with { report }: received files are being put in place, and nothing stops it */
+export const GIT_PLACING = 'birt-git-placing';
 
 export const problemText = (t: Messages, code?: string) => (code && t.versions.problems[code]) || t.versions.problemOther;
 

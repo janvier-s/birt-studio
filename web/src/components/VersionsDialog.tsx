@@ -7,8 +7,9 @@ import type { ReportSnapshot } from '../types';
 import { cn } from '../lib/cn';
 import { useCodeOptions } from '../lib/code-options';
 import { fill } from '../lib/data-text';
+import { NO_VIEW, shareProblem, type ShareView } from '../lib/git-share';
 import { useCodeTheme } from '../lib/look';
-import { agoText, blobOf, byDay, clock, problemText, sizeText, summaryLines, VERSIONS_CHANGED, versionTitle, type GitChange, type ReportCommit, type SavedVersion, type VersionList, type VersionSummary } from '../lib/versions';
+import { agoText, blobOf, byDay, clock, problemText, sizeText, summaryLines, VERSIONS_CHANGED, versionTitle, type BothSides, type GitChange, type ReportCommit, type SavedVersion, type VersionList, type VersionSummary } from '../lib/versions';
 import { CodeDiff } from './CodeDiff';
 import { GitTab, keepMessage, keptDraft, type CommitDraft, type Picked } from './GitTab';
 import { Modal } from './Modal';
@@ -35,6 +36,8 @@ interface Props {
   onRestore: (xml: string) => Promise<void>;
   /** Writes the file. False when it could not, or when the user has a question to answer first */
   onSave: () => Promise<boolean>;
+  /** Reads the file again: Git has just replaced it */
+  onReload: () => Promise<void>;
   /** Types a command in the terminal, for the user to run */
   onCommand: (command: string) => void;
   onSettings: () => void;
@@ -42,10 +45,10 @@ interface Props {
 }
 
 type Asked = { id: string; what: 'restore' | 'remove' | 'name' } | null;
-type Seen = { xml: string; current: string; summary: VersionSummary; /** A password changed: it is not in the texts */ hidden?: boolean };
-type Compared = { version: SavedVersion | ReportCommit; change?: undefined; seen: Seen | null } | { change: GitChange; version?: undefined; seen: Seen | null };
+type Seen = { xml: string; current: string; summary: VersionSummary | null; /** A password changed: it is not in the texts */ hidden?: boolean };
+type Compared = { version: SavedVersion | ReportCommit; change?: undefined; seen: Seen | null } | { change: GitChange; version?: undefined; seen: Seen | null } | { side: BothSides; change?: undefined; version?: undefined; seen: Seen | null };
 
-export default function VersionsDialog({ report, dirty, lang, t, onReady, onRestore, onSave, onCommand, onSettings, onClose }: Props) {
+export default function VersionsDialog({ report, dirty, lang, t, onReady, onRestore, onSave, onReload, onCommand, onSettings, onClose }: Props) {
   const own = t.versions;
   const [all, setAll] = useState<VersionList | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -65,6 +68,7 @@ export default function VersionsDialog({ report, dirty, lang, t, onReady, onRest
   const { path } = report;
   const [draft, showDraft] = useState<CommitDraft>(() => keptDraft(path)); // Kept here: a comparison takes the place of the tab
   const [picked, setPicked] = useState<Picked | null>(null); // Here for the same reason
+  const [shared, setShared] = useState<ShareView>(NO_VIEW); // And this too
   const setDraft = (next: CommitDraft) => {
     keepMessage(path, next.message);
     showDraft(next);
@@ -187,16 +191,32 @@ export default function VersionsDialog({ report, dirty, lang, t, onReady, onRest
     }
   }
 
+  /** The two versions of a report that this side and the team changed, both from Git */
+  async function compareSides(side: BothSides) {
+    setFailed('');
+    const pending: Compared = { side, seen: null };
+    setCompared(pending);
+    try {
+      const { mine, theirs, summary, hidden } = await api.compareSides(path, side.path);
+      setCompared((c) => (c === pending ? { side, seen: { xml: mine, current: theirs, summary, hidden } } : c));
+    } catch (e) {
+      setCompared((c) => (c === pending ? null : c));
+      setFailed(shareProblem(t, 'receive', (e as ApiError).code));
+    }
+  }
+
   /** Escape leaves the smallest thing first: a question, a name, the comparison, and only then the window */
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || !(asked || draft.question || naming !== null || compared || query || busy)) return false;
+    if (e.key !== 'Escape' || !(asked || draft.question || shared.question || shared.panel || naming !== null || compared || query || busy)) return false;
     e.preventDefault();
     e.stopPropagation();
     if (busy) return true;
     if (asked) setAsked(null);
     else if (draft.question && !compared) setDraft({ ...draft, question: null });
+    else if (shared.question && !compared) setShared({ ...shared, question: null });
     else if (naming !== null) setNaming(null);
     else if (compared) setCompared(null);
+    else if (shared.panel) setShared({ ...shared, panel: null });
     else setQuery('');
     root.current?.focus();
     return true;
@@ -289,7 +309,7 @@ export default function VersionsDialog({ report, dirty, lang, t, onReady, onRest
     );
     if (!local) return (
       <GitTab report={report} dirty={dirty} list={all} lang={lang} t={t} now={now} busy={busy} draft={draft} setDraft={setDraft} picked={picked} setPicked={setPicked} matches={matches} noMatches={search ? noMatches : null}
-        run={run} whenReady={whenReady} onFailed={setFailed} onNotice={setNotice} onChanged={load} onSave={onSave} onCommand={onCommand} onCompare={(v) => void compare(v)} onCompareChange={(change) => void compareChange(change)}
+        run={run} whenReady={whenReady} onFailed={setFailed} onNotice={setNotice} onChanged={load} onSave={onSave} shared={shared} setShared={setShared} onReload={onReload} onCompareSides={(side) => void compareSides(side)} onCommand={onCommand} onCompare={(v) => void compare(v)} onCompareChange={(change) => void compareChange(change)}
         asked={asked?.what === 'restore' ? asked.id : null} onAsk={(v) => setAsked({ id: v.id, what: 'restore' })} question={restoreQuestion} />
     );
     const rows = all.versions.filter((v) => (!named || v.name) && (!search || matches(
@@ -328,14 +348,17 @@ export default function VersionsDialog({ report, dirty, lang, t, onReady, onRest
   };
 
   const isVersion = compared?.version && 'kind' in compared.version;
-  const heading = !compared ? own.title : compared.change
+  const nameOf = (file: string) => file.slice(file.lastIndexOf('/') + 1);
+  const heading = !compared ? own.title : 'side' in compared
+    ? fill(own.share.sidesCompared, { name: nameOf(compared.side.path) })
+    : compared.change
     ? fill(own.changeTitle, { name: compared.change.path.slice(compared.change.path.lastIndexOf('/') + 1) })
     : 'kind' in compared.version
     ? fill(own.compareTitle, { name: versionTitle(compared.version, lang, t) })
     : fill(own.gitTitle, { name: compared.version.id.slice(0, 8) });
   const placeholder = local ? own.search : own.searchGit;
   return (
-    <Modal label={own.open} onClose={onClose} onKey={onKey} closeOnBackdrop={!busy && naming === null && asked === null && draft.message === null && !draft.question}>
+    <Modal label={own.open} onClose={onClose} onKey={onKey} closeOnBackdrop={!busy && naming === null && asked === null && draft.message === null && !draft.question && !shared.question && !shared.panel}>
       <div ref={root} tabIndex={-1} className={cn('flex h-[min(44rem,100%)] w-full flex-col overflow-hidden rounded-dialog border border-border bg-raised text-dense text-foreground shadow-float outline-none', compared ? 'max-w-5xl' : 'max-w-3xl')}>
         <header className="flex shrink-0 items-center gap-2.5 border-b border-border py-2.5 pl-3 pr-2">
           {compared ? (
@@ -345,7 +368,7 @@ export default function VersionsDialog({ report, dirty, lang, t, onReady, onRest
           )}
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-ui font-semibold" title={heading}>{heading}</h2>
-            <p className="truncate text-detail text-muted-foreground" title={path}>{compared?.change?.path ?? report.fileName}</p>
+            <p className="truncate text-detail text-muted-foreground" title={path}>{compared && 'side' in compared ? compared.side.path : compared?.change?.path ?? report.fileName}</p>
           </div>
           {!compared && all?.git && <IconButton label={own.refresh} disabled={!!busy} onClick={() => void run('refresh', load)}><RefreshCw className={cn(busy === 'refresh' && 'animate-spin')} aria-hidden /></IconButton>}
           <IconButton label={own.settings} disabled={!!busy} onClick={onSettings}><Settings aria-hidden /></IconButton>
@@ -389,15 +412,21 @@ export default function VersionsDialog({ report, dirty, lang, t, onReady, onRest
           compared.seen ? (
             <>
               <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-border px-4 py-3">
-                {compared.change ? (
+                {'side' in compared ? (
                   <>
-                    <Summary summary={compared.seen.summary} lang={lang} t={t} />
+                    {compared.seen.summary && <Summary summary={compared.seen.summary} lang={lang} t={t} />}
+                    {compared.seen.hidden && <p className="mt-1">{own.changeSecret}</p>}
+                    <p className="mt-1 text-detail text-muted-foreground">{!compared.seen.summary ? own.share.sidesDeleted : compared.seen.xml === compared.seen.current ? !compared.seen.hidden && own.share.sidesSame : own.share.sidesLegend}</p>
+                  </>
+                ) : compared.change ? (
+                  <>
+                    <Summary summary={compared.seen.summary!} lang={lang} t={t} />
                     {compared.seen.hidden && <p className="mt-1">{own.changeSecret}</p>}
                     <p className="mt-1 text-detail text-muted-foreground">{compared.seen.xml === compared.seen.current ? !compared.seen.hidden && own.changeSame : own.changeLegend}</p>
                   </>
                 ) : compared.seen.xml === compared.seen.current ? <p>{own.compareSame}</p> : (
                   <>
-                    <Summary summary={compared.seen.summary} lang={lang} t={t} would />
+                    <Summary summary={compared.seen.summary!} lang={lang} t={t} would />
                     <p className="mt-1 text-detail text-muted-foreground">{isVersion ? own.compareLegend : own.gitLegend}</p>
                     {asked?.what === 'restore' ? restoreQuestion(compared.version) : (
                       <Button className="mt-2" variant="outline" size="sm" disabled={!!busy} onClick={() => setAsked({ id: compared.version.id, what: 'restore' })}><RotateCcw aria-hidden />{own.restore}</Button>
@@ -405,7 +434,7 @@ export default function VersionsDialog({ report, dirty, lang, t, onReady, onRest
                   </>
                 )}
               </div>
-              {compared.seen.xml !== compared.seen.current && <Difference {...(compared.change ? { from: compared.seen.xml, to: compared.seen.current } : { from: compared.seen.current, to: compared.seen.xml })} folded={own.folded} />}
+              {compared.seen.xml !== compared.seen.current && <Difference {...(!compared.version ? { from: compared.seen.xml, to: compared.seen.current } : { from: compared.seen.current, to: compared.seen.xml })} folded={own.folded} />}
             </>
           ) : <LoadingState label={own.comparing} />
         ) : (

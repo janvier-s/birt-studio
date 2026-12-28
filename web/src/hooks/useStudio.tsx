@@ -47,7 +47,7 @@ import { type SettingsPlace } from '../components/settings/SettingsDialog';
 import { elementRef, type UiRef } from '../lib/ui-refs';
 import { RUN_EVENT, typeInTerminal } from '../lib/run-in-terminal';
 import { finishTour, nextTour, pausedTour, toursSeen, type TourId } from '../lib/tours';
-import { problemText, VERSIONS_CHANGED } from '../lib/versions';
+import { GIT_PLACING, problemText, VERSIONS_CHANGED } from '../lib/versions';
 import { getSetting, reportFolders, resolveTheme, useSetting } from '../lib/settings';
 
 import { usePanelLayout } from './usePanelLayout';
@@ -661,6 +661,7 @@ export function useStudio() {
       logEvent('warning', text);
       setStatusMsg(text);
     });
+    es.addEventListener('git-placing', (e) => dispatchEvent(new CustomEvent(GIT_PLACING, { detail: JSON.parse(e.data) })));
     // Questions about an agent outside the chat panel
     es.addEventListener('approval', (e) => setOutsideAsks((all) => [...all, JSON.parse(e.data)]));
     es.addEventListener('approval-done', (e) => setOutsideAsks((all) => all.filter((a) => a.id !== JSON.parse(e.data).id)));

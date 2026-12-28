@@ -96,4 +96,4 @@ Changed while building:
 - Files that are neither reports nor used by one, such as Java code: in the terminal.
 - A part of a file, and preparing (staging) from the app.
 - Undoing the changes of a report from the list: **Restore** does it for the open one.
-- Push and pull: step 3.
+- Push and pull: step 3, built, see [GIT_SHARE.md](GIT_SHARE.md).
