@@ -273,7 +273,8 @@ flow('7. Check the report, tools for Axelor off', { panels: ['visual', 'ai'] }, 
 });
 
 flow('8. Another tab opens another report', {}, async ({ app, report, newPage }) => {
-  const other = newReport('8-other');
+  // A long name: the buttons that carry it must stay inside the window
+  const other = newReport('8-other-with-a-very-long-name-that-cannot-fit-on-one-line-of-the-window');
   const second = await newPage();
   await see(second.element(TITLE), 'Best Selling Product');
   await second.button(/^Ouvrir un BIRT \(/).click();
@@ -283,7 +284,12 @@ flow('8. Another tab opens another report', {}, async ({ app, report, newPage })
   await app.page.bringToFront();
   const banner = app.dialog('Un autre BIRT est ouvert');
   await banner.waitFor();
-  assert.match(await banner.innerText(), /8-other\.rptdesign/);
+  assert.match(await banner.innerText(), /8-other-with-.*\.rptdesign/);
+  const window_ = await banner.locator(':scope > div').boundingBox();
+  for (const button of await banner.getByRole('button').all()) {
+    const { x, width } = await button.boundingBox();
+    assert.ok(x >= window_.x && x + width <= window_.x + window_.width, `outside the window: ${await button.innerText()}`);
+  }
   // The label is under the window: a double-click there edits nothing, and neither does a shortcut
   const box = await app.element(TITLE).boundingBox();
   await app.page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);

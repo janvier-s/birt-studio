@@ -26,7 +26,7 @@ export function Dialog({ title, closeLabel, onClose, closeDisabled, closeOnBackd
           <IconButton label={closeLabel} disabled={closeDisabled} onClick={onClose}><X aria-hidden /></IconButton>
         </header>
         <div className="min-h-0 flex-1 overflow-auto p-4 text-dense">{children}</div>
-        {footer && <footer className="flex justify-end gap-2 border-t border-border px-4 py-3">{footer}</footer>}
+        {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-3 [&>button]:h-auto [&>button]:min-h-7 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:py-1 [&>button]:[overflow-wrap:anywhere]">{footer}</footer>}
       </div>
     </Modal>
   );
