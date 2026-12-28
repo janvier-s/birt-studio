@@ -50,3 +50,4 @@ jobs:
           fi
           # A push made with the token of the workflow starts nothing by itself
           gh workflow run windows.yml --ref deps/pins
+          gh workflow run tests.yml --ref deps/pins

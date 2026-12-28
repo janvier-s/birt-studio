@@ -8,6 +8,10 @@ ECLIPSE_PLUGINS="/Applications/Eclipse Java.app/Contents/Eclipse/plugins"
 ECLIPSE_JAVA=$(find "$ECLIPSE_PLUGINS" -maxdepth 4 -path "*justj*/jre/bin/java" -type f 2>/dev/null | head -n 1 || true)
 ECJ_JAR=$(find "$ECLIPSE_PLUGINS" -maxdepth 2 -name "org.eclipse.jdt.core.compiler.batch_*.jar" -type f 2>/dev/null | head -n 1 || true)
 
+# Another Java and compiler, on a computer without Eclipse
+ECLIPSE_JAVA="${BIRT_JAVA:-$ECLIPSE_JAVA}"
+ECJ_JAR="${BIRT_ECJ:-$ECJ_JAR}"
+
 if [[ -z "$ECLIPSE_JAVA" || -z "$ECJ_JAR" ]]; then
   echo "Could not locate Eclipse JDK 25 or ECJ batch compiler in $ECLIPSE_PLUGINS" >&2
   exit 1

@@ -23,7 +23,7 @@ fi
 
 DRIVERS="${BIRT_DRIVERS:-$ROOT/drivers}"
 
-exec "$ECLIPSE_JAVA" \
+exec "${BIRT_JAVA:-$ECLIPSE_JAVA}" \
   -Djava.awt.headless=true \
   -Djava.io.tmpdir="$TMPDIR_BIRT" \
   -Dorg.eclipse.datatools_workspacepath="$TMPDIR_BIRT/workspace_dtp" \

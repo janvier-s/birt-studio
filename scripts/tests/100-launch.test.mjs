@@ -25,7 +25,7 @@ before(() => {
     build = path.join(dir, 'daemon-build');
     execFileSync('bash', [path.join(ROOT_DIR, 'scripts', 'build-daemon.sh')], { env: { ...process.env, BIRT_DAEMON_BUILD: build }, stdio: 'pipe' });
   }
-  const jre = readdirSync(PLUGINS).filter((name) => name.includes('justj')).map((name) => path.join(PLUGINS, name, 'jre')).find((home) => existsSync(path.join(home, 'bin', 'java')));
+  const jre = process.env.BIRT_JAVA ? path.dirname(path.dirname(process.env.BIRT_JAVA)) : readdirSync(PLUGINS).filter((name) => name.includes('justj')).map((name) => path.join(PLUGINS, name, 'jre')).find((home) => existsSync(path.join(home, 'bin', 'java')));
   assert.ok(jre, 'The Java of Eclipse is needed');
   mkdirSync(path.join(runtime, 'birt'), { recursive: true });
   symlinkSync(jre, path.join(runtime, 'java'));

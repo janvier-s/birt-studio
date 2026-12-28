@@ -118,7 +118,7 @@ async function unsaved(app, expected) {
 }
 
 /** One flow: `open: false` starts with no report. `panels`: those on screen */
-function flow(name, { open = true, legacy = false, panels = ['visual'], settings = {} }, run) {
+function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {} }, run) {
   test(name, { skip, timeout: 120_000 }, async () => {
     const problems = [];
     const stored = { lang: 'fr', tours: '{"offered":true,"done":[]}', 'panels-v1': JSON.stringify(Object.fromEntries(panels.map((key) => [key, true]))), 'code-wrap': 'off', ...settings };
@@ -142,6 +142,7 @@ function flow(name, { open = true, legacy = false, panels = ['visual'], settings
     let app;
     try {
       if (legacy) writeFileSync(report, readFileSync(report, 'utf8').replace('version="3.2.28"', 'version="3.2.15"'));
+      if (change) writeFileSync(report, change(readFileSync(report, 'utf8')));
       if (open) {
         const res = await stack.daemonFetch('/api/open', { method: 'POST', json: { path: report } });
         assert.equal(res.status, 200, await res.text());
@@ -451,4 +452,75 @@ flow('16. Repeated Enter during Save As sends one write', {}, async ({ app }) =>
   await dialog.waitFor({ state: 'hidden' });
   await app.button('single-write').waitFor();
   assert.equal(await app.page.evaluate(() => window.writes), 1);
+});
+
+// The code editor (Monaco) is updated every month: what it could lose without any error is tried here
+const SCRIPT = '<method name="onPrepare"><![CDATA[var total = 1;\n]]></method>';
+const withScript = (xml) => xml.replace('<label id="29">', `<label id="29">${SCRIPT}`);
+const suggestions = (page) => page.locator('.suggest-widget.visible .monaco-list-row');
+/** The names proposed for what is typed */
+async function proposed(page, typed) {
+  await page.keyboard.type(typed);
+  await page.keyboard.press('Control+Space');
+  await suggestions(page).first().waitFor();
+  return (await suggestions(page).allInnerTexts()).join('\n');
+}
+
+flow('17. XML editor: tags proposed, a block folded, a colour picked', { panels: ['code'], settings: { 'auto-apply': 'off' } }, async ({ app }) => {
+  const { page } = app;
+  const code = app.panel('code');
+  // The editor opens at the body: back to the top
+  const top = async () => {
+    await code.locator('.view-line').first().click();
+    // Monaco reads the keys of the system it runs on
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home');
+  };
+  await top();
+  await code.locator('.view-line', { hasText: '<report' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.match(await proposed(page, '<data-so'), /data-sources/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+z');
+
+  // The first block that can be folded after the report itself
+  const lines = () => code.locator('.view-line').allInnerTexts().then((all) => all.join('\n'));
+  const before = await lines();
+  await code.locator('.codicon-folding-expanded').nth(1).click();
+  await until('a folded block', async () => (await code.locator('.codicon-folding-collapsed').count()) === 1 && (await lines()) !== before);
+  await code.locator('.codicon-folding-collapsed').click();
+
+  await top();
+  await page.keyboard.press('ControlOrMeta+f');
+  await page.keyboard.type('#4B6987');
+  await page.keyboard.press('Escape');
+  await code.locator('.colorpicker-color-decoration').first().click();
+  await page.locator('.colorpicker-widget').waitFor();
+});
+
+flow('18. Script and formula editors: JavaScript proposed, without the browser', { panels: ['code', 'visual'], change: withScript }, async ({ app }) => {
+  const { page } = app;
+  const code = app.panel('code');
+  await app.element(TITLE).click();
+  await code.getByRole('radio', { name: /^Scripts/ }).or(code.getByRole('tab', { name: /^Scripts/ })).or(code.getByRole('button', { name: /^Scripts/ })).first().click();
+  await code.locator('.view-line', { hasText: 'var total' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.match(await proposed(page, 'Mat'), /Math/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('windo');
+  await page.keyboard.press('Control+Space');
+  await page.locator('.suggest-widget.visible').waitFor();
+  assert.doesNotMatch((await suggestions(page).allInnerTexts()).join('\n'), /^window\b/m);
+  await page.keyboard.press('Escape');
+
+  // The formula editor, on a data item: it proposes what BIRT offers at this place
+  await app.togglePanel('Code');
+  await app.element(54).click();
+  await page.getByRole('button', { name: /^Éditeur de formule/ }).first().click();
+  const builder = app.dialog(/^Éditeur de formule/);
+  await builder.locator('.view-lines').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  assert.match(await proposed(page, 'row.'), /PRODUCTNAME/);
 });

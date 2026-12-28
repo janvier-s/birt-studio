@@ -1,0 +1,52 @@
+# Type check, unit tests and browser tests, so that an update that breaks something does not show green.
+# On a Mac: the app is made on one, and some tests expect it.
+name: Tests
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: 'tests-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      # The same engine as in windows.yml
+      ENGINE_SHA256: e1c05c593912360f047f100a0e4b543162480287da0c23fc22c5afa47fcc38a0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 25 }
+      - name: BIRT engine and Java compiler
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download engine-4.26.0 --repo "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --dir "$RUNNER_TEMP"
+          echo "$ENGINE_SHA256  $RUNNER_TEMP/birt-engine-4.26.0.tar.gz" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/engine"
+          tar -xf "$RUNNER_TEMP/birt-engine-4.26.0.tar.gz" -C "$RUNNER_TEMP/engine"
+          # The compiler and its checksum are pinned in package-runtime.mjs
+          read -r url sha <<< "$(grep '^const COMPILER' scripts/package-runtime.mjs | awk -F"'" '{print $2, $4}')"
+          curl -fsSL "$url" -o "$RUNNER_TEMP/ecj.jar"
+          echo "$sha  $RUNNER_TEMP/ecj.jar" | shasum -a 256 -c
+          {
+            echo "BIRT_ENGINE=$RUNNER_TEMP/engine/ReportEngine"
+            echo "BIRT_JAVA=$JAVA_HOME/bin/java"
+            echo "BIRT_ECJ=$RUNNER_TEMP/ecj.jar"
+          } >> "$GITHUB_ENV"
+      - name: Packages
+        run: |
+          npm ci --prefix server --no-audit --no-fund
+          npm ci --prefix scripts/tests-e2e --ignore-scripts --no-audit --no-fund
+          (cd scripts/tests-e2e && npx playwright-core install chromium-headless-shell)
+          npm install -g "$(grep -o 'pnpm@[0-9.]*' .github/workflows/windows.yml | head -1)"
+          (cd web && pnpm install --frozen-lockfile)
+      - name: Types
+        run: cd web && pnpm exec tsc -b
+      - name: Unit tests
+        run: ./scripts/build-daemon.sh && ./scripts/test.sh
+      - name: Browser tests
+        run: ./scripts/test-e2e.sh
