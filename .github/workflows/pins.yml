@@ -1,0 +1,40 @@
+# Monthly pull request for the versions Dependabot cannot see (scripts/update-pins.mjs).
+# Needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+name: Pinned versions
+on:
+  schedule: [{ cron: '0 6 1 * *' }]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+concurrency: { group: pins }
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      - name: Update
+        run: node scripts/update-pins.mjs | tee "$RUNNER_TEMP/changes.md"
+        shell: bash
+      # The branch belongs to this workflow: each run writes it again
+      - name: Pull request
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c deps/pins
+          git add -A
+          git commit -m 'chore(deps): update pinned versions'
+          git push --force origin deps/pins
+          if [ "$(gh pr list --head deps/pins --state open --json number --jq length)" = 0 ]; then
+            gh pr create --head deps/pins --title 'chore(deps): update pinned versions' --body-file "$RUNNER_TEMP/changes.md"
+          else
+            gh pr edit deps/pins --body-file "$RUNNER_TEMP/changes.md"
+          fi
+          # A push made with the token of the workflow starts nothing by itself
+          gh workflow run windows.yml --ref deps/pins

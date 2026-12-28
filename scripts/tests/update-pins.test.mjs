@@ -1,0 +1,86 @@
+// The update of the pinned versions, on copies of the real files and with invented releases
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { updatePins } from '../update-pins.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const hex = (algorithm, data) => createHash(algorithm).update(data).digest('hex');
+
+function copy() {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'pins-'));
+  for (const name of ['scripts/package-runtime.mjs', '.github/workflows/windows.yml']) cpSync(path.join(ROOT, name), path.join(root, name), { recursive: true });
+  mkdirSync(path.join(root, 'drivers'));
+  writeFileSync(path.join(root, 'drivers/postgresql-42.0.0.jar'), 'old');
+  return root;
+}
+
+/** Each source offers a higher release on the same major, and a higher major that must be left alone */
+function releases({ macJava = 'jdk-25.9.0+1', sha1 = hex('sha1', 'jar') } = {}) {
+  const java = (system, architecture, release, name) =>
+    ({ release_name: release, binary: { os: system, architecture, package: { name, checksum: hex('sha256', name) } } });
+  return async (url) => {
+    let body;
+    if (url.endsWith('index.json')) body = [{ version: 'v27.0.0' }, { version: 'v26.99.0' }];
+    else if (url.endsWith('SHASUMS256.txt')) body = ['win-x64.zip', 'darwin-arm64.tar.gz'].map((a) => `${hex('sha256', a)}  node-v26.99.0-${a}`).join('\n');
+    else if (url.includes('adoptium')) body = [
+      java('windows', 'x64', 'jdk-25.9.0+1', 'OpenJDK25U-jre_x64_windows_hotspot_25.9.0_1.zip'),
+      java('mac', 'aarch64', macJava, 'OpenJDK25U-jre_aarch64_mac_hotspot_25.9.0_1.tar.gz'),
+    ];
+    else if (url.endsWith('/pnpm')) body = { versions: { '12.99.0': {}, '12.100.0-rc.1': {}, '13.0.0': {} } };
+    else if (url.endsWith('maven-metadata.xml')) body = url.includes('postgresql')
+      ? '<version>42.99.0</version><version>43.0.0</version>' : '<version>3.99.0</version>';
+    else if (url.endsWith('.sha1')) body = sha1;
+    else body = 'jar';
+    return { ok: true, status: 200, text: async () => body, json: async () => body, arrayBuffer: async () => Buffer.from(body) };
+  };
+}
+
+const read = (root, name) => readFileSync(path.join(root, name), 'utf8');
+
+test('versions and checksums move together, on the same major', async () => {
+  const root = copy();
+  try {
+    assert.equal((await updatePins(root, releases())).length, 5);
+    const runtime = read(root, 'scripts/package-runtime.mjs');
+    assert.match(runtime, /const NODE = 'v26\.99\.0'/);
+    assert.match(runtime, /releases\/download\/jdk-25\.9\.0%2B1'/);
+    assert.ok(runtime.includes(`win-x64.zip\`, '${hex('sha256', 'win-x64.zip')}'`));
+    assert.ok(runtime.includes(`darwin-arm64.tar.gz\`, '${hex('sha256', 'darwin-arm64.tar.gz')}'`));
+    for (const name of ['OpenJDK25U-jre_x64_windows_hotspot_25.9.0_1.zip', 'OpenJDK25U-jre_aarch64_mac_hotspot_25.9.0_1.tar.gz'])
+      assert.ok(runtime.includes(`${name}\`, '${hex('sha256', name)}'`), name);
+    assert.ok(runtime.includes(`ecj/3.99.0/ecj-3.99.0.jar', '${hex('sha256', 'jar')}'`));
+    assert.match(read(root, '.github/workflows/windows.yml'), /pnpm@12\.99\.0\n/);
+    assert.deepEqual(readdirSync(path.join(root, 'drivers')), ['postgresql-42.99.0.jar']);
+    // A second run has nothing left to do
+    assert.deepEqual(await updatePins(root, releases()), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Java waits until both systems have the release', async () => {
+  const root = copy();
+  try {
+    const changes = await updatePins(root, releases({ macJava: 'jdk-25.0.1+1' }));
+    assert.ok(!changes.some((c) => c.startsWith('Java')));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a wrong jar leaves every file as it was', async () => {
+  const root = copy();
+  try {
+    const before = read(root, 'scripts/package-runtime.mjs');
+    await assert.rejects(updatePins(root, releases({ sha1: '0'.repeat(40) })), /not the expected file/);
+    assert.equal(read(root, 'scripts/package-runtime.mjs'), before);
+    assert.deepEqual(readdirSync(path.join(root, 'drivers')), ['postgresql-42.0.0.jar']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
