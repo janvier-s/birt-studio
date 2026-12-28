@@ -192,6 +192,7 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
     try {
       await onMutateStructure(inspector!.id, propName, ...change);
     } catch (e: any) {
+      if (e.code === NOT_RENAMED) throw e;
       const known = {
         FIELD_REQUIRED: t.data.fieldRequired,
         FILE_NOT_FOUND: t.data.fileNotFound,

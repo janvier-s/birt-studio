@@ -591,3 +591,90 @@ flow('20. The question about a rename in Properties puts back the name, and noth
     }
   }
 });
+
+flow('21. The form of a table column in Properties waits for the answer about its new name', { change: (xml) => withChart(xml, 'row["TOTALREVENUE"]') }, async ({ app }) => {
+  const { page } = app;
+  await app.outline(46).click();
+  const properties = page.locator('[data-tour="properties"]');
+  await properties.getByText(/ #46$/).waitFor();
+  await properties.getByRole('radio', { name: 'All' }).click();
+  const list = properties.locator('[data-property="boundDataColumns"]');
+  const entry = (n) => list.getByRole('button', { name: 'Modifier l’entrée' }).nth(n);
+  const field = (n) => list.locator(`input[placeholder="${n}"]`);
+  const save = list.getByRole('button', { name: 'Enregistrer' });
+  const question = app.dialog('Renommer partout ?');
+  const before = await inEngine();
+  const fill = async (n) => {
+    await entry(n).click();
+    await field('name').fill('Renamed');
+    await field('displayName').fill('Typed title');
+    await save.click();
+    await question.waitFor();
+  };
+  const kept = async () => {
+    await question.waitFor({ state: 'hidden' });
+    assert.equal(await field('name').inputValue({ timeout: 1000 }), 'Renamed');
+    assert.equal(await field('displayName').inputValue({ timeout: 1000 }), 'Typed title');
+    assert.equal(await inEngine(), before);
+    assert.equal(await properties.getByRole('alert').count(), 0);
+  };
+  // A chart reads this one: there is only a button to close
+  await fill(1);
+  assert.equal(await question.getByRole('button', { name: 'Renommer' }).count(), 0);
+  await question.getByText('Fermer', { exact: true }).click();
+  await kept();
+  await entry(1).click();
+
+  await fill(0);
+  await page.keyboard.press('Escape');
+  await kept();
+  await save.click();
+  await question.getByRole('button', { name: 'Renommer' }).click();
+  await save.waitFor({ state: 'hidden' });
+  const now = await inEngine();
+  assert.match(now, /<property name="name">Renamed<\/property>\s*<text-property name="displayName">Typed title</);
+  assert.match(now, /<property name="resultSetColumn">Renamed</);
+});
+
+/** The table does not have this column of its data set yet */
+const withoutRevenue = (xml) => xml.replace(/<structure>\s*<property name="name">TOTALREVENUE<\/property>\s*<expression name="expression">dataSetRow[\s\S]*?<\/structure>/, '');
+
+flow('22. The window of the columns keeps its form until the new name is agreed and applied', { change: withoutRevenue }, async ({ app }) => {
+  const { page } = app;
+  await page.getByRole('button', { name: 'Colonnes, totaux et groupes' }).first().click();
+  const work = app.dialog('Colonnes, totaux et groupes');
+  await work.getByRole('button', { name: 'Modifier PRODUCTNAME' }).click();
+  const name = work.getByLabel('Nom interne');
+  await name.fill('Renamed');
+  await work.getByText('Options avancées').click();
+  const formula = work.locator('form textarea, form input[placeholder^="dataSetRow"]').first();
+  await formula.fill('row["TOTALREVENUE"]');
+  const before = await inEngine();
+  const question = app.dialog('Renommer partout ?');
+  const save = work.getByRole('button', { name: 'Enregistrer' });
+  const kept = async () => {
+    await question.waitFor({ state: 'hidden' });
+    assert.equal(await name.inputValue({ timeout: 1000 }), 'Renamed');
+    assert.equal(await formula.inputValue({ timeout: 1000 }), 'row["TOTALREVENUE"]');
+    await until('a form ready to save', () => save.isEnabled());
+    assert.equal(await inEngine(), before);
+  };
+  await save.click();
+  await question.getByRole('button', { name: 'Annuler' }).click();
+  await kept();
+  assert.equal(await work.getByRole('alert').count(), 0);
+
+  // The engine can still refuse once the user agreed
+  await save.click();
+  await question.waitFor();
+  await page.route('**/structure', (route) => route.fulfill({ status: 400, json: { error: 'Refused for the test' } }), { times: 1 });
+  await question.getByRole('button', { name: 'Renommer' }).click();
+  await work.getByRole('alert').waitFor();
+  await kept();
+
+  await save.click();
+  await question.getByRole('button', { name: 'Renommer' }).click();
+  await name.waitFor({ state: 'hidden' });
+  await work.getByRole('button', { name: 'Modifier TOTALREVENUE' }).waitFor();
+  assert.match(await inEngine(), /<property name="name">Renamed<\/property>[\s\S]*?row\["TOTALREVENUE"\]/);
+});

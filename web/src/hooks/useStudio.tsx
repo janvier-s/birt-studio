@@ -163,7 +163,9 @@ export function useStudio() {
   const [opened, setOpened] = useState(0);
   const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
   // Questions before a change that breaks something else, and copies that do not fit
-  const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; uses?: { count: number; byName?: boolean }; run: () => Promise<void> } | null>(null);
+  const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; uses?: { count: number; byName?: boolean }; run: () => Promise<void>; dropped?: () => void } | null>(null);
+  // Cancelled, replaced by another question or gone with the report: a form that waits for the answer always hears of it
+  useEffect(() => () => renameAsk?.dropped?.(), [renameAsk]);
   const [deleteAsk, setDeleteAsk] = useState<{ detail: InUse; ids: number[] } | null>(null);
   const [pasteMissing, setPasteMissing] = useState<PasteMissing | null>(null);
   const [inspector, updateInspector] = useState<ElementInspector | null>(null);
@@ -692,13 +694,13 @@ export function useStudio() {
   }
 
   /** The report reads parameters by name, and so does the program that runs it: the user decides. True when the question is on screen. */
-  function askRename(e: ApiError, name: string, run: () => Promise<void>): boolean {
+  function askRename(e: ApiError, name: string, run: () => Promise<void>, dropped?: () => void): boolean {
     if (e.code === 'RENAME_USES' || e.code === 'RENAME_LEFT') {
-      setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run });
+      setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run, dropped });
       return true;
     }
     if (e.code !== 'PARAM_NAME' && e.code !== 'PARAM_LEFT') return false;
-    setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'PARAM_LEFT', run });
+    setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'PARAM_LEFT', run, dropped });
     return true;
   }
 
@@ -756,8 +758,12 @@ export function useStudio() {
     try {
       res = await api.mutateStructure(id, name, action, opts, agreed);
     } catch (e) {
-      if (!askRename(e as ApiError, String(opts.item?.name ?? ''), () => handleMutateStructure(id, name, action, opts, true))) throw e;
-      return;
+      // The form that asked stays open until the user agrees and the change is made
+      const agrees = await new Promise<boolean>((answer, refuse) => {
+        if (!askRename(e as ApiError, String(opts.item?.name ?? ''), async () => answer(true), () => answer(false))) refuse(e);
+      });
+      if (!agrees) throw notRenamed();
+      return handleMutateStructure(id, name, action, opts, true);
     }
     await showEdit(id, res);
   }
