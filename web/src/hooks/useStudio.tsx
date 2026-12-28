@@ -190,7 +190,12 @@ export function useStudio() {
   const setAutoRender = useCallback((on: boolean) => setAutoSetting(on ? 'on' : 'off'), [setAutoSetting]);
   const [renderAsked, setRenderAsked] = useState(false);
   const [preview, setPreview] = useState<PreviewState | null>(null);
-  const [codeDirty, setCodeDirty] = useState(false);
+  const [codeDirty, drawCodeDirty] = useState(false);
+  const codeDirtyRef = useRef(false);
+  const setCodeDirty = useCallback((dirty: boolean) => {
+    codeDirtyRef.current = dirty;
+    drawCodeDirty(dirty);
+  }, []);
   const [codeDrafts, setCodeDrafts] = useState<CodeDrafts>([]);
   // A save lasts several requests: it reads the drafts as they are now, not as they were when it started
   const draftsRef = useRef(codeDrafts);
@@ -630,8 +635,6 @@ export function useStudio() {
     return () => removeEventListener(REPORT_CHANGED, check);
   }, [checkOpen]);
 
-  const localDraft = useRef(false);
-  localDraft.current = codeDirty || codeDrafts.length > 0;
   const [outsideAsks, setOutsideAsks] = useState<Approval[]>([]);
   useEffect(() => {
     const es = new EventSource('/api/events');
@@ -640,7 +643,7 @@ export function useStudio() {
     });
     es.addEventListener('report-closed', () => {
       if (!held.doc || closing.current || opening.current) return;
-      if (localDraft.current) setErrorMsg(t.closedElsewhere);
+      if (codeDirtyRef.current || draftsRef.current.length > 0) setErrorMsg(t.closedElsewhere);
       else clearReport();
     });
     es.addEventListener('report-opened', () => void checkOpen());

@@ -1174,7 +1174,7 @@ for (const overtaken of [false, true]) {
   });
 }
 
-flow('67. Two typed texts set aside: the first is still offered after the second', { ...CODE, todo: 'lost' }, async ({ app }) => {
+flow('67. Two typed texts set aside: the first is still offered after the second', CODE, async ({ app }) => {
   const aside = app.panel('code').getByRole('button', { name: /Reprendre|Remettre/ });
   await typeXml(app, 'First');
   await app.edit(TITLE, 'Mine');
@@ -1209,4 +1209,28 @@ flow('68. The form of a column, and the question about its name, go away with th
   const { path: open, xml } = await (await stack.daemonFetch('/api/report')).json();
   assert.equal(open, target);
   assert.doesNotMatch(xml, /Renamed/, 'changed in the other report');
+});
+
+flow('69. Taking back a text keeps what is typed at that moment', CODE, async ({ app }) => {
+  const code = app.panel('code');
+  const aside = code.getByRole('button', { name: 'Reprendre mon texte' });
+  await app.element(PRODUCT).click();
+  await typeXml(app, 'First');
+  await app.edit(TITLE, 'Mine');
+  await aside.waitFor();
+  await app.element(PRODUCT).click();
+  await typeXml(app, 'Second');
+  // The line of the element comes into view
+  const showsText = async (text) => {
+    await app.element(TITLE).click();
+    await app.element(PRODUCT).click();
+    await typedXml(app, text).waitFor();
+  };
+  await aside.click();
+  await showsText('First');
+  await aside.click();
+  await showsText('Second');
+  await code.getByRole('button', { name: 'L’oublier' }).click();
+  await aside.waitFor({ state: 'detached' });
+  await showsText('Second');
 });
