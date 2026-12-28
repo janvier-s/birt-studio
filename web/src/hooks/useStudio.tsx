@@ -42,7 +42,7 @@ import { elementLabel, elementName } from '../lib/element-name';
 import { fill, queryReason } from '../lib/data-text';
 import { isEngineDown, openProblem } from '../lib/plain-error';
 import { logEvent } from '../lib/log';
-import { dirty, holdSession, NOTHING, onlyHere, START, typed, type Doc, type Next, type SessionEvent, type View } from '../lib/report-session';
+import { dirty, holdSession, NOTHING, onlyHere, START, typed, type Doc, type Next, type SessionEvent, type SetAside, type View } from '../lib/report-session';
 import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from '../lib/report-path';
 import { type SettingsPlace } from '../components/settings/SettingsDialog';
 import { elementRef, type UiRef } from '../lib/ui-refs';
@@ -86,7 +86,7 @@ function watchDark(changed: () => void) {
 
 
 const NO_DRAFTS: CodeDrafts = [];
-const NO_ASIDE: string[] = [];
+const NO_ASIDE: SetAside[] = [];
 const LOOK_AGAIN_MS = 5000;
 const ANSWER_MS = 30_000;
 /** A window does not wait for ever for an open or a close. The engine may still do it: the next look says so */
@@ -597,7 +597,7 @@ export function useStudio() {
   function copyTyped() {
     if (!doc) return;
     const xml = doc.xmlTyped ? [codePanelRef.current?.typedXml() ?? ''] : [];
-    void navigator.clipboard.writeText([...(onlyHere(doc) ? [doc.snapshot.xml] : []), ...xml, ...doc.aside, ...doc.drafts.map((d) => d.text)].join('\n\n'));
+    void navigator.clipboard.writeText([...(onlyHere(doc) ? [doc.snapshot.xml] : []), ...xml, ...doc.aside.map((a) => a.text), ...doc.drafts.map((d) => d.text)].join('\n\n'));
   }
 
   useEffect(() => {

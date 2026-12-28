@@ -4,6 +4,8 @@ import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, Chevr
 import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, lineInView, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import type { ElementInspector, ElementNode } from '../types';
 import type { Messages } from '../i18n';
+import { mergeText } from '../lib/merge-text';
+import type { SetAside } from '../lib/report-session';
 import { checkXml } from '../lib/xml-problem';
 import { xmlMistake } from '../lib/code-hints';
 import { scriptMistakeText, xmlMistakeText } from '../lib/code-hint-text';
@@ -63,10 +65,10 @@ interface Props {
   onApplyDraft: (draft: CodeDraft) => Promise<void>;
   /** XML typed but not applied */
   /** Typed XML that changes made elsewhere have replaced, until the user takes it back or drops it */
-  aside: string[];
-  onTyped: (change: { xmlTyped?: boolean; aside?: string[] }) => void;
+  aside: SetAside[];
+  onTyped: (change: { xmlTyped?: boolean; aside?: SetAside[] }) => void;
   /** Applied, set aside or dropped: nothing new was typed */
-  onMoved: (change: { xmlTyped?: boolean; aside?: string[] }) => void;
+  onMoved: (change: { xmlTyped?: boolean; aside?: SetAside[] }) => void;
   /** The typed XML gave way to a change made elsewhere: the panel offers it back */
   onReplaced?: () => void;
   /** The status of the window, in the footer when no other bar shows it */
@@ -122,14 +124,17 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
-  const [typed, drawTyped] = useState({ text: xml, dirty: false });
+  const [typed, drawTyped] = useState({ text: xml, dirty: false, base: xml });
   const { text: draftXml, dirty } = typed;
   // Read and told at once: a change elsewhere, a save or a close can come before the next drawing
   const typedRef = useRef(typed);
-  function showText(next: typeof typed) {
-    typedRef.current = next;
-    drawTyped(next);
+  /** `base`: the text the typing started from. Without it, the one shown before the first key */
+  function showText(text: string, dirty: boolean, base = typedRef.current.dirty ? typedRef.current.base : typedRef.current.text) {
+    typedRef.current = { text, dirty, base };
+    drawTyped(typedRef.current);
   }
+  // The text to take back and the report changed the same lines: which one stays is asked
+  const [clashing, setClashing] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeScript, setActiveScript] = useState<string>('');
@@ -213,8 +218,9 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     // Cmd+Z then brings back typed text that was not applied, instead of undoing the typing with it
     if (tab === 'xml') editorRef.current?.pushUndoStop();
     const now = typedRef.current;
-    showText({ text: xml, dirty: false });
-    if (now.dirty) onMoved({ xmlTyped: false, ...(now.text !== xml && { aside: [...aside, now.text] }) });
+    showText(xml, false);
+    setClashing(false);
+    if (now.dirty) onMoved({ xmlTyped: false, ...(now.text !== xml && { aside: [...aside, { base: now.base, text: now.text }] }) });
     if (now.dirty && now.text !== xml) onReplaced?.();
     setError(null);
   }, [xml]);
@@ -419,7 +425,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         // What was typed meanwhile is still to be applied
         const { text } = typedRef.current;
         const more = text !== sent && text !== xmlRef.current;
-        showText({ text, dirty: more });
+        showText(text, more, sent);
         onMoved({ xmlTyped: more });
         return true;
       } catch (e: any) {
@@ -466,6 +472,24 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
       return typedRef.current.dirty ? handleApplyXml() : true;
     },
   }));
+
+  // The last text set aside, in the report as it is now
+  const clash = useMemo(() => (clashing && aside.length > 0 ? mergeText(aside.at(-1)!.base, aside.at(-1)!.text, xml) : null), [clashing, aside, xml]);
+  /** Puts the typed text back in the report as it is now, with what was changed elsewhere */
+  function takeBack(keep?: 'mine' | 'theirs') {
+    const now = typedRef.current;
+    const { base, text } = aside.at(-1)!;
+    const merged = mergeText(base, text, xml);
+    if (merged.clashes.length > 0 && !keep) return setClashing(true);
+    setClashing(false);
+    const back = merged[keep ?? 'mine'];
+    // Not applied by itself: the user sees it first
+    failedRef.current = back;
+    setTab('xml');
+    showText(back, back !== xml, xml);
+    // What is typed now takes the last turn: each text can be reached again
+    onTyped({ xmlTyped: back !== xml, aside: [...(now.dirty ? [{ base: now.base, text: now.text }] : []), ...aside.slice(0, -1)] });
+  }
 
   const querySource = tab === 'sql' && !outdated ? String(inspector?.properties.find((p) => p.name === 'dataSource')?.value ?? '') : '';
   const database = databases.find((d) => d.name === querySource);
@@ -680,7 +704,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const discard = () => {
     if (tab !== 'xml') return onDraftsChange((prev) => discardDraft(prev, place));
     failedRef.current = null;
-    showText({ text: xml, dirty: false });
+    showText(xml, false);
     onMoved({ xmlTyped: false });
     setError(null);
   };
@@ -819,24 +843,30 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
       {aside.length > 0 && (
         <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-warning/10 px-3 py-1.5 text-dense text-warning">
-          <span className="min-w-40 flex-1">{t.xmlReplaced}{aside.length > 1 && ` (${aside.length})`}</span>
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              // Not applied by itself: it would undo the change made elsewhere without a word
-              const now = typedRef.current;
-              const back = aside.at(-1)!;
-              failedRef.current = back;
-              setTab('xml');
-              // What is typed now takes the last turn: each text can be reached again
-              showText({ text: back, dirty: true });
-              onTyped({ xmlTyped: true, aside: [...(now.dirty ? [now.text] : []), ...aside.slice(0, -1)] });
-            }}
-          >
-            {t.xmlRestore}
+          <span className={clash ? 'w-full' : 'min-w-40 flex-1'}>{clash ? t.xmlClash : t.xmlReplaced}{aside.length > 1 && ` (${aside.length})`}</span>
+          {clash && (
+            <ul className="order-last max-h-32 w-full overflow-auto text-foreground">
+              {clash.clashes.map((c) => (
+                <li key={c.line} className="grid grid-cols-[auto_1fr] gap-x-2 py-0.5">
+                  <span className="col-span-2 text-muted-foreground">{t.xmlClashLine.replace('{n}', String(c.line))}</span>
+                  {([[t.xmlClashMine, c.mine], [t.xmlClashTheirs, c.theirs]] as const).map(([who, lines]) => (
+                    <Fragment key={who}>
+                      <span>{who}</span>
+                      <span className="line-clamp-3 whitespace-pre-wrap break-all font-mono">{lines.trim() || t.xmlClashNothing}</span>
+                    </Fragment>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+          <Button size="sm" variant="primary" onClick={() => takeBack(clash ? 'mine' : undefined)}>
+            {clash ? t.xmlKeepMine : t.xmlRestore}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => onMoved({ aside: aside.slice(0, -1) })}>
+          {clash && <Button size="sm" variant="outline" onClick={() => takeBack('theirs')}>{t.xmlKeepTheirs}</Button>}
+          <Button size="sm" variant="outline" onClick={() => {
+            setClashing(false);
+            onMoved({ aside: aside.slice(0, -1) });
+          }}>
             {t.xmlForget}
           </Button>
         </div>
@@ -905,7 +935,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
               keepInView(ed);
             }}
             onChange={(val) => {
-              showText({ text: val ?? '', dirty: true });
+              showText(val ?? '', true);
               onTyped({ xmlTyped: true });
             }}
             options={{ ...EDITOR_OPTIONS, ...codeOptions, ...layout, wordBasedSuggestions: 'off' }}

@@ -28,12 +28,18 @@ export interface View {
 }
 export const NOTHING: View = { selectedId: null, manySelected: [], inspector: null, renameAsk: null, deleteAsk: null, pasteMissing: null, newPage: null, saveAs: null, scriptAsked: null, xmlLineAsked: null };
 
+/** Typed XML, and the text it was typed in: what both changed can then be put together */
+export interface SetAside {
+  base: string;
+  text: string;
+}
+
 /** Typed in the code, and not in the engine yet */
 interface Typed {
   drafts: CodeDrafts;
   xmlTyped: boolean;
   /** XML that changes made elsewhere have replaced, until the user takes it back or drops it */
-  aside: string[];
+  aside: SetAside[];
 }
 export interface Doc extends View, Typed {
   /** A new number for each report shown */

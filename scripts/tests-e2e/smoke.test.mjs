@@ -939,6 +939,7 @@ flow('48. A closed report stays closed after a reload', { settings: { startup: '
 });
 
 flow('49. An edit of the AI shows, and typed XML is offered back', CODE, async ({ app }) => {
+  await app.element(PRODUCT).click();
   await typeXml(app);
   const edit = await stack.daemonFetch(`/api/element/${TITLE}/property`, { method: 'POST', json: { name: 'text', value: 'From the AI' } });
   assert.equal(edit.status, 200);
@@ -1541,6 +1542,7 @@ flow('87. XML typed here does not erase what another tab changed in the same rep
   const other = await newPage();
   await other.edit(TITLE, 'Theirs');
   await app.page.bringToFront();
+  await app.element(PRODUCT).click();
   await typeXml(app);
   await app.page.keyboard.press('ControlOrMeta+s');
   const back = app.panel('code').getByRole('button', { name: 'Reprendre mon texte' });
@@ -1599,6 +1601,7 @@ flow('91. Save, clicked while typed XML is being applied, keeps what another tab
   const other = await newPage();
   await other.edit(TITLE, 'Theirs');
   await app.page.bringToFront();
+  await app.element(PRODUCT).click();
   await typeXml(app);
   await app.button(/^Enregistrer \(/).click();
   const back = app.panel('code').getByRole('button', { name: 'Reprendre mon texte' });
@@ -1608,4 +1611,38 @@ flow('91. Save, clicked while typed XML is being applied, keeps what another tab
   assert.equal(readFileSync(report, 'utf8'), original);
   await back.click();
   await typedXml(app).waitFor();
+});
+
+/** The text of a label typed in the XML, and set aside because another tab changed that label or another one */
+async function typedOverTheirs(app, newPage, label) {
+  const other = await newPage();
+  await other.edit(label, 'Theirs');
+  await app.page.bringToFront();
+  // Its line comes into view
+  await app.element(PRODUCT).click();
+  await typeXml(app);
+  await app.button(/^Enregistrer \(/).click();
+  await app.panel('code').getByRole('button', { name: 'Reprendre mon texte' }).click();
+}
+
+flow('92. Taking back typed XML keeps what another tab changed', CODE, async ({ app, report, newPage }) => {
+  await typedOverTheirs(app, newPage, TITLE);
+  await typedXml(app).waitFor();
+  await app.button(/^Enregistrer \(/).click();
+  await until('both saved', () => />Typed</.test(readFileSync(report, 'utf8')));
+  assert.match(readFileSync(report, 'utf8'), />Theirs</, 'the change of the other tab is gone');
+});
+
+flow('93. Typed XML and another tab changed the same line: the user chooses', CODE, async ({ app, report, newPage }) => {
+  await typedOverTheirs(app, newPage, PRODUCT);
+  const code = app.panel('code');
+  const mine = code.getByRole('button', { name: 'Garder mon texte' });
+  await mine.waitFor();
+  assert.match(await code.getByRole('alert').innerText(), /Typed[^]*Theirs/);
+  assert.match(await engineXml(), />Theirs</);
+  await mine.click();
+  await typedXml(app).waitFor();
+  await app.button(/^Enregistrer \(/).click();
+  await until('mine saved', () => />Typed</.test(readFileSync(report, 'utf8')));
+  assert.doesNotMatch(readFileSync(report, 'utf8'), />Theirs</);
 });

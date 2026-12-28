@@ -1,5 +1,5 @@
 // The rules for opening, saving, closing and switching reports, played in any order: docs/specs/REPORT_LIFECYCLE.md.
-// The flows of the app itself are 8, 11 to 16 and 40 to 90 in tests-e2e.
+// The flows of the app itself are 8, 11 to 16 and 40 to 93 in tests-e2e.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dirty, expected, holdSession, mustChoose, onlyHere, reduce, START, typed } from '../../web/src/lib/report-session.ts';

@@ -84,7 +84,7 @@ interface Doc {
   owner: 'here' | { other: string | null; why: 'elsewhere' | 'typed' | 'engine' }; // is it still the report of the engine?
   drafts: CodeDrafts;
   xmlTyped: boolean;
-  aside: string[];        // XML set aside by a change made elsewhere: `replaced` of the code editor, as a list
+  aside: SetAside[];      // { base, text }: XML set aside by a change made elsewhere: `replaced` of the code editor, as a list
   typedSeq: number;       // changes with each typed text
   // and all that goes away with the report: selection, inspector, rename, delete and paste questions, new page
 }
@@ -214,7 +214,7 @@ Test 111 also plays the model at random: a user, other windows, and a network th
 
 - **Recovery after the engine starts again** (left out by the user on 2026-12-28): unsaved edits are not offered back as text. They stay on screen and can be copied. When another window opens the same file before this one looks, the file replaces them on screen. When another window opens another report before this one looks, this one says so without a word about the lost edits, and an edit of the AI there shows that report at once. A cure needs a number from the daemon that says when it started.
 - Whether the versions window is open, the preview and the number of XML comments are not in `doc`. They name their report, or are replaced with it.
-- Two tabs that edit one report: typed XML replaces all of it. The window reads the report just before, and sets the text aside when another tab changed something. Between that read and the write a few milliseconds are left.
+- Two tabs that edit one report: typed XML replaces all of it. The window reads the report just before, and sets the text aside when another tab changed something. Between that read and the write a few milliseconds are left. "Take my text back" puts the text in the report as it is now, with both changes (`lib/merge-text.ts`), and asks which one stays where both changed the same lines (flows 92 and 93).
 - Panels, tutorials, settings, terminal, the list of files, and what the preview does inside.
 - Text in a window that is not applied yet: a property field, the expression builder, a rich text. It is lost when the report changes, as today.
 - An engine that stops takes its unsaved edits with it. The window can only offer back the last XML it saw, not an edit whose answer never came.
