@@ -300,6 +300,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   useEffect(() => {
     return () => {
       listSeq.current++;
+      // An answer to the trust question comes too late
+      shownReport.current = undefined;
       forgetReport();
     };
   }, []);

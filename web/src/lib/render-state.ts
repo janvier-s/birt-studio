@@ -76,6 +76,7 @@ export function renderStep(state: RenderState, event: RenderEvent): RenderState 
     case 'changed':
       return { ...state, next: event.why ? { step: 'paused', why: event.why } : { step: 'scheduled', wait: event.wait } };
     case 'changedOff':
+      if (next?.step === 'interrupted') return state; // Made again from the report as it is then
       if (state.madeFrom && state.madeFrom !== event.from) return { ...state, next: { step: 'paused', why: 'pausedOff' } };
       return next?.step === 'scheduled' ? { ...state, next: null } : state;
     case 'started':

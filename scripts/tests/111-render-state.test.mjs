@@ -42,6 +42,10 @@ test('a file that nothing waits for starts no preview, and changes nothing said 
   }
 });
 
+test('a change during the file, with the automatic preview off, does not lose the preview it interrupted', () => {
+  assert.equal(startsIn(after(start('p'), start('w', 'DOCX'), { type: 'changedOff', from: 'v2' }, done('w'))), 0);
+});
+
 test('a second file does not make the first one a preview', () => {
   assert.equal(startsIn(after(start('w', 'DOCX'), start('x', 'XLSX'), done('x'))), null);
   assert.equal(startsIn(after(start('p'), start('w', 'DOCX'), start('x', 'XLSX'), done('x'))), 0);
