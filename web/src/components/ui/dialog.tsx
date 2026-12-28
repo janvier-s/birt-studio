@@ -10,19 +10,20 @@ interface Props {
   closeLabel: string;
   onClose: () => void;
   closeOnBackdrop?: boolean;
+  closeDisabled?: boolean;
   footer?: ReactNode;
   /** Size of the window, for example `max-w-3xl` */
   className?: string;
   children: ReactNode;
 }
 
-export function Dialog({ title, closeLabel, onClose, closeOnBackdrop, footer, className, children }: Props) {
+export function Dialog({ title, closeLabel, onClose, closeDisabled, closeOnBackdrop, footer, className, children }: Props) {
   return (
-    <Modal label={title} onClose={onClose} closeOnBackdrop={closeOnBackdrop}>
+    <Modal label={title} onClose={closeDisabled ? () => {} : onClose} closeOnBackdrop={closeOnBackdrop}>
       <div className={cn('flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float', className)}>
         <header className="flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
           <h2 className="truncate text-ui font-semibold">{title}</h2>
-          <IconButton label={closeLabel} onClick={onClose}><X aria-hidden /></IconButton>
+          <IconButton label={closeLabel} disabled={closeDisabled} onClick={onClose}><X aria-hidden /></IconButton>
         </header>
         <div className="min-h-0 flex-1 overflow-auto p-4 text-dense">{children}</div>
         {footer && <footer className="flex justify-end gap-2 border-t border-border px-4 py-3">{footer}</footer>}

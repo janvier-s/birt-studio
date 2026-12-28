@@ -39,10 +39,26 @@ final class ReportRoutes {
     }
 
     private static void open(HttpExchange ex) throws Exception {
-        String filePath = String.valueOf(readJsonBody(ex).getOrDefault("path", ""));
+        Map<String, Object> body = readJsonBody(ex);
+        String filePath = String.valueOf(body.getOrDefault("path", ""));
         synchronized (LOCK) {
+            // Older callers open unconditionally. The editor names the report it expects to leave.
+            if (body.containsKey("expectedPath")) {
+                if (!Objects.equals(currentPath, body.get("expectedPath"))) {
+                    throw new ExpressionService.Conflict("REPORT_CHANGED", "The open report changed.");
+                }
+                if (currentDesign != null) requireDiscardable(body);
+            }
             openFile(filePath);
             sendReport(ex);
+        }
+    }
+
+    private static void requireDiscardable(Map<String, Object> body) throws Exception {
+        // Discard only the exact revision the user agreed to lose.
+        byte[] xml = serializeDesignBytes();
+        if (!Arrays.equals(xml, savedXml) && !new String(xml, StandardCharsets.UTF_8).equals(body.get("discardXml"))) {
+            throw new ExpressionService.Conflict("UNSAVED", "The report has unsaved changes.");
         }
     }
 
@@ -52,11 +68,7 @@ final class ReportRoutes {
             if (!currentPath.equals(body.get("path"))) {
                 throw new ExpressionService.Conflict("REPORT_CHANGED", "Another report is open.");
             }
-            // Discard only the exact revision the user agreed to lose.
-            byte[] xml = serializeDesignBytes();
-            if (!Arrays.equals(xml, savedXml) && !new String(xml, StandardCharsets.UTF_8).equals(body.get("discardXml"))) {
-                throw new ExpressionService.Conflict("UNSAVED", "The report has unsaved changes.");
-            }
+            requireDiscardable(body);
             currentDesign.close();
             currentDesign = null;
             currentPath = null;
@@ -120,11 +132,10 @@ final class ReportRoutes {
         Map<String, Object> body = readJsonBody(ex);
         String saveAs = body.get("path") != null ? String.valueOf(body.get("path")) : null;
         changing(ex, () -> {
-            boolean force = Boolean.TRUE.equals(body.get("force"));
             if (saveAs != null && !saveAs.isBlank()) {
-                saveUnder(saveAs, force, body.get("version"));
+                saveUnder(saveAs, body);
             } else {
-                if (!force) ReportFiles.requireNothingLost(Path.of(currentPath));
+                ReportFiles.requireNothingLost(Path.of(currentPath), body);
                 fileAtOpen = ReportFiles.writeReport(Path.of(currentPath), body.get("version"));
             }
             if (trusted) ReportTrust.remember(currentPath, fileAtOpen);
@@ -135,20 +146,20 @@ final class ReportRoutes {
     }
 
     /** The open report becomes the new file. */
-    private static void saveUnder(String name, boolean force, Object version) throws Exception {
+    private static void saveUnder(String name, Map<String, Object> body) throws Exception {
         if (!ReportFiles.REPORT_FILE.matcher(name).matches()) {
             throw new IllegalArgumentException("The file name must end in .rptdesign or .rpttemplate.");
         }
         // A bare name goes next to the open report, not into the folder of the daemon
         String target = Path.of(currentPath).resolveSibling(name).normalize().toString();
-        if (!force) ReportFiles.requireNothingLost(Path.of(target));
+        ReportFiles.requireNothingLost(Path.of(target), body);
         String before = currentDesign.getFileName();
         Map<IncludedLibrary, String> links = new IdentityHashMap<>();
         try {
             Map<IncludedLibrary, URL> libraries = ReportFiles.librariesFor(Path.of(target));
             currentDesign.setFileName(target);
             ReportFiles.relinkLibraries(libraries, Path.of(target), links);
-            fileAtOpen = ReportFiles.writeReport(Path.of(target), version);
+            fileAtOpen = ReportFiles.writeReport(Path.of(target), body.get("version"));
         } catch (Exception e) {
             // BIRT keeps the refused name: every later save would fail too
             currentDesign.setFileName(before);

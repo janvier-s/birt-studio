@@ -139,7 +139,7 @@ export default function App() {
         </div>
       )}
 
-      {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void openPath(report.path)} />}
+      {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void openPath(report.path, 'path', report.xml)} />}
       {report && <XmlCommentsBar key={`comments ${report.path}`} inFile={!!report.hadXmlComments} typed={typedComments.path === report.path ? typedComments.count : 0} />}
       {report && axelor.mode !== 'off' && <AxelorLogins key={report.path} report={report} onClean={cleanAxelorLogins} t={t} />}
 
@@ -548,21 +548,23 @@ export default function App() {
           title={t.unsavedChanges}
           closeLabel={t.closeDialog}
           onClose={() => setPendingOpen(null)}
+          closeDisabled={saving}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
             <>
-              <Button variant="ghost" size="sm" onClick={() => setPendingOpen(null)}>
+              <Button variant="ghost" size="sm" disabled={saving} onClick={() => setPendingOpen(null)}>
                 {t.cancel}
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 className="text-destructive"
+                disabled={saving}
                 onClick={() => {
                   setPendingOpen(null);
                   if (pendingOpen === CLOSE_REPORT) void closeReport(true);
-                  else void openPath(pendingOpen);
+                  else void openPath(pendingOpen, 'path', report.xml);
                 }}
               >
                 {t.discardAndOpen}
@@ -715,7 +717,7 @@ export default function App() {
                   onClick={() => {
                     setOverwrite(null);
                     setSaveAsOpen(false);
-                    openPath(report.path);
+                    openPath(report.path, 'path', report.xml);
                   }}
                 >
                   {t.reloadFromDisk}
@@ -727,8 +729,8 @@ export default function App() {
                 className="text-destructive"
                 disabled={saving}
                 onClick={async () => {
-                  const { path, next } = overwrite;
-                  if ((await handleSave(path, { force: true })) && next) await afterSave(next);
+                  const { path, diskRevision, version, next } = overwrite;
+                  if ((await handleSave(path, { diskRevision, version, next })) && next) await afterSave(next);
                 }}
               >
                 {overwrite.code === 'FILE_CHANGED' ? t.overwrite : t.replace}
@@ -766,8 +768,8 @@ export default function App() {
                   size="sm"
                   disabled={saving}
                   onClick={async () => {
-                    const { path, force, next } = versionAsk;
-                    if ((await handleSave(path, { force, version, next })) && next) await afterSave(next);
+                    const { path, diskRevision, next } = versionAsk;
+                    if ((await handleSave(path, { diskRevision, version, next })) && next) await afterSave(next);
                   }}
                 >
                   {(version === 'keep' ? t.versionKeep : t.versionRaise).replace(

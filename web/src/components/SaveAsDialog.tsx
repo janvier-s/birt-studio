@@ -17,10 +17,11 @@ export function SaveAsDialog({ studio }: { studio: Studio }) {
     <Dialog
       title={t.saveAsTitle}
       closeLabel={t.closeDialog}
+      closeDisabled={saving}
       onClose={() => setSaveAsOpen(false)}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={() => setSaveAsOpen(false)}>
+          <Button variant="ghost" size="sm" disabled={saving} onClick={() => setSaveAsOpen(false)}>
             {t.cancel}
           </Button>
           <Button variant="primary" size="sm" disabled={!saveAsPath || saving} onClick={() => handleSave(saveAsPath)}>
@@ -31,14 +32,14 @@ export function SaveAsDialog({ studio }: { studio: Studio }) {
     >
       <div className="flex flex-col gap-3">
         <Field label={t.saveAsName}>
-          {(id) => <Input id={id} autoFocus value={saveAsName} onChange={(e) => setSaveAsName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />}
+          {(id) => <Input disabled={saving} id={id} autoFocus value={saveAsName} onChange={(e) => setSaveAsName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />}
         </Field>
         <Field label={t.saveAsFolder}>
           {(id) => (
             <>
               <div className="flex gap-2">
-                <Input id={id} className="flex-1" list="save-folders" value={saveAsFolder} onChange={(e) => setSaveAsFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />
-                <Button variant="outline" size="sm" aria-expanded={saveAsBrowse} onClick={() => setSaveAsBrowse(!saveAsBrowse)}>
+                <Input disabled={saving} id={id} className="flex-1" list="save-folders" value={saveAsFolder} onChange={(e) => setSaveAsFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />
+                <Button disabled={saving} variant="outline" size="sm" aria-expanded={saveAsBrowse} onClick={() => setSaveAsBrowse(!saveAsBrowse)}>
                   <FolderOpen aria-hidden />
                   {folderText(lang).browse}
                 </Button>

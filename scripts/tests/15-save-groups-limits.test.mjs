@@ -122,6 +122,22 @@ describe('Saving, groups and limits', () => {
     assert.equal((await post('/api/save')).status, 200);
   });
 
+  test('save as asks again if the chosen file changed during confirmation', async () => {
+    await open(label('mine'));
+    const other = path.join(dir, 'shared.rptdesign');
+    writeFileSync(other, 'first');
+    const first = await post('/api/save', { path: other });
+    assert.equal(first.code, 'FILE_EXISTS');
+    writeFileSync(other, 'later');
+    const overwrite = (diskRevision) => post('/api/save', { path: other, force: true, diskRevision });
+    const retry = await overwrite(first.detail);
+    assert.equal(retry.code, 'FILE_EXISTS');
+    assert.notEqual(retry.detail, first.detail);
+    assert.equal(readFileSync(other, 'utf8'), 'later');
+    assert.equal((await overwrite(retry.detail)).status, 200);
+    assert.match(readFileSync(other, 'utf8'), /mine/);
+  });
+
   test('the MCP save is refused too, unless forced', async () => {
     const file = await open(label('un'));
     writeFileSync(file, label('dehors'));

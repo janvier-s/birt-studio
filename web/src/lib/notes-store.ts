@@ -9,7 +9,8 @@ let queue: Promise<unknown> = Promise.resolve();
 /** Every change goes through here, one after the other: the chat and the preview both make some */
 export function changeNotes(report: string, change: (notes: Note[]) => Note[]): Promise<Note[]> {
   const next = queue.then(async () => {
-    const { notes } = await api.saveNotes(report, change((await api.notes(report)).notes));
+    const base = await api.notes(report);
+    const { notes } = await api.saveNotes(report, change(base.notes), base.revision);
     window.dispatchEvent(new CustomEvent(CHANGED, { detail: { report, notes } }));
     return notes;
   });

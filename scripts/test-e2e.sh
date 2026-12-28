@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The browser tests: ten flows of the interface in a real Chromium, on a private copy of the app.
+# The browser tests: flows of the interface in a real Chromium, on a private copy of the app.
 #   ./scripts/test-e2e.sh                         every flow
 #   ./scripts/test-e2e.sh --test-name-pattern=PDF one of them
 # BIRT_DAEMON_BUILD and BIRT_WEB_DIST: folders already built. Without them, both are built in scripts/tests-e2e/.cache,

@@ -1,4 +1,4 @@
-// Ten flows of the interface, in a real Chromium, against a private daemon and server. Run by scripts/test-e2e.sh.
+// Flows of the interface, in a real Chromium, against a private daemon and server. Run by scripts/test-e2e.sh.
 // One app and one browser for all of them. Each flow has its own copy of the sample report and its own browser profile,
 // so none depends on the one before. Any uncaught error of the page, or any 5xx answer, fails the flow.
 import assert from 'node:assert/strict';
@@ -118,7 +118,7 @@ async function unsaved(app, expected) {
 }
 
 /** One flow: `open: false` starts with no report. `panels`: those on screen */
-function flow(name, { open = true, panels = ['visual'], settings = {} }, run) {
+function flow(name, { open = true, legacy = false, panels = ['visual'], settings = {} }, run) {
   test(name, { skip, timeout: 120_000 }, async () => {
     const problems = [];
     const stored = { lang: 'fr', tours: '{"offered":true,"done":[]}', 'panels-v1': JSON.stringify(Object.fromEntries(panels.map((key) => [key, true]))), 'code-wrap': 'off', ...settings };
@@ -141,6 +141,7 @@ function flow(name, { open = true, panels = ['visual'], settings = {} }, run) {
     const report = newReport(name.replace(/\W+/g, '-'));
     let app;
     try {
+      if (legacy) writeFileSync(report, readFileSync(report, 'utf8').replace('version="3.2.28"', 'version="3.2.15"'));
       if (open) {
         const res = await stack.daemonFetch('/api/open', { method: 'POST', json: { path: report } });
         assert.equal(res.status, 200, await res.text());
@@ -328,4 +329,120 @@ flow('10. Restore an earlier version', {}, async ({ app }) => {
   await versions.waitFor({ state: 'detached' });
   await see(app.element(TITLE), 'First version');
   await unsaved(app, true);
+});
+
+async function pickAnother(app, file) {
+  await app.button(/^Ouvrir un BIRT/).click();
+  await app.dialog(/^Ouvrir un BIRT/).getByRole('button', { name: path.basename(file) }).click();
+}
+
+flow('11. Switch preserves an edit made after the last read', {}, async ({ app, report, newPage }) => {
+  const other = await newPage();
+  await see(other.element(TITLE), 'Best Selling Product');
+  const target = newReport('race-target');
+  await app.page.route('**/api/open', async (route) => {
+    await other.edit(TITLE, 'Later edit');
+    await route.continue();
+  });
+  const reply = app.page.waitForResponse('**/api/open');
+  await pickAnother(app, target);
+  assert.equal((await reply).status(), 409);
+  const current = await (await stack.daemonFetch('/api/report')).json();
+  assert.equal(current.path, report);
+  assert.match(current.xml, /Later edit/);
+  await app.dialog('Modifications non enregistrées').waitFor();
+  await see(app.element(TITLE), 'Later edit');
+});
+
+flow('12. Save and close excludes competing choices while writing', {}, async ({ app }) => {
+  await app.edit(TITLE, 'Saving');
+  await app.button('Fermer le BIRT').click();
+  const dialog = app.dialog('Modifications non enregistrées');
+  const hold = Promise.withResolvers();
+  await app.page.route('**/api/save', async (route) => {
+    await hold.promise;
+    await route.continue();
+  });
+  const writing = app.page.waitForRequest('**/api/save');
+  try {
+    await dialog.getByText('Enregistrer et fermer').click();
+    await writing;
+    assert.ok(await dialog.getByText('Annuler').isDisabled());
+    assert.ok(await dialog.getByText('Ne pas enregistrer').isDisabled());
+    await app.page.keyboard.press('Escape');
+    assert.ok(await dialog.isVisible());
+  } finally {
+    hold.resolve();
+  }
+  await app.button('Fermer le BIRT').waitFor({ state: 'hidden' });
+});
+
+for (const close of [true, false]) {
+  flow(`${close ? 13 : 14}. Save and ${close ? 'close' : 'open'} survives both prompts`, { legacy: true }, async ({ app, report }) => {
+    const target = close ? null : newReport('retry-target');
+    await app.edit(TITLE, 'Saved after both choices');
+    writeFileSync(report, readFileSync(report, 'utf8') + '\n');
+    if (close) await app.button('Fermer le BIRT').click();
+    else await pickAnother(app, target);
+    await app.dialog('Modifications non enregistrées').getByText(close ? 'Enregistrer et fermer' : 'Enregistrer et ouvrir').click();
+    await app.page.getByRole('button', { name: 'Écraser', exact: true }).click();
+    await app.page.getByRole('button', { name: /^Passer à 3/ }).click();
+    await until('destination after save', async () => (await (await stack.daemonFetch('/api/health')).json()).openPath === target, 5000);
+    assert.match(readFileSync(report, 'utf8'), /Saved after both choices/);
+  });
+}
+
+flow('15. An overwrite decision only covers the disk revision that raised it', { legacy: true }, async ({ app, report }) => {
+  await app.edit(TITLE, 'My edit');
+  const original = readFileSync(report, 'utf8');
+  writeFileSync(report, original.replace('Best Selling Product', 'First external edit'));
+  await app.button('Fermer le BIRT').click();
+  await app.dialog('Modifications non enregistrées').getByText('Enregistrer et fermer').click();
+  const overwrite = app.page.getByRole('button', { name: 'Écraser', exact: true });
+  await overwrite.click();
+  const raise = app.page.getByRole('button', { name: /^Passer à 3/ });
+  await raise.waitFor();
+  const later = original.replace('Best Selling Product', 'Other external edit');
+  writeFileSync(report, later);
+  const retry = app.page.waitForResponse('**/api/save');
+  await raise.click();
+  assert.equal((await retry).status(), 409);
+  assert.equal(readFileSync(report, 'utf8'), later);
+  await overwrite.click();
+  await app.button('Fermer le BIRT').waitFor({ state: 'hidden' });
+  assert.match(readFileSync(report, 'utf8'), /My edit/);
+});
+
+flow('16. Repeated Enter during Save As sends one write', {}, async ({ app }) => {
+  await app.button('Enregistrer sous...').click();
+  const dialog = app.dialog('Enregistrer le BIRT sous');
+  const name = dialog.getByLabel('Nom du fichier');
+  await name.fill('single-write.rptdesign');
+  const hold = Promise.withResolvers();
+  await app.page.evaluate(() => {
+    const send = window.fetch;
+    window.writes = 0;
+    window.fetch = (...args) => {
+      if (args[0] === '/api/save') window.writes++;
+      return send(...args);
+    };
+  });
+  await app.page.route('**/api/save', async (route) => {
+    await hold.promise;
+    await route.continue();
+  });
+  const writing = app.page.waitForRequest('**/api/save');
+  try {
+    await name.press('Enter');
+    await writing;
+    await app.page.keyboard.press('Enter');
+    assert.equal(await app.page.evaluate(() => window.writes), 1);
+    await app.page.keyboard.press('Escape');
+    assert.ok(await dialog.isVisible());
+  } finally {
+    hold.resolve();
+  }
+  await dialog.waitFor({ state: 'hidden' });
+  await app.button('single-write').waitFor();
+  assert.equal(await app.page.evaluate(() => window.writes), 1);
 });

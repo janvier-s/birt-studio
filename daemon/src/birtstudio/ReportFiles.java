@@ -62,16 +62,21 @@ final class ReportFiles {
     }
 
     /** Saving must not erase what another program wrote, unless the user agreed. */
-    static void requireNothingLost(Path target) throws IOException {
+    static void requireNothingLost(Path target, Map<String, Object> body) throws IOException {
+        boolean force = Boolean.TRUE.equals(body.get("force"));
+        // Legacy API clients may explicitly force a write without an interactive confirmation.
+        if (force && !body.containsKey("diskRevision")) return;
         if (!Files.isRegularFile(target)) return;
+        byte[] disk = Files.readAllBytes(target);
+        if (force && ReportTrust.hash(disk).equals(body.get("diskRevision"))) return;
         Path current = Path.of(currentPath);
         if (!Files.exists(current) || !Files.isSameFile(target, current)) {
             throw new ExpressionService.Conflict("FILE_EXISTS", "Not saved: " + target
-                + " already exists. Choose another name, or send force: true to replace it.");
+                + " already exists. Choose another name, or send force: true to replace it.", ReportTrust.hash(disk));
         }
-        if (!Arrays.equals(Files.readAllBytes(target), fileAtOpen)) {
+        if (!Arrays.equals(disk, fileAtOpen)) {
             throw new ExpressionService.Conflict("FILE_CHANGED", "Not saved: " + target
-                + " changed on disk since it was opened. Send force: true to overwrite it, or open it again to load it (unsaved changes are lost).");
+                + " changed on disk since it was opened. Send force: true to overwrite it, or open it again to load it (unsaved changes are lost).", ReportTrust.hash(disk));
         }
     }
 

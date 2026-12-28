@@ -18,7 +18,7 @@ import { templateRoutes } from './template-routes.mjs';
 import { createTerminal } from './terminal.mjs';
 import { createVoice, handleVoice } from './voice.mjs';
 import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
-import { HOME, newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, useLink, writeExternalKey, readTerminalOn } from './studio-home.mjs';
+import { HOME, hashOf, newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, useLink, writeExternalKey, readTerminalOn } from './studio-home.mjs';
 import { PROVIDERS, discoverCliModels, lookForAgents } from './cli-models.mjs';
 import { createVersions } from './versions.mjs';
 import { versionRoutes, watchDaemon } from './versions-routes.mjs';
@@ -389,10 +389,19 @@ async function handleRequest(req, res) {
   if (pathname === '/api/annotations') {
     const report = url.searchParams.get('report') || '';
     if (!path.isAbsolute(report) || report.includes('\0')) return sendJson(res, 400, { ok: false, error: 'Report missing' });
-    if (req.method === 'GET') return sendJson(res, 200, { notes: readNotes(report) });
+    const current = () => {
+      const notes = readNotes(report);
+      return { notes, revision: hashOf(JSON.stringify(notes)) };
+    };
+    if (req.method === 'GET') return sendJson(res, 200, current());
     if (req.method !== 'PUT') return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
     try {
-      return sendJson(res, 200, { notes: saveNotes(report, (await readJson(req)).notes) });
+      const { notes, revision } = await readJson(req);
+      // Keep the check and write synchronous so another tab cannot slip between them.
+      if (revision !== undefined && revision !== current().revision) {
+        return sendJson(res, 409, { code: 'NOTES_CHANGED', error: 'Notes changed in another window. Try again.' });
+      }
+      return sendJson(res, 200, { notes: saveNotes(report, notes) });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }

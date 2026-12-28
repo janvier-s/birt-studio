@@ -33,6 +33,10 @@ test('Close releases a report and discards only changes the user has seen', asyn
   assert.equal(first.report.needsSave, true);
   assert.equal((await close()).status, 409);
   const second = await rename('Later edit');
+  const switchTo = (expectedPath, discardXml) => post('/api/open', { path, expectedPath, discardXml });
+  assert.equal((await switchTo(report.path, first.report.xml)).status, 409);
+  assert.equal((await switchTo('another report', second.report.xml)).status, 409);
+  assert.equal((await (await stack.bridgeFetch('/api/report')).json()).xml, second.report.xml);
   assert.equal((await close(first.report.xml)).status, 409);
   assert.equal((await close(second.report.xml)).status, 200);
   assert.equal((await health()).openPath, null);
@@ -40,4 +44,6 @@ test('Close releases a report and discards only changes the user has seen', asyn
   const reopened = await open();
   assert.equal(reopened.canUndo, false);
   assert.equal(reopened.needsSave, false);
+  const last = await rename('Discard this');
+  assert.equal((await switchTo(report.path, last.report.xml)).status, 200);
 });

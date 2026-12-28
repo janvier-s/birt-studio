@@ -149,7 +149,7 @@ final class ReportTrust {
         return (home == null || home.isBlank() ? Path.of(System.getProperty("user.home"), ".birt-studio") : Path.of(home)).resolve("trusted-reports.json");
     }
 
-    private static String hash(byte[] report) {
+    static String hash(byte[] report) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(report));
         } catch (java.security.NoSuchAlgorithmException e) {

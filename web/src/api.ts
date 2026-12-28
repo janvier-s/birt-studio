@@ -236,8 +236,8 @@ export const api = {
   },
   listFiles: (dir: string) =>
     jsonReq<{ dir: string; files: DesignFileEntry[] }>(`/api/files?dir=${encodeURIComponent(dir)}`),
-  openReport: (path: string) =>
-    jsonReq<ReportSnapshot>('/api/open', { method: 'POST', body: JSON.stringify({ path }) }),
+  openReport: (path: string, expectedPath: string | null, discardXml?: string) =>
+    jsonReq<ReportSnapshot>('/api/open', { method: 'POST', body: JSON.stringify({ path, expectedPath, discardXml }) }),
   closeReport: async (path: string, discardXml?: string) => {
     await lastEdit;
     return jsonReq<{ ok: boolean }>('/api/close', { method: 'POST', body: JSON.stringify({ path, discardXml }) });
@@ -450,11 +450,11 @@ export const api = {
     xmlApply = apply.catch(() => {});
     return apply;
   },
-  /** Refused when it would erase what another program wrote, unless `force`, or when the file needs a later BIRT, unless `version` */
-  save: (path?: string, force = false, version?: VersionChoice) =>
+  /** Confirm only the disk revision the user saw. Keep that choice across version prompts. */
+  save: (path?: string, diskRevision?: string, version?: VersionChoice) =>
     jsonReq<{ ok: boolean; path: string }>('/api/save', {
       method: 'POST',
-      body: JSON.stringify({ path, force, version }),
+      body: JSON.stringify({ path, force: diskRevision !== undefined, diskRevision, version }),
     }),
   setSelection: (selectedElementId: number | null) =>
     apiFetch('/api/selection', {
@@ -472,9 +472,9 @@ export const api = {
   aiQuota: ({ agent, fresh }: { agent?: string; fresh?: boolean }) =>
     jsonReq<{ agents: AgentQuota[] }>(`/api/settings/quota?${new URLSearchParams({ ...(agent && { agent }), ...(fresh && { fresh: '1' }) })}`),
   aiContext: (mode: string, lang: string, eclipseTerms: 'on' | 'off', nextSteps: 'on' | 'off') => jsonReq<AiContext>(`/api/settings/context?${new URLSearchParams({ mode, lang, eclipseTerms, nextSteps })}`),
-  notes: (report: string) => jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`),
-  saveNotes: (report: string, notes: Note[]) =>
-    jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) }),
+  notes: (report: string) => jsonReq<{ notes: Note[]; revision: string }>(`/api/annotations?report=${encodeURIComponent(report)}`),
+  saveNotes: (report: string, notes: Note[], revision: string) =>
+    jsonReq<{ notes: Note[] }>(`/api/annotations?report=${encodeURIComponent(report)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes, revision }) }),
   /** The AI proofreads the pages of the PDF. It has no tool: the answer is notes, kept by the page. */
   reviewPdf: (body: { provider: string; model: string; effort: string; lang: string; pages: ReviewPage[] }, signal: AbortSignal) =>
     jsonReq<{ findings: Finding[]; dropped: number }>('/api/chat/review', { method: 'POST', body: JSON.stringify(body), signal }),

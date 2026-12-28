@@ -119,6 +119,22 @@ describe('Where the notes are kept', () => {
     assert.deepEqual(readdirSync(path.join(HOME, 'annotations')), []);
   });
 
+  test('two tabs editing the same note list cannot silently replace each other', async () => {
+    const url = `/api/annotations?report=${encodeURIComponent(path.join(dir, 'shared.rptdesign'))}`;
+    const read = async () => (await stack.bridgeFetch(url)).json();
+    const put = (base, notes) => stack.bridgeFetch(url, { method: 'PUT', json: { revision: base.revision, notes } });
+    const [a, b] = await Promise.all([read(), read()]);
+    const second = { ...note, id: 'b-2', n: 2 };
+    assert.equal((await put(a, [note])).status, 200);
+    const stale = await put(b, [second]);
+    assert.deepEqual((await read()).notes, [note]);
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).code, 'NOTES_CHANGED');
+    const fresh = await read();
+    assert.equal((await put(fresh, [...fresh.notes, second])).status, 200);
+    assert.deepEqual((await read()).notes, [note, second]);
+  });
+
   test('the page reads and writes them through the bridge', async () => {
     const url = `/api/annotations?report=${encodeURIComponent(path.join(dir, 'c.rptdesign'))}`;
     const put = await stack.bridgeFetch(url, { method: 'PUT', json: { notes: [note] } });

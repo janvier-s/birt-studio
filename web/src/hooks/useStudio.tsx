@@ -85,6 +85,7 @@ function watchDark(changed: () => void) {
 
 export const CLOSE_REPORT = Symbol('close');
 type AfterSave = string | typeof CLOSE_REPORT;
+type SaveChoices = { diskRevision?: string; version?: VersionChoice; next?: AfterSave };
 
 export const describeDrafts = (drafts: CodeDraft[]) => drafts.map((d) => `#${d.id} ${d.name}`).join(', ');
 
@@ -177,6 +178,7 @@ export function useStudio() {
   const [start, setStart] = useState<'loading' | 'down' | 'none'>('loading');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const saveInFlight = useRef(false);
   const [birtVersion, setBirtVersion] = useState('4.26');
   const [format, setFormat] = useSetting('previewFormat');
   const [autoSetting, setAutoSetting] = useSetting('autoRender');
@@ -230,8 +232,8 @@ export function useStudio() {
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const opening = useRef(false);
   // A save that would erase another file, or what another program wrote. `next` is the action after saving.
-  const [versionAsk, setVersionAsk] = useState<{ need: VersionNeed; path?: string; force: boolean; next?: AfterSave } | null>(null);
-  const [overwrite, setOverwrite] = useState<{ code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string; next?: AfterSave } | null>(null);
+  const [versionAsk, setVersionAsk] = useState<SaveChoices & { need: VersionNeed; path?: string } | null>(null);
+  const [overwrite, setOverwrite] = useState<SaveChoices & { code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string } | null>(null);
   const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState('');
   const [workspaceDir, setWorkspaceDir] = useState('');
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
@@ -358,7 +360,7 @@ export function useStudio() {
   }, [t]);
 
   const openPath = useCallback(
-    async (path: string, at: OpenedFrom = 'path') => {
+    async (path: string, at: OpenedFrom = 'path', discardXml?: string, expectedPath = pathRef.current ?? null) => {
       setErrorMsg(null);
       setOpenError(null);
       setStatusMsg(`${t.opening} ${path.split('/').pop()}...`);
@@ -367,7 +369,7 @@ export function useStudio() {
       checkSeq.current++;
       opening.current = true;
       try {
-        const snap = await api.openReport(path);
+        const snap = await api.openReport(path, expectedPath, discardXml);
         pathRef.current = snap.path;
         setTakenOver(null);
         setReport(snap);
@@ -383,8 +385,22 @@ export function useStudio() {
         logEvent('info', t.journal.opened.replace('{name}', snap.fileName));
         setPickerOpen(false);
       } catch (e: any) {
-        const message = String(e?.message || '');
         setStatusMsg('');
+        if (e.code === 'UNSAVED' || e.code === 'REPORT_CHANGED') {
+          const latest = await api.getReport().catch(() => null);
+          if (latest) {
+            if (pathRef.current && pathRef.current !== latest.path) {
+              setTakenOver(latest.path);
+            } else {
+              setReport(latest);
+              setRenderVersion((v) => v + 1);
+              await loadInspector(selectedRef.current ?? latest.id);
+              setPendingOpen(path);
+            }
+            return;
+          }
+        }
+        const message = String(e?.message || '');
         setStart(isEngineDown(message) ? 'down' : 'none');
         setOpenError({ path, at, text: openProblem(message, t), detail: message });
       } finally {
@@ -416,8 +432,7 @@ export function useStudio() {
           setTour(id);
           return;
         }
-        const unsaved = isDirty || (await api.getReport().catch(() => null))?.needsSave;
-        if (unsaved) setPendingOpen(path);
+        if (isDirty) setPendingOpen(path);
         else await openPath(path);
       } catch (e: any) {
         setTourAfterOpen(null);
@@ -430,9 +445,8 @@ export function useStudio() {
   // Opening another report drops the unsaved changes of the current one: ask first
   const requestOpen = useCallback(
     async (path: string, at: OpenedFrom = 'path') => {
-      // Another tab may have changed the open report since this one read it
-      const unsaved = isDirty || (await api.getReport().catch(() => null))?.needsSave;
-      if (unsaved) setPendingOpen(path);
+      // The daemon checks for concurrent edits under the same lock as the switch.
+      if (isDirty) setPendingOpen(path);
       else await openPath(path, at);
     },
     [isDirty, openPath],
@@ -616,7 +630,8 @@ export function useStudio() {
   async function backToMine() {
     const mine = pathRef.current;
     if (!mine) return;
-    if (!(await api.getReport().catch(() => null))?.needsSave) return openPath(mine);
+    const other = await api.getReport().catch(() => null);
+    if (!other?.needsSave) return openPath(mine, 'path', undefined, other?.path ?? null);
     // The question about unsaved changes is then about the other report, on screen
     await showOther();
     setPendingOpen(mine);
@@ -1159,9 +1174,11 @@ export function useStudio() {
 
   async function handleSave(
     typedPath?: string,
-    { force = false, version, next }: { force?: boolean; version?: VersionChoice; next?: AfterSave } = {},
+    { diskRevision, version, next }: SaveChoices = {},
   ): Promise<boolean> {
-    if (!report) return false;
+    // Enter and shortcuts can repeat before React disables the controls.
+    if (!report || saveInFlight.current) return false;
+    saveInFlight.current = true;
     const targetPath = typedPath && withReportExtension(typedPath);
     setOverwrite(null);
     setVersionAsk(null);
@@ -1178,7 +1195,7 @@ export function useStudio() {
         }
       }
       const left = await applyDrafts();
-      const res = await api.save(targetPath, force, version);
+      const res = await api.save(targetPath, diskRevision, version);
       if (report) changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path));
       const snap = await api.getReport();
       setReport(snap);
@@ -1196,13 +1213,14 @@ export function useStudio() {
       }
       return left.length === 0;
     } catch (e: any) {
-      if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') setOverwrite({ code: e.code, path: targetPath, next });
-      else if (e.code === 'VERSION') setVersionAsk({ need: e.detail, path: targetPath, force, next });
+      if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') setOverwrite({ code: e.code, path: targetPath, diskRevision: e.detail, version, next });
+      else if (e.code === 'VERSION') setVersionAsk({ need: e.detail, path: targetPath, diskRevision, next });
       else if (e.code === 'LIBRARY_MISSING') (targetPath ? setSaveError : setErrorMsg)(t.saveLibraryMissing.replace('{detail}', () => e.detail ?? ''));
       else if (targetPath) setSaveError(t.saveBadFolder.replace('{dir}', () => folderOf(targetPath) || targetPath));
       else setErrorMsg(e.message);
       return false;
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   }
