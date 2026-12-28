@@ -1,6 +1,6 @@
 import { styleError } from './lib/style-text';
 import type { StyleChange } from './lib/style-form';
-import { apiFetch } from './lib/page-key';
+import { apiFetch, REPORT_CHANGED } from './lib/page-key';
 import { browserId, FILE_LIMITS, FileError, type ChatFile, type ReadyFile } from './lib/chat-files';
 import { VoiceProblem, type VoiceModelId, type VoiceState } from './lib/voice';
 import { logEvent } from './lib/log';
@@ -50,6 +50,9 @@ export type ApiError = Error & { code?: string; detail?: string; /** Of a render
 /** Of a commit: what Git or a check answered, the programs or the passwords to ask about, the files it is about */
 type GitRefusal = { said?: string; programs?: string[]; secrets?: SecretFile[]; paths?: string[]; both?: BothSides[]; address?: string; branch?: string };
 
+/** An edit that stopped at the question about a rename: nothing changed, and there is no error to show */
+export const NOT_RENAMED = 'NOT_RENAMED';
+
 /** Detail of PARAM_NAME, PARAM_LEFT and IN_USE errors: the element, and what uses it */
 export type InUse = { name: string; ids: number[] };
 /** Detail of a PASTE_MISSING error: the names this report lacks, by kind */
@@ -80,7 +83,27 @@ function editReq<T>(url: `/api/${string}`, body: unknown): Promise<T> {
 /** Typed XML on its way replaces the whole report: a later request must not overtake it */
 let xmlApply: Promise<unknown> = Promise.resolve();
 
-async function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
+const EDIT = /^\/api\/(elements?|table|data|styles?|variables|master-page|paste|xml|undo|redo|axelor)\b(?!.*\/(copy|check|preview|connection-test|parameter-choices|schema)$)/;
+let answered = 0;
+const onTheirWay = new Set<Promise<unknown>>();
+/** The edits sent before now have their answer, or 5 seconds went by: the engine then says what it still has unsaved */
+export const editsAnswered = () => Promise.race([Promise.allSettled([...onTheirWay]), new Promise((resolve) => setTimeout(resolve, 5000))]);
+
+function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
+  const request = send<T>(url, init);
+  const edit = !!init?.method && EDIT.test(url);
+  if (!edit && url !== '/api/report') return request;
+  const before = answered;
+  // Overtaken by the answer to a later request: the report it brings may be the older one, so the engine is asked again
+  if (edit) {
+    onTheirWay.add(request);
+    request.catch(() => {}).finally(() => onTheirWay.delete(request));
+  }
+  request.then(() => void (answered++ !== before && edit && dispatchEvent(new Event(REPORT_CHANGED))), () => {});
+  return request;
+}
+
+async function send<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   await xmlApply;
   const res = await apiFetch(url, {
     headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
@@ -238,10 +261,7 @@ export const api = {
     jsonReq<{ dir: string; files: DesignFileEntry[] }>(`/api/files?dir=${encodeURIComponent(dir)}`),
   openReport: (path: string, expectedPath: string | null, discardXml?: string) =>
     jsonReq<ReportSnapshot>('/api/open', { method: 'POST', body: JSON.stringify({ path, expectedPath, discardXml }) }),
-  closeReport: async (path: string, discardXml?: string) => {
-    await lastEdit;
-    return jsonReq<{ ok: boolean }>('/api/close', { method: 'POST', body: JSON.stringify({ path, discardXml }) });
-  },
+  closeReport: (path: string, discardXml?: string) => jsonReq<{ ok: boolean }>('/api/close', { method: 'POST', body: JSON.stringify({ path, discardXml }) }),
   getReport: () => jsonReq<ReportSnapshot>('/api/report'),
   getElement: (id: number) => jsonReq<ElementInspector>(`/api/element/${id}`),
   /** `agreed`: the user said yes to rename a parameter and its uses */
@@ -451,9 +471,10 @@ export const api = {
     return apply;
   },
   /** Confirm only the disk revision the user saw. Keep that choice across version prompts. */
-  save: (path?: string, diskRevision?: string, version?: VersionChoice) =>
+  save: (path?: string, diskRevision?: string, version?: VersionChoice, /** Another report than the one on screen */ report?: string) =>
     jsonReq<{ ok: boolean; path: string }>('/api/save', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(report && { 'X-Birt-Report': encodeURIComponent(report) }) },
       body: JSON.stringify({ path, force: diskRevision !== undefined, diskRevision, version }),
     }),
   setSelection: (selectedElementId: number | null) =>

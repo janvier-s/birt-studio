@@ -127,6 +127,8 @@ interface Props {
   appDark: boolean;
   onSettings: (tab: 'visual' | 'panels') => void;
   report: ReportSnapshot;
+  /** Another number for each report opened */
+  visit: number | undefined;
   selectedId: number | null;
   /** Every selected element, `selectedId` among them */
   selectedIds: number[];
@@ -220,6 +222,7 @@ export function VisualBuilder({
   appDark,
   onSettings,
   report,
+  visit,
   selectedId,
   selectedIds,
   onSelectMany,
@@ -489,6 +492,16 @@ export function VisualBuilder({
   }
   const [styleWindow, setStyleWindow] = useState<{ style: ElementNode | null; target: ElementNode | null } | null>(null);
   const [cssWindow, setCssWindow] = useState(false);
+  // Begun on an element of the report of before: the same number is another element here
+  useEffect(() => {
+    setEditingId(null);
+    setInlineEditId(null);
+    setTextBlock(null);
+    setContextMenu(null);
+    setPreviewDataSetId(null);
+    setWorkbenchTableId(null);
+    setStyleWindow(null);
+  }, [visit]);
 
   function startInlineEdit(node: ElementNode) {
     const key = translationKey(node);
@@ -1128,6 +1141,7 @@ export function VisualBuilder({
             count: report.dataSources.length + report.dataSets.length + report.cubes.length + report.parameters.length,
             body: (
         <DataExplorer
+          key={visit}
           report={report}
           selectedId={selectedId}
           t={t}

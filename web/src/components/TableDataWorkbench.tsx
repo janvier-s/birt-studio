@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, NOT_RENAMED } from '../api';
 import { columnOf, filterValue, otherDirection, shownValue } from '../lib/workbench-edit';
 import { valueTypeName } from '../lib/parameter-text';
 import { formText, freeName } from '../lib/form-text';
@@ -178,8 +178,8 @@ export function TableDataWorkbench({
     setError(null);
     try {
       await fn();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Operation failed');
+    } catch (e: any) {
+      if (e?.code !== NOT_RENAMED) setError(e instanceof Error ? e.message : 'Operation failed');
     } finally {
       setBusy(false);
     }
@@ -553,8 +553,12 @@ export function TableDataWorkbench({
                   entry={(member, label) => newEntry('boundDataColumns', member, label)}
                   onAdd={() => {}}
                   onSave={(item, options) => void runAction(async () => {
-                    await bindMissing(...Object.values(item));
+                    // The formula needs a column that has the new name: linking it would overwrite this one
+                    const taken = unboundColumns(Object.values(item), boundColumns, dataSetCols).some((c) => c.name === item.name);
+                    if (taken) throw new Error(t.workbenchNameTaken.replace('{name}', () => item.name));
+                    // It may ask about a new name: nothing else is written before the answer
                     await onMutateStructure(table.id, 'boundDataColumns', 'update', { index, item: { ...item, ...options } });
+                    await bindMissing(...Object.values(item));
                     setEditingName(null);
                   })}
                   onCancel={() => setEditingName(null)}

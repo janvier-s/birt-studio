@@ -181,18 +181,22 @@ export async function startTestStack(options = {}) {
     if (buf.length > 40) buf.shift();
   };
 
-  const daemonChild = spawn('bash', [path.join(ROOT_DIR, 'scripts', 'start-daemon.sh')], {
-    cwd: ROOT_DIR,
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: {
-      ...process.env,
-      BIRT_DAEMON_PORT: String(daemonPort),
-      BIRT_TMPDIR: tmpDir,
-    },
-  });
-  daemonChild.stdout.on('data', (c) => appendLog(daemonLogs, c));
-  daemonChild.stderr.on('data', (c) => appendLog(daemonLogs, c));
+  const startDaemon = () => {
+    const child = spawn('bash', [path.join(ROOT_DIR, 'scripts', 'start-daemon.sh')], {
+      cwd: ROOT_DIR,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        BIRT_DAEMON_PORT: String(daemonPort),
+        BIRT_TMPDIR: tmpDir,
+      },
+    });
+    child.stdout.on('data', (c) => appendLog(daemonLogs, c));
+    child.stderr.on('data', (c) => appendLog(daemonLogs, c));
+    return child;
+  };
+  let daemonChild = startDaemon();
 
   const bridgeChild = spawn(process.execPath, [path.join(ROOT_DIR, 'server', 'index.mjs')], {
     cwd: ROOT_DIR,
@@ -305,6 +309,18 @@ export async function startTestStack(options = {}) {
     if (!res.ok) throw new Error(`Permission not set: ${res.status}`);
   }
 
+  /** The engine alone: the bridge and the pages stay. It starts with no report open */
+  async function restartDaemon() {
+    killProcessGroup(daemonChild, 'SIGKILL');
+    await waitForExit(daemonChild, 3000);
+    daemonChild = startDaemon();
+    const end = Date.now() + timeoutMs;
+    while (!(await daemonFetch('/api/health').then((res) => res.ok, () => false))) {
+      if (Date.now() > end) throw new Error(`The engine did not start again.\n${daemonLogs.join('')}`);
+      await sleep(200);
+    }
+  }
+
   /** Answers every question BIRT Studio asks about an outside agent. Returns the questions, and how to stop. */
   async function answerQuestions(decision) {
     const asked = [];
@@ -329,6 +345,7 @@ export async function startTestStack(options = {}) {
 
   return {
     answerQuestions,
+    restartDaemon,
     daemonAuth,
     bridgeAuth,
     daemonUrl,
