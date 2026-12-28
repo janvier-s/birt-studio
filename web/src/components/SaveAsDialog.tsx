@@ -9,19 +9,19 @@ import { folderOf, type Studio } from '../hooks/useStudio';
 
 export function SaveAsDialog({ studio }: { studio: Studio }) {
   const {
-    lang, savedFolders, t, saving, setSaveAsOpen, saveAsName, setSaveAsName, saveAsFolder,
-    setSaveAsFolder, saveAsBrowse, setSaveAsBrowse, saveAsPath, saveError, defaultWorkspaceDir, recentFiles,
-    handleSave,
+    lang, savedFolders, t, saving, saveAs, changeSaveAs, saveAsPath, defaultWorkspaceDir, recentFiles, handleSave,
   } = studio;
+  if (!saveAs) return null;
+  const { name, folder, browse, error } = saveAs;
   return (
     <Dialog
       title={t.saveAsTitle}
       closeLabel={t.closeDialog}
       closeDisabled={saving}
-      onClose={() => setSaveAsOpen(false)}
+      onClose={() => changeSaveAs(null)}
       footer={
         <>
-          <Button variant="ghost" size="sm" disabled={saving} onClick={() => setSaveAsOpen(false)}>
+          <Button variant="ghost" size="sm" disabled={saving} onClick={() => changeSaveAs(null)}>
             {t.cancel}
           </Button>
           <Button variant="primary" size="sm" disabled={!saveAsPath || saving} onClick={() => handleSave(saveAsPath)}>
@@ -32,14 +32,14 @@ export function SaveAsDialog({ studio }: { studio: Studio }) {
     >
       <div className="flex flex-col gap-3">
         <Field label={t.saveAsName}>
-          {(id) => <Input disabled={saving} id={id} autoFocus value={saveAsName} onChange={(e) => setSaveAsName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />}
+          {(id) => <Input disabled={saving} id={id} autoFocus value={name} onChange={(e) => changeSaveAs({ name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />}
         </Field>
         <Field label={t.saveAsFolder}>
           {(id) => (
             <>
               <div className="flex gap-2">
-                <Input disabled={saving} id={id} className="flex-1" list="save-folders" value={saveAsFolder} onChange={(e) => setSaveAsFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />
-                <Button disabled={saving} variant="outline" size="sm" aria-expanded={saveAsBrowse} onClick={() => setSaveAsBrowse(!saveAsBrowse)}>
+                <Input disabled={saving} id={id} className="flex-1" list="save-folders" value={folder} onChange={(e) => changeSaveAs({ folder: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && saveAsPath) handleSave(saveAsPath); }} />
+                <Button disabled={saving} variant="outline" size="sm" aria-expanded={browse} onClick={() => changeSaveAs({ browse: !browse })}>
                   <FolderOpen aria-hidden />
                   {folderText(lang).browse}
                 </Button>
@@ -49,12 +49,12 @@ export function SaveAsDialog({ studio }: { studio: Studio }) {
                   <option key={dir} value={dir} />
                 ))}
               </datalist>
-              {saveAsBrowse && <FolderPicker dir={saveAsFolder} onPick={setSaveAsFolder} lang={lang} />}
+              {browse && <FolderPicker dir={folder} onPick={(dir) => changeSaveAs({ folder: dir })} lang={lang} />}
             </>
           )}
         </Field>
       </div>
-      {saveError && <InlineAlert className="mt-2" title={saveError} />}
+      {error && <InlineAlert className="mt-2" title={error} />}
     </Dialog>
   );
 }

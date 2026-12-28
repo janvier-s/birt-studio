@@ -1,6 +1,6 @@
 # Spec: Opening, saving, closing and switching reports
 
-Status: **designed on 2026-12-28, steps 1 to 6 of 7 built**. The choice was approved in advance. Two review rounds looked for a way to lose edits; the answers to the second one are in the model and its test, but were not reviewed again. It follows the audit in [2026-12-28-state-machines.md](../reviews/2026-12-28-state-machines.md).
+Status: **designed on 2026-12-28, built the same day (steps 1 to 7)**. The choice was approved in advance. Two review rounds looked for a way to lose edits; the answers to the second one are in the model and its test, but were not reviewed again. It follows the audit in [2026-12-28-state-machines.md](../reviews/2026-12-28-state-machines.md).
 
 ## Why
 
@@ -166,7 +166,7 @@ Points for the hook, not for the function:
 
 ## What goes away
 
-`opening`, `closing`, `saveInFlight`, `saving`, `pathRef`, `selectedRef`, `draftsRef`, `localDraft`, `refreshSeq`, `connectSeq`, `checkSeq`, `opened`, `pendingOpen`, `versionAsk`, `overwrite`, `takenOver`, `start`, `setReport`, `clearReport`, `refreshFromDaemon`, `checkOpen`, `afterSave` and `showOther`. `inspectorSeq` stays: two answers about the same element can cross. `scanSeq` stays with the list of files.
+`opening`, `closing`, `saveInFlight`, `saving`, `pathRef`, `selectedRef`, `draftsRef`, `localDraft`, `refreshSeq`, `connectSeq`, `checkSeq`, `opened`, `pendingOpen`, `versionAsk`, `overwrite`, `takenOver`, `start`, `setReport`, `clearReport`, `refreshFromDaemon`, `checkOpen` and `afterSave`. `inspectorSeq` stays: two answers about the same element can cross. `scanSeq` stays with the list of files.
 
 `App.tsx` keeps its dialogs. It reads `ask` and `doc` in place of seven values.
 
@@ -206,21 +206,23 @@ Each step is one commit that can be tested and undone alone. After each: `./scri
 | An edit of the AI shows, and typed XML is offered back | 49 |
 | The trash closes only its report | 56 |
 
-Numbers between code marks are files of `scripts/tests`, the others are browser flows. 40 to 49, 56, 60 to 62 and 64 are new. 72 to 82 were added before step 4: drafts of scripts and SQL, "Reload from disk", an engine that restarts, and the late checks of cut, restore, revert and Save As. Not covered: rename of the open file, the demo of a tutorial.
+Numbers between code marks are files of `scripts/tests`, the others are browser flows. 40 to 49, 56, 60 to 62 and 64 are new. 72 to 82 were added before step 4: drafts of scripts and SQL, "Reload from disk", an engine that restarts, and the late checks of cut, restore, revert and Save As. Not covered: rename of the open file, the demo of a tutorial. 87 to 90 came with the review after step 5 and with step 7: XML typed in one tab over an edit of another, "Discard" after a restart, a slow start, and the "save as" window.
 
 Test 111 also plays the model at random: a user, other windows, and a network that delays every request and answer. It also plays reads that fail and an engine that restarts. It checks that typed text and unsaved edits never disappear without a choice, that no task stays, that the window shows the report of the engine at rest, that mine can be taken back with its text, and that another report can always be opened. It does not check the content of the snapshot, the text of the code editor itself, or anything that React draws.
 
 ## What stays outside
 
-- **Recovery after the engine starts again** (left out by the user on 2026-12-28): unsaved edits are not offered back as text. They stay on screen and can be copied. When another window opens the same file before this one looks, the file replaces them on screen. A cure needs a number from the daemon that says when it started.
+- **Recovery after the engine starts again** (left out by the user on 2026-12-28): unsaved edits are not offered back as text. They stay on screen and can be copied. When another window opens the same file before this one looks, the file replaces them on screen. When another window opens another report before this one looks, this one says so without a word about the lost edits, and an edit of the AI there shows that report at once. A cure needs a number from the daemon that says when it started.
+- Whether the versions window is open, the preview and the number of XML comments are not in `doc`. They name their report, or are replaced with it.
+- Two tabs that edit one report: typed XML replaces all of it. The window reads the report just before, and sets the text aside when another tab changed something. Between that read and the write a few milliseconds are left.
 - Panels, tutorials, settings, terminal, the list of files, and what the preview does inside.
 - Text in a window that is not applied yet: a property field, the expression builder, a rich text. It is lost when the report changes, as today.
 - An engine that stops takes its unsaved edits with it. The window can only offer back the last XML it saw, not an edit whose answer never came.
 - An edit sent while a Save As runs can still be refused, with a message, as today.
 - An external program that writes the file between the check and the save, as the audit says.
 
-## For the user to decide
+## Decided by the user on 2026-12-28
 
-1. "Show the other", its cross and Escape drop the text typed in mine, and the window does not say so. Proposed: when there is typed text, say it, offer "Copy", and let Escape do nothing.
-2. In flows 50 and 51 the same window appears, but it says "Another tab opened...". It needs its own sentence, such as "{other} is open. You kept typing in {mine}."
-3. After a restart of the engine, "Open it again" opens the file and offers the last unsaved XML in the bar of the code editor. Proposed rather than applying it alone.
+1. "Show the other", its cross and Escape drop the text typed in mine, and the window does not say so. Yes: when there is typed text, say it, offer "Copy", and let Escape and the cross do nothing.
+2. In flows 50 and 51 the same window appears, but it says "Another tab opened...". It has its own sentence: "{other} is open. You kept typing in {mine}."
+3. Recovery after a restart of the engine is left out: see "What stays outside".

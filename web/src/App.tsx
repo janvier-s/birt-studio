@@ -67,7 +67,7 @@ export default function App() {
     togglePanel, startPanelResize, pickerOpen, versionsOpen, setVersionsOpen, drawerOpen, setDrawerOpen,
     diagnostics, tooWide, setCompletedTours, reward, setReward, dismissReward, tour, setTour, refreshTours,
     tourFrom, setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom,
-    searchAll, saveAsOpen, setSaveAsOpen, leaving, leave, answer, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
+    searchAll, saveAs, leaving, leave, answer, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
     ask, defaultWorkspaceDir, recentFiles, openError,
     setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
     openTour, openDemoForTour, requestOpen, connect, closeTrashed,
@@ -729,7 +729,6 @@ export default function App() {
                   size="sm"
                   className="text-destructive"
                   onClick={() => {
-                    setSaveAsOpen(false);
                     void reload();
                   }}
                 >
@@ -800,7 +799,7 @@ export default function App() {
         </Dialog>
       )}
 
-      {saveAsOpen && ask?.kind !== 'overwrite' && ask?.kind !== 'version' && (
+      {saveAs && ask?.kind !== 'overwrite' && ask?.kind !== 'version' && (
         <SaveAsDialog studio={studio} />
       )}
       {outsideAsks[0] && (

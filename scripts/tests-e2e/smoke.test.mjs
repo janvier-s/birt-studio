@@ -1580,3 +1580,16 @@ flow('89. A slow start does not take away the report opened meanwhile', { ...COD
   assert.equal(await openInEngine(), target);
   await app.bar.getByText(/^meanwhile-target/).waitFor();
 });
+
+flow('90. The "save as" window goes away with its report', {}, async ({ app, newPage }) => {
+  await app.edit(TITLE, 'Mine');
+  await app.button('Enregistrer sous').click();
+  const form = app.dialog('Enregistrer le BIRT sous');
+  await form.getByLabel('Nom du fichier').fill('mine-again.rptdesign');
+  const other = await leaveElsewhere(app, newPage, newReport('save-as-target'));
+  await other.edit(PRODUCT, 'Theirs');
+  await app.page.bringToFront();
+  await tellEdited(app);
+  await see(app.element(PRODUCT), 'Theirs');
+  await form.waitFor({ state: 'detached' });
+});

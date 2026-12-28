@@ -20,8 +20,13 @@ export interface View {
   deleteAsk: { detail: InUse; ids: number[] } | null;
   pasteMissing: PasteMissing | null;
   newPage: { like?: number; from?: number } | null;
+  /** The "save as" window: what is typed in it, and why the last try failed */
+  saveAs: { name: string; folder: string; browse: boolean; error?: string } | null;
+  // Waits until the code editor has shown it
+  scriptAsked: number | null;
+  xmlLineAsked: number | null;
 }
-export const NOTHING: View = { selectedId: null, manySelected: [], inspector: null, renameAsk: null, deleteAsk: null, pasteMissing: null, newPage: null };
+export const NOTHING: View = { selectedId: null, manySelected: [], inspector: null, renameAsk: null, deleteAsk: null, pasteMissing: null, newPage: null, saveAs: null, scriptAsked: null, xmlLineAsked: null };
 
 /** Typed in the code, and not in the engine yet */
 interface Typed {

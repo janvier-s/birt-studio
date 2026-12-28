@@ -162,11 +162,18 @@ export function useStudio() {
     if ('inspector' in change) inspectorSeq.current++;
     return true;
   }, [held]);
-  const { selectedId, manySelected, inspector, renameAsk, deleteAsk, pasteMissing, newPage } = doc ?? NOTHING;
+  const { selectedId, manySelected, inspector, renameAsk, deleteAsk, pasteMissing, newPage, saveAs, scriptAsked, xmlLineAsked } = doc ?? NOTHING;
   const setRenameAsk = (ask: View['renameAsk']) => changeView(visit, { renameAsk: ask });
   const setDeleteAsk = (ask: View['deleteAsk']) => changeView(visit, { deleteAsk: ask });
   const setPasteMissing = (missing: View['pasteMissing']) => changeView(visit, { pasteMissing: missing });
   const setNewPage = (page: View['newPage']) => changeView(visit, { newPage: page });
+  const setScriptAsked = (id: number | null) => changeView(visit, { scriptAsked: id });
+  const setXmlLineAsked = (line: number | null) => changeView(visit, { xmlLineAsked: line });
+  /** As it is now: it may have been closed since */
+  const changeSaveAs = (change: Partial<NonNullable<View['saveAs']>> | null) => {
+    const open = held.state.doc?.saveAs;
+    if (open) changeView(visit, { saveAs: change && { ...open, ...change } });
+  };
   const axelor = useAxelorVisibility(report?.isAxelor);
   const allWords = getMessages(lang, eclipseTerms === 'on');
   const t = axelor.forWorkspaceUi ? allWords : withoutAxelor(allWords, lang);
@@ -216,12 +223,7 @@ export function useStudio() {
   const [searchFrom, setSearchFrom] = useState<{ dir?: string } | null>(null);
   const matchAsked = useRef<{ name: string; match: WorkspaceMatch; query: string } | null>(null);
   const searchAll = (dir = report ? folderOf(report.path) : undefined) => setSearchFrom({ dir });
-  const [saveAsOpen, setSaveAsOpen] = useState(false);
-  const [saveAsName, setSaveAsName] = useState('');
-  const [saveAsFolder, setSaveAsFolder] = useState('');
-  const [saveAsBrowse, setSaveAsBrowse] = useState(false);
-  const saveAsPath = saveAsPathOf(saveAsFolder, saveAsName);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveAsPath = saveAs ? saveAsPathOf(saveAs.folder, saveAs.name) : '';
   const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState('');
   const [workspaceDir, setWorkspaceDir] = useState('');
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
@@ -560,9 +562,7 @@ export function useStudio() {
   function emptied() {
     setPreview(null);
     setRenderAsked(false);
-    setScriptAsked(null);
     setAiInsert(null);
-    setSaveAsOpen(false);
     setVersionsOpen(false);
     setTour(null);
     setOpenError(null);
@@ -1056,8 +1056,6 @@ export function useStudio() {
 
   const [renameAsked, setRenameAsked] = useState<number | null>(null);
   const [revealAsked, setRevealAsked] = useState(0);
-  const [scriptAsked, setScriptAsked] = useState<number | null>(null);
-  const [xmlLineAsked, setXmlLineAsked] = useState<number | null>(null);
   const [scriptPlace, setScriptPlace] = useState<{ name: string; line: number } | null>(null);
 
   function askAi(...refs: ChatRef[]) {
@@ -1151,7 +1149,7 @@ export function useStudio() {
     // Enter and shortcuts can repeat before React disables the controls.
     if (!report || !isHere() || !held.send({ type: 'save', ...choice })) return false;
     const { id, target, disk, version, next } = held.state.task!;
-    setSaveError(null);
+    changeSaveAs({ error: undefined });
     setErrorMsg(null);
     try {
       if (codePanelRef.current) {
@@ -1172,7 +1170,7 @@ export function useStudio() {
       if (res.path !== report.path) setRenderVersion((v) => v + 1);
       const snap = held.state.doc!.snapshot;
       recordRecent(res.path);
-      setSaveAsOpen(false);
+      changeSaveAs(null);
       setStatusMsg(`${t.saved} ${snap.fileName}`);
       logEvent('info', t.journal.saved.replace('{name}', snap.fileName));
       if (left.length > 0) {
@@ -1187,9 +1185,12 @@ export function useStudio() {
     } catch (e: any) {
       if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') tell({ type: 'conflict', id, ask: { kind: 'overwrite', code: e.code, disk: e.detail } });
       else if (e.code === 'VERSION') tell({ type: 'conflict', id, ask: { kind: 'version', need: e.detail } });
-      else if (e.code === 'LIBRARY_MISSING') (target ? setSaveError : setErrorMsg)(t.saveLibraryMissing.replace('{detail}', () => e.detail ?? ''));
-      else if (target) setSaveError(t.saveBadFolder.replace('{dir}', () => folderOf(target) || target));
-      else setErrorMsg(e.message);
+      else {
+        const text = e.code === 'LIBRARY_MISSING' ? t.saveLibraryMissing.replace('{detail}', () => e.detail ?? '')
+          : target ? t.saveBadFolder.replace('{dir}', () => folderOf(target) || target) : e.message;
+        if (target) changeSaveAs({ error: text });
+        else setErrorMsg(text);
+      }
       return false;
     } finally {
       tell({ type: 'failed', id }); // unless it was saved, or asks something
@@ -1198,11 +1199,7 @@ export function useStudio() {
 
   function openSaveAs() {
     if (!report) return;
-    setSaveAsName(report.fileName);
-    setSaveAsFolder(folderOf(report.path));
-    setSaveAsBrowse(false);
-    setSaveError(null);
-    setSaveAsOpen(true);
+    changeView(visit, { saveAs: { name: report.fileName, folder: folderOf(report.path), browse: false } });
   }
 
   /** What is typed in the code belongs to the report that is checked */
@@ -1243,8 +1240,7 @@ export function useStudio() {
     versionsOpen, setVersionsOpen, drawerOpen, setDrawerOpen, diagnostics, tooWide, completedTours,
     setCompletedTours, reward, setReward, dismissReward, tour, setTour, refreshTours, upNext, tourFrom,
     setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom, searchAll,
-    saveAsOpen, setSaveAsOpen, saveAsName, setSaveAsName, saveAsFolder, setSaveAsFolder, saveAsBrowse,
-    setSaveAsBrowse, saveAsPath, saveError, newPage, setNewPage, owner: doc?.owner ?? 'here',
+    saveAs, changeSaveAs, saveAsPath, newPage, setNewPage, owner: doc?.owner ?? 'here',
     hasTyped: !!doc && typed(doc), lostInEngine: !!doc && onlyHere(doc), copyTyped,
     recentFiles, ask, defaultWorkspaceDir, workspaceDir,
     setWorkspaceDir, files, fileFilter, setFileFilter, recentDates, openError, setOpenError, folderError,
