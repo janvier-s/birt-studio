@@ -42,7 +42,7 @@ import { UI_REFS } from './lib/ui-refs';
 import { TourReward } from './components/TourReward';
 import { finishTour } from './lib/tours';
 import { reportFolders } from './lib/settings';
-import { useStudio, CLOSE_REPORT, describeDrafts, folderOf } from './hooks/useStudio';
+import { useStudio, describeDrafts, folderOf } from './hooks/useStudio';
 import { PANEL_MIN_PX, PANEL_MIN_SHARE } from './hooks/usePanelLayout';
 import { TopBar } from './components/TopBar';
 
@@ -59,27 +59,27 @@ export default function App() {
   const {
     lang, paneLabels, setPaneLabels, barMenu, setBarMenu, terminalOpen, setTerminalOpen, theme, savedFolders,
     settingsPlace, setSettingsPlace, settingsOpen, setSettingsOpen, pointed, setPointed, pointAt, chipName,
-    showElement, openSettings, report, axelor, t, selectedId, opened, copied, renameAsk, setRenameAsk,
-    deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion, statusMsg, start,
+    showElement, openSettings, report, axelor, t, selectedId, visit, copied, renameAsk, setRenameAsk,
+    deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion, statusMsg, engine,
     errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender, setAutoRender, renderAsked,
-    setRenderAsked, preview, setPreview, codeDirty, setCodeDirty, codeDrafts, changeDrafts, codePanelRef,
+    setRenderAsked, preview, setPreview, codeDirty, aside, codeDrafts, changeDrafts, changeTyped, codePanelRef,
     mainRef, sidebarSlot, setSidebarSlot, narrowWindow, sidebarShown, showSidebar, visible, panelWeights,
     togglePanel, startPanelResize, pickerOpen, versionsOpen, setVersionsOpen, drawerOpen, setDrawerOpen,
     diagnostics, tooWide, setCompletedTours, reward, setReward, dismissReward, tour, setTour, refreshTours,
     tourFrom, setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom,
-    searchAll, saveAsOpen, setSaveAsOpen, pendingOpen, setPendingOpen, newPage, setNewPage, takenOver,
-    versionAsk, setVersionAsk, overwrite, setOverwrite, defaultWorkspaceDir, recentFiles, openError,
+    searchAll, saveAs, leaving, leave, answer, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
+    ask, defaultWorkspaceDir, recentFiles, openError,
     setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
-    openPath, openTour, openDemoForTour, requestOpen, connect, closeReport, closeTrashed, afterSave,
-    showOther, backToMine, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
+    openTour, openDemoForTour, requestOpen, connect, closeTrashed,
+    showOther, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
     handleMutateStructure, handleAddElement, handleMoveElement, handleDuplicateElement, handleCopyElement,
     handleCutElement, handleNewPage, handlePasteElement, handleTableOp, handleCreateDataSource,
     handleCreateDataSet, handleDataChanged, handleReportEdited, handleBindTableColumn, handleManageTableGroup,
     handleDeleteElement, handleDeleteMany, handleSetPropertyBatch, handleSelectMany, applyDraft,
-    typedComments, handleApplyXml, applyTyped, restoreVersion, revertTurn, aiInsert, setAiInsert, renameAsked,
+    typedComments, applyTypedXml, applyTyped, restoreVersion, revertTurn, aiInsert, setAiInsert, renameAsked,
     setRenameAsked, revealAsked, setRevealAsked, scriptAsked, setScriptAsked, xmlLineAsked, setXmlLineAsked,
     scriptPlace, askAi, askFix, typeCommand, openScript, pickMatch, cleanAxelorLogins, elementRefOf, handleSendReference,
-    nameOfElement, showNote, handleSave, askRender,
+    nameOfElement, showNote, handleSave, answerSave, askRender,
   } = studio;
 
   // Under Visual when it is open, else in the footer of Code, else along the window
@@ -96,6 +96,11 @@ export default function App() {
       {t.renderNoError}
     </span>
   ) : null;
+  // Closed elsewhere, or by an engine that started again: the report stays, and nothing is in the way
+  const gone = owner !== 'here' && (owner.other === null || lostInEngine) ? owner : null;
+  const other = owner !== 'here' && !gone ? owner.other!.split('/').pop()! : null;
+  /** Its button said that the changes are lost */
+  const reload = () => leave({ open: report!.path }, { agreed: true, about: visit });
   const statusText = <span role="status" className="min-w-0 truncate select-text">{statusMsg}</span>;
   const version = report && <span className="shrink-0 whitespace-nowrap font-mono">BIRT {birtVersion}</span>;
   const statusBar = (
@@ -139,7 +144,7 @@ export default function App() {
         </div>
       )}
 
-      {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void openPath(report.path, 'path', report.xml)} />}
+      {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void reload()} />}
       {report && <XmlCommentsBar key={`comments ${report.path}`} inFile={!!report.hadXmlComments} typed={typedComments.path === report.path ? typedComments.count : 0} />}
       {report && axelor.mode !== 'off' && <AxelorLogins key={report.path} report={report} onClean={cleanAxelorLogins} t={t} />}
 
@@ -160,9 +165,20 @@ export default function App() {
           <Button variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(lostDrafts.map((d) => d.text).join('\n\n'))}>
             {t.draftCopy}
           </Button>
-          <Button variant="outline" size="sm" onClick={() => changeDrafts((drafts) => lostDrafts.reduce(discardDraft, drafts))}>
+          <Button variant="outline" size="sm" onClick={() => changeDrafts((drafts) => lostDrafts.reduce(discardDraft, drafts), 'moved')}>
             {t.draftDrop}
           </Button>
+        </div>
+      )}
+
+      {report && gone && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-warning/10 px-3 py-1 text-dense text-warning">
+          <AlertTriangle aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {fill(lostInEngine ? t.gone.unsaved : t.gone[gone.why], { name: report.fileName })}
+          </span>
+          {(hasTyped || lostInEngine) && <Button variant="outline" size="sm" onClick={copyTyped}>{t.draftCopy}</Button>}
+          <Button variant="outline" size="sm" onClick={() => answer('back')}>{lostInEngine ? t.gone.reopenFile : t.gone.reopen}</Button>
         </div>
       )}
 
@@ -172,8 +188,8 @@ export default function App() {
       <main ref={mainRef} className="flex-1 min-h-0 min-w-0 flex select-text overflow-hidden">
         {!report && (
           <div className="flex min-w-0 flex-1 items-center justify-center bg-desk">
-            {start === 'loading' && <Splash label={statusMsg || t.connecting} />}
-            {start === 'down' && (
+            {engine === 'starting' && <Splash label={statusMsg || t.connecting} />}
+            {engine === 'down' && (
               <EmptyState alert icon={<AlertTriangle />} title={t.engineDown} description={t.engineDownHint}>
                 <Button variant="primary" onClick={() => void connect()}>
                   <RefreshCw aria-hidden />
@@ -181,7 +197,7 @@ export default function App() {
                 </Button>
               </EmptyState>
             )}
-            {start === 'none' && (
+            {engine === 'up' && (
               <EmptyState alert={!!openError} icon={<FolderOpen />} title={openError?.text ?? t.noReportOpen} description={openError?.path ?? t.noReportOpenHint}>
                 <Button variant="primary" onClick={openPicker}>
                   <FolderOpen aria-hidden />
@@ -211,7 +227,7 @@ export default function App() {
                 (report ? (
                   <CodePanel
                     onSettings={() => openSettings({ page: 'look', tab: 'code' })}
-                    key={opened}
+                    key={visit}
                     ref={codePanelRef}
                     nameOf={(id) => {
                       const node = findNodeInReport(report, id);
@@ -228,11 +244,13 @@ export default function App() {
                     xmlLineAsked={xmlLineAsked}
                     onXmlLineShown={() => setXmlLineAsked(null)}
                     t={t}
-                    onApplyXml={handleApplyXml}
+                    onApplyXml={applyTypedXml}
                     drafts={codeDrafts}
                     onDraftsChange={changeDrafts}
                     onApplyDraft={applyDraft}
-                    onDirtyChange={setCodeDirty}
+                    aside={aside}
+                    onTyped={changeTyped}
+                    onMoved={(change) => changeTyped(change, 'moved')}
                     onReplaced={() => !visible.code && togglePanel('code')}
                     status={codeStatus}
                     // An element just typed is not in the report until its XML is applied
@@ -280,11 +298,12 @@ export default function App() {
                         onOpen={(path) => void requestOpen(path)}
                         onNew={() => setNewBirt({})}
                         onSearch={searchAll}
-                        onOpenRenamed={(path) => void openPath(path)}
+                        onOpenRenamed={(path) => void requestOpen(path)}
                         onOpenTrashed={() => void closeTrashed()}
                       />
                     }
                     report={report}
+                    visit={visit}
                     selectedId={selectedId}
                     selectedIds={selectedIds}
                     onSelectMany={handleSelectMany}
@@ -424,7 +443,7 @@ export default function App() {
             onReady={applyTyped}
             onRestore={restoreVersion}
             onSave={() => handleSave()}
-            onReload={() => openPath(report.path)}
+            onReload={() => requestOpen(report.path)}
             onCommand={(command) => {
               setVersionsOpen(false);
               void typeCommand(command);
@@ -491,7 +510,7 @@ export default function App() {
           t={t}
         />
       ) : (
-        (report || start !== 'loading') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={openTour} onAnswer={refreshTours} still={visible.ai} axelor={axelor.forWorkspaceUi} t={t} />
+        (report || engine !== 'starting') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={openTour} onAnswer={refreshTours} still={visible.ai} axelor={axelor.forWorkspaceUi} t={t} />
       )}
 
       {searchFrom && <GlobalSearchDialog folders={savedFolders} dir={searchFrom.dir} onClose={() => setSearchFrom(null)} onPick={pickMatch} />}
@@ -517,76 +536,70 @@ export default function App() {
       )}
 
       {/* Unsaved changes, before opening another report */}
-      {takenOver && report && !pendingOpen && (
+      {other && report && !leaving && (
         <Dialog
           title={t.takenOver.title}
           closeLabel={t.closeDialog}
           onClose={showOther}
+          // Neither Escape nor the cross may lose what is typed
+          closeDisabled={hasTyped}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => void backToMine()}>
+              <Button variant="outline" size="sm" onClick={() => answer('back')}>
                 {t.takenOver.back.replace('{name}', report.fileName)}
               </Button>
+              {hasTyped && <Button variant="outline" size="sm" onClick={copyTyped}>{t.draftCopy}</Button>}
               <Button
-                variant="primary"
+                variant={hasTyped ? 'outline' : 'primary'}
+                className={hasTyped ? 'text-destructive' : undefined}
                 size="sm"
-                autoFocus
+                autoFocus={!hasTyped}
                 onClick={showOther}
               >
-                {t.takenOver.show.replace('{name}', takenOver.split('/').pop() ?? '')}
+                {t.takenOver.show.replace('{name}', other)}
               </Button>
             </>
           }
         >
-          <p>{t.takenOver.text.replace('{other}', takenOver.split('/').pop() ?? '').replace('{mine}', report.fileName)}</p>
+          <p>{fill(owner !== 'here' && owner.why === 'typed' ? t.takenOver.typedOn : t.takenOver.text, { other, mine: report.fileName })}</p>
+          {hasTyped && <p className="mt-2 text-warning">{fill(t.takenOver.loses, { other, mine: report.fileName })}</p>}
         </Dialog>
       )}
-      {pendingOpen && report && (
+      {leaving && report && (
         <Dialog
           title={t.unsavedChanges}
           closeLabel={t.closeDialog}
-          onClose={() => setPendingOpen(null)}
+          onClose={() => answer('cancel')}
           closeDisabled={saving}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
             <>
-              <Button variant="ghost" size="sm" disabled={saving} onClick={() => setPendingOpen(null)}>
+              <Button variant="ghost" size="sm" disabled={saving} onClick={() => answer('cancel')}>
                 {t.cancel}
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-destructive"
-                disabled={saving}
-                onClick={() => {
-                  setPendingOpen(null);
-                  if (pendingOpen === CLOSE_REPORT) void closeReport(true);
-                  else void openPath(pendingOpen, 'path', report.xml);
-                }}
-              >
+              {lostInEngine && <Button variant="outline" size="sm" onClick={copyTyped}>{t.draftCopy}</Button>}
+              <Button variant="outline" size="sm" className="text-destructive" disabled={saving} onClick={() => answer('discard')}>
                 {t.discardAndOpen}
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                autoFocus
-                disabled={saving}
-                onClick={async () => {
-                  const next = pendingOpen;
-                  const ok = await handleSave(undefined, { next });
-                  setPendingOpen(null);
-                  if (ok) await afterSave(next);
-                }}
-              >
-                {saving ? t.saving : pendingOpen === CLOSE_REPORT ? t.saveAndCloseReport : t.saveAndOpen}
-              </Button>
+              {/* The engine does not have this report any more: there is nothing to save */}
+              {(leaving.other || owner === 'here') && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  autoFocus
+                  disabled={saving}
+                  onClick={() => (leaving.other ? answer('saveOther') : answerSave())}
+                >
+                  {saving ? t.saving : leaving.next.close ? t.saveAndCloseReport : t.saveAndOpen}
+                </Button>
+              )}
             </>
           }
         >
-          <p>{pendingOpen === CLOSE_REPORT ? t.unsavedClosePrompt.replace('{current}', report.fileName) : t.unsavedOpenPrompt.replace('{current}', report.fileName).replace('{next}', pendingOpen.split('/').pop() || pendingOpen)}</p>
+          <p>{leaving.next.close ? fill(t.unsavedClosePrompt, { current: leaving.from }) : fill(t.unsavedOpenPrompt, { current: leaving.from, next: leaving.next.open.split('/').pop()! })}</p>
         </Dialog>
       )}
 
@@ -606,8 +619,9 @@ export default function App() {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    setRenameAsk(null);
+                    // First the answer: taking the question away says no
                     renameAsk.run().catch((e) => setErrorMsg(e.message));
+                    setRenameAsk(null);
                   }}
                 >
                   {t.safety.rename}
@@ -697,27 +711,25 @@ export default function App() {
         </Dialog>
       )}
 
-      {overwrite && report && (
+      {ask?.kind === 'overwrite' && report && (
         <Dialog
-          title={overwrite.code === 'FILE_CHANGED' ? t.fileChangedTitle : t.fileExistsTitle}
+          title={ask.code === 'FILE_CHANGED' ? t.fileChangedTitle : t.fileExistsTitle}
           closeLabel={t.closeDialog}
-          onClose={() => setOverwrite(null)}
+          onClose={() => answer('cancel')}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
             <>
-              <Button variant="ghost" size="sm" autoFocus onClick={() => setOverwrite(null)}>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => answer('cancel')}>
                 {t.cancel}
               </Button>
-              {overwrite.code === 'FILE_CHANGED' && (
+              {ask.code === 'FILE_CHANGED' && (
                 <Button
                   variant="outline"
                   size="sm"
                   className="text-destructive"
                   onClick={() => {
-                    setOverwrite(null);
-                    setSaveAsOpen(false);
-                    openPath(report.path, 'path', report.xml);
+                    void reload();
                   }}
                 >
                   {t.reloadFromDisk}
@@ -728,53 +740,47 @@ export default function App() {
                 size="sm"
                 className="text-destructive"
                 disabled={saving}
-                onClick={async () => {
-                  const { path, diskRevision, version, next } = overwrite;
-                  if ((await handleSave(path, { diskRevision, version, next })) && next) await afterSave(next);
-                }}
+                onClick={() => answerSave()}
               >
-                {overwrite.code === 'FILE_CHANGED' ? t.overwrite : t.replace}
+                {ask.code === 'FILE_CHANGED' ? t.overwrite : t.replace}
               </Button>
             </>
           }
         >
           <p className="break-words">
-            {(overwrite.code === 'FILE_CHANGED' ? t.fileChangedPrompt : t.fileExistsPrompt).replace(
+            {(ask.code === 'FILE_CHANGED' ? t.fileChangedPrompt : t.fileExistsPrompt).replace(
               '{name}',
-              () => (overwrite.path ?? report.path).split('/').pop()!,
+              () => (ask.target ?? report.path).split('/').pop()!,
             )}
           </p>
-          {overwrite.code === 'FILE_CHANGED' && <p className="mt-2 text-muted-foreground">{t.reloadLosesChanges}</p>}
+          {ask.code === 'FILE_CHANGED' && <p className="mt-2 text-muted-foreground">{t.reloadLosesChanges}</p>}
         </Dialog>
       )}
 
       {/* The report needs a later BIRT than the one its file was made for */}
-      {versionAsk && report && (
+      {ask?.kind === 'version' && report && (
         <Dialog
           title={t.versionTitle}
           closeLabel={t.closeDialog}
-          onClose={() => setVersionAsk(null)}
+          onClose={() => answer('cancel')}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
             <>
-              <Button variant="ghost" size="sm" autoFocus onClick={() => setVersionAsk(null)}>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => answer('cancel')}>
                 {t.cancel}
               </Button>
-              {(versionAsk.need.keepable ? (['keep', 'raise'] as const) : (['raise'] as const)).map((version) => (
+              {(ask.need.keepable ? (['keep', 'raise'] as const) : (['raise'] as const)).map((version) => (
                 <Button
                   key={version}
                   variant="outline"
                   size="sm"
                   disabled={saving}
-                  onClick={async () => {
-                    const { path, diskRevision, next } = versionAsk;
-                    if ((await handleSave(path, { diskRevision, version, next })) && next) await afterSave(next);
-                  }}
+                  onClick={() => answerSave(version)}
                 >
                   {(version === 'keep' ? t.versionKeep : t.versionRaise).replace(
                     '{version}',
-                    version === 'keep' ? versionAsk.need.from : versionAsk.need.to,
+                    version === 'keep' ? ask.need.from : ask.need.to,
                   )}
                 </Button>
               ))}
@@ -782,18 +788,18 @@ export default function App() {
           }
         >
           <p className="break-words">
-            {(versionAsk.need.features.length > 0 ? t.versionFeatures : t.versionTooOld)
-              .replace('{list}', () => versionAsk.need.features.join(', '))
-              .replace('{from}', versionAsk.need.from || '?')}
+            {(ask.need.features.length > 0 ? t.versionFeatures : t.versionTooOld)
+              .replace('{list}', () => ask.need.features.join(', '))
+              .replace('{from}', ask.need.from || '?')}
           </p>
           <p className="mt-2 text-muted-foreground">
-            {t.versionRaiseEffect.replace('{version}', versionAsk.need.to).replace('{birt}', versionAsk.need.birt)}
-            {versionAsk.need.keepable && ` ${t.versionKeepEffect.replace('{version}', versionAsk.need.from)}`}
+            {t.versionRaiseEffect.replace('{version}', ask.need.to).replace('{birt}', ask.need.birt)}
+            {ask.need.keepable && ` ${t.versionKeepEffect.replace('{version}', ask.need.from)}`}
           </p>
         </Dialog>
       )}
 
-      {saveAsOpen && !overwrite && !versionAsk && (
+      {saveAs && ask?.kind !== 'overwrite' && ask?.kind !== 'version' && (
         <SaveAsDialog studio={studio} />
       )}
       {outsideAsks[0] && (
