@@ -1664,7 +1664,8 @@ flow('94. XML editor: tags proposed, a block folded, a colour picked', { panels:
   const code = app.panel('code');
   // The editor opens at the body: back to the top
   const top = async () => {
-    await code.locator('.view-line').first().click();
+    // In the middle: the first line can be half hidden
+    await code.locator('.monaco-editor').first().click();
     // Monaco reads the keys of the system it runs on
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home');
   };
@@ -1679,8 +1680,14 @@ flow('94. XML editor: tags proposed, a block folded, a colour picked', { panels:
   // The first block that can be folded after the report itself
   const lines = () => code.locator('.view-line').allInnerTexts().then((all) => all.join('\n'));
   const before = await lines();
-  await code.locator('.codicon-folding-expanded').nth(1).click();
-  await until('a folded block', async () => (await code.locator('.codicon-folding-collapsed').count()) === 1 && (await lines()) !== before);
+  const folded = async () => (await code.locator('.codicon-folding-collapsed').count()) === 1 && (await lines()) !== before;
+  // Just after an edit, the editor looks for the blocks again and can miss a click
+  await until('a folded block', async () => {
+    if (await folded()) return true;
+    await code.locator('.codicon-folding-expanded').nth(1).click();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return folded();
+  });
   await code.locator('.codicon-folding-collapsed').click();
 
   await top();
@@ -1714,6 +1721,11 @@ flow('95. Script and formula editors: JavaScript proposed, without the browser',
   await page.getByRole('button', { name: /^Éditeur de formule/ }).first().click();
   const builder = app.dialog(/^Éditeur de formule/);
   await builder.locator('.view-lines').click();
-  await page.keyboard.press('ControlOrMeta+a');
-  assert.match(await proposed(page, 'row.'), /PRODUCTNAME/);
+  // A list asked for while the editor still loads only has the words of the text
+  await until('the columns proposed', async () => {
+    await page.keyboard.press('ControlOrMeta+a');
+    await proposed(page, 'row.');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return /PRODUCTNAME/.test((await suggestions(page).allInnerTexts()).join('\n'));
+  });
 });
