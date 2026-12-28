@@ -117,9 +117,9 @@ async function unsaved(app, expected) {
   });
 }
 
-/** One flow: `open: false` starts with no report. `panels`: those on screen */
-function flow(name, { open = true, legacy = false, panels = ['visual'], settings = {} }, run) {
-  test(name, { skip, timeout: 120_000 }, async () => {
+/** One flow: `open: false` starts with no report. `panels`: those on screen. `todo`: a known bug, which this flow shows */
+function flow(name, { open = true, legacy = false, panels = ['visual'], settings = {}, todo }, run) {
+  test(name, { skip, todo, timeout: 120_000 }, async () => {
     const problems = [];
     const stored = { lang: 'fr', tours: '{"offered":true,"done":[]}', 'panels-v1': JSON.stringify(Object.fromEntries(panels.map((key) => [key, true]))), 'code-wrap': 'off', ...settings };
     const context = await browser.newContext({
@@ -130,7 +130,8 @@ function flow(name, { open = true, legacy = false, panels = ['visual'], settings
     });
     context.setDefaultTimeout(15_000);
     context.on('page', (page) => {
-      page.on('pageerror', (err) => problems.push(`Page error: ${err.stack ?? err.message}`));
+      // The code editor says so when it is closed while it still works
+      page.on('pageerror', (err) => err.name !== 'Canceled' && problems.push(`Page error: ${err.stack ?? err.message}`));
       page.on('response', (res) => res.status() >= 500 && problems.push(`${res.status()} ${res.request().method()} ${res.url()}`));
     });
     const newPage = async () => {
@@ -451,4 +452,444 @@ flow('16. Repeated Enter during Save As sends one write', {}, async ({ app }) =>
   await dialog.waitFor({ state: 'hidden' });
   await app.button('single-write').waitFor();
   assert.equal(await app.page.evaluate(() => window.writes), 1);
+});
+
+// ---- Opening, saving, closing and switching: docs/specs/REPORT_LIFECYCLE.md ----
+
+const FILES = { 'sidebar-sections': '["files","structure","data"]' };
+const CODE = { panels: ['code', 'visual'], settings: { 'auto-apply': 'off', ...FILES } };
+const PRODUCT_LINE = /(Product|Typed)<\/text/;
+const UNSAVED = 'Modifications non enregistrées';
+const openInEngine = async () => (await (await stack.daemonFetch('/api/health')).json()).openPath;
+
+/** Types in the XML, over the text of the label "Product", without applying it */
+async function typeXml(app, text = 'Typed') {
+  const { keyboard } = app.page;
+  await app.panel('code').locator('.view-line', { hasText: /Product<\/text/ }).click();
+  await keyboard.press('End');
+  for (let i = 0; i < '</text-property>'.length; i++) await keyboard.press('ArrowLeft');
+  for (let i = 0; i < 'Product'.length; i++) await keyboard.press('Shift+ArrowLeft');
+  await keyboard.type(text);
+  await typedXml(app, text).waitFor();
+}
+const typedXml = (app, text = 'Typed') => app.panel('code').locator('.view-line', { hasText: `${text}</text` });
+
+/** Holds the next requests to an address until `release` */
+async function hold(app, url) {
+  const gate = Promise.withResolvers();
+  const asked = app.page.waitForRequest(url);
+  await app.page.route(url, async (route) => {
+    await gate.promise;
+    await route.continue().catch(() => {});
+  });
+  return { asked, release: () => gate.resolve() };
+}
+
+/** Holds the answers from an address: the engine has done the work already */
+async function holdAnswer(app, url) {
+  const gate = Promise.withResolvers();
+  const done = Promise.withResolvers();
+  await app.page.route(url, async (route) => {
+    const response = await route.fetch();
+    done.resolve();
+    await gate.promise;
+    await route.fulfill({ response }).catch(() => {});
+  });
+  return { done: done.promise, release: () => gate.resolve() };
+}
+
+/** The row of a new report in the Files of the side bar, which leaves the rest of the window free. The list is read again */
+async function fileRow(app, file) {
+  await app.page.reload();
+  await app.element(TITLE).waitFor();
+  return app.page.locator(`[role="treeitem"][title^="${file}"]`);
+}
+
+/** What the server says after an edit of the AI. From the page: the server forgets the session of the test after 20 others */
+const tellEdited = (app) => app.page.evaluate(() => fetch('/api/notify', { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', 'X-Birt-Page': localStorage.getItem('birt-studio-page-key') } }));
+
+/** Another tab opens a report. The first tab then says so */
+async function takeOver(app, newPage, file) {
+  const other = await newPage();
+  await other.element(TITLE).waitFor();
+  await pickAnother(other, file);
+  await other.dialog(/^Ouvrir un BIRT/).waitFor({ state: 'detached' });
+  await app.page.bringToFront();
+  const banner = app.dialog('Un autre BIRT est ouvert');
+  await banner.waitFor();
+  return { other, banner };
+}
+
+flow('40. Leaving with changes: cancel keeps them, discard drops them', CODE, async ({ app, report }) => {
+  const target = newReport('discard-target');
+  await app.edit(TITLE, 'Mine');
+  await pickAnother(app, target);
+  const ask = app.dialog(UNSAVED);
+  await ask.getByText('Annuler').click();
+  await ask.waitFor({ state: 'detached' });
+  assert.equal(await openInEngine(), report);
+  await app.page.keyboard.press('Escape');
+  await see(app.element(TITLE), 'Mine');
+  await unsaved(app, true);
+
+  await pickAnother(app, target);
+  await ask.getByText('Ne pas enregistrer').click();
+  await see(app.element(TITLE), 'Best Selling Product');
+  await unsaved(app, false);
+  assert.equal(await openInEngine(), target);
+  assert.doesNotMatch(readFileSync(report, 'utf8'), /Mine/);
+});
+
+flow('41. Typed XML: asked before leaving, and saved with the rest', CODE, async ({ app, report }) => {
+  const target = newReport('typed-target');
+  await typeXml(app);
+  await pickAnother(app, target);
+  await app.dialog(UNSAVED).getByText('Enregistrer et ouvrir').click();
+  await until('the other report', async () => (await openInEngine()) === target);
+  assert.match(readFileSync(report, 'utf8'), /Typed<\/text/);
+  // The editor is a new one: the typed text of the first report cannot come back in it
+  await app.panel('code').locator('.view-line', { hasText: /Product<\/text/ }).click();
+  await app.page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await typedXml(app).count(), 0);
+  await unsaved(app, false);
+});
+
+flow('42. XML that cannot be applied stops the save, and the switch', CODE, async ({ app, report }) => {
+  const original = readFileSync(report, 'utf8');
+  const target = newReport('invalid-target');
+  await typeXml(app, 'A<B');
+  await pickAnother(app, target);
+  await app.dialog(UNSAVED).getByText('Enregistrer et ouvrir').click();
+  await app.dialog(UNSAVED).waitFor({ state: 'detached' });
+  await typedXml(app, 'A<B').waitFor();
+  assert.equal(await openInEngine(), report);
+  assert.equal(readFileSync(report, 'utf8'), original);
+  await unsaved(app, true);
+});
+
+flow('43. A report that cannot be opened leaves the first one, and its edits', CODE, async ({ app, report }) => {
+  const target = newReport('broken-target');
+  await app.edit(TITLE, 'Mine');
+  await pickAnother(app, target);
+  writeFileSync(target, 'not a report');
+  await app.dialog(UNSAVED).getByText('Ne pas enregistrer').click();
+  await app.page.getByText('Ce fichier n’est pas un BIRT lisible : son XML est invalide.').waitFor();
+  assert.equal(await openInEngine(), report);
+  await see(app.element(TITLE), 'Mine');
+  await unsaved(app, true);
+});
+
+flow('44. Refusing to overwrite keeps the report, its edits and the file', {}, async ({ app, report }) => {
+  const target = newReport('cancel-target');
+  await app.edit(TITLE, 'Mine');
+  const outside = readFileSync(report, 'utf8') + '\n';
+  writeFileSync(report, outside);
+  await pickAnother(app, target);
+  await app.dialog(UNSAVED).getByText('Enregistrer et ouvrir').click();
+  await app.page.getByRole('button', { name: 'Écraser', exact: true }).waitFor();
+  await app.page.getByRole('button', { name: 'Annuler', exact: true }).last().click();
+  assert.equal(await openInEngine(), report);
+  assert.equal(readFileSync(report, 'utf8'), outside);
+  await see(app.element(TITLE), 'Mine');
+  // The destination went with the question: a save now only saves
+  await app.page.keyboard.press('Escape');
+  await app.page.keyboard.press('ControlOrMeta+s');
+  await app.page.getByRole('button', { name: 'Écraser', exact: true }).click();
+  await unsaved(app, false);
+  assert.equal(await openInEngine(), report);
+});
+
+flow('45. Another tab closes the report: an empty window, or the typed text', CODE, async ({ app, newPage }) => {
+  const other = await newPage();
+  await see(other.element(TITLE), 'Best Selling Product');
+  const third = await newPage();
+  await see(third.element(TITLE), 'Best Selling Product');
+  await app.page.bringToFront();
+  await typeXml(app);
+  await other.button('Fermer le BIRT').click();
+  await third.page.getByText('Aucun BIRT ouvert').waitFor();
+  await app.page.getByText(/Une autre fenêtre a fermé ce BIRT/).waitFor();
+  await typedXml(app).waitFor();
+});
+
+flow('46. Save As: the typed XML goes with it, and the next save too', CODE, async ({ app, report }) => {
+  const original = readFileSync(report, 'utf8');
+  await typeXml(app);
+  await app.button('Enregistrer sous...').click();
+  const dialog = app.dialog('Enregistrer le BIRT sous');
+  await dialog.getByLabel('Nom du fichier').fill('typed-copy.rptdesign');
+  await app.page.keyboard.press('Enter');
+  await dialog.waitFor({ state: 'detached' });
+  const copy = path.join(workspace, 'typed-copy.rptdesign');
+  assert.match(readFileSync(copy, 'utf8'), /Typed<\/text/);
+  await app.edit(TITLE, 'Later');
+  await app.saved();
+  assert.match(readFileSync(copy, 'utf8'), /Later/);
+  assert.equal(readFileSync(report, 'utf8'), original);
+});
+
+flow('47. No engine, then an engine', {}, async ({ app }) => {
+  await app.page.route('**/api/health', (route) => route.abort());
+  await app.page.reload();
+  await app.page.getByText('Le moteur BIRT ne répond pas').waitFor();
+  await app.page.unroute('**/api/health');
+  await app.page.getByRole('button', { name: 'Réessayer' }).click();
+  await see(app.element(TITLE), 'Best Selling Product');
+});
+
+flow('48. A closed report stays closed after a reload', { settings: { startup: 'last' } }, async ({ app }) => {
+  await app.button('Fermer le BIRT').click();
+  await app.page.getByText('Aucun BIRT ouvert').waitFor();
+  await app.page.reload();
+  await app.page.getByText('Aucun BIRT ouvert').waitFor();
+  assert.equal(await openInEngine(), null);
+});
+
+flow('49. An edit of the AI shows, and typed XML is offered back', CODE, async ({ app }) => {
+  await typeXml(app);
+  const edit = await stack.daemonFetch(`/api/element/${TITLE}/property`, { method: 'POST', json: { name: 'text', value: 'From the AI' } });
+  assert.equal(edit.status, 200);
+  await tellEdited(app);
+  await see(app.element(TITLE), 'From the AI');
+  await unsaved(app, true);
+  await app.panel('code').getByRole('button', { name: /Reprendre|Remettre/ }).first().click();
+  await typedXml(app).waitFor();
+});
+
+flow('50. Text typed while the report closes is not lost', { ...CODE, todo: 'lost' }, async ({ app, report }) => {
+  const closing = await holdAnswer(app, '**/api/close');
+  await app.button('Fermer le BIRT').click();
+  try {
+    await closing.done;
+    await typeXml(app).catch(() => {});
+  } finally {
+    closing.release();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const typed = await typedXml(app).count();
+  assert.ok(typed, `typed text gone, open: ${await openInEngine()}`);
+});
+
+flow('51. Text typed while another report opens is not lost', { ...CODE, todo: 'lost' }, async ({ app }) => {
+  const target = newReport('slow-target');
+  const row = await fileRow(app, target);
+  const opening = await hold(app, '**/api/open');
+  await row.click();
+  try {
+    await opening.asked;
+    await typeXml(app);
+  } finally {
+    opening.release();
+  }
+  await until('the other report', async () => (await openInEngine()) === target);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.ok(await typedXml(app).count(), 'typed text gone');
+});
+
+flow('52. Back to mine keeps the typed XML', { ...CODE, todo: 'lost' }, async ({ app, newPage }) => {
+  await typeXml(app);
+  const { banner } = await takeOver(app, newPage, newReport('taken-target'));
+  await banner.getByRole('button', { name: /^Revenir à / }).click();
+  await banner.waitFor({ state: 'detached' });
+  await typedXml(app).waitFor({ timeout: 3000 });
+});
+
+flow('53. A report closed elsewhere does not block the window', { ...CODE, todo: 'stuck' }, async ({ app, newPage }) => {
+  const other = await newPage();
+  await see(other.element(TITLE), 'Best Selling Product');
+  await app.page.bringToFront();
+  await typeXml(app);
+  await other.button('Fermer le BIRT').click();
+  await app.page.getByText(/Une autre fenêtre a fermé ce BIRT/).waitFor();
+  const target = newReport('after-close-target');
+  await pickAnother(app, target);
+  await app.dialog(UNSAVED).getByText('Ne pas enregistrer').click();
+  await until('the other report', async () => (await openInEngine()) === target, 3000);
+});
+
+flow('54. An edit of the AI in the other report waits for the choice', { ...CODE, todo: 'lost' }, async ({ app, newPage }) => {
+  await typeXml(app);
+  const { banner } = await takeOver(app, newPage, newReport('ai-target'));
+  const read = app.page.waitForResponse('**/api/report');
+  await tellEdited(app);
+  await read;
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.ok(await typedXml(app).count(), 'typed text gone');
+  assert.match(await banner.innerText(), /Revenir à 54/);
+});
+
+flow('55. A late answer does not bring the first report back', { settings: FILES, todo: 'wrong report' }, async ({ app }) => {
+  const target = newReport('late-target');
+  writeFileSync(target, readFileSync(target, 'utf8').replace('Best Selling Product', 'Second report'));
+  const row = await fileRow(app, target);
+  const late = await holdAnswer(app, `**/api/element/${TITLE}/property`);
+  await app.element(TITLE).dblclick();
+  await app.element(TITLE).locator('input').fill('Mine');
+  await app.page.keyboard.press('Enter');
+  await late.done;
+  await row.click();
+  // The engine has the edit: the question comes, without waiting for its answer
+  await app.dialog(UNSAVED).getByText('Ne pas enregistrer').click();
+  await see(app.element(TITLE), 'Second report');
+  late.release();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await see(app.element(TITLE), 'Second report');
+});
+
+flow('56. The trash closes only the report it took', { settings: FILES }, async ({ app, report, newPage }) => {
+  const target = newReport('trash-other');
+  await app.page.route('**/api/workspace/files/trash', (route) => route.fulfill({ json: { ok: true } }));
+  const other = await newPage();
+  await see(other.element(TITLE), 'Best Selling Product');
+  await app.page.bringToFront();
+  const asked = await hold(app, '**/api/report');
+  await app.page.locator(`[role="treeitem"][title^="${report}"]`).click({ button: 'right' });
+  await app.page.getByRole('menuitem', { name: /corbeille/ }).click();
+  await app.dialog('Mettre à la corbeille ?').getByRole('button', { name: 'Mettre à la corbeille' }).click();
+  await asked.asked;
+  await pickAnother(other, target);
+  await other.edit(TITLE, 'Not trashed');
+  asked.release();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.equal(await openInEngine(), target);
+  assert.match((await (await stack.daemonFetch('/api/report')).json()).xml, /Not trashed/);
+});
+
+flow('57. Save and open keeps the XML that was set aside', { ...CODE, todo: 'lost' }, async ({ app, report }) => {
+  const target = newReport('aside-target');
+  await typeXml(app);
+  await app.edit(TITLE, 'Mine');
+  await pickAnother(app, target);
+  await app.dialog(UNSAVED).getByText('Enregistrer et ouvrir').click();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(await openInEngine(), report);
+});
+
+flow('58. Two clicks open one of the reports, without a false question', { settings: FILES, todo: 'false question' }, async ({ app }) => {
+  const [one, two] = [newReport('click-one'), newReport('click-two')];
+  const [first, second] = [await fileRow(app, one), await fileRow(app, two)];
+  const opening = await holdAnswer(app, '**/api/open');
+  await first.click();
+  await opening.done;
+  await second.click();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  opening.release();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.equal(await app.dialog(UNSAVED).count(), 0);
+  assert.equal(await app.dialog('Un autre BIRT est ouvert').count(), 0);
+});
+
+for (const rename of [false, true]) {
+  flow(`${rename ? 66 : 59}. A question about the first report goes away with it: ${rename ? 'rename' : 'delete'}`, { settings: FILES, todo: 'wrong report' }, async ({ app, newPage }) => {
+    await app.page.getByText('Total Sales By Product', { exact: true }).last().click();
+    await app.page.getByText('Data Set #7', { exact: true }).waitFor();
+    if (rename) {
+      const name = app.page.getByRole('textbox', { name: 'Name', exact: true });
+      await name.fill('Renamed');
+      await name.press('Enter');
+    } else await app.page.keyboard.press('Delete');
+    const ask = app.page.getByRole('button', { name: rename ? 'Renommer' : 'Supprimer quand même', exact: true });
+    await ask.waitFor();
+    const target = newReport(`question-${rename ? 'rename' : 'delete'}`);
+    const { banner } = await takeOver(app, newPage, target);
+    // The question is in front, but the keyboard belongs to the last window: Escape shows the other report
+    await app.page.keyboard.press('Escape');
+    await banner.waitFor({ state: 'detached' });
+    if (await ask.count()) await ask.click();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const { path: open, xml } = await (await stack.daemonFetch('/api/report')).json();
+    assert.equal(open, target);
+    assert.match(xml, /name="Total Sales By Product" id="7"/, 'changed in the other report');
+  });
+}
+
+flow('60. Text typed during a save stays, and is not saved yet', CODE, async ({ app, report }) => {
+  await app.edit(TITLE, 'Saved');
+  const saving = await holdAnswer(app, '**/api/save');
+  await app.page.keyboard.press('ControlOrMeta+s');
+  await saving.done;
+  // Its line comes into view
+  await app.element(PRODUCT).click();
+  await typeXml(app);
+  const read = app.page.waitForResponse('**/api/report');
+  saving.release();
+  await read;
+  await app.page.getByText(/^Enregistré/).first().waitFor();
+  await typedXml(app).waitFor();
+  await unsaved(app, true);
+  assert.match(readFileSync(report, 'utf8'), /Saved/);
+  assert.doesNotMatch(readFileSync(report, 'utf8'), /Typed/);
+});
+
+flow('61. Another tab has edits in its report: shown, then back to mine asks about them', {}, async ({ app, report, newPage }) => {
+  const target = newReport('other-edits');
+  const { other, banner } = await takeOver(app, newPage, target);
+  await other.edit(TITLE, 'Theirs');
+  await app.page.bringToFront();
+  await banner.getByRole('button', { name: /^Revenir à / }).click();
+  const ask = app.dialog(UNSAVED);
+  await ask.waitFor();
+  assert.match(await ask.innerText(), /other-edits/);
+  await see(app.element(TITLE), 'Theirs');
+  await ask.getByText('Enregistrer et ouvrir').click();
+  await until('mine', async () => (await openInEngine()) === report);
+  assert.match(readFileSync(target, 'utf8'), /Theirs/);
+  await see(app.element(TITLE), 'Best Selling Product');
+});
+
+flow('62. Showing the report of the other tab', CODE, async ({ app, newPage }) => {
+  const { other, banner } = await takeOver(app, newPage, newReport('shown-target'));
+  await other.edit(TITLE, 'Theirs');
+  await app.page.bringToFront();
+  await banner.getByRole('button', { name: /^Afficher / }).click();
+  await see(app.element(TITLE), 'Theirs');
+  await app.edit(TITLE, 'Both');
+  assert.match((await (await stack.daemonFetch('/api/report')).json()).xml, /Both/);
+});
+
+flow('63. Two windows start at once: the second shows the report, without a question', { todo: 'false question' }, async ({ app, report }) => {
+  await app.edit(TITLE, 'Mine');
+  // The first answer is older than the report the other window opened
+  await app.page.route('**/api/health', async (route) => {
+    const json = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...json, openPath: null, explicitlyClosed: false } });
+  }, { times: 1 });
+  const answer = app.page.waitForResponse('**/api/open');
+  await app.page.reload();
+  assert.equal((await answer).status(), 409);
+  await see(app.element(TITLE), 'Mine');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(await openInEngine(), report);
+  assert.equal(await app.dialog(UNSAVED).count(), 0);
+});
+
+for (const overtaken of [false, true]) {
+  flow(`${overtaken ? 65 : 64}. A property typed just before a click on another report${overtaken ? ', overtaken by it,' : ''} is not lost`, { settings: FILES, ...(overtaken && { todo: 'lost' }) }, async ({ app, report }) => {
+    const row = await fileRow(app, newReport('blur-target'));
+    await app.element(TITLE).click();
+    const edit = overtaken && (await hold(app, `**/api/element/${TITLE}/property`));
+    const opened = app.page.waitForResponse('**/api/open', { timeout: 3000 }).catch(() => {});
+    // The click leaves the field, which sends its text
+    await app.page.getByRole('textbox', { name: 'Bookmark', exact: true }).fill('"typed"');
+    await row.click();
+    await opened;
+    if (edit) edit.release();
+    await app.dialog(UNSAVED).waitFor({ timeout: 5000 });
+    const now = await (await stack.daemonFetch('/api/report')).json();
+    assert.equal(now.path, report);
+    assert.match(now.xml, /typed/);
+  });
+}
+
+flow('67. Two typed texts set aside: the first is still offered after the second', { ...CODE, todo: 'lost' }, async ({ app }) => {
+  const aside = app.panel('code').getByRole('button', { name: /Reprendre|Remettre/ });
+  await typeXml(app, 'First');
+  await app.edit(TITLE, 'Mine');
+  await aside.waitFor();
+  await app.element(PRODUCT).click();
+  await typeXml(app, 'Second');
+  await app.edit(TITLE, 'Mine again');
+  await aside.first().click();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(await aside.count(), 1, 'the first text is gone');
 });
