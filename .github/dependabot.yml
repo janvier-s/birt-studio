@@ -1,0 +1,24 @@
+# Monthly update pull requests. Small updates come together; majors, and Monaco (0.x: a minor can break), come alone.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: [/web, /server, /desktop]
+    schedule: { interval: monthly }
+    groups:
+      small:
+        patterns: ['*']
+        exclude-patterns: [monaco-editor]
+        update-types: [minor, patch]
+  - package-ecosystem: cargo
+    directory: /desktop/src-tauri
+    schedule: { interval: monthly }
+    groups:
+      small:
+        patterns: ['*']
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ['*']
