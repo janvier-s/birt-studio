@@ -452,3 +452,36 @@ flow('16. Repeated Enter during Save As sends one write', {}, async ({ app }) =>
   await app.button('single-write').waitFor();
   assert.equal(await app.page.evaluate(() => window.writes), 1);
 });
+
+flow('17. Duplicate, delete, undo: what is selected, and a new preview after each', { panels: ['visual', 'preview'], settings: { 'auto-render': 'on' } }, async ({ app }) => {
+  const { page } = app;
+  const isSelected = (id) => until(`${id} selected in the Outline`, async () => (await app.outline(id).getAttribute('aria-selected', { timeout: 1000 }).catch(() => null)) === 'true');
+  // The answer of an edit, once the preview has asked for the report again
+  const edit = async (key, method, url) => {
+    const drawn = page.waitForRequest('**/api/render', { timeout: RENDER_MS });
+    const [answer] = await Promise.all([page.waitForResponse((res) => res.request().method() === method && url.test(res.url())), page.keyboard.press(key)]);
+    await drawn;
+    return answer.json();
+  };
+  await app.render('HTML');
+  await app.panel('preview').frameLocator('iframe').getByText('Harbour Sailboat').waitFor({ timeout: RENDER_MS });
+  await app.element(TITLE).click();
+  await isSelected(TITLE);
+
+  // A refusal is shown, and the next edit that works takes it away
+  await page.route('**/duplicate', (route) => route.fulfill({ status: 400, json: { error: 'Refused for the test' } }), { times: 1 });
+  await page.keyboard.press('ControlOrMeta+d');
+  const refusal = page.getByRole('alert').filter({ hasText: 'BIRT n’a pas pu le faire' });
+  await refusal.waitFor();
+  await isSelected(TITLE);
+  const { newId: twin } = await edit('ControlOrMeta+d', 'POST', /\/duplicate$/);
+  await isSelected(twin);
+  await refusal.waitFor({ state: 'hidden' });
+
+  const { report } = await edit('Delete', 'DELETE', /\/api\/element\//);
+  await app.element(twin).waitFor({ state: 'detached' });
+  // Nothing is left to show about it: the report itself is selected
+  await page.getByText(`Report #${report.id}`, { exact: true }).waitFor();
+  await edit('ControlOrMeta+z', 'POST', /\/undo$/);
+  await app.element(twin).waitFor();
+});
