@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { after, before, test } from 'node:test';
 
 const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'birt-e2e-')));
@@ -117,8 +118,8 @@ async function unsaved(app, expected) {
   });
 }
 
-/** One flow: `open: false` starts with no report. `change`: gives another XML to the sample. `panels`: those on screen. `todo`: a known bug, which this flow shows */
-function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {}, todo }, run) {
+/** One flow: `open: false` starts with no report. `change`: gives another XML to the sample. `panels`: those on screen. `todo`: a known bug, which this flow shows. `restarts`: the engine is away for a moment */
+function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {}, todo, restarts = false }, run) {
   test(name, { skip, todo, timeout: 120_000 }, async () => {
     const problems = [];
     const stored = { lang: 'fr', tours: '{"offered":true,"done":[]}', 'panels-v1': JSON.stringify(Object.fromEntries(panels.map((key) => [key, true]))), 'code-wrap': 'off', ...settings };
@@ -132,7 +133,7 @@ function flow(name, { open = true, legacy = false, change, panels = ['visual'], 
     context.on('page', (page) => {
       // The code editor says so when it is closed while it still works
       page.on('pageerror', (err) => err.name !== 'Canceled' && problems.push(`Page error: ${err.stack ?? err.message}`));
-      page.on('response', (res) => res.status() >= 500 && problems.push(`${res.status()} ${res.request().method()} ${res.url()}`));
+      page.on('response', (res) => res.status() >= 500 && !restarts && problems.push(`${res.status()} ${res.request().method()} ${res.url()}`));
     });
     const newPage = async () => {
       const page = await context.newPage();
@@ -1266,3 +1267,207 @@ flow('71. An apply that ends after its report was closed does not block the next
   await app.dialog(/^Ouvrir un BIRT/).getByRole('button', { name: path.basename(target) }).click();
   await see(app.element(TITLE), 'Best Selling Product');
 });
+
+const engineXml = async () => (await (await stack.daemonFetch('/api/report')).json()).xml;
+
+/** Another window gives up the unsaved edits of this report, and opens another one */
+async function leaveElsewhere(app, newPage, file) {
+  const other = await newPage();
+  await other.element(TITLE).waitFor();
+  await pickAnother(other, file);
+  await other.dialog(UNSAVED).getByText('Ne pas enregistrer').click();
+  await until('the other report', async () => (await openInEngine()) === file);
+  await app.page.bringToFront();
+  return other;
+}
+
+/** Types in the code editor on screen, over all it holds */
+async function typeCode(app, text) {
+  await app.panel('code').locator('.view-lines').click();
+  await app.page.keyboard.press('ControlOrMeta+a');
+  await app.page.keyboard.type(text);
+  await app.panel('code').locator('.view-line', { hasText: text }).waitFor();
+}
+
+for (const kept of [false, true]) {
+  flow(`${kept ? 73 : 72}. A script and a query typed before another report opens: ${kept ? 'saved' : 'dropped'} with the choice`, CODE, async ({ app, report }) => {
+    const target = newReport(`drafts-${kept ? 'saved' : 'dropped'}`);
+    await app.element(TITLE).click();
+    await app.panel('code').getByText(/^Scripts/).first().click();
+    await typeCode(app, 'mine = 1');
+    await app.page.getByText('Total Sales By Product', { exact: true }).last().click();
+    await app.panel('code').getByText('SQL', { exact: true }).click();
+    await typeCode(app, 'SELECT 42');
+    await unsaved(app, true);
+    await pickAnother(app, target);
+    await app.dialog(UNSAVED).getByText(kept ? 'Enregistrer et ouvrir' : 'Ne pas enregistrer').click();
+    await until('the other report', async () => (await openInEngine()) === target);
+    await unsaved(app, false);
+    const [mine, theirs] = [readFileSync(report, 'utf8'), readFileSync(target, 'utf8')];
+    assert.deepEqual([/mine = 1/.test(mine), /SELECT 42/.test(mine)], [kept, kept]);
+    assert.doesNotMatch(theirs + (await engineXml()), /mine = 1|SELECT 42/);
+    await app.page.getByText('Total Sales By Product', { exact: true }).last().click();
+    await app.panel('code').getByText('SQL', { exact: true }).click();
+    await app.panel('code').locator('.view-line', { hasText: 'SELECT PRODUCTNAME' }).waitFor();
+  });
+}
+
+for (const bar of [false, true]) {
+  flow(`${bar ? 75 : 74}. Reload from disk, from ${bar ? 'the bar' : 'the question of a save'}: the file is on screen, and what was typed is gone`, CODE, async ({ app, report }) => {
+    await app.edit(TITLE, 'Mine');
+    await app.element(PRODUCT).click();
+    await typeXml(app);
+    writeFileSync(report, readFileSync(report, 'utf8').replace('Best Selling Product', 'From the disk'));
+    if (bar) await app.page.getByRole('button', { name: 'Recharger', exact: true }).click();
+    else {
+      await app.page.keyboard.press('ControlOrMeta+s');
+      await app.page.getByRole('button', { name: 'Recharger depuis le disque' }).click();
+    }
+    await see(app.element(TITLE), 'From the disk');
+    await see(app.element(PRODUCT), 'Product');
+    await unsaved(app, false);
+    assert.equal(await typedXml(app).count(), 0);
+    assert.equal(await app.page.getByRole('dialog').count(), 0);
+    await app.edit(TITLE, 'Mine again');
+    await app.saved();
+    assert.match(readFileSync(report, 'utf8'), /Mine again/);
+  });
+}
+
+flow('76. The engine starts again with nothing open: the report and its unsaved edits stay on screen', { ...CODE, restarts: true }, async ({ app }) => {
+  const target = newReport('restart-target');
+  await app.edit(TITLE, 'Mine');
+  await stack.restartDaemon();
+  // Each of these makes the window look at the engine
+  await app.element(PRODUCT).dblclick();
+  await app.element(PRODUCT).locator('input').fill('After');
+  await app.page.keyboard.press('Enter');
+  await tellEdited(app);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await see(app.element(TITLE), 'Mine');
+  await unsaved(app, true);
+  assert.equal(await openInEngine(), null);
+  // They leave only when the user says so
+  await pickAnother(app, target);
+  await app.dialog(UNSAVED).getByText('Annuler').click();
+  await app.page.keyboard.press('Escape');
+  await see(app.element(TITLE), 'Mine');
+});
+
+flow('77. A cut whose report is gone deletes nothing in the next one', { settings: FILES }, async ({ app }) => {
+  const target = newReport('cut-target');
+  const row = await fileRow(app, target);
+  await app.element(TITLE).click();
+  await app.page.locator('[data-tour="properties"]').getByText(/ #29$/).waitFor();
+  const copy = await holdAnswer(app, '**/copy');
+  const deleted = [];
+  app.page.on('request', (req) => req.url().endsWith('/delete') && deleted.push(req.url()));
+  await app.page.keyboard.press('ControlOrMeta+x');
+  await copy.done;
+  await row.click();
+  await until('the other report', async () => (await openInEngine()) === target);
+  await app.bar.getByText(/^cut-target/).waitFor();
+  await see(app.element(TITLE), 'Best Selling Product');
+  copy.release();
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.deepEqual(deleted, []);
+  await see(app.element(TITLE), 'Best Selling Product');
+  assert.match(await engineXml(), /Best Selling Product/);
+});
+
+flow('78. A restore whose report is gone says nothing of the next one', {}, async ({ app, newPage }) => {
+  const target = newReport('restore-target');
+  await app.edit(TITLE, 'First version');
+  await app.saved();
+  await app.edit(TITLE, 'Second version');
+  await app.saved();
+  await app.button('Versions et Git').click();
+  const versions = app.dialog('Versions et Git');
+  await versions.getByRole('button', { name: /^Restaurer : / }).first().click();
+  const told = [];
+  app.page.on('request', (req) => req.postData()?.includes('"version"') && told.push(req.url()));
+  const read = await holdAnswer(app, `**/api/element/${TITLE}`);
+  await versions.getByRole('button', { name: 'Revenir à cette version' }).click();
+  await read.done;
+  await leaveElsewhere(app, newPage, target);
+  await tellEdited(app);
+  await see(app.element(TITLE), 'Best Selling Product');
+  assert.deepEqual(told, []);
+  read.release();
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.deepEqual(told, []);
+  await see(app.element(TITLE), 'Best Selling Product');
+  assert.doesNotMatch(await engineXml(), /(First|Second) version/);
+});
+
+flow('79. An answer of the AI whose report is gone takes nothing back in the next one', { panels: ['code', 'visual', 'ai'], settings: { 'auto-apply': 'off' } }, async ({ app, report, newPage }) => {
+  const target = newReport('revert-target');
+  const text = await engineXml();
+  const blob = createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
+  const changes = { turnId: 'turn', path: report, before: '0', after: blob, mixed: false, items: [], more: 0 };
+  await app.page.route('**/api/chat', (route) => route.fulfill({ contentType: 'text/event-stream', body: `event: report-changes\ndata: ${JSON.stringify(changes)}\n\nevent: done\ndata: {"ms":1}\n\n` }));
+  await app.element(TITLE).click();
+  await app.panel('code').getByText(/^Scripts/).first().click();
+  await typeCode(app, 'mine = 1');
+  const ai = app.panel('ai');
+  await ai.locator('textarea').last().fill('Bonjour');
+  await ai.getByRole('button', { name: 'Envoyer' }).click();
+  const sent = [];
+  app.page.on('request', (req) => req.url().endsWith('/report-changes') && sent.push(req.url()));
+  const applied = await holdAnswer(app, '**/property');
+  await ai.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await applied.done;
+  await leaveElsewhere(app, newPage, target);
+  await app.dialog('Un autre BIRT est ouvert').getByRole('button', { name: /^Afficher / }).click();
+  await app.bar.getByText(/^revert-target/).waitFor();
+  applied.release();
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.deepEqual(sent, []);
+  assert.doesNotMatch(await engineXml(), /mine = 1/);
+  await unsaved(app, false);
+});
+
+flow('80. Save As overtaken by a word of the server, then another report opens without a question', { settings: FILES }, async ({ app, report }) => {
+  const target = newReport('after-copy-target');
+  const original = readFileSync(report, 'utf8');
+  const row = await fileRow(app, target);
+  await app.edit(TITLE, 'Mine');
+  await app.button('Enregistrer sous...').click();
+  const dialog = app.dialog('Enregistrer le BIRT sous');
+  await dialog.getByLabel('Nom du fichier').fill('overtaken-copy.rptdesign');
+  const saving = await holdAnswer(app, '**/api/save');
+  await app.page.keyboard.press('Enter');
+  await saving.done;
+  await tellEdited(app);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  saving.release();
+  await dialog.waitFor({ state: 'detached' });
+  await app.bar.getByText(/^overtaken-copy/).waitFor();
+  await unsaved(app, false);
+  await row.click();
+  await until('the other report', async () => (await openInEngine()) === target);
+  assert.equal(await app.dialog(UNSAVED).count(), 0);
+  assert.match(readFileSync(path.join(workspace, 'overtaken-copy.rptdesign'), 'utf8'), /Mine/);
+  assert.equal(readFileSync(report, 'utf8'), original);
+});
+
+for (const version of [false, true]) {
+  flow(`${version ? 82 : 81}. A question about the save of the first report goes away with it: ${version ? 'version' : 'overwrite'}`, { legacy: version, todo: 'wrong report' }, async ({ app, report, newPage }) => {
+    const target = newReport(`save-question-${version ? 'version' : 'overwrite'}`);
+    const before = readFileSync(target, 'utf8');
+    await app.edit(TITLE, 'Mine');
+    if (!version) writeFileSync(report, readFileSync(report, 'utf8') + '\n');
+    await app.page.keyboard.press('ControlOrMeta+s');
+    const yes = app.page.getByRole('button', { name: version ? /^Passer à 3/ : 'Écraser', exact: !version });
+    await yes.waitFor();
+    const other = await leaveElsewhere(app, newPage, target);
+    await other.edit(PRODUCT, 'Theirs');
+    await app.page.bringToFront();
+    await tellEdited(app);
+    await see(app.element(PRODUCT), 'Theirs');
+    await yes.click({ timeout: 1000 }).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(await yes.count(), 0, 'the question is still there');
+    assert.equal(readFileSync(target, 'utf8'), before, 'the other report was saved');
+  });
+}
