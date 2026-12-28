@@ -53,7 +53,7 @@ import { BirtieIcon } from './BirtieIcon';
 import { TopicCount, TourProgress } from './TourReward';
 import { TOUR_TOPICS } from '../lib/tours';
 
-import { CLOSE_REPORT, type Studio } from '../hooks/useStudio';
+import type { Studio } from '../hooks/useStudio';
 
 const PRESETS: PanelKey[][] = [['code', 'visual'], ['visual', 'preview'], ['code', 'preview'], ['code', 'preview', 'ai'], ['code', 'visual', 'preview', 'ai']];
 
@@ -62,7 +62,7 @@ export function TopBar({ studio, activePanels }: { studio: Studio; activePanels:
     keys, lang, setLang, paneLabels, setBarMenu, terminalOpen, setTheme, theme, setSettingsOpen, openSettings,
     report, axelor, t, saving, format, setFormat, autoRender, setAutoRender, preview, narrowWindow,
     sidebarShown, showSidebar, visible, togglePanel, applyPreset, setVersionsOpen, drawerOpen, diagnostics,
-    completedTours, upNext, setNewBirt, searchAll, setPendingOpen, isDirty, openTour,
+    completedTours, upNext, setNewBirt, searchAll, isDirty, openTour,
     closeReport, openPicker, handleUndo, handleRedo, handleSave, openSaveAs, openCheck, askRender,
     toggleTerminal,
   } = studio;
@@ -129,7 +129,7 @@ export function TopBar({ studio, activePanels }: { studio: Studio; activePanels:
         </Tooltip>
         {report && (
           <IconButton label={t.closeReport} side="bottom" className="size-6 [&_svg]:size-3.5" disabled={saving}
-            onClick={() => isDirty ? setPendingOpen(CLOSE_REPORT) : void closeReport()}>
+            onClick={() => void closeReport()}>
             <X aria-hidden />
           </IconButton>
         )}

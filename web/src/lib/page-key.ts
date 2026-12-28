@@ -18,7 +18,7 @@ export const REPORT_CHANGED = 'birt-report-changed';
 export async function apiFetch(path: `/api/${string}`, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set('X-Birt-Page', localStorage.getItem(NAME) ?? '');
-  if (meant && (init.method ?? 'GET') !== 'GET' && path !== '/api/open') headers.set('X-Birt-Report', encodeURIComponent(meant));
+  if (meant && (init.method ?? 'GET') !== 'GET' && path !== '/api/open' && !headers.has('X-Birt-Report')) headers.set('X-Birt-Report', encodeURIComponent(meant));
   const res = await fetch(path, { ...init, headers });
   if (res.status === 409 || res.status === 400) {
     const problem = await res.clone().json().catch(() => null);

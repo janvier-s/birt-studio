@@ -42,7 +42,7 @@ import { UI_REFS } from './lib/ui-refs';
 import { TourReward } from './components/TourReward';
 import { finishTour } from './lib/tours';
 import { reportFolders } from './lib/settings';
-import { useStudio, CLOSE_REPORT, describeDrafts, folderOf } from './hooks/useStudio';
+import { useStudio, describeDrafts, folderOf } from './hooks/useStudio';
 import { PANEL_MIN_PX, PANEL_MIN_SHARE } from './hooks/usePanelLayout';
 import { TopBar } from './components/TopBar';
 
@@ -67,11 +67,11 @@ export default function App() {
     togglePanel, startPanelResize, pickerOpen, versionsOpen, setVersionsOpen, drawerOpen, setDrawerOpen,
     diagnostics, tooWide, setCompletedTours, reward, setReward, dismissReward, tour, setTour, refreshTours,
     tourFrom, setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom,
-    searchAll, saveAsOpen, setSaveAsOpen, pendingOpen, setPendingOpen, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
+    searchAll, saveAsOpen, setSaveAsOpen, leaving, leave, answer, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
     versionAsk, setVersionAsk, overwrite, setOverwrite, defaultWorkspaceDir, recentFiles, openError,
     setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
-    openPath, openTour, openDemoForTour, requestOpen, connect, closeReport, closeTrashed, afterSave,
-    showOther, backToMine, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
+    openTour, openDemoForTour, requestOpen, connect, closeTrashed,
+    showOther, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
     handleMutateStructure, handleAddElement, handleMoveElement, handleDuplicateElement, handleCopyElement,
     handleCutElement, handleNewPage, handlePasteElement, handleTableOp, handleCreateDataSource,
     handleCreateDataSet, handleDataChanged, handleReportEdited, handleBindTableColumn, handleManageTableGroup,
@@ -99,6 +99,8 @@ export default function App() {
   // Closed elsewhere, or by an engine that started again: the report stays, and nothing is in the way
   const gone = owner !== 'here' && (owner.other === null || lostInEngine) ? owner : null;
   const other = owner !== 'here' && !gone ? owner.other!.split('/').pop()! : null;
+  /** Its button said that the changes are lost */
+  const reload = () => leave({ open: report!.path }, { agreed: true, about: visit });
   const statusText = <span role="status" className="min-w-0 truncate select-text">{statusMsg}</span>;
   const version = report && <span className="shrink-0 whitespace-nowrap font-mono">BIRT {birtVersion}</span>;
   const statusBar = (
@@ -142,7 +144,7 @@ export default function App() {
         </div>
       )}
 
-      {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void openPath(report.path, 'path', report.xml)} />}
+      {report && <FileChangedBar key={`file ${report.path}`} path={report.path} name={report.fileName} dirty={isDirty} onReload={() => void reload()} />}
       {report && <XmlCommentsBar key={`comments ${report.path}`} inFile={!!report.hadXmlComments} typed={typedComments.path === report.path ? typedComments.count : 0} />}
       {report && axelor.mode !== 'off' && <AxelorLogins key={report.path} report={report} onClean={cleanAxelorLogins} t={t} />}
 
@@ -176,7 +178,7 @@ export default function App() {
             {fill(lostInEngine ? t.gone.unsaved : t.gone[gone.why], { name: report.fileName })}
           </span>
           {(hasTyped || lostInEngine) && <Button variant="outline" size="sm" onClick={copyTyped}>{t.draftCopy}</Button>}
-          <Button variant="outline" size="sm" onClick={() => void backToMine()}>{lostInEngine ? t.gone.reopenFile : t.gone.reopen}</Button>
+          <Button variant="outline" size="sm" onClick={() => answer('back')}>{lostInEngine ? t.gone.reopenFile : t.gone.reopen}</Button>
         </div>
       )}
 
@@ -296,7 +298,7 @@ export default function App() {
                         onOpen={(path) => void requestOpen(path)}
                         onNew={() => setNewBirt({})}
                         onSearch={searchAll}
-                        onOpenRenamed={(path) => void openPath(path)}
+                        onOpenRenamed={(path) => void requestOpen(path)}
                         onOpenTrashed={() => void closeTrashed()}
                       />
                     }
@@ -441,7 +443,7 @@ export default function App() {
             onReady={applyTyped}
             onRestore={restoreVersion}
             onSave={() => handleSave()}
-            onReload={() => openPath(report.path)}
+            onReload={() => requestOpen(report.path)}
             onCommand={(command) => {
               setVersionsOpen(false);
               void typeCommand(command);
@@ -534,7 +536,7 @@ export default function App() {
       )}
 
       {/* Unsaved changes, before opening another report */}
-      {other && report && !pendingOpen && (
+      {other && report && !leaving && (
         <Dialog
           title={t.takenOver.title}
           closeLabel={t.closeDialog}
@@ -545,7 +547,7 @@ export default function App() {
           className="max-w-md"
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => void backToMine()}>
+              <Button variant="outline" size="sm" onClick={() => answer('back')}>
                 {t.takenOver.back.replace('{name}', report.fileName)}
               </Button>
               {hasTyped && <Button variant="outline" size="sm" onClick={copyTyped}>{t.draftCopy}</Button>}
@@ -565,50 +567,43 @@ export default function App() {
           {hasTyped && <p className="mt-2 text-warning">{fill(t.takenOver.loses, { other, mine: report.fileName })}</p>}
         </Dialog>
       )}
-      {pendingOpen && report && (
+      {leaving && report && (
         <Dialog
           title={t.unsavedChanges}
           closeLabel={t.closeDialog}
-          onClose={() => setPendingOpen(null)}
+          onClose={() => answer('cancel')}
           closeDisabled={saving}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
             <>
-              <Button variant="ghost" size="sm" disabled={saving} onClick={() => setPendingOpen(null)}>
+              <Button variant="ghost" size="sm" disabled={saving} onClick={() => answer('cancel')}>
                 {t.cancel}
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-destructive"
-                disabled={saving}
-                onClick={() => {
-                  setPendingOpen(null);
-                  if (pendingOpen === CLOSE_REPORT) void closeReport(true);
-                  else void openPath(pendingOpen, 'path', report.xml);
-                }}
-              >
+              {lostInEngine && <Button variant="outline" size="sm" onClick={copyTyped}>{t.draftCopy}</Button>}
+              <Button variant="outline" size="sm" className="text-destructive" disabled={saving} onClick={() => answer('discard')}>
                 {t.discardAndOpen}
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                autoFocus
-                disabled={saving}
-                onClick={async () => {
-                  const next = pendingOpen;
-                  const ok = await handleSave(undefined, { next });
-                  setPendingOpen(null);
-                  if (ok) await afterSave(next);
-                }}
-              >
-                {saving ? t.saving : pendingOpen === CLOSE_REPORT ? t.saveAndCloseReport : t.saveAndOpen}
-              </Button>
+              {/* The engine does not have this report any more: there is nothing to save */}
+              {(leaving.other || owner === 'here') && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  autoFocus
+                  disabled={saving}
+                  onClick={async () => {
+                    if (leaving.other) return answer('saveOther');
+                    const { next } = leaving;
+                    if (await handleSave(undefined, { next })) await leave(next);
+                  }}
+                >
+                  {saving ? t.saving : leaving.next.close ? t.saveAndCloseReport : t.saveAndOpen}
+                </Button>
+              )}
             </>
           }
         >
-          <p>{pendingOpen === CLOSE_REPORT ? t.unsavedClosePrompt.replace('{current}', report.fileName) : t.unsavedOpenPrompt.replace('{current}', report.fileName).replace('{next}', pendingOpen.split('/').pop() || pendingOpen)}</p>
+          <p>{leaving.next.close ? fill(t.unsavedClosePrompt, { current: leaving.from }) : fill(t.unsavedOpenPrompt, { current: leaving.from, next: leaving.next.open.split('/').pop()! })}</p>
         </Dialog>
       )}
 
@@ -740,7 +735,7 @@ export default function App() {
                   onClick={() => {
                     setOverwrite(null);
                     setSaveAsOpen(false);
-                    openPath(report.path, 'path', report.xml);
+                    void reload();
                   }}
                 >
                   {t.reloadFromDisk}
@@ -753,7 +748,7 @@ export default function App() {
                 disabled={saving}
                 onClick={async () => {
                   const { path, diskRevision, version, next } = overwrite;
-                  if ((await handleSave(path, { diskRevision, version, next })) && next) await afterSave(next);
+                  if ((await handleSave(path, { diskRevision, version, next })) && next) await leave(next);
                 }}
               >
                 {overwrite.code === 'FILE_CHANGED' ? t.overwrite : t.replace}
@@ -792,7 +787,7 @@ export default function App() {
                   disabled={saving}
                   onClick={async () => {
                     const { path, diskRevision, next } = versionAsk;
-                    if ((await handleSave(path, { diskRevision, version, next })) && next) await afterSave(next);
+                    if ((await handleSave(path, { diskRevision, version, next })) && next) await leave(next);
                   }}
                 >
                   {(version === 'keep' ? t.versionKeep : t.versionRaise).replace(

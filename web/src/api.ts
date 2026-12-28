@@ -85,6 +85,9 @@ let xmlApply: Promise<unknown> = Promise.resolve();
 
 const EDIT = /^\/api\/(elements?|table|data|styles?|variables|master-page|paste|xml|undo|redo|axelor)\b(?!.*\/(copy|check|preview|connection-test|parameter-choices|schema)$)/;
 let answered = 0;
+const onTheirWay = new Set<Promise<unknown>>();
+/** The edits sent before now have their answer, or 5 seconds went by: the engine then says what it still has unsaved */
+export const editsAnswered = () => Promise.race([Promise.allSettled([...onTheirWay]), new Promise((resolve) => setTimeout(resolve, 5000))]);
 
 function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   const request = send<T>(url, init);
@@ -92,6 +95,10 @@ function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   if (!edit && url !== '/api/report') return request;
   const before = answered;
   // Overtaken by the answer to a later request: the report it brings may be the older one, so the engine is asked again
+  if (edit) {
+    onTheirWay.add(request);
+    request.catch(() => {}).finally(() => onTheirWay.delete(request));
+  }
   request.then(() => void (answered++ !== before && edit && dispatchEvent(new Event(REPORT_CHANGED))), () => {});
   return request;
 }
@@ -254,10 +261,7 @@ export const api = {
     jsonReq<{ dir: string; files: DesignFileEntry[] }>(`/api/files?dir=${encodeURIComponent(dir)}`),
   openReport: (path: string, expectedPath: string | null, discardXml?: string) =>
     jsonReq<ReportSnapshot>('/api/open', { method: 'POST', body: JSON.stringify({ path, expectedPath, discardXml }) }),
-  closeReport: async (path: string, discardXml?: string) => {
-    await lastEdit;
-    return jsonReq<{ ok: boolean }>('/api/close', { method: 'POST', body: JSON.stringify({ path, discardXml }) });
-  },
+  closeReport: (path: string, discardXml?: string) => jsonReq<{ ok: boolean }>('/api/close', { method: 'POST', body: JSON.stringify({ path, discardXml }) }),
   getReport: () => jsonReq<ReportSnapshot>('/api/report'),
   getElement: (id: number) => jsonReq<ElementInspector>(`/api/element/${id}`),
   /** `agreed`: the user said yes to rename a parameter and its uses */
@@ -467,9 +471,10 @@ export const api = {
     return apply;
   },
   /** Confirm only the disk revision the user saw. Keep that choice across version prompts. */
-  save: (path?: string, diskRevision?: string, version?: VersionChoice) =>
+  save: (path?: string, diskRevision?: string, version?: VersionChoice, /** Another report than the one on screen */ report?: string) =>
     jsonReq<{ ok: boolean; path: string }>('/api/save', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(report && { 'X-Birt-Report': encodeURIComponent(report) }) },
       body: JSON.stringify({ path, force: diskRevision !== undefined, diskRevision, version }),
     }),
   setSelection: (selectedElementId: number | null) =>

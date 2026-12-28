@@ -11,7 +11,7 @@ import { renderText } from '../lib/render-text';
 import { explainProblem } from '../lib/render-problems';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { meanReport, REPORT_CHANGED } from '../lib/page-key';
-import { api, NOT_RENAMED, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
+import { api, editsAnswered, NOT_RENAMED, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
 import { databasesOf } from '../lib/database';
 import type { VersionChoice, VersionNeed } from '../api';
 import { getMessages } from '../i18n';
@@ -42,7 +42,7 @@ import { elementLabel, elementName } from '../lib/element-name';
 import { fill, queryReason } from '../lib/data-text';
 import { isEngineDown, openProblem } from '../lib/plain-error';
 import { logEvent } from '../lib/log';
-import { dirty, holdSession, NOTHING, onlyHere, START, typed, type Doc, type SessionEvent, type View } from '../lib/report-session';
+import { dirty, holdSession, NOTHING, onlyHere, START, typed, type Doc, type Next, type SessionEvent, type View } from '../lib/report-session';
 import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from '../lib/report-path';
 import { type SettingsPlace } from '../components/settings/SettingsDialog';
 import { elementRef, type UiRef } from '../lib/ui-refs';
@@ -84,21 +84,19 @@ function watchDark(changed: () => void) {
   return () => darkQuery.removeEventListener('change', changed);
 }
 
-export const CLOSE_REPORT = Symbol('close');
-type AfterSave = string | typeof CLOSE_REPORT;
-type SaveChoices = { diskRevision?: string; version?: VersionChoice; next?: AfterSave };
+type SaveChoices = { diskRevision?: string; version?: VersionChoice; next?: Next };
 
 const NO_DRAFTS: CodeDrafts = [];
 const NO_ASIDE: string[] = [];
 const LOOK_AGAIN_MS = 5000;
+const ANSWER_MS = 30_000;
+/** A window does not wait for ever for an open or a close. The engine may still do it: the next look says so */
+const inTime = <T,>(work: Promise<T>, late: string) => Promise.race([work, new Promise<never>((_, refuse) => setTimeout(() => refuse(new Error(late)), ANSWER_MS))]);
 /** Null without an answer */
-async function engineNow() {
-  try {
-    const health = await api.health();
-    return { snapshot: health.openPath ? await api.getReport() : null, closed: !!health.explicitlyClosed };
-  } catch {
-    return null;
-  }
+const engineNow = () => inTime(readNow(), '').catch(() => null);
+async function readNow() {
+  const health = await api.health();
+  return { snapshot: health.openPath ? await api.getReport() : null, closed: !!health.explicitlyClosed };
 }
 
 export const describeDrafts = (drafts: CodeDraft[]) => drafts.map((d) => `#${d.id} ${d.name}`).join(', ');
@@ -226,7 +224,6 @@ export function useStudio() {
   const [saveAsBrowse, setSaveAsBrowse] = useState(false);
   const saveAsPath = saveAsPathOf(saveAsFolder, saveAsName);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [pendingOpen, setPendingOpen] = useState<AfterSave | null>(null);
   // A save that would erase another file, or what another program wrote. `next` is the action after saving.
   const [versionAsk, setVersionAsk] = useState<SaveChoices & { need: VersionNeed; path?: string } | null>(null);
   const [overwrite, setOverwrite] = useState<SaveChoices & { code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string } | null>(null);
@@ -260,13 +257,18 @@ export function useStudio() {
     [selectedIds, report],
   );
   const isDirty = !!doc && dirty(doc);
+  /** What the question before leaving is about. It stays on screen while its answer is saved */
+  const { ask, task } = session;
+  const leaving: { next: Next; from: string; other?: boolean } | null = ask?.kind === 'leave' ? { next: ask.next, from: report?.fileName ?? '' }
+    : ask?.kind === 'other' ? { next: { open: report!.path }, from: ask.path.split('/').pop()!, other: true }
+    : task?.kind === 'save' && task.next ? { next: task.next, from: report?.fileName ?? '' } : null;
 
   useEffect(() => {
     if (report && codeDrafts.length) changeDrafts((drafts) => trackElements(drafts, report.path, report.xml), 'moved');
   }, [report]);
 
   useEffect(() => {
-    if (!tourAfterOpen || pickerOpen || newBirt || pendingOpen) return;
+    if (!tourAfterOpen || pickerOpen || newBirt || session.ask) return;
     if (report && report.path !== tourAfterOpen.fromPath) {
       if (tourAfterOpen.id === 'pdf') {
         if (format !== 'PDF') setFormat('PDF');
@@ -278,7 +280,7 @@ export function useStudio() {
     } else if (openError) {
       setTourAfterOpen(null);
     }
-  }, [tourAfterOpen, report, pickerOpen, newBirt, pendingOpen, openError, format, visible.preview]);
+  }, [tourAfterOpen, report, pickerOpen, newBirt, session.ask, openError, format, visible.preview]);
 
   const lostDrafts = useMemo(
     () => codeDrafts.filter((d) => report && (d.report !== report.path || elementSpot(report.xml, d.id) === null)),
@@ -350,41 +352,64 @@ export function useStudio() {
     }
   }, [t]);
 
-  const openPath = useCallback(
-    async (path: string, at: OpenedFrom = 'path', discardXml?: string) => {
-      if (!held.send({ type: 'leave', next: { open: path }, agreed: true, visit: held.state.doc?.visit })) return;
-      await leaveNow(path, at, discardXml);
-    },
-    [t],
-  );
+  /** Opens or closes: at once, or after a question when something would be lost. `agreed`: the button already said what is lost */
+  async function leave(next: Next, { at, agreed, about = held.state.doc?.visit }: { at?: OpenedFrom; agreed?: boolean; about?: number } = {}) {
+    if (held.send({ type: 'leave', next, agreed, visit: about }) && held.state.task) await leaveNow({ at });
+  }
 
-  async function leaveNow(path: string, at: OpenedFrom, discardXml?: string) {
-    const { id, expected: before } = held.state.task!;
+  /** Asks the engine what the task says. Refused: something changed since, so the engine is read, and the rules decide */
+  async function leaveNow({ at = 'path', again = true }: { at?: OpenedFrom; again?: boolean } = {}) {
+    const { task, doc: before } = held.state;
+    const { id, next, expected = null, xml, keep, save } = task!;
+    const name = next!.open?.split('/').pop() ?? '';
     setErrorMsg(null);
     setOpenError(null);
-    setStatusMsg(`${t.opening} ${path.split('/').pop()}...`);
+    if (name) setStatusMsg(`${t.opening} ${name}...`);
     try {
-      const snap = await api.openReport(path, before ?? null, discardXml);
-      tell({ type: 'opened', id, snapshot: snap });
+      // A property typed just before the click is an edit too
+      await editsAnswered();
+      if (save) await api.save(undefined, undefined, undefined, expected!);
+      if (next!.open !== undefined) {
+        const snapshot = await inTime(api.openReport(next!.open, expected, xml), t.engineDown);
+        tell({ type: 'opened', id, snapshot });
+        if (held.state.doc?.owner === 'here') {
+          recordRecent(snapshot.path);
+          logEvent('info', t.journal.opened.replace('{name}', snapshot.fileName));
+          setPickerOpen(false);
+        }
+      } else {
+        if (expected) await inTime(api.closeReport(expected, xml), t.engineDown);
+        tell({ type: 'closed', id });
+      }
       setStatusMsg('');
-      if (held.state.doc?.snapshot !== snap) return;
-      setRenderVersion((v) => v + 1);
-      if (held.state.doc.selectedId == null) select(snap.body[0]?.id ?? snap.id);
-      else void reselect(snap);
-      recordRecent(snap.path);
-      logEvent('info', t.journal.opened.replace('{name}', snap.fileName));
-      setPickerOpen(false);
+      showNow(before);
     } catch (e: any) {
       setStatusMsg('');
-      const message = String(e?.message || '');
-      tell({ type: 'failed', id, down: isEngineDown(message) });
-      if (e.code === 'UNSAVED' || e.code === 'REPORT_CHANGED') {
-        await look();
-        if (held.state.doc && held.state.doc.owner === 'here') setPendingOpen(path);
-        if (held.state.doc) return;
+      const found = ['UNSAVED', 'REPORT_CHANGED'].includes(e.code) && (await engineNow());
+      if (!found) {
+        const message = String(e?.message || '');
+        tell({ type: 'failed', id, down: isEngineDown(message) });
+        if (next!.open !== undefined && !save) setOpenError({ path: next!.open, at, text: openProblem(message, t), detail: message });
+        else setErrorMsg(message);
+        return;
       }
-      setOpenError({ path, at, text: openProblem(message, t), detail: message });
+      tell({ type: 'refused', id, ...found });
+      showNow(before);
+      // Nothing to ask about: the same request, once more
+      const now = held.state;
+      if (again && !keep && !now.ask && !now.task && now.doc && (next!.close || now.doc.snapshot.path !== next!.open) && held.send({ type: 'leave', next: next!, visit: now.doc.visit }) && held.state.task) await leaveNow({ at, again: false });
     }
+  }
+
+  /** After the engine answered: draws what is new since `before`. `always`: also when the XML is the same */
+  function showNow(before: Doc | null, always = false) {
+    const { doc: now } = held.state;
+    if (!now) return before ? emptied() : undefined;
+    const other = now.visit !== before?.visit;
+    if (!other && !always && now.snapshot.xml === before.snapshot.xml) return;
+    setRenderVersion((v) => v + 1);
+    if (other) select(now.snapshot.body[0]?.id ?? now.snapshot.id);
+    else void reselect(now.snapshot);
   }
 
   const openTour = (id: TourId, from = 0) => {
@@ -409,25 +434,16 @@ export function useStudio() {
           setTour(id);
           return;
         }
-        if (isDirty) setPendingOpen(path);
-        else await openPath(path);
+        await leave({ open: path });
       } catch (e: any) {
         setTourAfterOpen(null);
         setErrorMsg(String(e?.message || e));
       }
     },
-    [openPath, report?.path, isDirty, format, visible.preview],
+    [report?.path, format, visible.preview],
   );
 
-  // Opening another report drops the unsaved changes of the current one: ask first
-  const requestOpen = useCallback(
-    async (path: string, at: OpenedFrom = 'path') => {
-      // The daemon checks for concurrent edits under the same lock as the switch.
-      if (isDirty) setPendingOpen(path);
-      else await openPath(path, at);
-    },
-    [isDirty, openPath],
-  );
+  const requestOpen = (path: string, at?: OpenedFrom) => leave({ open: path }, { at });
 
   // One input for both cases: a report path opens it, anything else is scanned as a folder
   const submitPickerPath = useCallback(
@@ -436,7 +452,7 @@ export function useStudio() {
       if (REPORT_EXT_RE.test(path)) await requestOpen(path);
       else await scanDirectory(path);
     },
-    [requestOpen, scanDirectory],
+    [scanDirectory],
   );
 
   const shownFiles = filterFiles(files, fileFilter);
@@ -487,14 +503,8 @@ export function useStudio() {
     }
     retry.current.wait = LOOK_AGAIN_MS;
     held.send({ type: 'seen', rev, follow, ...found });
-    const now = held.state.doc;
-    if (before && !now) emptied();
-    if (!now || now.snapshot !== found.snapshot) return;
     // After an edit of the AI, also what is not in the XML: an image, a connection
-    if (!follow && now.visit === before?.visit && now.snapshot.xml === before.snapshot.xml) return;
-    setRenderVersion((v) => v + 1);
-    if (now.selectedId == null) select(before?.selectedId != null && elementSpot(now.snapshot.xml, before.selectedId) !== null ? before.selectedId : now.snapshot.id);
-    else await reselect(now.snapshot);
+    if (held.state.doc?.snapshot === found.snapshot || !held.state.doc) showNow(before, follow);
   }
 
   const connect = useCallback(async () => {
@@ -515,12 +525,13 @@ export function useStudio() {
       if (h.openPath) {
         const snap = await api.getReport();
         tell({ type: 'opened', id, snapshot: snap });
-        setRenderVersion((v) => v + 1);
-        select(snap.body[0]?.id ?? snap.id);
+        showNow(null);
         recordRecent(snap.path);
         setStatusMsg('');
       } else if (!h.explicitlyClosed && last && getSetting('startup') === 'last') {
-        await openPath(last);
+        // Another window may open its report meanwhile: it is then shown as it is
+        held.send({ type: 'leave', next: { open: last } });
+        await leaveNow({ again: false });
       } else {
         tell({ type: 'closed', id });
         setStatusMsg('');
@@ -533,7 +544,7 @@ export function useStudio() {
       setStatusMsg('');
       tell({ type: 'failed', id, down: !answered || isEngineDown(String(e?.message)) });
     }
-  }, [openPath, recordRecent, scanDirectory, t.connecting]);
+  }, [recordRecent, scanDirectory, t.connecting]);
 
   useEffect(() => {
     void connect();
@@ -553,7 +564,6 @@ export function useStudio() {
     setVersionAsk(null);
     setOverwrite(null);
     setSaveAsOpen(false);
-    setPendingOpen(null);
     setVersionsOpen(false);
     setTour(null);
     setOpenError(null);
@@ -561,64 +571,27 @@ export function useStudio() {
     setStatusMsg('');
   }
 
-  async function closeReport(discard = false) {
-    if (!report || !held.send({ type: 'leave', next: { close: true }, agreed: true, visit })) return;
-    const { id, expected: before } = held.state.task!;
-    try {
-      if (before) await api.closeReport(before, discard ? report.xml : undefined);
-      tell({ type: 'closed', id });
-      if (!held.state.doc) emptied();
-    } catch (e: any) {
-      tell({ type: 'failed', id });
-      if (e.code === 'UNSAVED' && !discard) {
-        await look();
-        setPendingOpen(CLOSE_REPORT);
-      } else setErrorMsg(e.message);
-    }
-  }
+  const closeReport = () => leave({ close: true });
 
   /** Its file is in the trash, and the user agreed to lose the rest: also what another tab changed since */
   async function closeTrashed() {
-    try {
-      const now = await api.getReport();
-      if (!held.send({ type: 'leave', next: { close: true }, agreed: true, visit })) return;
-      const { id } = held.state.task!;
-      try {
-        await api.closeReport(now.path, now.xml);
-        tell({ type: 'closed', id });
-        if (!held.state.doc) emptied();
-      } catch (e) {
-        tell({ type: 'failed', id });
-        throw e;
-      }
-    } catch (e: any) {
-      setErrorMsg(e.message);
-    }
+    const now = await api.getReport().catch(() => null);
+    if (now) tell({ type: 'edited', visit, snapshot: now });
+    await leave({ close: true }, { agreed: true, about: visit });
+    if (isHere() && held.state.ask?.kind === 'leave' && held.send({ type: 'discard' })) await leaveNow();
   }
 
-  async function afterSave(next: AfterSave) {
-    if (next === CLOSE_REPORT) await closeReport();
-    else await openPath(next);
-  }
-
+  /** The answers to the question before leaving, and to "another report is open" */
+  const answer = (choice: 'cancel' | 'discard' | 'saveOther' | 'back') => {
+    if (held.send({ type: choice }) && held.state.task) void leaveNow();
+  };
   async function showOther() {
+    const { doc: before } = held.state;
     if (!held.send({ type: 'show' })) return;
     const { id } = held.state.task!;
     const found = await engineNow();
     tell(!found ? { type: 'failed', id } : found.snapshot ? { type: 'opened', id, snapshot: found.snapshot } : { type: 'closed', id });
-    const { doc: now } = held.state;
-    if (!now) return emptied();
-    if (now.snapshot !== found?.snapshot) return;
-    setRenderVersion((v) => v + 1);
-    select(now.snapshot.body[0]?.id ?? now.snapshot.id);
-  }
-  async function backToMine() {
-    const other = await engineNow();
-    // The question about unsaved changes is then about the other report, on screen
-    if (doc && !typed(doc) && other?.snapshot?.needsSave && !onlyHere(doc)) {
-      await showOther();
-      setPendingOpen(doc.snapshot.path);
-    } else if (held.send({ type: 'back' })) await leaveNow(held.state.doc!.snapshot.path, 'path');
+    showNow(before);
   }
   /** Everything typed here, for the clipboard, with the edits that no engine has */
   function copyTyped() {
@@ -1257,13 +1230,13 @@ export function useStudio() {
     setCompletedTours, reward, setReward, dismissReward, tour, setTour, refreshTours, upNext, tourFrom,
     setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom, searchAll,
     saveAsOpen, setSaveAsOpen, saveAsName, setSaveAsName, saveAsFolder, setSaveAsFolder, saveAsBrowse,
-    setSaveAsBrowse, saveAsPath, saveError, pendingOpen, setPendingOpen, newPage, setNewPage, owner: doc?.owner ?? 'here',
+    setSaveAsBrowse, saveAsPath, saveError, newPage, setNewPage, owner: doc?.owner ?? 'here',
     hasTyped: !!doc && typed(doc), lostInEngine: !!doc && onlyHere(doc), copyTyped,
     recentFiles, versionAsk, setVersionAsk, overwrite, setOverwrite, defaultWorkspaceDir, workspaceDir,
     setWorkspaceDir, files, fileFilter, setFileFilter, recentDates, openError, setOpenError, folderError,
-    previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect, openPath,
+    previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
     openTour, openDemoForTour, requestOpen, submitPickerPath, shownFiles, shownRecent, connect,
-    closeReport, closeTrashed, afterSave, showOther, backToMine, outsideAsks, setOutsideAsks, openPicker,
+    closeReport, closeTrashed, leave, answer, leaving, showOther, outsideAsks, setOutsideAsks, openPicker,
     handleRenameElement, handleSetProperty, handleMutateStructure, handleAddElement, handleMoveElement,
     handleDuplicateElement, handleCopyElement, handleCutElement, handleNewPage, handlePasteElement,
     handleTableOp, handleCreateDataSource, handleCreateDataSet, handleDataChanged, handleReportEdited,

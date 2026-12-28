@@ -1141,7 +1141,7 @@ flow('62. Showing the report of the other tab', CODE, async ({ app, newPage }) =
   assert.match((await (await stack.daemonFetch('/api/report')).json()).xml, /Both/);
 });
 
-flow('63. Two windows start at once: the second shows the report, without a question', { todo: 'false question' }, async ({ app, report }) => {
+flow('63. Two windows start at once: the second shows the report, without a question', {}, async ({ app, report }) => {
   await app.edit(TITLE, 'Mine');
   // The first answer is older than the report the other window opened
   await app.page.route('**/api/health', async (route) => {
@@ -1158,7 +1158,7 @@ flow('63. Two windows start at once: the second shows the report, without a ques
 });
 
 for (const overtaken of [false, true]) {
-  flow(`${overtaken ? 65 : 64}. A property typed just before a click on another report${overtaken ? ', overtaken by it,' : ''} is not lost`, { settings: FILES, ...(overtaken && { todo: 'lost' }) }, async ({ app, report }) => {
+  flow(`${overtaken ? 65 : 64}. A property typed just before a click on another report${overtaken ? ', overtaken by it,' : ''} is not lost`, { settings: FILES }, async ({ app, report }) => {
     const row = await fileRow(app, newReport('blur-target'));
     await app.element(TITLE).click();
     const edit = overtaken && (await hold(app, `**/api/element/${TITLE}/property`));
@@ -1295,18 +1295,19 @@ for (const kept of [false, true]) {
     await app.element(TITLE).click();
     await app.panel('code').getByText(/^Scripts/).first().click();
     await typeCode(app, 'mine = 1');
-    await app.page.getByText('Total Sales By Product', { exact: true }).last().click();
+    await app.page.getByRole('tree', { name: 'Data Sets', exact: true }).getByText('Total Sales By Product', { exact: true }).click();
     await app.panel('code').getByText('SQL', { exact: true }).click();
     await typeCode(app, 'SELECT 42');
     await unsaved(app, true);
     await pickAnother(app, target);
     await app.dialog(UNSAVED).getByText(kept ? 'Enregistrer et ouvrir' : 'Ne pas enregistrer').click();
     await until('the other report', async () => (await openInEngine()) === target);
+    await app.bar.getByText(/^drafts-/).waitFor();
     await unsaved(app, false);
     const [mine, theirs] = [readFileSync(report, 'utf8'), readFileSync(target, 'utf8')];
     assert.deepEqual([/mine = 1/.test(mine), /SELECT 42/.test(mine)], [kept, kept]);
     assert.doesNotMatch(theirs + (await engineXml()), /mine = 1|SELECT 42/);
-    await app.page.getByText('Total Sales By Product', { exact: true }).last().click();
+    await app.page.getByRole('tree', { name: 'Data Sets', exact: true }).getByText('Total Sales By Product', { exact: true }).click();
     await app.panel('code').getByText('SQL', { exact: true }).click();
     await app.panel('code').locator('.view-line', { hasText: 'SELECT PRODUCTNAME' }).waitFor();
   });

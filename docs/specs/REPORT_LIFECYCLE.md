@@ -1,6 +1,6 @@
 # Spec: Opening, saving, closing and switching reports
 
-Status: **designed on 2026-12-28, steps 1 to 4 of 7 built**. The choice was approved in advance. Two review rounds looked for a way to lose edits; the answers to the second one are in the model and its test, but were not reviewed again. It follows the audit in [2026-12-28-state-machines.md](../reviews/2026-12-28-state-machines.md).
+Status: **designed on 2026-12-28, steps 1 to 5 of 7 built**. The choice was approved in advance. Two review rounds looked for a way to lose edits; the answers to the second one are in the model and its test, but were not reviewed again. It follows the audit in [2026-12-28-state-machines.md](../reviews/2026-12-28-state-machines.md).
 
 ## Why
 
@@ -39,7 +39,7 @@ The hook `useStudio.tsx` keeps the open report in about 20 separate values, and 
 
 ### What the tests showed
 
-The numbers are the flows of `scripts/tests-e2e/smoke.test.mjs`. These failed at the start. Fixed since: 50 to 55, 57 to 59, 66, 67. The others are marked `todo`: they still fail, and the suite stays green.
+The numbers are the flows of `scripts/tests-e2e/smoke.test.mjs`. These failed at the start. Fixed since: all but 81 and 82, marked `todo`: they still fail, and the suite stays green.
 
 | Flow | What happens today | Cause |
 |---|---|---|
@@ -142,7 +142,7 @@ Points for the hook, not for the function:
 - When the engine has no report, the question before leaving has no "Save": there is nothing to save to. The bar has "Open it again".
 - "Show the other" with typed text here: the window says what is lost and offers a copy. Escape and the cross do nothing (decision of the user, flow 83). Without typed text they show the other report, as before.
 - The user went on typing while this window opened another report: the window says so in its own words, not "another tab" (decision of the user, flow 84).
-- `leave` and `save` wait for the edits on their way, 5 seconds at most. Then the task fails with a message, and the report stays. The status bar says what is awaited.
+- `leave` waits for the edits on their way, 5 seconds at most. Then it goes on: the engine refuses to leave edits it has and that nobody agreed to lose, and the question is asked.
 - An open, a close, a start, a `show` or a read without an answer for 30 seconds fails the same way. The engine may still do it later: rule 3 keeps the text. A save has no limit, because nobody can say whether the file was written. The window then says that it still waits, and typing goes on.
 - `renameAsk.dropped` (branch `elegant/smallbugs`) must be called when `doc` goes away. The question is in `doc`, so its effect sees it leave and calls it. This has its own check in step 2.
 
