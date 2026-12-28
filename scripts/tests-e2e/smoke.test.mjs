@@ -117,8 +117,8 @@ async function unsaved(app, expected) {
   });
 }
 
-/** One flow: `open: false` starts with no report. `panels`: those on screen */
-function flow(name, { open = true, legacy = false, panels = ['visual'], settings = {} }, run) {
+/** One flow: `open: false` starts with no report. `change`: gives another XML to the sample. `panels`: those on screen */
+function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {} }, run) {
   test(name, { skip, timeout: 120_000 }, async () => {
     const problems = [];
     const stored = { lang: 'fr', tours: '{"offered":true,"done":[]}', 'panels-v1': JSON.stringify(Object.fromEntries(panels.map((key) => [key, true]))), 'code-wrap': 'off', ...settings };
@@ -142,6 +142,7 @@ function flow(name, { open = true, legacy = false, panels = ['visual'], settings
     let app;
     try {
       if (legacy) writeFileSync(report, readFileSync(report, 'utf8').replace('version="3.2.28"', 'version="3.2.15"'));
+      if (change) writeFileSync(report, change(readFileSync(report, 'utf8')));
       if (open) {
         const res = await stack.daemonFetch('/api/open', { method: 'POST', json: { path: report } });
         assert.equal(res.status, 200, await res.text());
@@ -526,4 +527,67 @@ flow('19. An undo or a redo that is refused says so, and the next one that works
   await keyboard.press('ControlOrMeta+Shift+z');
   await see(app.element(TITLE), 'Edited title');
   await redone.waitFor({ state: 'hidden' });
+});
+
+/** What the engine has now, not the screen */
+const inEngine = async () => (await (await stack.daemonFetch('/api/report')).json()).xml;
+const parameter = (id, name) => `<scalar-parameter name="${name}" id="${id}"><property name="dataType">string</property></scalar-parameter>`;
+/** A chart in the table: a rename cannot change what it reads */
+const withChart = (xml, reads) => xml.replace(/<data id="56">[\s\S]*?<\/data>/, (data) => `${data}<extended-item extensionName="Chart" id="902"><xml-property name="xmlRepresentation"><![CDATA[<model:ChartWithoutAxes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:model="http://www.birt.eclipse.org/ChartModel" xmlns:layout="http://www.birt.eclipse.org/ChartModelLayout" xmlns:type="http://www.birt.eclipse.org/ChartModelType"><Version>2.6.1</Version><Type>Pie Chart</Type><Block><Children xsi:type="layout:TitleBlock"><Label><Caption><Value>Title</Value><Font/></Caption></Label></Children><Children xsi:type="layout:Plot"/><Children xsi:type="layout:Legend"/></Block><SeriesDefinitions><Series xsi:type="type:PieSeries"><DataDefinition><Definition>${reads}</Definition></DataDefinition></Series></SeriesDefinitions></model:ChartWithoutAxes>]]></xml-property></extended-item>`);
+const withParameters = (xml) => withChart(xml, 'params["Month"]')
+  .replace('<data-sources>', () => `<parameters>${parameter(900, 'Year')}${parameter(901, 'Month')}</parameters><data-sources>`);
+
+flow('20. The question about a rename in Properties puts back the name, and nothing else', { change: withParameters, settings: { 'sidebar-sections': '["structure","data"]' } }, async ({ app }) => {
+  const { page } = app;
+  const properties = page.locator('[data-tour="properties"]');
+  const name = properties.locator('[data-property="name"] input');
+  const search = properties.getByRole('searchbox');
+  const cases = [
+    { item: /^Year/, old: 'Year', list: 'selectionList', title: 'Renommer ce paramètre ?', key: 'Enter' },
+    { item: /^Total Sales By Product(?! Line)/, old: 'Total Sales By Product', list: 'filter', title: 'Renommer partout ?', key: 'Tab' },
+    { item: /^Month/, old: 'Month', list: 'selectionList', title: 'Renommer ce paramètre ?', key: 'Enter', left: true },
+  ];
+  for (const { item, old, list, title, key, left } of cases) {
+    await page.getByRole('treeitem', { name: item }).last().click();
+    await until(`${old} in Properties`, async () => (await properties.innerText()).includes(old));
+    await properties.getByRole('radio', { name: 'All' }).click();
+    await search.fill('e');
+    const form = properties.locator(`[data-property="${list}"]`);
+    await form.getByRole('button', { name: 'Ajouter' }).click();
+    const typed = form.locator('input[type="text"], textarea').first();
+    await typed.fill('Typed before');
+    const shows = async (expected) => {
+      await until(`the name ${expected}`, async () => (await name.inputValue()) === expected);
+      assert.equal(await search.inputValue(), 'e');
+      assert.equal(await typed.inputValue({ timeout: 1000 }), 'Typed before');
+    };
+    const question = app.dialog(title);
+    const ask = async () => {
+      await name.fill('Renamed');
+      await name.press(key);
+      await question.waitFor();
+      await shows(old);
+    };
+    const before = await inEngine();
+    await ask();
+    await question.getByRole('button', { name: 'Annuler' }).click();
+    await question.waitFor({ state: 'hidden' });
+    await shows(old);
+    assert.equal(await inEngine(), before);
+
+    await ask();
+    await question.getByRole('button', { name: 'Renommer' }).click();
+    if (left) {
+      await question.getByRole('button', { name: 'Renommer' }).waitFor({ state: 'hidden' });
+      await question.getByText('Fermer', { exact: true }).click();
+      await question.waitFor({ state: 'hidden' });
+      await shows(old);
+      assert.equal(await inEngine(), before);
+      assert.equal(await page.getByRole('alert').filter({ hasText: 'n’a pas pu' }).count(), 0);
+    } else {
+      await shows('Renamed');
+      await page.keyboard.press('ControlOrMeta+z');
+      await until('the first name again', async () => (await inEngine()) === before);
+    }
+  }
 });

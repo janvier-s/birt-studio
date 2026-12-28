@@ -5,6 +5,7 @@ import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
 import { shortSize } from '../lib/numbers';
 import type { ElementInspector, ExpressionEdit, RomProperty, ValueOrigin } from '../types';
+import { NOT_RENAMED } from '../api';
 import type { Messages } from '../i18n';
 import { fill } from '../lib/data-text';
 import { originNote } from '../lib/style-form';
@@ -169,17 +170,20 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
     return fill(text, { label: property.displayName, examples: sizeExamples(property.units) });
   }
 
-  async function commit(propName: string, value: unknown, clear = false) {
-    if (!inspector) return;
+  /** False when a question about the new name is asked first: the field then shows the name the element still has */
+  async function commit(propName: string, value: unknown, clear = false): Promise<boolean> {
+    if (!inspector) return true;
     setBusyProp(propName);
     setError(null);
     try {
       await onSetProperty(inspector.id, propName, value, clear);
     } catch (e: any) {
+      if (e.code === NOT_RENAMED) return false;
       setError(refusal(propName, e.message));
     } finally {
       setBusyProp(null);
     }
+    return true;
   }
 
   /** A refused change of a list is shown here; the caller still gets the error, to keep its form open */
@@ -446,7 +450,7 @@ function PropertyRow({
   elementType: string;
   busy: boolean;
   t: Messages;
-  onCommit: (val: unknown, clear?: boolean) => Promise<void>;
+  onCommit: (val: unknown, clear?: boolean) => Promise<boolean>;
   onApply: (edit: ExpressionEdit) => Promise<void>;
   onMutateStructure: (
     action: 'add' | 'update' | 'remove',
@@ -465,6 +469,11 @@ function PropertyRow({
   if (strVal !== lastPropVal) {
     setLastPropVal(strVal);
     setDraft(strVal);
+  }
+
+  async function commitText() {
+    // Match the blur: an unchanged value must not be committed, which would make an inherited value local
+    if (draft !== strVal && !(await onCommit(draft, draft === ''))) setDraft(strVal);
   }
 
   if (prop.type === 'struct' && isValueFormat(prop.structName)) {
@@ -621,11 +630,10 @@ function PropertyRow({
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => {
               setEditing(false);
-              if (draft !== strVal) onCommit(draft, draft === '');
+              void commitText();
             }}
             onKeyDown={(e) => {
-              // Match the blur: an unchanged value must not be committed, which would make an inherited value local
-              if (e.key === 'Enter' && draft !== strVal) onCommit(draft, draft === '');
+              if (e.key === 'Enter') void commitText();
             }}
           />
         )}

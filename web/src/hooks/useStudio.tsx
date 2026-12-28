@@ -11,7 +11,7 @@ import { renderText } from '../lib/render-text';
 import { explainProblem } from '../lib/render-problems';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { meanReport, REPORT_CHANGED } from '../lib/page-key';
-import { api, type ApiError, type InUse, type PasteMissing, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
+import { api, NOT_RENAMED, type ApiError, type InUse, type PasteMissing, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
 import { databasesOf } from '../lib/database';
 import type { VersionChoice, VersionNeed } from '../api';
 import { getMessages } from '../i18n';
@@ -702,6 +702,8 @@ export function useStudio() {
     return true;
   }
 
+  const notRenamed = () => Object.assign(new Error(NOT_RENAMED), { code: NOT_RENAMED });
+
   /** After an edit: the report it gave, and a new preview. What is selected next, and who shows a refusal, is for each edit to say. */
   function showReport(next: ReportSnapshot) {
     setReport(next);
@@ -729,10 +731,9 @@ export function useStudio() {
       res = await api.setProperty(id, name, value, clear, agreed);
     } catch (e) {
       if (!askRename(e as ApiError, String(value ?? ''), () => handleSetProperty(id, name, value, clear, true))) throw e;
-      // Drawn anew, the field shows the name the parameter still has
-      setInspector(null);
-      await loadInspector(selectedRef.current);
-      return;
+      // The field that asked shows again the name the element still has. Once the user agreed, it already does.
+      if (agreed) return;
+      throw notRenamed();
     }
     await showEdit(id, res);
   }
