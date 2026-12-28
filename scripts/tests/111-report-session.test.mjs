@@ -50,7 +50,7 @@ test('an old read, or an edit of before, makes the window ask the engine again',
 });
 
 test('one task at a time, and a refused overwrite forgets the destination', () => {
-  const saving = reduce(leave(shown('A', true)), { type: 'save' });
+  const saving = reduce(leave(shown('A', true)), { type: 'save', answer: true });
   assert.deepEqual([saving.task.kind, saving.task.next, saving.ask], ['save', { open: 'B' }, null]);
   assert.equal(reduce(saving, { type: 'save' }), saving);
   assert.equal(leave(saving, { close: true }), saving);
@@ -77,9 +77,11 @@ test('a start that finds a report open shows it, without a question', () => {
 test('Save As keeps its name, its revision and its version through both questions', () => {
   let state = reduce(shown(), { type: 'save', target: 'S' });
   state = reduce(state, { type: 'conflict', id: state.task.id, ask: { kind: 'overwrite', disk: 'r1' } });
-  state = reduce(state, { type: 'save' });
+  // A plain save, with the keys, is not a yes
+  assert.equal(reduce(state, { type: 'save' }).task.disk, undefined);
+  state = reduce(state, { type: 'save', answer: true });
   state = reduce(state, { type: 'conflict', id: state.task.id, ask: { kind: 'version' } });
-  state = reduce(state, { type: 'save', version: 'raise' });
+  state = reduce(state, { type: 'save', answer: true, version: 'raise' });
   const { target, disk, version } = state.task;
   assert.deepEqual([target, disk, version], ['S', 'r1', 'raise']);
 });
@@ -352,7 +354,7 @@ async function game(seed) {
       send({ type: found.snapshot ? 'opened' : 'closed', id, ...found });
     },
     async save() {
-      if (!send({ type: 'save', target: !state.ask && rnd(3) === 0 ? 'ABCS'[rnd(4)] : undefined, version: state.ask?.kind === 'version' ? 'raise' : undefined })) return;
+      if (!send({ type: 'save', answer: rnd(4) > 0, target: !state.ask && rnd(3) === 0 ? 'ABCS'[rnd(4)] : undefined, version: state.ask?.kind === 'version' ? 'raise' : undefined })) return;
       const { task: { id, next, target, disk, version }, doc: { visit, snapshot: { path }, drafts } } = state;
       await Promise.allSettled([...edits]);
       try {

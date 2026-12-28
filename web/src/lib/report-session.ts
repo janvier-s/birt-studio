@@ -70,7 +70,8 @@ interface Found { snapshot: ReportSnapshot | null; closed: boolean }
 export type SessionEvent =
   | { type: 'connect' | 'discard' | 'saveOther' | 'cancel' | 'back' | 'show' | 'look' }
   | { type: 'leave'; next: Next; agreed?: boolean; visit?: number }
-  | { type: 'save'; target?: string; version?: VersionChoice }
+  /** `answer`: yes to the question on screen. A plain save answers nothing */
+  | { type: 'save'; answer?: boolean; target?: string; version?: VersionChoice }
   | { type: 'typed' | 'moved'; visit: number | undefined; change: Partial<Typed> }
   | { type: 'view'; visit: number | undefined; change: Partial<View> }
   | { type: 'edited'; visit: number | undefined; snapshot: ReportSnapshot }
@@ -153,7 +154,7 @@ function step(s: Session, e: SessionEvent): Session {
     case 'show': return task || !doc || !mustChoose(doc) ? s : begin(s, { kind: 'show', agreed: doc.typedSeq });
     case 'save': {
       if (!doc || task || doc.owner !== 'here') return s;
-      const { next, target, disk, version }: SaveChoices = !ask || ask.kind === 'other' ? {} : ask;
+      const { next, target, disk, version }: SaveChoices = !e.answer || !ask || ask.kind === 'other' ? {} : ask;
       return begin(s, { kind: 'save', next, target: e.target ?? target, disk, version: e.version ?? version });
     }
     case 'typed': return e.visit !== doc?.visit ? s : put(s, { ...e.change, typedSeq: doc!.typedSeq + 1 });

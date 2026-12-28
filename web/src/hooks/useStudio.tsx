@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncE
 import { meanReport, REPORT_CHANGED } from '../lib/page-key';
 import { api, editsAnswered, NOT_RENAMED, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
 import { databasesOf } from '../lib/database';
-import type { VersionChoice, VersionNeed } from '../api';
+import type { VersionChoice } from '../api';
 import { getMessages } from '../i18n';
 import type {
   Approval,
@@ -84,7 +84,6 @@ function watchDark(changed: () => void) {
   return () => darkQuery.removeEventListener('change', changed);
 }
 
-type SaveChoices = { diskRevision?: string; version?: VersionChoice; next?: Next };
 
 const NO_DRAFTS: CodeDrafts = [];
 const NO_ASIDE: string[] = [];
@@ -176,7 +175,6 @@ export function useStudio() {
   const [renderVersion, setRenderVersion] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [birtVersion, setBirtVersion] = useState('4.26');
   const [format, setFormat] = useSetting('previewFormat');
   const [autoSetting, setAutoSetting] = useSetting('autoRender');
@@ -224,9 +222,6 @@ export function useStudio() {
   const [saveAsBrowse, setSaveAsBrowse] = useState(false);
   const saveAsPath = saveAsPathOf(saveAsFolder, saveAsName);
   const [saveError, setSaveError] = useState<string | null>(null);
-  // A save that would erase another file, or what another program wrote. `next` is the action after saving.
-  const [versionAsk, setVersionAsk] = useState<SaveChoices & { need: VersionNeed; path?: string } | null>(null);
-  const [overwrite, setOverwrite] = useState<SaveChoices & { code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string } | null>(null);
   const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState('');
   const [workspaceDir, setWorkspaceDir] = useState('');
   const [files, setFiles] = useState<DesignFileEntry[]>([]);
@@ -259,6 +254,7 @@ export function useStudio() {
   const isDirty = !!doc && dirty(doc);
   /** What the question before leaving is about. It stays on screen while its answer is saved */
   const { ask, task } = session;
+  const saving = task?.kind === 'save';
   const leaving: { next: Next; from: string; other?: boolean } | null = ask?.kind === 'leave' ? { next: ask.next, from: report?.fileName ?? '' }
     : ask?.kind === 'other' ? { next: { open: report!.path }, from: ask.path.split('/').pop()!, other: true }
     : task?.kind === 'save' && task.next ? { next: task.next, from: report?.fileName ?? '' } : null;
@@ -561,8 +557,6 @@ export function useStudio() {
     setRenderAsked(false);
     setScriptAsked(null);
     setAiInsert(null);
-    setVersionAsk(null);
-    setOverwrite(null);
     setSaveAsOpen(false);
     setVersionsOpen(false);
     setTour(null);
@@ -1127,18 +1121,16 @@ export function useStudio() {
     if (!visible[panel]) togglePanel(panel);
   }
 
-  async function handleSave(
-    typedPath?: string,
-    { diskRevision, version, next }: SaveChoices = {},
-  ): Promise<boolean> {
+  const handleSave = (typedPath?: string) => save({ target: typedPath && withReportExtension(typedPath) });
+  /** Yes to a question that a save answers. The next one keeps what was chosen, also where to go after */
+  const answerSave = (version?: VersionChoice) => save({ answer: true, version });
+
+  /** True when everything typed is in the file */
+  async function save(choice: { answer?: boolean; target?: string; version?: VersionChoice }): Promise<boolean> {
     // Enter and shortcuts can repeat before React disables the controls.
-    const targetPath = typedPath && withReportExtension(typedPath);
-    if (!report || !held.send({ type: 'save', target: targetPath })) return false;
-    const { id } = held.state.task!;
-    setOverwrite(null);
-    setVersionAsk(null);
+    if (!report || !isHere() || !held.send({ type: 'save', ...choice })) return false;
+    const { id, target, disk, version, next } = held.state.task!;
     setSaveError(null);
-    setSaving(true);
     setErrorMsg(null);
     try {
       if (codePanelRef.current) {
@@ -1152,7 +1144,7 @@ export function useStudio() {
       const left = await applyDrafts();
       // Another report was opened since: it is not the one to save
       if (!isHere()) return false;
-      const res = await api.save(targetPath, diskRevision, version);
+      const res = await api.save(target, disk, version);
       changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path), 'moved');
       tell({ type: 'saved', id, path: res.path });
       // The preview belongs to one file: under its new name it is rendered again
@@ -1168,17 +1160,18 @@ export function useStudio() {
         const toChoose = left.filter((d) => d.report === snap.path && elementSpot(snap.xml, d.id) !== null);
         if (toChoose.length > 0) setErrorMsg(t.draftsNotSaved.replace('{list}', describeDrafts(toChoose)));
       }
-      return left.length === 0 && held.state.doc?.visit === visit && !typed(held.state.doc!);
+      const all = left.length === 0 && isHere() && !typed(held.state.doc!);
+      if (all && next) await leave(next);
+      return all;
     } catch (e: any) {
-      if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') setOverwrite({ code: e.code, path: targetPath, diskRevision: e.detail, version, next });
-      else if (e.code === 'VERSION') setVersionAsk({ need: e.detail, path: targetPath, diskRevision, next });
-      else if (e.code === 'LIBRARY_MISSING') (targetPath ? setSaveError : setErrorMsg)(t.saveLibraryMissing.replace('{detail}', () => e.detail ?? ''));
-      else if (targetPath) setSaveError(t.saveBadFolder.replace('{dir}', () => folderOf(targetPath) || targetPath));
+      if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') tell({ type: 'conflict', id, ask: { kind: 'overwrite', code: e.code, disk: e.detail } });
+      else if (e.code === 'VERSION') tell({ type: 'conflict', id, ask: { kind: 'version', need: e.detail } });
+      else if (e.code === 'LIBRARY_MISSING') (target ? setSaveError : setErrorMsg)(t.saveLibraryMissing.replace('{detail}', () => e.detail ?? ''));
+      else if (target) setSaveError(t.saveBadFolder.replace('{dir}', () => folderOf(target) || target));
       else setErrorMsg(e.message);
       return false;
     } finally {
-      tell({ type: 'failed', id }); // unless it was saved
-      setSaving(false);
+      tell({ type: 'failed', id }); // unless it was saved, or asks something
     }
   }
 
@@ -1232,7 +1225,7 @@ export function useStudio() {
     saveAsOpen, setSaveAsOpen, saveAsName, setSaveAsName, saveAsFolder, setSaveAsFolder, saveAsBrowse,
     setSaveAsBrowse, saveAsPath, saveError, newPage, setNewPage, owner: doc?.owner ?? 'here',
     hasTyped: !!doc && typed(doc), lostInEngine: !!doc && onlyHere(doc), copyTyped,
-    recentFiles, versionAsk, setVersionAsk, overwrite, setOverwrite, defaultWorkspaceDir, workspaceDir,
+    recentFiles, ask, defaultWorkspaceDir, workspaceDir,
     setWorkspaceDir, files, fileFilter, setFileFilter, recentDates, openError, setOpenError, folderError,
     previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
     openTour, openDemoForTour, requestOpen, submitPickerPath, shownFiles, shownRecent, connect,
@@ -1245,7 +1238,7 @@ export function useStudio() {
     restoreVersion, revertTurn, handleUndo, handleRedo, aiInsert, setAiInsert, renameAsked, setRenameAsked,
     revealAsked, setRevealAsked, scriptAsked, setScriptAsked, xmlLineAsked, setXmlLineAsked, scriptPlace,
     askAi, askFix, openScript, pickMatch, cleanAxelorLogins, elementRefOf, handleSendReference, nameOfElement,
-    showNote, handleSave, openSaveAs, openCheck, askRender, toggleTerminal, typeCommand,
+    showNote, handleSave, answerSave, openSaveAs, openCheck, askRender, toggleTerminal, typeCommand,
   } as const;
 }
 

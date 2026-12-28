@@ -68,7 +68,7 @@ export default function App() {
     diagnostics, tooWide, setCompletedTours, reward, setReward, dismissReward, tour, setTour, refreshTours,
     tourFrom, setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom,
     searchAll, saveAsOpen, setSaveAsOpen, leaving, leave, answer, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
-    versionAsk, setVersionAsk, overwrite, setOverwrite, defaultWorkspaceDir, recentFiles, openError,
+    ask, defaultWorkspaceDir, recentFiles, openError,
     setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
     openTour, openDemoForTour, requestOpen, connect, closeTrashed,
     showOther, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
@@ -79,7 +79,7 @@ export default function App() {
     typedComments, handleApplyXml, applyTyped, restoreVersion, revertTurn, aiInsert, setAiInsert, renameAsked,
     setRenameAsked, revealAsked, setRevealAsked, scriptAsked, setScriptAsked, xmlLineAsked, setXmlLineAsked,
     scriptPlace, askAi, askFix, typeCommand, openScript, pickMatch, cleanAxelorLogins, elementRefOf, handleSendReference,
-    nameOfElement, showNote, handleSave, askRender,
+    nameOfElement, showNote, handleSave, answerSave, askRender,
   } = studio;
 
   // Under Visual when it is open, else in the footer of Code, else along the window
@@ -591,11 +591,7 @@ export default function App() {
                   size="sm"
                   autoFocus
                   disabled={saving}
-                  onClick={async () => {
-                    if (leaving.other) return answer('saveOther');
-                    const { next } = leaving;
-                    if (await handleSave(undefined, { next })) await leave(next);
-                  }}
+                  onClick={() => (leaving.other ? answer('saveOther') : answerSave())}
                 >
                   {saving ? t.saving : leaving.next.close ? t.saveAndCloseReport : t.saveAndOpen}
                 </Button>
@@ -715,25 +711,24 @@ export default function App() {
         </Dialog>
       )}
 
-      {overwrite && report && (
+      {ask?.kind === 'overwrite' && report && (
         <Dialog
-          title={overwrite.code === 'FILE_CHANGED' ? t.fileChangedTitle : t.fileExistsTitle}
+          title={ask.code === 'FILE_CHANGED' ? t.fileChangedTitle : t.fileExistsTitle}
           closeLabel={t.closeDialog}
-          onClose={() => setOverwrite(null)}
+          onClose={() => answer('cancel')}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
             <>
-              <Button variant="ghost" size="sm" autoFocus onClick={() => setOverwrite(null)}>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => answer('cancel')}>
                 {t.cancel}
               </Button>
-              {overwrite.code === 'FILE_CHANGED' && (
+              {ask.code === 'FILE_CHANGED' && (
                 <Button
                   variant="outline"
                   size="sm"
                   className="text-destructive"
                   onClick={() => {
-                    setOverwrite(null);
                     setSaveAsOpen(false);
                     void reload();
                   }}
@@ -746,53 +741,47 @@ export default function App() {
                 size="sm"
                 className="text-destructive"
                 disabled={saving}
-                onClick={async () => {
-                  const { path, diskRevision, version, next } = overwrite;
-                  if ((await handleSave(path, { diskRevision, version, next })) && next) await leave(next);
-                }}
+                onClick={() => answerSave()}
               >
-                {overwrite.code === 'FILE_CHANGED' ? t.overwrite : t.replace}
+                {ask.code === 'FILE_CHANGED' ? t.overwrite : t.replace}
               </Button>
             </>
           }
         >
           <p className="break-words">
-            {(overwrite.code === 'FILE_CHANGED' ? t.fileChangedPrompt : t.fileExistsPrompt).replace(
+            {(ask.code === 'FILE_CHANGED' ? t.fileChangedPrompt : t.fileExistsPrompt).replace(
               '{name}',
-              () => (overwrite.path ?? report.path).split('/').pop()!,
+              () => (ask.target ?? report.path).split('/').pop()!,
             )}
           </p>
-          {overwrite.code === 'FILE_CHANGED' && <p className="mt-2 text-muted-foreground">{t.reloadLosesChanges}</p>}
+          {ask.code === 'FILE_CHANGED' && <p className="mt-2 text-muted-foreground">{t.reloadLosesChanges}</p>}
         </Dialog>
       )}
 
       {/* The report needs a later BIRT than the one its file was made for */}
-      {versionAsk && report && (
+      {ask?.kind === 'version' && report && (
         <Dialog
           title={t.versionTitle}
           closeLabel={t.closeDialog}
-          onClose={() => setVersionAsk(null)}
+          onClose={() => answer('cancel')}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
             <>
-              <Button variant="ghost" size="sm" autoFocus onClick={() => setVersionAsk(null)}>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => answer('cancel')}>
                 {t.cancel}
               </Button>
-              {(versionAsk.need.keepable ? (['keep', 'raise'] as const) : (['raise'] as const)).map((version) => (
+              {(ask.need.keepable ? (['keep', 'raise'] as const) : (['raise'] as const)).map((version) => (
                 <Button
                   key={version}
                   variant="outline"
                   size="sm"
                   disabled={saving}
-                  onClick={async () => {
-                    const { path, diskRevision, next } = versionAsk;
-                    if ((await handleSave(path, { diskRevision, version, next })) && next) await leave(next);
-                  }}
+                  onClick={() => answerSave(version)}
                 >
                   {(version === 'keep' ? t.versionKeep : t.versionRaise).replace(
                     '{version}',
-                    version === 'keep' ? versionAsk.need.from : versionAsk.need.to,
+                    version === 'keep' ? ask.need.from : ask.need.to,
                   )}
                 </Button>
               ))}
@@ -800,18 +789,18 @@ export default function App() {
           }
         >
           <p className="break-words">
-            {(versionAsk.need.features.length > 0 ? t.versionFeatures : t.versionTooOld)
-              .replace('{list}', () => versionAsk.need.features.join(', '))
-              .replace('{from}', versionAsk.need.from || '?')}
+            {(ask.need.features.length > 0 ? t.versionFeatures : t.versionTooOld)
+              .replace('{list}', () => ask.need.features.join(', '))
+              .replace('{from}', ask.need.from || '?')}
           </p>
           <p className="mt-2 text-muted-foreground">
-            {t.versionRaiseEffect.replace('{version}', versionAsk.need.to).replace('{birt}', versionAsk.need.birt)}
-            {versionAsk.need.keepable && ` ${t.versionKeepEffect.replace('{version}', versionAsk.need.from)}`}
+            {t.versionRaiseEffect.replace('{version}', ask.need.to).replace('{birt}', ask.need.birt)}
+            {ask.need.keepable && ` ${t.versionKeepEffect.replace('{version}', ask.need.from)}`}
           </p>
         </Dialog>
       )}
 
-      {saveAsOpen && !overwrite && !versionAsk && (
+      {saveAsOpen && ask?.kind !== 'overwrite' && ask?.kind !== 'version' && (
         <SaveAsDialog studio={studio} />
       )}
       {outsideAsks[0] && (

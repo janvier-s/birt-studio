@@ -1453,7 +1453,7 @@ flow('80. Save As overtaken by a word of the server, then another report opens w
 });
 
 for (const version of [false, true]) {
-  flow(`${version ? 82 : 81}. A question about the save of the first report goes away with it: ${version ? 'version' : 'overwrite'}`, { legacy: version, todo: 'wrong report' }, async ({ app, report, newPage }) => {
+  flow(`${version ? 82 : 81}. A question about the save of the first report goes away with it: ${version ? 'version' : 'overwrite'}`, { legacy: version }, async ({ app, report, newPage }) => {
     const target = newReport(`save-question-${version ? 'version' : 'overwrite'}`);
     const before = readFileSync(target, 'utf8');
     await app.edit(TITLE, 'Mine');

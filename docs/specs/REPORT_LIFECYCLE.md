@@ -1,6 +1,6 @@
 # Spec: Opening, saving, closing and switching reports
 
-Status: **designed on 2026-12-28, steps 1 to 5 of 7 built**. The choice was approved in advance. Two review rounds looked for a way to lose edits; the answers to the second one are in the model and its test, but were not reviewed again. It follows the audit in [2026-12-28-state-machines.md](../reviews/2026-12-28-state-machines.md).
+Status: **designed on 2026-12-28, steps 1 to 6 of 7 built**. The choice was approved in advance. Two review rounds looked for a way to lose edits; the answers to the second one are in the model and its test, but were not reviewed again. It follows the audit in [2026-12-28-state-machines.md](../reviews/2026-12-28-state-machines.md).
 
 ## Why
 
@@ -39,7 +39,7 @@ The hook `useStudio.tsx` keeps the open report in about 20 separate values, and 
 
 ### What the tests showed
 
-The numbers are the flows of `scripts/tests-e2e/smoke.test.mjs`. These failed at the start. Fixed since: all but 81 and 82, marked `todo`: they still fail, and the suite stays green.
+The numbers are the flows of `scripts/tests-e2e/smoke.test.mjs`. These failed at the start. All are fixed since.
 
 | Flow | What happens today | Cause |
 |---|---|---|
