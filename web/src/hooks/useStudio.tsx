@@ -702,6 +702,12 @@ export function useStudio() {
     return true;
   }
 
+  /** After an edit: the report it gave, and a new preview. What is selected next, and who shows a refusal, is for each edit to say. */
+  function showReport(next: ReportSnapshot) {
+    setReport(next);
+    setRenderVersion((v) => v + 1);
+  }
+
   async function handleRenameElement(id: number, name: string, agreed?: boolean): Promise<void> {
     let res;
     try {
@@ -783,8 +789,7 @@ export function useStudio() {
         ...(toFooter ? { slotName: 'pageFooter' } : opts?.slotName ? { slotName: opts.slotName } : {}),
         ...(opts?.text ? { text: opts.text } : type === 'Label' ? { text: t.newLabelText } : {}),
       });
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(res.newId);
       if (toFooter) setStatusMsg(t.pageNumberInFooter);
       return res.newId;
@@ -800,8 +805,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.moveElement(id, target);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(id);
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -812,8 +816,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.duplicateElement(id);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(res.newId);
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -844,8 +847,7 @@ export function useStudio() {
 
   async function handleNewPage(page: NewPage) {
     const res = await api.addMasterPage(page);
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     handleSelect(page.from ?? res.newId);
   }
 
@@ -855,8 +857,7 @@ export function useStudio() {
       setErrorMsg(null);
       const target = { targetParentId, targetSlotName };
       const res = copied.path === report?.path ? await api.pasteElement(copied.id, target) : await api.pasteCopied(copied.copyId, target);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(res.newId);
     } catch (e: any) {
       if (e.code === 'PASTE_MISSING') setPasteMissing(e.detail);
@@ -871,8 +872,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.tableOp(id, op);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(res.focusId);
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -882,8 +882,7 @@ export function useStudio() {
   async function handleCreateDataSource(payload: CreateDataSourcePayload) {
     setErrorMsg(null);
     const res = await api.createDataSource(payload);
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     const createdId =
       res.id ?? res.newId ?? res.report.dataSources.find((d) => d.name === payload.name)?.id;
     if (createdId != null) {
@@ -895,8 +894,7 @@ export function useStudio() {
     setErrorMsg(null);
     const res = await api.createDataSet(payload);
     if (res.columnsError) setErrorMsg(fill(t.data.columnsUnread, { reason: explainProblem(queryReason(res.columnsError), t.renderCauses) }));
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     const createdId =
       res.id ?? res.newId ?? res.report.dataSets.find((d) => d.name === payload.name)?.id;
     if (createdId != null) {
@@ -907,15 +905,13 @@ export function useStudio() {
   /** A parameter was created, or a query received its values */
   function handleDataChanged(res: { report: ReportSnapshot; columnsError?: string }, select?: number) {
     setErrorMsg(res.columnsError ? fill(t.data.columnsUnread, { reason: explainProblem(queryReason(res.columnsError), t.renderCauses) }) : null);
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     if (select !== undefined) handleSelect(select);
   }
 
   /** A window that saves by itself gives the report it got back */
   function handleReportEdited(next: ReportSnapshot) {
-    setReport(next);
-    setRenderVersion((v) => v + 1);
+    showReport(next);
     void loadInspector(selectedRef.current);
   }
 
@@ -923,8 +919,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.bindTableColumn(tableId, payload);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       if (typeof res.dataItemId === 'number') {
         handleSelect(res.dataItemId);
       } else {
@@ -942,8 +937,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.manageTableGroup(tableId, payload);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       await loadInspector(selectedRef.current);
     } catch (e: any) {
       e.message = groupMessage(e);
@@ -956,8 +950,7 @@ export function useStudio() {
     if (!report) return;
     try {
       const res = await api.deleteElement(id, agreed);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(report.id);
     } catch (e: any) {
       if (e.code === 'IN_USE') setDeleteAsk({ detail: e.detail, ids: [id] });
@@ -971,8 +964,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.deleteBatch(ids, agreed);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(report.id);
     } catch (e: any) {
       if (e.code === 'IN_USE') setDeleteAsk({ detail: e.detail, ids });
@@ -984,8 +976,7 @@ export function useStudio() {
   async function handleSetPropertyBatch(edits: { id: number; name: string; value: unknown }[]) {
     const res = await api.setPropertyBatch(edits);
     if (!res.applied) throw new Error(multiText().select.nothingFits);
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     await loadInspector(selectedRef.current);
   }
 
@@ -1033,8 +1024,7 @@ export function useStudio() {
   /** The whole text of the report was replaced */
   async function showReplaced(snap: ReportSnapshot, before: string) {
     changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before));
-    setReport(snap);
-    setRenderVersion((v) => v + 1);
+    showReport(snap);
     await reselect(snap);
   }
 
@@ -1065,18 +1055,16 @@ export function useStudio() {
   async function handleUndo() {
     if (!report?.canUndo) return;
     const snap = await api.undo();
-    setReport(snap);
+    showReport(snap);
     // What it says may be undone
     setStatusMsg('');
-    setRenderVersion((v) => v + 1);
     await reselect(snap);
   }
 
   async function handleRedo() {
     if (!report?.canRedo) return;
     const snap = await api.redo();
-    setReport(snap);
-    setRenderVersion((v) => v + 1);
+    showReport(snap);
     await reselect(snap);
   }
 
@@ -1134,8 +1122,7 @@ export function useStudio() {
   async function cleanAxelorLogins() {
     try {
       const { report: snap } = await api.cleanAxelorLogins();
-      setReport(snap);
-      setRenderVersion((v) => v + 1);
+      showReport(snap);
       await reselect(snap);
     } catch (e) {
       setErrorMsg((e as Error).message);
