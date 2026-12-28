@@ -1010,7 +1010,7 @@ flow('54. An edit of the AI in the other report waits for the choice', { ...CODE
   assert.match(await banner.innerText(), /Revenir à 54/);
 });
 
-flow('55. A late answer does not bring the first report back', { settings: FILES, todo: 'wrong report' }, async ({ app }) => {
+flow('55. A late answer does not bring the first report back', { settings: FILES }, async ({ app }) => {
   const target = newReport('late-target');
   writeFileSync(target, readFileSync(target, 'utf8').replace('Best Selling Product', 'Second report'));
   const row = await fileRow(app, target);
@@ -1072,7 +1072,7 @@ flow('58. Two clicks open one of the reports, without a false question', { setti
 });
 
 for (const rename of [false, true]) {
-  flow(`${rename ? 66 : 59}. A question about the first report goes away with it: ${rename ? 'rename' : 'delete'}`, { settings: FILES, todo: 'wrong report' }, async ({ app, newPage }) => {
+  flow(`${rename ? 66 : 59}. A question about the first report goes away with it: ${rename ? 'rename' : 'delete'}`, { settings: FILES }, async ({ app, newPage }) => {
     await app.page.getByText('Total Sales By Product', { exact: true }).last().click();
     await app.page.getByText('Data Set #7', { exact: true }).waitFor();
     if (rename) {
@@ -1087,7 +1087,8 @@ for (const rename of [false, true]) {
     // The question is in front, but the keyboard belongs to the last window: Escape shows the other report
     await app.page.keyboard.press('Escape');
     await banner.waitFor({ state: 'detached' });
-    if (await ask.count()) await ask.click();
+    // Gone, or on its way out
+    await ask.click({ timeout: 1000 }).catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 500));
     const { path: open, xml } = await (await stack.daemonFetch('/api/report')).json();
     assert.equal(open, target);
@@ -1184,4 +1185,28 @@ flow('67. Two typed texts set aside: the first is still offered after the second
   await aside.first().click();
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal(await aside.count(), 1, 'the first text is gone');
+});
+
+flow('68. The form of a column, and the question about its name, go away with their report', { change: withoutRevenue }, async ({ app, newPage }) => {
+  const target = newReport('column-target');
+  await app.page.getByRole('button', { name: 'Colonnes, totaux et groupes' }).first().click();
+  const work = app.dialog('Colonnes, totaux et groupes');
+  const question = app.dialog('Renommer partout ?');
+  await work.getByRole('button', { name: 'Modifier PRODUCTNAME' }).click();
+  await work.getByLabel('Nom interne').fill('Renamed');
+  await work.getByRole('button', { name: 'Enregistrer' }).click();
+  await question.waitFor();
+  // Another window opens a report, and the AI changes it: this one shows it
+  const { other } = await takeOver(app, newPage, target);
+  await other.edit(PRODUCT, 'Theirs');
+  await app.page.bringToFront();
+  await tellEdited(app);
+  await see(app.element(PRODUCT), 'Theirs');
+  // On its way out, it can still be clicked
+  await question.getByRole('button', { name: 'Renommer' }).click({ timeout: 1000 }).catch(() => {});
+  await question.waitFor({ state: 'detached' });
+  await work.waitFor({ state: 'detached' });
+  const { path: open, xml } = await (await stack.daemonFetch('/api/report')).json();
+  assert.equal(open, target);
+  assert.doesNotMatch(xml, /Renamed/, 'changed in the other report');
 });

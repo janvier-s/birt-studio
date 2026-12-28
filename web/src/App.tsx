@@ -59,7 +59,7 @@ export default function App() {
   const {
     lang, paneLabels, setPaneLabels, barMenu, setBarMenu, terminalOpen, setTerminalOpen, theme, savedFolders,
     settingsPlace, setSettingsPlace, settingsOpen, setSettingsOpen, pointed, setPointed, pointAt, chipName,
-    showElement, openSettings, report, axelor, t, selectedId, opened, copied, renameAsk, setRenameAsk,
+    showElement, openSettings, report, axelor, t, selectedId, visit, copied, renameAsk, setRenameAsk,
     deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion, statusMsg, start,
     errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender, setAutoRender, renderAsked,
     setRenderAsked, preview, setPreview, codeDirty, setCodeDirty, codeDrafts, changeDrafts, codePanelRef,
@@ -211,7 +211,7 @@ export default function App() {
                 (report ? (
                   <CodePanel
                     onSettings={() => openSettings({ page: 'look', tab: 'code' })}
-                    key={opened}
+                    key={visit}
                     ref={codePanelRef}
                     nameOf={(id) => {
                       const node = findNodeInReport(report, id);
@@ -285,6 +285,7 @@ export default function App() {
                       />
                     }
                     report={report}
+                    visit={visit}
                     selectedId={selectedId}
                     selectedIds={selectedIds}
                     onSelectMany={handleSelectMany}
@@ -606,8 +607,9 @@ export default function App() {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    setRenameAsk(null);
+                    // First the answer: taking the question away says no
                     renameAsk.run().catch((e) => setErrorMsg(e.message));
+                    setRenameAsk(null);
                   }}
                 >
                   {t.safety.rename}

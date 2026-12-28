@@ -11,7 +11,7 @@ import { renderText } from '../lib/render-text';
 import { explainProblem } from '../lib/render-problems';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { meanReport, REPORT_CHANGED } from '../lib/page-key';
-import { api, NOT_RENAMED, type ApiError, type InUse, type PasteMissing, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
+import { api, NOT_RENAMED, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
 import { databasesOf } from '../lib/database';
 import type { VersionChoice, VersionNeed } from '../api';
 import { getMessages } from '../i18n';
@@ -42,6 +42,7 @@ import { elementLabel, elementName } from '../lib/element-name';
 import { fill, queryReason } from '../lib/data-text';
 import { isEngineDown, openProblem } from '../lib/plain-error';
 import { logEvent } from '../lib/log';
+import { holdReport, NOTHING, type DocChange, type OpenDoc } from '../lib/open-report';
 import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from '../lib/report-path';
 import { type SettingsPlace } from '../components/settings/SettingsDialog';
 import { elementRef, type UiRef } from '../lib/ui-refs';
@@ -137,43 +138,44 @@ export function useStudio() {
     setSettingsPlace(place);
     setSettingsOpen(true);
   };
-  const [report, updateReport] = useState<ReportSnapshot | null>(null);
+  const [doc, drawDoc] = useState<OpenDoc | null>(null);
+  const [held] = useState(() => holdReport(drawDoc));
   const refreshSeq = useRef(0);
-  const setReport = useCallback((snapshot: ReportSnapshot | null) => {
+  const inspectorSeq = useRef(0);
+  const changeDoc = useCallback((about: number | undefined, change: DocChange): boolean => {
+    if (!held.change(about, change)) return false;
     // A daemon read started before a local edit must not undo the edit.
+    if (change.snapshot) refreshSeq.current++;
+    if ('inspector' in change) inspectorSeq.current++;
+    return true;
+  }, [held]);
+  const openDoc = useCallback((snapshot: ReportSnapshot, selected: number | null) => {
     refreshSeq.current++;
-    updateReport(snapshot);
-  }, []);
+    inspectorSeq.current++;
+    held.open(snapshot, selected);
+    if (selected != null) api.setSelection(selected);
+  }, [held]);
+  /** What the engine has open now: news of the same report, or another one */
+  const showCurrent = useCallback((snapshot: ReportSnapshot) => {
+    const now = held.doc;
+    if (now?.snapshot.path === snapshot.path) changeDoc(now.visit, { snapshot });
+    else openDoc(snapshot, now?.selectedId ?? null);
+    setRenderVersion((v) => v + 1);
+  }, [changeDoc, openDoc]);
+  const report = doc?.snapshot ?? null;
+  // The functions below are about the report they were drawn with
+  const visit = doc?.visit;
+  const isHere = () => held.doc?.visit === visit;
+  const { selectedId, manySelected, inspector, renameAsk, deleteAsk, pasteMissing, newPage } = doc ?? NOTHING;
+  const setRenameAsk = (ask: OpenDoc['renameAsk']) => changeDoc(visit, { renameAsk: ask });
+  const setDeleteAsk = (ask: OpenDoc['deleteAsk']) => changeDoc(visit, { deleteAsk: ask });
+  const setPasteMissing = (missing: OpenDoc['pasteMissing']) => changeDoc(visit, { pasteMissing: missing });
+  const setNewPage = (page: OpenDoc['newPage']) => changeDoc(visit, { newPage: page });
   const axelor = useAxelorVisibility(report?.isAxelor);
   const allWords = getMessages(lang, eclipseTerms === 'on');
   const t = axelor.forWorkspaceUi ? allWords : withoutAxelor(allWords, lang);
 
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  // An answer can arrive after another element was selected: it must not show under that one
-  const selectedRef = useRef<number | null>(null);
-  // With Cmd+click: the element above and others. A plain selection leaves only itself.
-  const [manySelected, setManySelected] = useState<number[]>([]);
-  const markSelected = useCallback((id: number) => {
-    selectedRef.current = id;
-    setSelectedId(id);
-    setManySelected([]);
-    api.setSelection(id);
-  }, []);
-  /** Counts the reports opened: each gets its own code editor, so that Cmd+Z never brings back the XML of another one */
-  const [opened, setOpened] = useState(0);
   const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
-  // Questions before a change that breaks something else, and copies that do not fit
-  const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; uses?: { count: number; byName?: boolean }; run: () => Promise<void>; dropped?: () => void } | null>(null);
-  // Cancelled, replaced by another question or gone with the report: a form that waits for the answer always hears of it
-  useEffect(() => () => renameAsk?.dropped?.(), [renameAsk]);
-  const [deleteAsk, setDeleteAsk] = useState<{ detail: InUse; ids: number[] } | null>(null);
-  const [pasteMissing, setPasteMissing] = useState<PasteMissing | null>(null);
-  const [inspector, updateInspector] = useState<ElementInspector | null>(null);
-  const inspectorSeq = useRef(0);
-  const setInspector = useCallback((element: ElementInspector | null) => {
-    inspectorSeq.current++;
-    updateInspector(element);
-  }, []);
   const [renderVersion, setRenderVersion] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
   // Until a report is open: what the start is waiting for
@@ -230,7 +232,6 @@ export function useStudio() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<AfterSave | null>(null);
   /** Another tab opened this report: ours is not the open one any more */
-  const [newPage, setNewPage] = useState<{ like?: number; from?: number } | null>(null);
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const opening = useRef(false);
   // A save that would erase another file, or what another program wrote. `next` is the action after saving.
@@ -320,25 +321,20 @@ export function useStudio() {
 
   const loadInspector = useCallback(async (id: number | null) => {
     const mine = ++inspectorSeq.current;
-    if (id == null) {
-      setInspector(null);
-      return;
-    }
-    try {
-      const el = await api.getElement(id);
-      if (mine === inspectorSeq.current && selectedRef.current === id) setInspector(el);
-    } catch {
-      if (mine === inspectorSeq.current && selectedRef.current === id) setInspector(null);
-    }
-  }, []);
+    const about = held.doc?.visit;
+    const element = id == null ? null : await api.getElement(id).catch(() => null);
+    // An answer can arrive after another element was selected: it must not show under that one
+    if (mine === inspectorSeq.current && held.doc?.selectedId === id) changeDoc(about, { inspector: element });
+  }, [changeDoc]);
 
-  const handleSelect = useCallback(
-    (id: number) => {
-      markSelected(id);
-      loadInspector(id);
-    },
-    [markSelected, loadInspector],
-  );
+  const select = useCallback((id: number) => {
+    changeDoc(held.doc?.visit, { selectedId: id, manySelected: [] });
+    api.setSelection(id);
+    void loadInspector(id);
+  }, [changeDoc, loadInspector]);
+  const handleSelect = useCallback((id: number) => {
+    if (held.doc?.visit === visit) select(id);
+  }, [select, visit]);
 
   const scanSeq = useRef(0);
   const scanDirectory = useCallback(async (rawDir: string) => {
@@ -362,7 +358,7 @@ export function useStudio() {
   }, [t]);
 
   const openPath = useCallback(
-    async (path: string, at: OpenedFrom = 'path', discardXml?: string, expectedPath = pathRef.current ?? null) => {
+    async (path: string, at: OpenedFrom = 'path', discardXml?: string, expectedPath = held.doc?.snapshot.path ?? null) => {
       setErrorMsg(null);
       setOpenError(null);
       setStatusMsg(`${t.opening} ${path.split('/').pop()}...`);
@@ -372,15 +368,11 @@ export function useStudio() {
       opening.current = true;
       try {
         const snap = await api.openReport(path, expectedPath, discardXml);
-        pathRef.current = snap.path;
         setTakenOver(null);
-        setReport(snap);
-        setOpened((n) => n + 1);
+        const initialId = snap.body[0]?.id ?? snap.id;
+        openDoc(snap, initialId);
         changeDrafts(() => []);
         setRenderVersion((v) => v + 1);
-        const initialId = snap.body[0]?.id ?? snap.id;
-        // Another report may use the same ids
-        markSelected(initialId);
         await loadInspector(initialId);
         setStatusMsg('');
         recordRecent(snap.path);
@@ -391,12 +383,11 @@ export function useStudio() {
         if (e.code === 'UNSAVED' || e.code === 'REPORT_CHANGED') {
           const latest = await api.getReport().catch(() => null);
           if (latest) {
-            if (pathRef.current && pathRef.current !== latest.path) {
+            if (held.doc && held.doc.snapshot.path !== latest.path) {
               setTakenOver(latest.path);
             } else {
-              setReport(latest);
-              setRenderVersion((v) => v + 1);
-              await loadInspector(selectedRef.current ?? latest.id);
+              showCurrent(latest);
+              await loadInspector(held.doc!.selectedId);
               setPendingOpen(path);
             }
             return;
@@ -409,7 +400,7 @@ export function useStudio() {
         opening.current = false;
       }
     },
-    [changeDrafts, markSelected, loadInspector, recordRecent, t],
+    [changeDrafts, openDoc, showCurrent, loadInspector, recordRecent, t],
   );
 
   const openTour = (id: TourId, from = 0) => {
@@ -470,16 +461,14 @@ export function useStudio() {
   // Reloads the selection after the whole report changed; an element that is gone leaves the report selected
   const reselect = useCallback(
     async (snap: ReportSnapshot) => {
-      const id = selectedRef.current;
-      if (id == null) return;
-      if (id !== snap.id && elementSpot(snap.xml, id) === null) handleSelect(snap.id);
-      else await loadInspector(id);
+      const now = held.doc;
+      if (now?.snapshot !== snap || now.selectedId == null) return;
+      if (now.selectedId !== snap.id && elementSpot(snap.xml, now.selectedId) === null) select(snap.id);
+      else await loadInspector(now.selectedId);
     },
-    [handleSelect, loadInspector],
+    [select, loadInspector],
   );
 
-  const pathRef = useRef<string | undefined>(undefined);
-  pathRef.current = report?.path;
   meanReport(report?.path);
 
   const refreshFromDaemon = useCallback(async () => {
@@ -487,18 +476,12 @@ export function useStudio() {
     try {
       const snap = await api.getReport();
       if (mine !== refreshSeq.current) return;
-      // Another client opened another report
-      if (pathRef.current !== snap.path) {
-        setOpened((n) => n + 1);
-        if (selectedRef.current != null) markSelected(selectedRef.current);
-      }
-      setReport(snap);
-      setRenderVersion((v) => v + 1);
+      showCurrent(snap);
       await reselect(snap);
     } catch {
       // ignore
     }
-  }, [reselect, markSelected]);
+  }, [reselect, showCurrent]);
 
   const connectSeq = useRef(0);
   const connect = useCallback(async () => {
@@ -519,10 +502,8 @@ export function useStudio() {
         if (h.openPath) {
           const snap = await api.getReport();
           if (mine !== connectSeq.current) return;
-          setReport(snap);
-          setRenderVersion((v) => v + 1);
-          const initialId = snap.body[0]?.id ?? snap.id;
-          handleSelect(initialId);
+          showCurrent(snap);
+          select(snap.body[0]?.id ?? snap.id);
           recordRecent(snap.path);
           setStatusMsg('');
         } else if (h.explicitlyClosed) {
@@ -545,7 +526,7 @@ export function useStudio() {
         setStatusMsg('');
         setStart(!answered || isEngineDown(String(e?.message)) ? 'down' : 'none');
       }
-  }, [handleSelect, openPath, recordRecent, scanDirectory, t.connecting]);
+  }, [select, showCurrent, openPath, recordRecent, scanDirectory, t.connecting]);
 
   useEffect(() => {
     void connect();
@@ -560,19 +541,13 @@ export function useStudio() {
 
   const closing = useRef(false);
   const clearReport = useCallback(() => {
-    pathRef.current = undefined;
-    selectedRef.current = null;
-    setSelectedId(null);
-    setManySelected([]);
-    setInspector(null);
-    setReport(null);
+    refreshSeq.current++;
+    inspectorSeq.current++;
+    held.close();
     setPreview(null);
     setRenderAsked(false);
     setScriptAsked(null);
     setAiInsert(null);
-    setRenameAsk(null);
-    setDeleteAsk(null);
-    setPasteMissing(null);
     setVersionAsk(null);
     setOverwrite(null);
     setSaveAsOpen(false);
@@ -586,7 +561,7 @@ export function useStudio() {
     setErrorMsg(null);
     setStatusMsg('');
     setStart('none');
-  }, [changeDrafts]);
+  }, [held, changeDrafts]);
 
   async function closeReport(discard = false) {
     if (!report || closing.current) return;
@@ -630,7 +605,7 @@ export function useStudio() {
     await refreshFromDaemon();
   }
   async function backToMine() {
-    const mine = pathRef.current;
+    const mine = held.doc?.snapshot.path;
     if (!mine) return;
     const other = await api.getReport().catch(() => null);
     if (!other?.needsSave) return openPath(mine, 'path', undefined, other?.path ?? null);
@@ -642,12 +617,12 @@ export function useStudio() {
   /** Is the report of this tab still the open one? */
   const checkSeq = useRef(0);
   const checkOpen = useCallback(async () => {
-    if (opening.current || !pathRef.current) return;
+    const about = held.doc?.visit;
+    if (opening.current || !about) return;
     const mine = ++checkSeq.current;
-    const path = pathRef.current;
     const now = await api.getReport().catch(() => null);
-    if (mine !== checkSeq.current || path !== pathRef.current) return;
-    if (now && !opening.current && now.path !== pathRef.current) setTakenOver(now.path);
+    if (mine !== checkSeq.current || about !== held.doc?.visit) return;
+    if (now && !opening.current && now.path !== held.doc.snapshot.path) setTakenOver(now.path);
   }, []);
   useEffect(() => {
     const check = () => void checkOpen();
@@ -664,7 +639,7 @@ export function useStudio() {
       refreshFromDaemon();
     });
     es.addEventListener('report-closed', () => {
-      if (!pathRef.current || closing.current || opening.current) return;
+      if (!held.doc || closing.current || opening.current) return;
       if (localDraft.current) setErrorMsg(t.closedElsewhere);
       else clearReport();
     });
@@ -673,7 +648,7 @@ export function useStudio() {
     es.addEventListener('versions', (e) => {
       const { report: about, problem } = JSON.parse(e.data);
       dispatchEvent(new Event(VERSIONS_CHANGED));
-      if (!problem || about !== pathRef.current) return;
+      if (!problem || about !== held.doc?.snapshot.path) return;
       const text = fill(t.versions.autoFailed, { reason: problemText(t, problem) });
       logEvent('warning', text);
       setStatusMsg(text);
@@ -693,23 +668,25 @@ export function useStudio() {
     await scanDirectory(scannedDir || (reportFolders(savedFolders, defaultWorkspaceDir)[0] ?? ''));
   }
 
-  /** The report reads parameters by name, and so does the program that runs it: the user decides. True when the question is on screen. */
+  /** The report reads parameters by name, and so does the program that runs it: the user decides. True when it is such a question, also when its report is gone. */
   function askRename(e: ApiError, name: string, run: () => Promise<void>, dropped?: () => void): boolean {
     if (e.code === 'RENAME_USES' || e.code === 'RENAME_LEFT') {
-      setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run, dropped });
+      const shown = setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run, dropped });
+      if (!shown) dropped?.();
       return true;
     }
     if (e.code !== 'PARAM_NAME' && e.code !== 'PARAM_LEFT') return false;
-    setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'PARAM_LEFT', run, dropped });
+    if (!setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'PARAM_LEFT', run, dropped })) dropped?.();
     return true;
   }
 
   const notRenamed = () => Object.assign(new Error(NOT_RENAMED), { code: NOT_RENAMED });
 
   /** After an edit: the report it gave, and a new preview. What is selected next, and who shows a refusal, is for each edit to say. */
-  function showReport(next: ReportSnapshot) {
-    setReport(next);
-    setRenderVersion((v) => v + 1);
+  function showReport(next: ReportSnapshot, render = true) {
+    if (changeDoc(visit, { snapshot: next })) {
+      if (render) setRenderVersion((v) => v + 1);
+    } else if (held.doc?.snapshot.path === next.path) void refreshFromDaemon(); // the same report, opened again since
   }
 
   async function handleRenameElement(id: number, name: string, agreed?: boolean): Promise<void> {
@@ -722,9 +699,8 @@ export function useStudio() {
       setErrorMsg(e.message);
       throw e;
     }
-    setReport(res.report);
-    if (selectedRef.current === id) setInspector(res.element);
-    if (agreed) setRenderVersion((v) => v + 1);
+    showReport(res.report, !!agreed);
+    if (held.doc?.selectedId === id) changeDoc(visit, { inspector: res.element });
   }
 
   async function handleSetProperty(id: number, name: string, value: unknown, clear = false, agreed?: boolean): Promise<void> {
@@ -741,10 +717,9 @@ export function useStudio() {
   }
 
   async function showEdit(id: number, res: { report: ReportSnapshot; element: ElementInspector }) {
-    setReport(res.report);
-    if (selectedRef.current === id) setInspector(res.element);
-    else await loadInspector(selectedRef.current);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
+    if (held.doc?.selectedId === id) changeDoc(visit, { inspector: res.element });
+    else if (held.doc) await loadInspector(held.doc.selectedId);
   }
 
   async function handleMutateStructure(
@@ -850,7 +825,7 @@ export function useStudio() {
     } catch (e: any) {
       return setErrorMsg(e.message);
     }
-    await handleDeleteElement(id);
+    if (isHere()) await handleDeleteElement(id);
   }
 
   async function handleNewPage(page: NewPage) {
@@ -920,7 +895,7 @@ export function useStudio() {
   /** A window that saves by itself gives the report it got back */
   function handleReportEdited(next: ReportSnapshot) {
     showReport(next);
-    void loadInspector(selectedRef.current);
+    void loadInspector(held.doc?.selectedId ?? null);
   }
 
   async function handleBindTableColumn(tableId: number, payload: BindTableColumnPayload) {
@@ -931,7 +906,7 @@ export function useStudio() {
       if (typeof res.dataItemId === 'number') {
         handleSelect(res.dataItemId);
       } else {
-        await loadInspector(selectedRef.current);
+        await loadInspector(held.doc?.selectedId ?? null);
       }
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -946,7 +921,7 @@ export function useStudio() {
       setErrorMsg(null);
       const res = await api.manageTableGroup(tableId, payload);
       showReport(res.report);
-      await loadInspector(selectedRef.current);
+      await loadInspector(held.doc?.selectedId ?? null);
     } catch (e: any) {
       e.message = groupMessage(e);
       setErrorMsg(e.message);
@@ -986,12 +961,12 @@ export function useStudio() {
     const res = await api.setPropertyBatch(edits);
     if (!res.applied) throw new Error(multiText().select.nothingFits);
     showReport(res.report);
-    await loadInspector(selectedRef.current);
+    await loadInspector(held.doc?.selectedId ?? null);
   }
 
   function handleSelectMany({ main, ids }: Selection) {
-    if (main !== selectedRef.current) handleSelect(main);
-    setManySelected(ids);
+    if (main !== held.doc?.selectedId) handleSelect(main);
+    changeDoc(visit, { manySelected: ids });
   }
 
   async function applyDraft(draft: CodeDraft) {
@@ -1048,6 +1023,7 @@ export function useStudio() {
 
   async function restoreVersion(xml: string) {
     await handleApplyXml(xml);
+    if (!isHere()) return;
     void api.tellRestored().catch(() => {});
     setStatusMsg(t.versions.restored);
     logEvent('info', t.versions.restored);
@@ -1056,7 +1032,7 @@ export function useStudio() {
   /** Takes back what one answer of the AI changed. The server refuses when anything else changed since. */
   async function revertTurn(turnId: string) {
     const before = report?.xml ?? '';
-    if (!(await applyTyped())) throw Object.assign(new Error(t.versions.notReady), { code: 'NOT_READY' });
+    if (!(await applyTyped()) || !isHere()) throw Object.assign(new Error(t.versions.notReady), { code: 'NOT_READY' });
     const snap = await api.revertTurn(turnId);
     await showReplaced(snap, before);
   }
@@ -1136,7 +1112,7 @@ export function useStudio() {
     const asked = matchAsked.current;
     matchAsked.current = null;
     if (asked && asked.name === report?.fileName) showMatch(asked.match, asked.query);
-  }, [opened]);
+  }, [visit]);
 
   async function cleanAxelorLogins() {
     try {
@@ -1201,12 +1177,15 @@ export function useStudio() {
         }
       }
       const left = await applyDrafts();
+      // Another report was opened since: it is not the one to save
+      if (!isHere()) return false;
       const res = await api.save(targetPath, diskRevision, version);
       if (report) changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path));
-      const snap = await api.getReport();
-      setReport(snap);
+      const now = await api.getReport();
+      // Another window can open its report just after the save
+      const snap = now.path === res.path ? now : { ...(held.doc?.snapshot ?? report), path: res.path, fileName: res.path.split('/').pop()!, needsSave: false };
       // The preview belongs to one file: under its new name it is rendered again
-      if (res.path !== report.path) setRenderVersion((v) => v + 1);
+      showReport(snap, res.path !== report.path);
       recordRecent(res.path);
       setSaveAsOpen(false);
       setStatusMsg(`${t.saved} ${snap.fileName}`);
@@ -1217,7 +1196,7 @@ export function useStudio() {
         const toChoose = left.filter((d) => d.report === snap.path && elementSpot(snap.xml, d.id) !== null);
         if (toChoose.length > 0) setErrorMsg(t.draftsNotSaved.replace('{list}', describeDrafts(toChoose)));
       }
-      return left.length === 0;
+      return left.length === 0 && isHere();
     } catch (e: any) {
       if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') setOverwrite({ code: e.code, path: targetPath, diskRevision: e.detail, version, next });
       else if (e.code === 'VERSION') setVersionAsk({ need: e.detail, path: targetPath, diskRevision, next });
@@ -1269,7 +1248,7 @@ export function useStudio() {
   return {
     keys, lang, setLang, paneLabels, setPaneLabels, barMenu, setBarMenu, terminalOpen, setTerminalOpen,
     setTheme, theme, savedFolders, settingsPlace, setSettingsPlace, settingsOpen, setSettingsOpen, pointed,
-    setPointed, pointAt, chipName, showElement, openSettings, report, axelor, t, selectedId, opened, copied,
+    setPointed, pointAt, chipName, showElement, openSettings, report, axelor, t, selectedId, visit, copied,
     renameAsk, setRenameAsk, deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion,
     statusMsg, start, errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender,
     setAutoRender, renderAsked, setRenderAsked, preview, setPreview, codeDirty, setCodeDirty, codeDrafts,
