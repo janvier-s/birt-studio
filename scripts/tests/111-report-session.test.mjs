@@ -1,8 +1,8 @@
 // The rules for opening, saving, closing and switching reports, played in any order: docs/specs/REPORT_LIFECYCLE.md.
-// It tests a model until the app uses these rules. The flows of the app itself are 8, 11 to 16 and 40 to 67 in tests-e2e.
+// The app uses these rules from step 4 of the spec. The flows of the app itself are 8, 11 to 16 and 40 to 67 in tests-e2e.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dirty, expected, reduce, START, typed } from './_report-session-model.mjs';
+import { dirty, expected, reduce, START, typed } from '../../web/src/lib/report-session.ts';
 
 const snap = (path, needsSave = false, xml = path, run = 1) => ({ path, xml, needsSave, run });
 /** A report on screen */
