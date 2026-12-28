@@ -1056,18 +1056,28 @@ export function useStudio() {
 
   async function handleUndo() {
     if (!report?.canUndo) return;
-    const snap = await api.undo();
-    showReport(snap);
-    // What it says may be undone
-    setStatusMsg('');
-    await reselect(snap);
+    try {
+      setErrorMsg(null);
+      const snap = await api.undo();
+      showReport(snap);
+      // What it says may be undone
+      setStatusMsg('');
+      await reselect(snap);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
   }
 
   async function handleRedo() {
     if (!report?.canRedo) return;
-    const snap = await api.redo();
-    showReport(snap);
-    await reselect(snap);
+    try {
+      setErrorMsg(null);
+      const snap = await api.redo();
+      showReport(snap);
+      await reselect(snap);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
   }
 
   // Waits here until the chat panel, opened if needed, has put it in its message box

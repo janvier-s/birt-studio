@@ -511,3 +511,19 @@ flow('18. An element added, deleted or cut takes the earlier error away', {}, as
     await unsaved(app, false);
   }
 });
+
+flow('19. An undo or a redo that is refused says so, and the next one that works takes the error away', {}, async ({ app }) => {
+  const { keyboard } = app.page;
+  await app.edit(TITLE, 'Edited title');
+  const undone = await refused(app, '**/api/undo', () => keyboard.press('ControlOrMeta+z'));
+  await see(app.element(TITLE), 'Edited title');
+  await app.button(/^Annuler/).click();
+  await see(app.element(TITLE), 'Best Selling Product');
+  await undone.waitFor({ state: 'hidden' });
+
+  const redone = await refused(app, '**/api/redo', () => app.button(/^Rétablir/).click());
+  await see(app.element(TITLE), 'Best Selling Product');
+  await keyboard.press('ControlOrMeta+Shift+z');
+  await see(app.element(TITLE), 'Edited title');
+  await redone.waitFor({ state: 'hidden' });
+});
