@@ -1,6 +1,6 @@
 # Spec: Opening, saving, closing and switching reports
 
-Status: **designed on 2026-12-28, steps 1 to 3 of 7 built**. The choice was approved in advance. Two review rounds looked for a way to lose edits; the answers to the second one are in the model and its test, but were not reviewed again. It follows the audit in [2026-12-28-state-machines.md](../reviews/2026-12-28-state-machines.md).
+Status: **designed on 2026-12-28, steps 1 to 4 of 7 built**. The choice was approved in advance. Two review rounds looked for a way to lose edits; the answers to the second one are in the model and its test, but were not reviewed again. It follows the audit in [2026-12-28-state-machines.md](../reviews/2026-12-28-state-machines.md).
 
 ## Why
 
@@ -39,7 +39,7 @@ The hook `useStudio.tsx` keeps the open report in about 20 separate values, and 
 
 ### What the tests showed
 
-The numbers are the flows of `scripts/tests-e2e/smoke.test.mjs`. These failed at the start. Fixed since: 55, 59, 66, 67. The others are marked `todo`: they still fail, and the suite stays green.
+The numbers are the flows of `scripts/tests-e2e/smoke.test.mjs`. These failed at the start. Fixed since: 50 to 55, 57 to 59, 66, 67. The others are marked `todo`: they still fail, and the suite stays green.
 
 | Flow | What happens today | Cause |
 |---|---|---|
@@ -80,22 +80,17 @@ interface Session {
 }
 interface Doc {
   visit: number;          // a new number for each report shown; replaces `opened`
-  path: string;
   snapshot: ReportSnapshot;
-  owner: 'here' | 'gone' | { other: string }; // is it still the report of the engine?
+  owner: 'here' | { other: string | null; why: 'elsewhere' | 'typed' | 'engine' }; // is it still the report of the engine?
   drafts: CodeDrafts;
   xmlTyped: boolean;
   aside: string[];        // XML set aside by a change made elsewhere: `replaced` of the code editor, as a list
-  run: number;            // which start of the engine this report was read from
-  atRisk: boolean;        // the engine lost its unsaved edits, or may lose them: the last snapshot may be the only copy
-  restarted: boolean;     // `run` changed since the last snapshot
   typedSeq: number;       // changes with each typed text
-  // and all that goes away with the report: selection, inspector, rename, delete and paste questions,
-  // new page, Save As form, versions window, script and line to show, preview state, typed comments
+  // and all that goes away with the report: selection, inspector, rename, delete and paste questions, new page
 }
 ```
 
-The model is [`report-session.ts`](../../web/src/lib/report-session.ts). The app starts to use it in step 4.
+The model is [`report-session.ts`](../../web/src/lib/report-session.ts). The app uses it since step 4.
 
 ### The rules
 
@@ -106,9 +101,9 @@ The model is [`report-session.ts`](../../web/src/lib/report-session.ts). The app
 5. **One task at a time.** The state is kept in a ref and read at once, so a second Enter finds the task of the first.
 6. **A question holds all that the next try needs**: destination, file name, disk revision, version. Cancelling drops them together. Agreeing to one question never forgets the other.
 7. **No answer is not "nothing open".** A read that fails changes nothing. It is made again at the next event, or after 5 seconds.
-8. **Unsaved edits of the engine are kept here until they are saved or given up.** When the engine starts again, or when a request was given up and may still be done, the last XML of this window may be the only copy. The report then leaves only with that exact XML agreed to, and "back" puts the XML in `aside`.
+8. **An engine that starts again takes nothing from the screen.** "Nothing is open" has two meanings, and `/api/health` tells them apart (`explicitlyClosed`): a user closed the report, or the engine started again. After a close, a window with no typed text becomes empty. After a new start, the report stays, a bar says so, and unsaved edits can be copied. They leave only when the user opens something.
 
-Rule 8 needs two numbers from the daemon in each snapshot and in `/api/health`: `run`, the time it started, and `n`, one more for each snapshot. `run` is needed because a report can be opened again before this window looks, and "nothing is open" is then never seen. `n` tells which of two crossed answers is newer. These are the only server changes, and older callers can ignore them.
+Two answers can cross. `rev` covers a read against an edit. For two edits, the page counts the answers: when a later request was answered first, the engine is asked again. No number of the daemon is needed.
 
 ### Transitions
 
@@ -119,34 +114,36 @@ Rule 8 needs two numbers from the daemon in each snapshot and in `/api/health`: 
 | | Clean, or `agreed` | `task: leave`, sent once the edits on their way have answered |
 | `discard` | `ask: leave` | `task: leave`, with the exact XML and `typedSeq` agreed to |
 | `opened`, `closed` | Nothing more typed | New `doc`, or none |
-| | More typed | Same `doc`, `owner: other` or `gone` |
+| | More typed | Same `doc`, owner `typed` |
 | `refused` | No report here | Show the one of the engine. Ask for the destination only when it is another one with unsaved changes |
 | | Same report, changed since | Show it and ask |
-| | Another report | `owner: other`. When it is the one asked for, show it |
+| | Another report | Owner `elsewhere`. When it is the one asked for, show it |
 | | Nothing to ask | The same request once more, never twice |
-| `failed` | | `task: null`, the report stays, the reason is shown. Given up for lack of an answer: `atRisk` |
-| `save` | `owner: here`, no task | `task: save`, with all that the question it answers held |
+| `failed` | | `task: null`, the report stays, the reason is shown, the engine is asked |
+| `save` | Owner `here`, no task | `task: save`, with all that the question it answers held |
 | `conflict` | The disk changed, a file exists, or a version must be chosen | `ask: overwrite` or `version` |
 | `saved` | | New path if any, also for the drafts. Leaves for the destination only when nothing typed is left |
 | `edited` | Same `visit` | New snapshot |
 | | Another `visit` | Dropped, and the engine is asked |
 | `seen` | Something moved since the read | Dropped, asked again |
-| | Same report | New snapshot |
-| | Another, `follow`, nothing typed, `owner: here` | Shown at once, as today after an edit of the AI |
-| | Another | `owner: other` |
-| | Closed | `owner: gone` with typed text, else no report |
-| | The engine started again | Same report: shown, its lost edits in `aside`. Another: `owner: other`. None: `owner: gone`, always |
-| `show` | `owner: other` | New `doc` |
-| `back` | `owner: other` or `gone` | Opens mine again, with the same `visit`: the editor and its text stay. After a restart, the unsaved XML is offered back in `aside` |
-| | The other report has unsaved changes | `ask: other`: save them, drop them, or cancel. Typed text stays in all three |
+| | Same report | New snapshot, owner `here`: the word about another report goes away |
+| | Another, `follow`, nothing typed | Shown at once, as today after an edit of the AI |
+| | Another | Owner `elsewhere`, and the questions go away |
+| | Closed by a user | No report. With typed text: it stays, owner `elsewhere` |
+| | The engine started again | It stays, owner `engine`. With unsaved edits, whatever is opened there later |
+| `show` | Another report | New `doc` |
+| `back` | Any other owner | Opens mine again, with the same `visit`: the editor and its text stay |
+| | The other report has unsaved changes | Nothing typed here: it is shown, with the question. Else `ask: other`: save them, drop them, or cancel |
 
 Points for the hook, not for the function:
 
 - "Back to mine" with nothing typed, when the other report has unsaved changes: the other is shown and the question is about it, as today (flow 61). `ask: other` is only for a window with typed text, which cannot show the other. Its "Save" (`saveOther`) is part of the `back` task and sends `X-Birt-Report` for the other report. If that save needs a choice (changed file, version), it fails with the reason and the question comes back: it must be saved in its own window, or dropped.
 - `agreed` is for buttons that already say what is lost: "Reload from disk", the bar about a changed file, and the trash. It carries the `visit` the button was about, and does nothing on another report. If more changed since, `refused` asks. The trash agrees to that too, as today: the hook answers for it, on the same `visit` (flow 56).
-- With `owner: gone`, the question before leaving offers "Open it again" (`back`) in place of "Save", which has nothing to save to.
+- When the engine has no report, the question before leaving has no "Save": there is nothing to save to. The bar has "Open it again".
+- "Show the other" with typed text here: the window says what is lost and offers a copy. Escape and the cross do nothing (decision of the user, flow 83). Without typed text they show the other report, as before.
+- The user went on typing while this window opened another report: the window says so in its own words, not "another tab" (decision of the user, flow 84).
 - `leave` and `save` wait for the edits on their way, 5 seconds at most. Then the task fails with a message, and the report stays. The status bar says what is awaited.
-- An open, a close, a start, a `show` or a read without an answer for 30 seconds fails the same way. The engine may still do it later: rules 3 and 8 keep the text and the edits. A save has no limit, because nobody can say whether the file was written. The window then says that it still waits, and typing goes on.
+- An open, a close, a start, a `show` or a read without an answer for 30 seconds fails the same way. The engine may still do it later: rule 3 keeps the text. A save has no limit, because nobody can say whether the file was written. The window then says that it still waits, and typing goes on.
 - `renameAsk.dropped` (branch `elegant/smallbugs`) must be called when `doc` goes away. The question is in `doc`, so its effect sees it leave and calls it. This has its own check in step 2.
 
 ## How each bug becomes impossible
@@ -161,7 +158,7 @@ Points for the hook, not for the function:
 | XML of the report before in the editor (c3693b9) | The editor has `key={doc.visit}` |
 | Write from one tab in the report of another (578ccde) | `X-Birt-Report` stays, and `owner` holds the answer |
 | 50, 51, 52, 54, 57 | Rule 3 |
-| 53 | `gone` is a state, with ways out |
+| 53 | "The engine has nothing" is a state, with ways out |
 | 55, 65 | Rule 2, and `leave` waits for the edits on their way |
 | 58, 63 | Rule 5, and a refusal reads the engine before it asks |
 | 59, 66 | The question is in `doc`, and goes with it |
@@ -183,7 +180,7 @@ Each step is one commit that can be tested and undone alone. After each: `./scri
 | 1 | Move the model to `web/src/lib/report-session.ts`, typed, and point test 111 to it. The app does not use it yet | |
 | 2 | One `doc` for the snapshot, the selection and the questions about elements. **Typed text stays where it is**: without `owner`, a `doc` replaced by an event would drop it. `showReport` takes the `visit` it was made for, and the setters keep their names. Two-step handlers (cut, revert, restore, save) check the `visit` between their requests. Until step 4, [`open-report.ts`](../../web/src/lib/open-report.ts) holds this `doc`. The windows of the canvas and of the data that are about an element close with their report | 55, 59, 66, 68, 70 |
 | 3 | The code editor tells each typed change at once, not after it is drawn, and gives its `replaced` text to a list. The bar offers the last text; taking it back puts what is typed at the other end | 67, 69, 71 |
-| 4 | The daemon gives `run` and `n`; until then the present sequence guards stay. Events become hints, `owner` replaces `takenOver`, typed text moves into `doc` | 53, 54 |
+| 4 | Events become hints, `owner` replaces `takenOver`, typed text moves into `doc`. An open and a close already run as tasks: without one, the read that follows an event takes this window's own open for one made elsewhere | 50 to 54, 57, 58, 83 to 86 |
 | 5 | Start, open, close, "back" and "show" become tasks | 50, 51, 52, 58, 63, 65 |
 | 6 | Save and its questions become a task | 57 |
 | 7 | Remove what is left, correct the tables of the audit | |
@@ -209,12 +206,13 @@ Each step is one commit that can be tested and undone alone. After each: `./scri
 | An edit of the AI shows, and typed XML is offered back | 49 |
 | The trash closes only its report | 56 |
 
-Numbers between code marks are files of `scripts/tests`, the others are browser flows. 40 to 49, 56, 60 to 62 and 64 are new. Not covered: an engine that restarts, drafts of scripts and SQL in a switch, "Reload from disk", rename of the open file, the demo of a tutorial. Steps 4 to 6 must add the first three before they change them.
+Numbers between code marks are files of `scripts/tests`, the others are browser flows. 40 to 49, 56, 60 to 62 and 64 are new. 72 to 82 were added before step 4: drafts of scripts and SQL, "Reload from disk", an engine that restarts, and the late checks of cut, restore, revert and Save As. Not covered: rename of the open file, the demo of a tutorial.
 
 Test 111 also plays the model at random: a user, other windows, and a network that delays every request and answer. It also plays reads that fail and an engine that restarts. It checks that typed text and unsaved edits never disappear without a choice, that no task stays, that the window shows the report of the engine at rest, that mine can be taken back with its text, and that another report can always be opened. It does not check the content of the snapshot, the text of the code editor itself, or anything that React draws.
 
 ## What stays outside
 
+- **Recovery after the engine starts again** (left out by the user on 2026-12-28): unsaved edits are not offered back as text. They stay on screen and can be copied. When another window opens the same file before this one looks, the file replaces them on screen. A cure needs a number from the daemon that says when it started.
 - Panels, tutorials, settings, terminal, the list of files, and what the preview does inside.
 - Text in a window that is not applied yet: a property field, the expression builder, a rich text. It is lost when the report changes, as today.
 - An engine that stops takes its unsaved edits with it. The window can only offer back the last XML it saw, not an edit whose answer never came.

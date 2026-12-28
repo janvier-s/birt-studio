@@ -42,7 +42,7 @@ import { elementLabel, elementName } from '../lib/element-name';
 import { fill, queryReason } from '../lib/data-text';
 import { isEngineDown, openProblem } from '../lib/plain-error';
 import { logEvent } from '../lib/log';
-import { holdReport, NOTHING, type DocChange, type OpenDoc } from '../lib/open-report';
+import { dirty, holdSession, NOTHING, onlyHere, START, typed, type Doc, type SessionEvent, type View } from '../lib/report-session';
 import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from '../lib/report-path';
 import { type SettingsPlace } from '../components/settings/SettingsDialog';
 import { elementRef, type UiRef } from '../lib/ui-refs';
@@ -87,6 +87,19 @@ function watchDark(changed: () => void) {
 export const CLOSE_REPORT = Symbol('close');
 type AfterSave = string | typeof CLOSE_REPORT;
 type SaveChoices = { diskRevision?: string; version?: VersionChoice; next?: AfterSave };
+
+const NO_DRAFTS: CodeDrafts = [];
+const NO_ASIDE: string[] = [];
+const LOOK_AGAIN_MS = 5000;
+/** Null without an answer */
+async function engineNow() {
+  try {
+    const health = await api.health();
+    return { snapshot: health.openPath ? await api.getReport() : null, closed: !!health.explicitlyClosed };
+  } catch {
+    return null;
+  }
+}
 
 export const describeDrafts = (drafts: CodeDraft[]) => drafts.map((d) => `#${d.id} ${d.name}`).join(', ');
 
@@ -138,39 +151,25 @@ export function useStudio() {
     setSettingsPlace(place);
     setSettingsOpen(true);
   };
-  const [doc, drawDoc] = useState<OpenDoc | null>(null);
-  const [held] = useState(() => holdReport(drawDoc));
-  const refreshSeq = useRef(0);
-  const inspectorSeq = useRef(0);
-  const changeDoc = useCallback((about: number | undefined, change: DocChange): boolean => {
-    if (!held.change(about, change)) return false;
-    // A daemon read started before a local edit must not undo the edit.
-    if (change.snapshot) refreshSeq.current++;
-    if ('inspector' in change) inspectorSeq.current++;
-    return true;
-  }, [held]);
-  const openDoc = useCallback((snapshot: ReportSnapshot, selected: number | null) => {
-    refreshSeq.current++;
-    inspectorSeq.current++;
-    held.open(snapshot, selected);
-    if (selected != null) api.setSelection(selected);
-  }, [held]);
-  /** What the engine has open now: news of the same report, or another one */
-  const showCurrent = useCallback((snapshot: ReportSnapshot) => {
-    const now = held.doc;
-    if (now?.snapshot.path === snapshot.path) changeDoc(now.visit, { snapshot });
-    else openDoc(snapshot, now?.selectedId ?? null);
-    setRenderVersion((v) => v + 1);
-  }, [changeDoc, openDoc]);
+  const [session, drawSession] = useState(START);
+  const [held] = useState(() => holdSession(drawSession));
+  const { doc } = session;
   const report = doc?.snapshot ?? null;
   // The functions below are about the report they were drawn with
   const visit = doc?.visit;
-  const isHere = () => held.doc?.visit === visit;
+  const isHere = () => held.state.doc?.visit === visit && held.state.doc?.owner === 'here';
+  const inspectorSeq = useRef(0);
+  /** False when that report is not the one on screen any more: nothing is changed */
+  const changeView = useCallback((about: number | undefined, change: Partial<View>): boolean => {
+    if (!held.send({ type: 'view', visit: about, change })) return false;
+    if ('inspector' in change) inspectorSeq.current++;
+    return true;
+  }, [held]);
   const { selectedId, manySelected, inspector, renameAsk, deleteAsk, pasteMissing, newPage } = doc ?? NOTHING;
-  const setRenameAsk = (ask: OpenDoc['renameAsk']) => changeDoc(visit, { renameAsk: ask });
-  const setDeleteAsk = (ask: OpenDoc['deleteAsk']) => changeDoc(visit, { deleteAsk: ask });
-  const setPasteMissing = (missing: OpenDoc['pasteMissing']) => changeDoc(visit, { pasteMissing: missing });
-  const setNewPage = (page: OpenDoc['newPage']) => changeDoc(visit, { newPage: page });
+  const setRenameAsk = (ask: View['renameAsk']) => changeView(visit, { renameAsk: ask });
+  const setDeleteAsk = (ask: View['deleteAsk']) => changeView(visit, { deleteAsk: ask });
+  const setPasteMissing = (missing: View['pasteMissing']) => changeView(visit, { pasteMissing: missing });
+  const setNewPage = (page: View['newPage']) => changeView(visit, { newPage: page });
   const axelor = useAxelorVisibility(report?.isAxelor);
   const allWords = getMessages(lang, eclipseTerms === 'on');
   const t = axelor.forWorkspaceUi ? allWords : withoutAxelor(allWords, lang);
@@ -178,11 +177,8 @@ export function useStudio() {
   const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
   const [renderVersion, setRenderVersion] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
-  // Until a report is open: what the start is waiting for
-  const [start, setStart] = useState<'loading' | 'down' | 'none'>('loading');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const saveInFlight = useRef(false);
   const [birtVersion, setBirtVersion] = useState('4.26');
   const [format, setFormat] = useSetting('previewFormat');
   const [autoSetting, setAutoSetting] = useSetting('autoRender');
@@ -190,19 +186,14 @@ export function useStudio() {
   const setAutoRender = useCallback((on: boolean) => setAutoSetting(on ? 'on' : 'off'), [setAutoSetting]);
   const [renderAsked, setRenderAsked] = useState(false);
   const [preview, setPreview] = useState<PreviewState | null>(null);
-  const [codeDirty, drawCodeDirty] = useState(false);
-  const codeDirtyRef = useRef(false);
-  const setCodeDirty = useCallback((dirty: boolean) => {
-    codeDirtyRef.current = dirty;
-    drawCodeDirty(dirty);
-  }, []);
-  const [codeDrafts, setCodeDrafts] = useState<CodeDrafts>([]);
-  // A save lasts several requests: it reads the drafts as they are now, not as they were when it started
-  const draftsRef = useRef(codeDrafts);
-  const changeDrafts = useCallback((change: (drafts: CodeDrafts) => CodeDrafts) => {
-    draftsRef.current = change(draftsRef.current);
-    setCodeDrafts(draftsRef.current);
-  }, []);
+  const codeDirty = !!doc && (doc.xmlTyped || doc.aside.length > 0);
+  const codeDrafts = doc?.drafts ?? NO_DRAFTS;
+  /** Typed in the code editor, or `moved`: applied, set aside or renamed, so nothing new to lose */
+  const changeTyped = (change: Partial<Pick<Doc, 'drafts' | 'xmlTyped' | 'aside'>>, type: 'typed' | 'moved' = 'typed') => void held.send({ type, visit, change });
+  const changeDrafts = (change: (drafts: CodeDrafts) => CodeDrafts, type?: 'typed' | 'moved') => {
+    // As they are now: a save lasts several requests
+    if (held.state.doc?.visit === visit) changeTyped({ drafts: change(held.state.doc?.drafts ?? []) }, type);
+  };
   const codePanelRef = useRef<CodePanelHandle>(null);
   const { mainRef, sidebarSlot, setSidebarSlot, narrowWindow, sidebarShown, showSidebar, visible, panelWeights, togglePanel, applyPreset, startPanelResize } = usePanelLayout(() => setStatusMsg(t.narrowPanels));
 
@@ -236,9 +227,6 @@ export function useStudio() {
   const saveAsPath = saveAsPathOf(saveAsFolder, saveAsName);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<AfterSave | null>(null);
-  /** Another tab opened this report: ours is not the open one any more */
-  const [takenOver, setTakenOver] = useState<string | null>(null);
-  const opening = useRef(false);
   // A save that would erase another file, or what another program wrote. `next` is the action after saving.
   const [versionAsk, setVersionAsk] = useState<SaveChoices & { need: VersionNeed; path?: string } | null>(null);
   const [overwrite, setOverwrite] = useState<SaveChoices & { code: 'FILE_CHANGED' | 'FILE_EXISTS'; path?: string } | null>(null);
@@ -271,11 +259,11 @@ export function useStudio() {
     }),
     [selectedIds, report],
   );
-  const isDirty = Boolean(report?.needsSave || codeDirty || codeDrafts.length > 0);
+  const isDirty = !!doc && dirty(doc);
 
   useEffect(() => {
-    if (report) changeDrafts((drafts) => trackElements(drafts, report.path, report.xml));
-  }, [report, changeDrafts]);
+    if (report && codeDrafts.length) changeDrafts((drafts) => trackElements(drafts, report.path, report.xml), 'moved');
+  }, [report]);
 
   useEffect(() => {
     if (!tourAfterOpen || pickerOpen || newBirt || pendingOpen) return;
@@ -326,19 +314,19 @@ export function useStudio() {
 
   const loadInspector = useCallback(async (id: number | null) => {
     const mine = ++inspectorSeq.current;
-    const about = held.doc?.visit;
+    const about = held.state.doc?.visit;
     const element = id == null ? null : await api.getElement(id).catch(() => null);
     // An answer can arrive after another element was selected: it must not show under that one
-    if (mine === inspectorSeq.current && held.doc?.selectedId === id) changeDoc(about, { inspector: element });
-  }, [changeDoc]);
+    if (mine === inspectorSeq.current && held.state.doc?.selectedId === id) changeView(about, { inspector: element });
+  }, [changeView]);
 
   const select = useCallback((id: number) => {
-    changeDoc(held.doc?.visit, { selectedId: id, manySelected: [] });
+    changeView(held.state.doc?.visit, { selectedId: id, manySelected: [] });
     api.setSelection(id);
     void loadInspector(id);
-  }, [changeDoc, loadInspector]);
+  }, [changeView, loadInspector]);
   const handleSelect = useCallback((id: number) => {
-    if (held.doc?.visit === visit) select(id);
+    if (held.state.doc?.visit === visit) select(id);
   }, [select, visit]);
 
   const scanSeq = useRef(0);
@@ -363,50 +351,41 @@ export function useStudio() {
   }, [t]);
 
   const openPath = useCallback(
-    async (path: string, at: OpenedFrom = 'path', discardXml?: string, expectedPath = held.doc?.snapshot.path ?? null) => {
-      setErrorMsg(null);
-      setOpenError(null);
-      setStatusMsg(`${t.opening} ${path.split('/').pop()}...`);
-      connectSeq.current++;
-      refreshSeq.current++;
-      checkSeq.current++;
-      opening.current = true;
-      try {
-        const snap = await api.openReport(path, expectedPath, discardXml);
-        setTakenOver(null);
-        const initialId = snap.body[0]?.id ?? snap.id;
-        openDoc(snap, initialId);
-        changeDrafts(() => []);
-        setRenderVersion((v) => v + 1);
-        await loadInspector(initialId);
-        setStatusMsg('');
-        recordRecent(snap.path);
-        logEvent('info', t.journal.opened.replace('{name}', snap.fileName));
-        setPickerOpen(false);
-      } catch (e: any) {
-        setStatusMsg('');
-        if (e.code === 'UNSAVED' || e.code === 'REPORT_CHANGED') {
-          const latest = await api.getReport().catch(() => null);
-          if (latest) {
-            if (held.doc && held.doc.snapshot.path !== latest.path) {
-              setTakenOver(latest.path);
-            } else {
-              showCurrent(latest);
-              await loadInspector(held.doc!.selectedId);
-              setPendingOpen(path);
-            }
-            return;
-          }
-        }
-        const message = String(e?.message || '');
-        setStart(isEngineDown(message) ? 'down' : 'none');
-        setOpenError({ path, at, text: openProblem(message, t), detail: message });
-      } finally {
-        opening.current = false;
-      }
+    async (path: string, at: OpenedFrom = 'path', discardXml?: string) => {
+      if (!held.send({ type: 'leave', next: { open: path }, agreed: true, visit: held.state.doc?.visit })) return;
+      await leaveNow(path, at, discardXml);
     },
-    [changeDrafts, openDoc, showCurrent, loadInspector, recordRecent, t],
+    [t],
   );
+
+  async function leaveNow(path: string, at: OpenedFrom, discardXml?: string) {
+    const { id, expected: before } = held.state.task!;
+    setErrorMsg(null);
+    setOpenError(null);
+    setStatusMsg(`${t.opening} ${path.split('/').pop()}...`);
+    try {
+      const snap = await api.openReport(path, before ?? null, discardXml);
+      tell({ type: 'opened', id, snapshot: snap });
+      setStatusMsg('');
+      if (held.state.doc?.snapshot !== snap) return;
+      setRenderVersion((v) => v + 1);
+      if (held.state.doc.selectedId == null) select(snap.body[0]?.id ?? snap.id);
+      else void reselect(snap);
+      recordRecent(snap.path);
+      logEvent('info', t.journal.opened.replace('{name}', snap.fileName));
+      setPickerOpen(false);
+    } catch (e: any) {
+      setStatusMsg('');
+      const message = String(e?.message || '');
+      tell({ type: 'failed', id, down: isEngineDown(message) });
+      if (e.code === 'UNSAVED' || e.code === 'REPORT_CHANGED') {
+        await look();
+        if (held.state.doc && held.state.doc.owner === 'here') setPendingOpen(path);
+        if (held.state.doc) return;
+      }
+      setOpenError({ path, at, text: openProblem(message, t), detail: message });
+    }
+  }
 
   const openTour = (id: TourId, from = 0) => {
     setTourFrom(from);
@@ -466,7 +445,7 @@ export function useStudio() {
   // Reloads the selection after the whole report changed; an element that is gone leaves the report selected
   const reselect = useCallback(
     async (snap: ReportSnapshot) => {
-      const now = held.doc;
+      const now = held.state.doc;
       if (now?.snapshot !== snap || now.selectedId == null) return;
       if (now.selectedId !== snap.id && elementSpot(snap.xml, now.selectedId) === null) select(snap.id);
       else await loadInspector(now.selectedId);
@@ -476,79 +455,97 @@ export function useStudio() {
 
   meanReport(report?.path);
 
-  const refreshFromDaemon = useCallback(async () => {
-    const mine = ++refreshSeq.current;
-    try {
-      const snap = await api.getReport();
-      if (mine !== refreshSeq.current) return;
-      showCurrent(snap);
-      await reselect(snap);
-    } catch {
-      // ignore
-    }
-  }, [reselect, showCurrent]);
+  /** Every event goes through here: when the server said something, the engine is asked again */
+  const tell = useCallback((event: SessionEvent): boolean => {
+    const changed = held.send(event);
+    void look();
+    return changed;
+  }, [held]);
 
-  const connectSeq = useRef(0);
+  const looking = useRef<Promise<void> | null>(null);
+  const retry = useRef<{ timer?: ReturnType<typeof setTimeout>; wait: number }>({ wait: LOOK_AGAIN_MS });
+  /** What the engine has open now, once no task runs. One read at a time */
+  function look(): Promise<void> {
+    const { stale, follow, task, doc: before } = held.state;
+    if (looking.current || !stale || task || (!before && !follow)) return looking.current ?? Promise.resolve();
+    looking.current = readEngine().finally(() => {
+      looking.current = null;
+      void look();
+    });
+    return looking.current;
+  }
+  async function readEngine() {
+    const { rev, follow, doc: before } = held.state;
+    held.send({ type: 'look' });
+    const found = await engineNow();
+    clearTimeout(retry.current.timer);
+    if (!found) {
+      // No answer is not "nothing open"
+      held.send({ type: 'unread', follow });
+      retry.current = { timer: setTimeout(() => tell({ type: 'event' }), retry.current.wait), wait: Math.min(retry.current.wait * 2, 60_000) };
+      return;
+    }
+    retry.current.wait = LOOK_AGAIN_MS;
+    held.send({ type: 'seen', rev, follow, ...found });
+    const now = held.state.doc;
+    if (before && !now) emptied();
+    if (!now || now.snapshot !== found.snapshot) return;
+    // After an edit of the AI, also what is not in the XML: an image, a connection
+    if (!follow && now.visit === before?.visit && now.snapshot.xml === before.snapshot.xml) return;
+    setRenderVersion((v) => v + 1);
+    if (now.selectedId == null) select(before?.selectedId != null && elementSpot(now.snapshot.xml, before.selectedId) !== null ? before.selectedId : now.snapshot.id);
+    else await reselect(now.snapshot);
+  }
+
   const connect = useCallback(async () => {
-      const mine = ++connectSeq.current;
-      setStart('loading');
-      setErrorMsg(null);
-      setStatusMsg(t.connecting);
-      let answered = false;
-      try {
-        const h = await api.health();
-        if (mine !== connectSeq.current) return;
-        answered = true;
-        if (h.birtVersion) setBirtVersion(h.birtVersion);
-        if (h.defaultDir) {
-          setDefaultWorkspaceDir(h.defaultDir);
-          setWorkspaceDir(reportFolders(getSetting('folders'), h.defaultDir)[0]);
-        }
-        if (h.openPath) {
-          const snap = await api.getReport();
-          if (mine !== connectSeq.current) return;
-          showCurrent(snap);
-          select(snap.body[0]?.id ?? snap.id);
-          recordRecent(snap.path);
-          setStatusMsg('');
-        } else if (h.explicitlyClosed) {
-          setStatusMsg('');
-          setStart('none');
-        } else {
-          const last = getRecentFiles()[0];
-          if (last && getSetting('startup') === 'last') await openPath(last);
-          else {
-            setStatusMsg('');
-            setStart('none');
-            if (getSetting('startup') === 'dialog') {
-              setPickerOpen(true);
-              await scanDirectory(reportFolders(getSetting('folders'), h.defaultDir)[0] ?? '');
-            }
-          }
-        }
-      } catch (e: any) {
-        if (mine !== connectSeq.current) return;
-        setStatusMsg('');
-        setStart(!answered || isEngineDown(String(e?.message)) ? 'down' : 'none');
+    if (!held.send({ type: 'connect' })) return;
+    const { id } = held.state.task!;
+    setErrorMsg(null);
+    setStatusMsg(t.connecting);
+    let answered = false;
+    try {
+      const h = await api.health();
+      answered = true;
+      if (h.birtVersion) setBirtVersion(h.birtVersion);
+      if (h.defaultDir) {
+        setDefaultWorkspaceDir(h.defaultDir);
+        setWorkspaceDir(reportFolders(getSetting('folders'), h.defaultDir)[0]);
       }
-  }, [select, showCurrent, openPath, recordRecent, scanDirectory, t.connecting]);
+      const last = getRecentFiles()[0];
+      if (h.openPath) {
+        const snap = await api.getReport();
+        tell({ type: 'opened', id, snapshot: snap });
+        setRenderVersion((v) => v + 1);
+        select(snap.body[0]?.id ?? snap.id);
+        recordRecent(snap.path);
+        setStatusMsg('');
+      } else if (!h.explicitlyClosed && last && getSetting('startup') === 'last') {
+        await openPath(last);
+      } else {
+        tell({ type: 'closed', id });
+        setStatusMsg('');
+        if (!h.explicitlyClosed && getSetting('startup') === 'dialog') {
+          setPickerOpen(true);
+          await scanDirectory(reportFolders(getSetting('folders'), h.defaultDir)[0] ?? '');
+        }
+      }
+    } catch (e: any) {
+      setStatusMsg('');
+      tell({ type: 'failed', id, down: !answered || isEngineDown(String(e?.message)) });
+    }
+  }, [openPath, recordRecent, scanDirectory, t.connecting]);
 
   useEffect(() => {
     void connect();
     return () => {
-      connectSeq.current++;
       inspectorSeq.current++;
-      refreshSeq.current++;
       scanSeq.current++;
-      checkSeq.current++;
+      clearTimeout(retry.current.timer);
     };
   }, []);
 
-  const closing = useRef(false);
-  const clearReport = useCallback(() => {
-    refreshSeq.current++;
-    inspectorSeq.current++;
-    held.close();
+  /** Nothing is open any more */
+  function emptied() {
     setPreview(null);
     setRenderAsked(false);
     setScriptAsked(null);
@@ -556,46 +553,46 @@ export function useStudio() {
     setVersionAsk(null);
     setOverwrite(null);
     setSaveAsOpen(false);
-    setCodeDirty(false);
-    changeDrafts(() => []);
-    setTakenOver(null);
     setPendingOpen(null);
     setVersionsOpen(false);
     setTour(null);
     setOpenError(null);
     setErrorMsg(null);
     setStatusMsg('');
-    setStart('none');
-  }, [held, changeDrafts]);
+  }
 
   async function closeReport(discard = false) {
-    if (!report || closing.current) return;
-    closing.current = true;
+    if (!report || !held.send({ type: 'leave', next: { close: true }, agreed: true, visit })) return;
+    const { id, expected: before } = held.state.task!;
     try {
-      await api.closeReport(report.path, discard ? report.xml : undefined);
-      clearReport();
+      if (before) await api.closeReport(before, discard ? report.xml : undefined);
+      tell({ type: 'closed', id });
+      if (!held.state.doc) emptied();
     } catch (e: any) {
-      if (e.code === 'UNSAVED') {
-        await refreshFromDaemon();
-        if (!discard) setPendingOpen(CLOSE_REPORT);
-        else setErrorMsg(e.message);
+      tell({ type: 'failed', id });
+      if (e.code === 'UNSAVED' && !discard) {
+        await look();
+        setPendingOpen(CLOSE_REPORT);
       } else setErrorMsg(e.message);
-    } finally {
-      closing.current = false;
     }
   }
 
   /** Its file is in the trash, and the user agreed to lose the rest: also what another tab changed since */
   async function closeTrashed() {
-    closing.current = true;
     try {
       const now = await api.getReport();
-      await api.closeReport(now.path, now.xml);
-      clearReport();
+      if (!held.send({ type: 'leave', next: { close: true }, agreed: true, visit })) return;
+      const { id } = held.state.task!;
+      try {
+        await api.closeReport(now.path, now.xml);
+        tell({ type: 'closed', id });
+        if (!held.state.doc) emptied();
+      } catch (e) {
+        tell({ type: 'failed', id });
+        throw e;
+      }
     } catch (e: any) {
       setErrorMsg(e.message);
-    } finally {
-      closing.current = false;
     }
   }
 
@@ -605,53 +602,49 @@ export function useStudio() {
   }
 
   async function showOther() {
-    setTakenOver(null);
-    changeDrafts(() => []);
-    await refreshFromDaemon();
+    if (!held.send({ type: 'show' })) return;
+    const { id } = held.state.task!;
+    const found = await engineNow();
+    tell(!found ? { type: 'failed', id } : found.snapshot ? { type: 'opened', id, snapshot: found.snapshot } : { type: 'closed', id });
+    const { doc: now } = held.state;
+    if (!now) return emptied();
+    if (now.snapshot !== found?.snapshot) return;
+    setRenderVersion((v) => v + 1);
+    select(now.snapshot.body[0]?.id ?? now.snapshot.id);
   }
   async function backToMine() {
-    const mine = held.doc?.snapshot.path;
-    if (!mine) return;
-    const other = await api.getReport().catch(() => null);
-    if (!other?.needsSave) return openPath(mine, 'path', undefined, other?.path ?? null);
+    const other = await engineNow();
     // The question about unsaved changes is then about the other report, on screen
-    await showOther();
-    setPendingOpen(mine);
+    if (doc && !typed(doc) && other?.snapshot?.needsSave && !onlyHere(doc)) {
+      await showOther();
+      setPendingOpen(doc.snapshot.path);
+    } else if (held.send({ type: 'back' })) await leaveNow(held.state.doc!.snapshot.path, 'path');
+  }
+  /** Everything typed here, for the clipboard, with the edits that no engine has */
+  function copyTyped() {
+    if (!doc) return;
+    const xml = doc.xmlTyped ? [codePanelRef.current?.typedXml() ?? ''] : [];
+    void navigator.clipboard.writeText([...(onlyHere(doc) ? [doc.snapshot.xml] : []), ...xml, ...doc.aside, ...doc.drafts.map((d) => d.text)].join('\n\n'));
   }
 
-  /** Is the report of this tab still the open one? */
-  const checkSeq = useRef(0);
-  const checkOpen = useCallback(async () => {
-    const about = held.doc?.visit;
-    if (opening.current || !about) return;
-    const mine = ++checkSeq.current;
-    const now = await api.getReport().catch(() => null);
-    if (mine !== checkSeq.current || about !== held.doc?.visit) return;
-    if (now && !opening.current && now.path !== held.doc.snapshot.path) setTakenOver(now.path);
-  }, []);
   useEffect(() => {
-    const check = () => void checkOpen();
+    const check = () => tell({ type: 'event' });
     addEventListener(REPORT_CHANGED, check);
     return () => removeEventListener(REPORT_CHANGED, check);
-  }, [checkOpen]);
+  }, [tell]);
 
   const [outsideAsks, setOutsideAsks] = useState<Approval[]>([]);
   useEffect(() => {
     const es = new EventSource('/api/events');
-    es.addEventListener('report-updated', () => {
-      refreshFromDaemon();
-    });
-    es.addEventListener('report-closed', () => {
-      if (!held.doc || closing.current || opening.current) return;
-      if (codeDirtyRef.current || draftsRef.current.length > 0) setErrorMsg(t.closedElsewhere);
-      else clearReport();
-    });
-    es.addEventListener('report-opened', () => void checkOpen());
+    // Hints only: the engine says what it has
+    es.addEventListener('report-updated', () => tell({ type: 'event', follow: true }));
+    es.addEventListener('report-closed', () => tell({ type: 'event' }));
+    es.addEventListener('report-opened', () => tell({ type: 'event' }));
     es.addEventListener('file-changed', (e) => dispatchEvent(new CustomEvent(FILE_CHANGED, { detail: JSON.parse(e.data) })));
     es.addEventListener('versions', (e) => {
       const { report: about, problem } = JSON.parse(e.data);
       dispatchEvent(new Event(VERSIONS_CHANGED));
-      if (!problem || about !== held.doc?.snapshot.path) return;
+      if (!problem || about !== held.state.doc?.snapshot.path) return;
       const text = fill(t.versions.autoFailed, { reason: problemText(t, problem) });
       logEvent('warning', text);
       setStatusMsg(text);
@@ -663,7 +656,7 @@ export function useStudio() {
     // The bridge restarted: its questions are gone
     es.addEventListener('error', () => setOutsideAsks([]));
     return () => es.close();
-  }, [refreshFromDaemon, clearReport, t]);
+  }, [tell, t]);
 
   async function openPicker() {
     setOpenError(null);
@@ -687,9 +680,8 @@ export function useStudio() {
 
   /** After an edit: the report it gave, and a new preview. What is selected next, and who shows a refusal, is for each edit to say. */
   function showReport(next: ReportSnapshot, render = true) {
-    if (changeDoc(visit, { snapshot: next })) {
-      if (render) setRenderVersion((v) => v + 1);
-    } else if (held.doc?.snapshot.path === next.path) void refreshFromDaemon(); // the same report, opened again since
+    tell({ type: 'edited', visit, snapshot: next });
+    if (render && held.state.doc?.snapshot === next) setRenderVersion((v) => v + 1);
   }
 
   async function handleRenameElement(id: number, name: string, agreed?: boolean): Promise<void> {
@@ -703,7 +695,7 @@ export function useStudio() {
       throw e;
     }
     showReport(res.report, !!agreed);
-    if (held.doc?.selectedId === id) changeDoc(visit, { inspector: res.element });
+    if (held.state.doc?.selectedId === id) changeView(visit, { inspector: res.element });
   }
 
   async function handleSetProperty(id: number, name: string, value: unknown, clear = false, agreed?: boolean): Promise<void> {
@@ -721,8 +713,8 @@ export function useStudio() {
 
   async function showEdit(id: number, res: { report: ReportSnapshot; element: ElementInspector }) {
     showReport(res.report);
-    if (held.doc?.selectedId === id) changeDoc(visit, { inspector: res.element });
-    else if (held.doc) await loadInspector(held.doc.selectedId);
+    if (held.state.doc?.selectedId === id) changeView(visit, { inspector: res.element });
+    else if (held.state.doc) await loadInspector(held.state.doc.selectedId);
   }
 
   async function handleMutateStructure(
@@ -900,7 +892,7 @@ export function useStudio() {
   /** A window that saves by itself gives the report it got back */
   function handleReportEdited(next: ReportSnapshot) {
     showReport(next);
-    void loadInspector(held.doc?.selectedId ?? null);
+    void loadInspector(held.state.doc?.selectedId ?? null);
   }
 
   async function handleBindTableColumn(tableId: number, payload: BindTableColumnPayload) {
@@ -911,7 +903,7 @@ export function useStudio() {
       if (typeof res.dataItemId === 'number') {
         handleSelect(res.dataItemId);
       } else {
-        await loadInspector(held.doc?.selectedId ?? null);
+        await loadInspector(held.state.doc?.selectedId ?? null);
       }
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -926,7 +918,7 @@ export function useStudio() {
       setErrorMsg(null);
       const res = await api.manageTableGroup(tableId, payload);
       showReport(res.report);
-      await loadInspector(held.doc?.selectedId ?? null);
+      await loadInspector(held.state.doc?.selectedId ?? null);
     } catch (e: any) {
       e.message = groupMessage(e);
       setErrorMsg(e.message);
@@ -966,23 +958,26 @@ export function useStudio() {
     const res = await api.setPropertyBatch(edits);
     if (!res.applied) throw new Error(multiText().select.nothingFits);
     showReport(res.report);
-    await loadInspector(held.doc?.selectedId ?? null);
+    await loadInspector(held.state.doc?.selectedId ?? null);
   }
 
   function handleSelectMany({ main, ids }: Selection) {
-    if (main !== held.doc?.selectedId) handleSelect(main);
-    changeDoc(visit, { manySelected: ids });
+    if (main !== held.state.doc?.selectedId) handleSelect(main);
+    changeView(visit, { manySelected: ids });
   }
 
   async function applyDraft(draft: CodeDraft) {
     try {
       const { id, name, text, base, report: path } = draft;
       const res = await api.setProperty(id, name, { value: text, was: base, report: path });
-      changeDrafts((drafts) => settleDraft(drafts, draft));
+      changeDrafts((drafts) => settleDraft(drafts, draft), 'moved');
       await showEdit(id, res);
     } catch (e) {
       // Changed by another client: show what the report has now
-      if ((e as ApiError).code) await refreshFromDaemon();
+      if ((e as ApiError).code) {
+        tell({ type: 'event' });
+        await look();
+      }
       throw e;
     }
   }
@@ -990,7 +985,7 @@ export function useStudio() {
   /** Applies the drafts that overwrite nothing unseen, and returns the others. */
   async function applyDrafts(): Promise<CodeDraft[]> {
     const left: CodeDraft[] = [];
-    for (const draft of draftsRef.current) {
+    for (const draft of held.state.doc?.drafts ?? []) {
       const snap = await api.getReport();
       const element = draft.report === snap.path && elementSpot(snap.xml, draft.id) !== null ? await api.getElement(draft.id) : null;
       const saved = [...(element?.scripts ?? []), ...(element?.properties ?? [])].find((p) => p.name === draft.name)?.value;
@@ -1012,7 +1007,7 @@ export function useStudio() {
 
   /** The whole text of the report was replaced */
   async function showReplaced(snap: ReportSnapshot, before: string) {
-    changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before));
+    changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before), 'moved');
     showReport(snap);
     await reselect(snap);
   }
@@ -1164,9 +1159,9 @@ export function useStudio() {
     { diskRevision, version, next }: SaveChoices = {},
   ): Promise<boolean> {
     // Enter and shortcuts can repeat before React disables the controls.
-    if (!report || saveInFlight.current) return false;
-    saveInFlight.current = true;
     const targetPath = typedPath && withReportExtension(typedPath);
+    if (!report || !held.send({ type: 'save', target: targetPath })) return false;
+    const { id } = held.state.task!;
     setOverwrite(null);
     setVersionAsk(null);
     setSaveError(null);
@@ -1185,23 +1180,22 @@ export function useStudio() {
       // Another report was opened since: it is not the one to save
       if (!isHere()) return false;
       const res = await api.save(targetPath, diskRevision, version);
-      if (report) changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path));
-      const now = await api.getReport();
-      // Another window can open its report just after the save
-      const snap = now.path === res.path ? now : { ...(held.doc?.snapshot ?? report), path: res.path, fileName: res.path.split('/').pop()!, needsSave: false };
+      changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path), 'moved');
+      tell({ type: 'saved', id, path: res.path });
       // The preview belongs to one file: under its new name it is rendered again
-      showReport(snap, res.path !== report.path);
+      if (res.path !== report.path) setRenderVersion((v) => v + 1);
+      const snap = held.state.doc!.snapshot;
       recordRecent(res.path);
       setSaveAsOpen(false);
       setStatusMsg(`${t.saved} ${snap.fileName}`);
       logEvent('info', t.journal.saved.replace('{name}', snap.fileName));
       if (left.length > 0) {
         // Show what changed, for the choice. The texts without an element have their own message.
-        await refreshFromDaemon();
+        await look();
         const toChoose = left.filter((d) => d.report === snap.path && elementSpot(snap.xml, d.id) !== null);
         if (toChoose.length > 0) setErrorMsg(t.draftsNotSaved.replace('{list}', describeDrafts(toChoose)));
       }
-      return left.length === 0 && held.doc?.snapshot.path === res.path;
+      return left.length === 0 && held.state.doc?.visit === visit && !typed(held.state.doc!);
     } catch (e: any) {
       if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') setOverwrite({ code: e.code, path: targetPath, diskRevision: e.detail, version, next });
       else if (e.code === 'VERSION') setVersionAsk({ need: e.detail, path: targetPath, diskRevision, next });
@@ -1210,7 +1204,7 @@ export function useStudio() {
       else setErrorMsg(e.message);
       return false;
     } finally {
-      saveInFlight.current = false;
+      tell({ type: 'failed', id }); // unless it was saved
       setSaving(false);
     }
   }
@@ -1255,15 +1249,16 @@ export function useStudio() {
     setTheme, theme, savedFolders, settingsPlace, setSettingsPlace, settingsOpen, setSettingsOpen, pointed,
     setPointed, pointAt, chipName, showElement, openSettings, report, axelor, t, selectedId, visit, copied,
     renameAsk, setRenameAsk, deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion,
-    statusMsg, start, errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender,
-    setAutoRender, renderAsked, setRenderAsked, preview, setPreview, codeDirty, setCodeDirty, codeDrafts,
-    changeDrafts, codePanelRef, mainRef, sidebarSlot, setSidebarSlot, narrowWindow, sidebarShown, showSidebar,
+    statusMsg, engine: session.engine, errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender,
+    setAutoRender, renderAsked, setRenderAsked, preview, setPreview, codeDirty, aside: doc?.aside ?? NO_ASIDE, codeDrafts,
+    changeDrafts, changeTyped, codePanelRef, mainRef, sidebarSlot, setSidebarSlot, narrowWindow, sidebarShown, showSidebar,
     visible, panelWeights, togglePanel, applyPreset, startPanelResize, pickerOpen, setPickerOpen,
     versionsOpen, setVersionsOpen, drawerOpen, setDrawerOpen, diagnostics, tooWide, completedTours,
     setCompletedTours, reward, setReward, dismissReward, tour, setTour, refreshTours, upNext, tourFrom,
     setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom, searchAll,
     saveAsOpen, setSaveAsOpen, saveAsName, setSaveAsName, saveAsFolder, setSaveAsFolder, saveAsBrowse,
-    setSaveAsBrowse, saveAsPath, saveError, pendingOpen, setPendingOpen, newPage, setNewPage, takenOver,
+    setSaveAsBrowse, saveAsPath, saveError, pendingOpen, setPendingOpen, newPage, setNewPage, owner: doc?.owner ?? 'here',
+    hasTyped: !!doc && typed(doc), lostInEngine: !!doc && onlyHere(doc), copyTyped,
     recentFiles, versionAsk, setVersionAsk, overwrite, setOverwrite, defaultWorkspaceDir, workspaceDir,
     setWorkspaceDir, files, fileFilter, setFileFilter, recentDates, openError, setOpenError, folderError,
     previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect, openPath,

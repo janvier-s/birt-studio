@@ -949,7 +949,7 @@ flow('49. An edit of the AI shows, and typed XML is offered back', CODE, async (
   await typedXml(app).waitFor();
 });
 
-flow('50. Text typed while the report closes is not lost', { ...CODE, todo: 'lost' }, async ({ app, report }) => {
+flow('50. Text typed while the report closes is not lost', CODE, async ({ app, report }) => {
   const closing = await holdAnswer(app, '**/api/close');
   await app.button('Fermer le BIRT').click();
   try {
@@ -963,7 +963,7 @@ flow('50. Text typed while the report closes is not lost', { ...CODE, todo: 'los
   assert.ok(typed, `typed text gone, open: ${await openInEngine()}`);
 });
 
-flow('51. Text typed while another report opens is not lost', { ...CODE, todo: 'lost' }, async ({ app }) => {
+flow('51. Text typed while another report opens is not lost', CODE, async ({ app }) => {
   const target = newReport('slow-target');
   const row = await fileRow(app, target);
   const opening = await hold(app, '**/api/open');
@@ -979,7 +979,7 @@ flow('51. Text typed while another report opens is not lost', { ...CODE, todo: '
   assert.ok(await typedXml(app).count(), 'typed text gone');
 });
 
-flow('52. Back to mine keeps the typed XML', { ...CODE, todo: 'lost' }, async ({ app, newPage }) => {
+flow('52. Back to mine keeps the typed XML', CODE, async ({ app, newPage }) => {
   await typeXml(app);
   const { banner } = await takeOver(app, newPage, newReport('taken-target'));
   await banner.getByRole('button', { name: /^Revenir à / }).click();
@@ -987,7 +987,7 @@ flow('52. Back to mine keeps the typed XML', { ...CODE, todo: 'lost' }, async ({
   await typedXml(app).waitFor({ timeout: 3000 });
 });
 
-flow('53. A report closed elsewhere does not block the window', { ...CODE, todo: 'stuck' }, async ({ app, newPage }) => {
+flow('53. A report closed elsewhere does not block the window', CODE, async ({ app, newPage }) => {
   const other = await newPage();
   await see(other.element(TITLE), 'Best Selling Product');
   await app.page.bringToFront();
@@ -1000,7 +1000,7 @@ flow('53. A report closed elsewhere does not block the window', { ...CODE, todo:
   await until('the other report', async () => (await openInEngine()) === target, 3000);
 });
 
-flow('54. An edit of the AI in the other report waits for the choice', { ...CODE, todo: 'lost' }, async ({ app, newPage }) => {
+flow('54. An edit of the AI in the other report waits for the choice', CODE, async ({ app, newPage }) => {
   await typeXml(app);
   const { banner } = await takeOver(app, newPage, newReport('ai-target'));
   const read = app.page.waitForResponse('**/api/report');
@@ -1048,7 +1048,7 @@ flow('56. The trash closes only the report it took', { settings: FILES }, async 
   assert.match((await (await stack.daemonFetch('/api/report')).json()).xml, /Not trashed/);
 });
 
-flow('57. Save and open keeps the XML that was set aside', { ...CODE, todo: 'lost' }, async ({ app, report }) => {
+flow('57. Save and open keeps the XML that was set aside', CODE, async ({ app, report }) => {
   const target = newReport('aside-target');
   await typeXml(app);
   await app.edit(TITLE, 'Mine');
@@ -1058,7 +1058,7 @@ flow('57. Save and open keeps the XML that was set aside', { ...CODE, todo: 'los
   assert.equal(await openInEngine(), report);
 });
 
-flow('58. Two clicks open one of the reports, without a false question', { settings: FILES, todo: 'false question' }, async ({ app }) => {
+flow('58. Two clicks open one of the reports, without a false question', { settings: FILES }, async ({ app }) => {
   const [one, two] = [newReport('click-one'), newReport('click-two')];
   const [first, second] = [await fileRow(app, one), await fileRow(app, two)];
   const opening = await holdAnswer(app, '**/api/open');
@@ -1471,3 +1471,67 @@ for (const version of [false, true]) {
     assert.equal(readFileSync(target, 'utf8'), before, 'the other report was saved');
   });
 }
+
+flow('83. Showing the other report warns about the typed text, offers a copy, and no key loses it', CODE, async ({ app, newPage }) => {
+  await app.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await typeXml(app);
+  const { banner } = await takeOver(app, newPage, newReport('warned-target'));
+  await banner.getByText(/Afficher warned-target.rptdesign le perd/).waitFor();
+  await app.page.keyboard.press('Escape');
+  assert.equal(await banner.getByRole('button', { name: 'Fermer', exact: true }).isDisabled(), true);
+  await banner.getByRole('button', { name: 'Copier le texte' }).click();
+  assert.match(await until('a copy', () => app.page.evaluate(() => navigator.clipboard.readText())), /Typed<\/text/);
+  await banner.waitFor();
+  await typedXml(app).waitFor();
+  await banner.getByRole('button', { name: /^Afficher / }).click();
+  await banner.waitFor({ state: 'detached' });
+  await app.bar.getByText(/^warned-target/).waitFor();
+  assert.equal(await typedXml(app).count(), 0);
+  await unsaved(app, false);
+});
+
+flow('84. Typing on while my own window opens another report: said in its own words', CODE, async ({ app }) => {
+  const row = await fileRow(app, newReport('typed-on-target'));
+  const opening = await holdAnswer(app, '**/api/open');
+  await row.click();
+  await opening.done;
+  await typeXml(app);
+  opening.release();
+  const banner = app.dialog('Un autre BIRT est ouvert');
+  await banner.getByText('typed-on-target.rptdesign est ouvert. Vous avez continué à taper dans 84-Typing-on-while-my-own-window-opens-another-report-said-in-its-own-words.rptdesign.').waitFor();
+  await banner.getByRole('button', { name: /^Revenir à / }).click();
+  await banner.waitFor({ state: 'detached' });
+  await typedXml(app).waitFor();
+  await app.saved();
+});
+
+flow('85. The word about another report goes away when mine is open again', CODE, async ({ app, report, newPage }) => {
+  await typeXml(app);
+  const { other, banner } = await takeOver(app, newPage, newReport('passing-target'));
+  await other.page.bringToFront();
+  await other.button(/^Ouvrir un BIRT/).click();
+  await other.dialog(/^Ouvrir un BIRT/).getByRole('button', { name: path.basename(report) }).first().click();
+  await until('mine', async () => (await openInEngine()) === report);
+  await app.page.bringToFront();
+  await banner.waitFor({ state: 'detached' });
+  await typedXml(app).waitFor();
+  await app.saved();
+  assert.match(readFileSync(report, 'utf8'), /Typed<\/text/);
+});
+
+flow('86. After the engine started again: what is unsaved can be copied, and the file opened again', { ...CODE, restarts: true }, async ({ app, report }) => {
+  await app.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await app.edit(TITLE, 'Mine');
+  await stack.restartDaemon();
+  await tellEdited(app);
+  await app.page.getByText(/Le moteur BIRT a redémarré. Les modifications non enregistrées/).waitFor();
+  await app.page.getByRole('button', { name: 'Copier le texte' }).click();
+  assert.match(await until('a copy', () => app.page.evaluate(() => navigator.clipboard.readText())), />Mine</);
+  await see(app.element(TITLE), 'Mine');
+  await app.page.getByRole('button', { name: 'Rouvrir le fichier, sans elles' }).click();
+  await see(app.element(TITLE), 'Best Selling Product');
+  await unsaved(app, false);
+  assert.equal(await openInEngine(), report);
+  await app.edit(TITLE, 'Again');
+  await app.saved();
+});

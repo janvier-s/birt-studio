@@ -1,6 +1,6 @@
 import { styleError } from './lib/style-text';
 import type { StyleChange } from './lib/style-form';
-import { apiFetch } from './lib/page-key';
+import { apiFetch, REPORT_CHANGED } from './lib/page-key';
 import { browserId, FILE_LIMITS, FileError, type ChatFile, type ReadyFile } from './lib/chat-files';
 import { VoiceProblem, type VoiceModelId, type VoiceState } from './lib/voice';
 import { logEvent } from './lib/log';
@@ -83,7 +83,20 @@ function editReq<T>(url: `/api/${string}`, body: unknown): Promise<T> {
 /** Typed XML on its way replaces the whole report: a later request must not overtake it */
 let xmlApply: Promise<unknown> = Promise.resolve();
 
-async function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
+const EDIT = /^\/api\/(elements?|table|data|styles?|variables|master-page|paste|xml|undo|redo|axelor)\b(?!.*\/(copy|check|preview|connection-test|parameter-choices|schema)$)/;
+let answered = 0;
+
+function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
+  const request = send<T>(url, init);
+  const edit = !!init?.method && EDIT.test(url);
+  if (!edit && url !== '/api/report') return request;
+  const before = answered;
+  // Overtaken by the answer to a later request: the report it brings may be the older one, so the engine is asked again
+  request.then(() => void (answered++ !== before && edit && dispatchEvent(new Event(REPORT_CHANGED))), () => {});
+  return request;
+}
+
+async function send<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   await xmlApply;
   const res = await apiFetch(url, {
     headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,

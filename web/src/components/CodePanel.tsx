@@ -1,4 +1,4 @@
-import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
 import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, MessageSquarePlus, MessageSquareText, RotateCcw, Search, Settings, Table2, WrapText, Zap } from 'lucide-react';
 import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, lineInView, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
@@ -41,6 +41,7 @@ import { useSetting } from '../lib/settings';
 export interface CodePanelHandle {
   /** Applies the XML typed in the panel */
   flushPending: () => Promise<boolean>;
+  typedXml: () => string;
 }
 
 interface Props {
@@ -61,7 +62,11 @@ interface Props {
   onDraftsChange: (change: (drafts: CodeDrafts) => CodeDrafts) => void;
   onApplyDraft: (draft: CodeDraft) => Promise<void>;
   /** XML typed but not applied */
-  onDirtyChange?: (dirty: boolean) => void;
+  /** Typed XML that changes made elsewhere have replaced, until the user takes it back or drops it */
+  aside: string[];
+  onTyped: (change: { xmlTyped?: boolean; aside?: string[] }) => void;
+  /** Applied, set aside or dropped: nothing new was typed */
+  onMoved: (change: { xmlTyped?: boolean; aside?: string[] }) => void;
   /** The typed XML gave way to a change made elsewhere: the panel offers it back */
   onReplaced?: () => void;
   /** The status of the window, in the footer when no other bar shows it */
@@ -113,26 +118,17 @@ const TextSizeIcon = ({ sign }: { sign: string }) => (
 );
 
 export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
-  { report, xml, databases, selectedId, inspector, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, onDirtyChange, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, xmlLineAsked, onXmlLineShown, onSettings, onAskAi, element, nameOf },
+  { report, xml, databases, selectedId, inspector, t, onApplyXml, drafts, onDraftsChange, onApplyDraft, aside, onTyped, onMoved, onReplaced, status, version, onSelect, scriptAsked, scriptPlace, onScriptShown, xmlLineAsked, onXmlLineShown, onSettings, onAskAi, element, nameOf },
   ref,
 ) {
   const [tab, setTab] = useState<CodeTab>('xml');
-  // `aside`: typed XML that changes made elsewhere have replaced, until the user takes it back or drops it
-  const [typed, drawTyped] = useState({ text: xml, dirty: false, aside: [] as string[] });
-  const { text: draftXml, dirty, aside } = typed;
+  const [typed, drawTyped] = useState({ text: xml, dirty: false });
+  const { text: draftXml, dirty } = typed;
   // Read and told at once: a change elsewhere, a save or a close can come before the next drawing
   const typedRef = useRef(typed);
-  // The answer to an apply can come after the panel is gone: it says nothing about the next report
-  const mounted = useRef(false);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  function changeTyped(change: Partial<typeof typed>) {
-    const next = { ...typedRef.current, ...change };
+  function showText(next: typeof typed) {
     typedRef.current = next;
     drawTyped(next);
-    if (mounted.current) onDirtyChange?.(next.dirty || next.aside.length > 0);
   }
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -217,9 +213,9 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     // Cmd+Z then brings back typed text that was not applied, instead of undoing the typing with it
     if (tab === 'xml') editorRef.current?.pushUndoStop();
     const now = typedRef.current;
-    const lost = now.dirty && now.text !== xml ? [now.text] : [];
-    changeTyped({ text: xml, dirty: false, aside: [...now.aside, ...lost] });
-    if (lost.length) onReplaced?.();
+    showText({ text: xml, dirty: false });
+    if (now.dirty) onMoved({ xmlTyped: false, ...(now.text !== xml && { aside: [...aside, now.text] }) });
+    if (now.dirty && now.text !== xml) onReplaced?.();
     setError(null);
   }, [xml]);
 
@@ -421,7 +417,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         });
         failedRef.current = null;
         // What was typed meanwhile is still to be applied
-        changeTyped({ dirty: typedRef.current.text !== sent && typedRef.current.text !== xmlRef.current });
+        const { text } = typedRef.current;
+        const more = text !== sent && text !== xmlRef.current;
+        showText({ text, dirty: more });
+        onMoved({ xmlTyped: more });
         return true;
       } catch (e: any) {
         failedRef.current = sent;
@@ -456,6 +455,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   }
 
   useImperativeHandle(ref, () => ({
+    typedXml: () => typedRef.current.text,
     flushPending: async () => {
       const sent = typedRef.current.text;
       // An apply on its way may already cover what is typed
@@ -677,7 +677,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const discard = () => {
     if (tab !== 'xml') return onDraftsChange((prev) => discardDraft(prev, place));
     failedRef.current = null;
-    changeTyped({ text: xml, dirty: false });
+    showText({ text: xml, dirty: false });
+    onMoved({ xmlTyped: false });
     setError(null);
   };
   applyRef.current = () => {
@@ -822,16 +823,17 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
             onClick={() => {
               // Not applied by itself: it would undo the change made elsewhere without a word
               const now = typedRef.current;
-              const back = now.aside.at(-1)!;
+              const back = aside.at(-1)!;
               failedRef.current = back;
               setTab('xml');
               // What is typed now takes the last turn: each text can be reached again
-              changeTyped({ text: back, dirty: true, aside: [...(now.dirty ? [now.text] : []), ...now.aside.slice(0, -1)] });
+              showText({ text: back, dirty: true });
+              onTyped({ xmlTyped: true, aside: [...(now.dirty ? [now.text] : []), ...aside.slice(0, -1)] });
             }}
           >
             {t.xmlRestore}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => changeTyped({ aside: typedRef.current.aside.slice(0, -1) })}>
+          <Button size="sm" variant="outline" onClick={() => onMoved({ aside: aside.slice(0, -1) })}>
             {t.xmlForget}
           </Button>
         </div>
@@ -899,7 +901,10 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
               noteView();
               keepInView(ed);
             }}
-            onChange={(val) => changeTyped({ text: val ?? '', dirty: true })}
+            onChange={(val) => {
+              showText({ text: val ?? '', dirty: true });
+              onTyped({ xmlTyped: true });
+            }}
             options={{ ...EDITOR_OPTIONS, ...codeOptions, ...layout, wordBasedSuggestions: 'off' }}
           />
         )}

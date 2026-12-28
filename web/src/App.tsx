@@ -60,14 +60,14 @@ export default function App() {
     lang, paneLabels, setPaneLabels, barMenu, setBarMenu, terminalOpen, setTerminalOpen, theme, savedFolders,
     settingsPlace, setSettingsPlace, settingsOpen, setSettingsOpen, pointed, setPointed, pointAt, chipName,
     showElement, openSettings, report, axelor, t, selectedId, visit, copied, renameAsk, setRenameAsk,
-    deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion, statusMsg, start,
+    deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion, statusMsg, engine,
     errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender, setAutoRender, renderAsked,
-    setRenderAsked, preview, setPreview, codeDirty, setCodeDirty, codeDrafts, changeDrafts, codePanelRef,
+    setRenderAsked, preview, setPreview, codeDirty, aside, codeDrafts, changeDrafts, changeTyped, codePanelRef,
     mainRef, sidebarSlot, setSidebarSlot, narrowWindow, sidebarShown, showSidebar, visible, panelWeights,
     togglePanel, startPanelResize, pickerOpen, versionsOpen, setVersionsOpen, drawerOpen, setDrawerOpen,
     diagnostics, tooWide, setCompletedTours, reward, setReward, dismissReward, tour, setTour, refreshTours,
     tourFrom, setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom,
-    searchAll, saveAsOpen, setSaveAsOpen, pendingOpen, setPendingOpen, newPage, setNewPage, takenOver,
+    searchAll, saveAsOpen, setSaveAsOpen, pendingOpen, setPendingOpen, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
     versionAsk, setVersionAsk, overwrite, setOverwrite, defaultWorkspaceDir, recentFiles, openError,
     setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
     openPath, openTour, openDemoForTour, requestOpen, connect, closeReport, closeTrashed, afterSave,
@@ -96,6 +96,9 @@ export default function App() {
       {t.renderNoError}
     </span>
   ) : null;
+  // Closed elsewhere, or by an engine that started again: the report stays, and nothing is in the way
+  const gone = owner !== 'here' && (owner.other === null || lostInEngine) ? owner : null;
+  const other = owner !== 'here' && !gone ? owner.other!.split('/').pop()! : null;
   const statusText = <span role="status" className="min-w-0 truncate select-text">{statusMsg}</span>;
   const version = report && <span className="shrink-0 whitespace-nowrap font-mono">BIRT {birtVersion}</span>;
   const statusBar = (
@@ -160,9 +163,20 @@ export default function App() {
           <Button variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(lostDrafts.map((d) => d.text).join('\n\n'))}>
             {t.draftCopy}
           </Button>
-          <Button variant="outline" size="sm" onClick={() => changeDrafts((drafts) => lostDrafts.reduce(discardDraft, drafts))}>
+          <Button variant="outline" size="sm" onClick={() => changeDrafts((drafts) => lostDrafts.reduce(discardDraft, drafts), 'moved')}>
             {t.draftDrop}
           </Button>
+        </div>
+      )}
+
+      {report && gone && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-warning/10 px-3 py-1 text-dense text-warning">
+          <AlertTriangle aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {fill(lostInEngine ? t.gone.unsaved : t.gone[gone.why], { name: report.fileName })}
+          </span>
+          {(hasTyped || lostInEngine) && <Button variant="outline" size="sm" onClick={copyTyped}>{t.draftCopy}</Button>}
+          <Button variant="outline" size="sm" onClick={() => void backToMine()}>{lostInEngine ? t.gone.reopenFile : t.gone.reopen}</Button>
         </div>
       )}
 
@@ -172,8 +186,8 @@ export default function App() {
       <main ref={mainRef} className="flex-1 min-h-0 min-w-0 flex select-text overflow-hidden">
         {!report && (
           <div className="flex min-w-0 flex-1 items-center justify-center bg-desk">
-            {start === 'loading' && <Splash label={statusMsg || t.connecting} />}
-            {start === 'down' && (
+            {engine === 'starting' && <Splash label={statusMsg || t.connecting} />}
+            {engine === 'down' && (
               <EmptyState alert icon={<AlertTriangle />} title={t.engineDown} description={t.engineDownHint}>
                 <Button variant="primary" onClick={() => void connect()}>
                   <RefreshCw aria-hidden />
@@ -181,7 +195,7 @@ export default function App() {
                 </Button>
               </EmptyState>
             )}
-            {start === 'none' && (
+            {engine === 'up' && (
               <EmptyState alert={!!openError} icon={<FolderOpen />} title={openError?.text ?? t.noReportOpen} description={openError?.path ?? t.noReportOpenHint}>
                 <Button variant="primary" onClick={openPicker}>
                   <FolderOpen aria-hidden />
@@ -232,7 +246,9 @@ export default function App() {
                     drafts={codeDrafts}
                     onDraftsChange={changeDrafts}
                     onApplyDraft={applyDraft}
-                    onDirtyChange={setCodeDirty}
+                    aside={aside}
+                    onTyped={changeTyped}
+                    onMoved={(change) => changeTyped(change, 'moved')}
                     onReplaced={() => !visible.code && togglePanel('code')}
                     status={codeStatus}
                     // An element just typed is not in the report until its XML is applied
@@ -492,7 +508,7 @@ export default function App() {
           t={t}
         />
       ) : (
-        (report || start !== 'loading') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={openTour} onAnswer={refreshTours} still={visible.ai} axelor={axelor.forWorkspaceUi} t={t} />
+        (report || engine !== 'starting') && !tourAfterOpen && !pickerOpen && !newBirt && !settingsOpen && <TourOffer onStart={openTour} onAnswer={refreshTours} still={visible.ai} axelor={axelor.forWorkspaceUi} t={t} />
       )}
 
       {searchFrom && <GlobalSearchDialog folders={savedFolders} dir={searchFrom.dir} onClose={() => setSearchFrom(null)} onPick={pickMatch} />}
@@ -518,11 +534,13 @@ export default function App() {
       )}
 
       {/* Unsaved changes, before opening another report */}
-      {takenOver && report && !pendingOpen && (
+      {other && report && !pendingOpen && (
         <Dialog
           title={t.takenOver.title}
           closeLabel={t.closeDialog}
           onClose={showOther}
+          // Neither Escape nor the cross may lose what is typed
+          closeDisabled={hasTyped}
           closeOnBackdrop={false}
           className="max-w-md"
           footer={
@@ -530,18 +548,21 @@ export default function App() {
               <Button variant="outline" size="sm" onClick={() => void backToMine()}>
                 {t.takenOver.back.replace('{name}', report.fileName)}
               </Button>
+              {hasTyped && <Button variant="outline" size="sm" onClick={copyTyped}>{t.draftCopy}</Button>}
               <Button
-                variant="primary"
+                variant={hasTyped ? 'outline' : 'primary'}
+                className={hasTyped ? 'text-destructive' : undefined}
                 size="sm"
-                autoFocus
+                autoFocus={!hasTyped}
                 onClick={showOther}
               >
-                {t.takenOver.show.replace('{name}', takenOver.split('/').pop() ?? '')}
+                {t.takenOver.show.replace('{name}', other)}
               </Button>
             </>
           }
         >
-          <p>{t.takenOver.text.replace('{other}', takenOver.split('/').pop() ?? '').replace('{mine}', report.fileName)}</p>
+          <p>{fill(owner !== 'here' && owner.why === 'typed' ? t.takenOver.typedOn : t.takenOver.text, { other, mine: report.fileName })}</p>
+          {hasTyped && <p className="mt-2 text-warning">{fill(t.takenOver.loses, { other, mine: report.fileName })}</p>}
         </Dialog>
       )}
       {pendingOpen && report && (

@@ -20,9 +20,10 @@ export async function apiFetch(path: `/api/${string}`, init: RequestInit = {}): 
   headers.set('X-Birt-Page', localStorage.getItem(NAME) ?? '');
   if (meant && (init.method ?? 'GET') !== 'GET' && path !== '/api/open') headers.set('X-Birt-Report', encodeURIComponent(meant));
   const res = await fetch(path, { ...init, headers });
-  if (res.status === 409) {
+  if (res.status === 409 || res.status === 400) {
     const problem = await res.clone().json().catch(() => null);
-    if (problem?.code === 'REPORT_CHANGED') dispatchEvent(new Event(REPORT_CHANGED));
+    // The second one: the engine started again
+    if (problem?.code === 'REPORT_CHANGED' || (meant && String(problem?.error).startsWith('No report open'))) dispatchEvent(new Event(REPORT_CHANGED));
   }
   return res;
 }

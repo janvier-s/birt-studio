@@ -1,10 +1,10 @@
 // The rules for opening, saving, closing and switching reports, played in any order: docs/specs/REPORT_LIFECYCLE.md.
-// The app uses these rules from step 4 of the spec. The flows of the app itself are 8, 11 to 16 and 40 to 67 in tests-e2e.
+// The flows of the app itself are 8, 11 to 16 and 40 to 90 in tests-e2e.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dirty, expected, reduce, START, typed } from '../../web/src/lib/report-session.ts';
+import { dirty, expected, holdSession, mustChoose, onlyHere, reduce, START, typed } from '../../web/src/lib/report-session.ts';
 
-const snap = (path, needsSave = false, xml = path, run = 1) => ({ path, xml, needsSave, run });
+const snap = (path, needsSave = false, xml = path) => ({ path, xml, needsSave });
 /** A report on screen */
 const shown = (path = 'A', needsSave = false) => {
   const asked = reduce(START, { type: 'leave', next: { open: path } });
@@ -16,10 +16,10 @@ const leave = (state, next = { open: 'B' }) => reduce(state, { type: 'leave', ne
 test('text typed while a report opens or closes stays', () => {
   let state = type(leave(shown()));
   state = reduce(state, { type: 'opened', id: state.task.id, snapshot: snap('B') });
-  assert.deepEqual([state.doc.path, state.doc.owner, state.doc.drafts], ['A', { other: 'B' }, ['typed']]);
+  assert.deepEqual([state.doc.snapshot.path, state.doc.owner, state.doc.drafts], ['A', { other: 'B', why: 'typed' }, ['typed']]);
   state = type(leave(shown(), { close: true }));
   state = reduce(state, { type: 'closed', id: state.task.id });
-  assert.deepEqual([state.doc.owner, state.doc.drafts], ['gone', ['typed']]);
+  assert.deepEqual([state.doc.owner, state.doc.drafts], [{ other: null, why: 'typed' }, ['typed']]);
 });
 
 test('discarding covers the text of that moment only', () => {
@@ -27,7 +27,7 @@ test('discarding covers the text of that moment only', () => {
   assert.equal(asked.ask.kind, 'leave');
   const going = reduce(asked, { type: 'discard' });
   const opened = { type: 'opened', id: going.task.id, snapshot: snap('B') };
-  assert.equal(reduce(going, opened).doc.path, 'B');
+  assert.equal(reduce(going, opened).doc.snapshot.path, 'B');
   assert.deepEqual(reduce(type(going, 'later'), opened).doc.drafts, ['typed', 'later']);
 });
 
@@ -37,7 +37,7 @@ test('a late answer, or a question, about the report of before is dropped', () =
   const second = reduce(asked, { type: 'opened', id: asked.task.id, snapshot: snap('B') });
   const { visit } = first.doc;
   assert.equal(reduce(second, { type: 'edited', visit, snapshot: snap('A', true) }).doc, second.doc);
-  assert.equal(reduce(second, { type: 'question', visit, question: 'delete 7?' }).doc.question, null);
+  assert.equal(reduce(second, { type: 'view', visit, change: { deleteAsk: 7 } }).doc.deleteAsk, null);
 });
 
 test('an old read, or an edit of before, makes the window ask the engine again', () => {
@@ -49,25 +49,19 @@ test('an old read, or an edit of before, makes the window ask the engine again',
   assert.deepEqual([other.doc.snapshot.xml, other.stale], ['A', true]);
 });
 
-test('of two answers that cross, the newer stays', () => {
-  const { doc: { visit } } = shown();
-  const answers = [2, 1].map((n) => ({ type: 'edited', visit, snapshot: { ...snap('A', true, `edit ${n}`), n } }));
-  assert.equal(answers.reduce(reduce, shown()).doc.snapshot.xml, 'edit 2');
-});
-
 test('one task at a time, and a refused overwrite forgets the destination', () => {
   const saving = reduce(leave(shown('A', true)), { type: 'save' });
   assert.deepEqual([saving.task.kind, saving.task.next, saving.ask], ['save', { open: 'B' }, null]);
   assert.equal(reduce(saving, { type: 'save' }), saving);
   assert.equal(leave(saving, { close: true }), saving);
-  const conflict = reduce(saving, { type: 'conflict', id: saving.task.id, kind: 'overwrite', disk: 'r1' });
+  const conflict = reduce(saving, { type: 'conflict', id: saving.task.id, ask: { kind: 'overwrite', disk: 'r1' } });
   assert.deepEqual([conflict.ask.kind, conflict.ask.disk, conflict.ask.next], ['overwrite', 'r1', { open: 'B' }]);
   assert.equal(reduce(reduce(conflict, { type: 'cancel' }), { type: 'save' }).task.next, undefined);
 });
 
 test('after a close elsewhere, another report opens; back to mine keeps the text', () => {
   const typing = type(shown());
-  const gone = reduce(typing, { type: 'seen', rev: typing.rev, snapshot: null });
+  const gone = reduce(typing, { type: 'seen', rev: typing.rev, snapshot: null, closed: true });
   assert.equal(expected(gone), null);
   const back = reduce(gone, { type: 'back' });
   const mine = reduce(back, { type: 'opened', id: back.task.id, snapshot: snap('A') });
@@ -77,42 +71,42 @@ test('after a close elsewhere, another report opens; back to mine keeps the text
 test('a start that finds a report open shows it, without a question', () => {
   const state = leave(START, { open: 'A' });
   const found = reduce(state, { type: 'refused', id: state.task.id, snapshot: snap('A', true) });
-  assert.deepEqual([found.doc.path, found.ask], ['A', null]);
+  assert.deepEqual([found.doc.snapshot.path, found.ask], ['A', null]);
 });
 
 test('Save As keeps its name, its revision and its version through both questions', () => {
   let state = reduce(shown(), { type: 'save', target: 'S' });
-  state = reduce(state, { type: 'conflict', id: state.task.id, kind: 'overwrite', disk: 'r1' });
+  state = reduce(state, { type: 'conflict', id: state.task.id, ask: { kind: 'overwrite', disk: 'r1' } });
   state = reduce(state, { type: 'save' });
-  state = reduce(state, { type: 'conflict', id: state.task.id, kind: 'version' });
+  state = reduce(state, { type: 'conflict', id: state.task.id, ask: { kind: 'version' } });
   state = reduce(state, { type: 'save', version: 'raise' });
   const { target, disk, version } = state.task;
   assert.deepEqual([target, disk, version], ['S', 'r1', 'raise']);
 });
 
-test('an engine that restarts, or does not answer, takes no unsaved edit away', () => {
+test('closed in another window: gone without typed text, and its unsaved edits were given up there', () => {
   const edited = shown('A', true);
   assert.equal(reduce(edited, { type: 'unread' }).doc, edited.doc);
-  const gone = reduce(edited, { type: 'seen', rev: edited.rev, snapshot: null, run: 2 });
-  assert.equal(gone.doc.owner, 'gone');
-  const back = reduce(gone, { type: 'back' });
-  const mine = reduce(back, { type: 'opened', id: back.task.id, snapshot: snap('A', false, 'on disk') });
-  assert.deepEqual(mine.doc.aside, [edited.doc.snapshot.xml]);
+  assert.equal(reduce(edited, { type: 'seen', rev: edited.rev, snapshot: null, closed: true }).doc, null);
+  const typing = type(edited);
+  const { doc } = reduce(typing, { type: 'seen', rev: typing.rev, snapshot: null, closed: true });
+  assert.deepEqual([doc.owner, doc.snapshot.needsSave, doc.drafts], [{ other: null, why: 'elsewhere' }, false, ['typed']]);
 });
 
-test('unsaved edits the engine lost come back as text, even when a report was opened since', () => {
-  const edited = shown('A', true);
-  const same = reduce(edited, { type: 'seen', rev: edited.rev, run: 2, snapshot: snap('A', false, 'on disk', 2) });
-  assert.deepEqual([same.doc.owner, same.doc.aside], ['here', ['A']]);
-  const other = reduce(edited, { type: 'seen', rev: edited.rev, run: 2, follow: true, snapshot: snap('B', false, 'B', 2) });
-  assert.deepEqual([other.doc.path, other.doc.owner], ['A', { other: 'B' }]);
-});
-
-test('a discard that took too long still leaves the edits here', () => {
-  let state = reduce(leave(shown('A', true), { close: true }), { type: 'discard' });
-  state = reduce(state, { type: 'failed', id: state.task.id, late: true });
-  state = reduce(state, { type: 'seen', rev: state.rev, run: 1, snapshot: null });
-  assert.deepEqual([state.doc.owner, state.doc.snapshot.xml], ['gone', 'A']);
+test('an engine that starts again takes nothing from the screen', () => {
+  const see = (state, snapshot, more) => reduce(state, { type: 'seen', rev: state.rev, snapshot, closed: false, ...more });
+  const clean = see(shown('A'), null);
+  assert.deepEqual([clean.doc.snapshot.path, clean.doc.owner], ['A', { other: null, why: 'engine' }]);
+  assert.equal(see(clean, snap('A')).doc.owner, 'here');
+  // With unsaved edits: whatever is opened or closed there later, until the user decides
+  let state = see(shown('A', true), null);
+  for (const [snapshot, more] of [[snap('B'), { follow: true }], [snap('A', false, 'on disk')], [null, { closed: true }]]) {
+    state = see(state, snapshot, more);
+    assert.deepEqual([state.doc.snapshot.xml, onlyHere(state.doc)], ['A', true]);
+  }
+  assert.equal(leave(state).ask.kind, 'leave');
+  const back = reduce(state, { type: 'back' });
+  assert.equal(reduce(back, { type: 'opened', id: back.task.id, snapshot: snap('A', false, 'on disk') }).doc.snapshot.xml, 'on disk');
 });
 
 test('a button about the report of before closes nothing', () => {
@@ -122,8 +116,57 @@ test('a button about the report of before closes nothing', () => {
 
 test('typed text set aside after a discard is still agreed to', () => {
   const going = reduce(leave(type(shown())), { type: 'discard' });
-  const moved = reduce(going, { type: 'aside', visit: going.doc.visit, text: 'typed' });
-  assert.equal(reduce(moved, { type: 'opened', id: going.task.id, snapshot: snap('B') }).doc.path, 'B');
+  const moved = reduce(going, { type: 'moved', visit: going.doc.visit, change: { aside: ['typed'] } });
+  assert.equal(reduce(moved, { type: 'opened', id: going.task.id, snapshot: snap('B') }).doc.snapshot.path, 'B');
+});
+
+test('showing the other report agrees to lose what was typed until then', () => {
+  const typing = type(shown());
+  const taken = reduce(typing, { type: 'seen', rev: typing.rev, snapshot: snap('B') });
+  assert.equal(leave(taken, { open: 'C' }), taken, 'the choice comes first');
+  const showing = reduce(taken, { type: 'show' });
+  assert.equal(reduce(showing, { type: 'opened', id: showing.task.id, snapshot: snap('B') }).doc.snapshot.path, 'B');
+  assert.deepEqual(reduce(type(showing, 'later'), { type: 'opened', id: showing.task.id, snapshot: snap('B') }).doc.drafts, ['typed', 'later']);
+  // Mine was opened there again: nothing is lost for nothing
+  assert.deepEqual(reduce(showing, { type: 'opened', id: showing.task.id, snapshot: snap('A') }).doc.drafts, ['typed']);
+});
+
+test('back to mine with nothing typed: the other report is shown when it has unsaved edits, and the question is about it', () => {
+  let state = shown();
+  state = reduce(state, { type: 'seen', rev: state.rev, snapshot: snap('B', true) });
+  state = reduce(state, { type: 'back' });
+  state = reduce(state, { type: 'refused', id: state.task.id, snapshot: snap('B', true) });
+  assert.deepEqual([state.doc.snapshot.path, state.ask], ['B', { kind: 'leave', next: { open: 'A' } }]);
+});
+
+test('a question about a save goes away with its report', () => {
+  let state = reduce(shown('A', true), { type: 'save' });
+  state = reduce(state, { type: 'conflict', id: state.task.id, ask: { kind: 'overwrite', disk: 'r1' } });
+  assert.equal(reduce(state, { type: 'seen', rev: state.rev, follow: true, snapshot: snap('B') }).ask, null);
+  const typing = type(state);
+  assert.equal(reduce(typing, { type: 'seen', rev: typing.rev, snapshot: snap('B') }).ask, null);
+});
+
+test('a form that waits gets its answer when the question is replaced, cancelled, switched or closed', () => {
+  const ask = (answers) => ({ run: async () => answers.push('yes'), dropped: () => answers.push('no') });
+  const go = (held, next, answer) => { held.send({ type: 'leave', next }); held.send({ type: answer, id: held.state.task.id, snapshot: snap(next.open) }); };
+  for (const leaveIt of [
+    (held) => go(held, { open: 'B' }, 'opened'),
+    (held) => go(held, { close: true }, 'closed'),
+    (held) => held.send({ type: 'view', visit: held.state.doc.visit, change: { renameAsk: null } }),
+    (held) => held.send({ type: 'view', visit: held.state.doc.visit, change: { renameAsk: ask([]) } }),
+  ]) {
+    const held = holdSession(() => {});
+    go(held, { open: 'A' }, 'opened');
+    const answers = [];
+    held.send({ type: 'view', visit: held.state.doc.visit, change: { renameAsk: ask(answers) } });
+    held.send({ type: 'edited', visit: held.state.doc.visit, snapshot: snap('A') });
+    assert.deepEqual(answers, []);
+    leaveIt(held);
+    assert.deepEqual(answers, ['no']);
+  }
+  const held = holdSession(() => {});
+  assert.equal(held.send({ type: 'view', visit: 1, change: { renameAsk: ask([]) } }), false);
 });
 
 test('back to mine, past the unsaved edits of the other report', () => {
@@ -162,9 +205,9 @@ function createEngine(rnd) {
   const disk = { A: 'a', B: 'b', C: 'c' };
   let path = null, xml = '', saved = '';
   const only = (wanted) => { if (wanted !== path) throw refuse('REPORT_CHANGED'); };
-  let run = 1, n = 0;
+  let closed = false;
   const drop = (discard) => { if (path && xml !== saved && discard !== xml) throw refuse('UNSAVED'); };
-  const read = () => path && { path, xml, needsSave: xml !== saved, run, n: ++n };
+  const read = () => path && { path, xml, needsSave: xml !== saved };
   return {
     read,
     disk,
@@ -175,6 +218,7 @@ function createEngine(rnd) {
       drop(discard);
       if (rnd(12) === 0) throw refuse('BROKEN');
       path = wanted;
+      closed = false;
       xml = saved = disk[wanted];
       return read();
     },
@@ -182,17 +226,18 @@ function createEngine(rnd) {
       only(wanted);
       drop(discard);
       path = null;
+      closed = true;
       xml = saved = '';
     },
     /** Nobody closed the report, and its unsaved edits are gone from the engine */
     restart() {
       path = null;
       xml = saved = '';
-      run++;
+      closed = false;
     },
     look() {
       if (this.shaky && rnd(15) === 0) throw refuse('NO_ANSWER');
-      return { snapshot: read(), run };
+      return { snapshot: read(), closed };
     },
     edit(wanted, text) {
       only(wanted);
@@ -234,16 +279,15 @@ async function game(seed) {
   function send(event) {
     const before = state;
     state = reduce(before, event);
-    log.push(`${JSON.stringify(event)} -> ${JSON.stringify({ path: state.doc?.path, owner: state.doc?.owner, drafts: state.doc?.drafts, task: state.task?.kind, ask: state.ask?.kind })}`);
+    log.push(`${JSON.stringify(event)} -> ${JSON.stringify({ path: state.doc?.snapshot.path, owner: state.doc?.owner, drafts: state.doc?.drafts, task: state.task?.kind, ask: state.ask?.kind })}`);
     // Unsaved edits this window knew, and that are nowhere now
     const old = before.doc?.snapshot;
-    if (state !== before && (event.type === 'show' || event.agreed || (event.type === 'discard' && before.ask?.kind === 'leave'))) mayDrop.add(old.xml);
-    if (event.late && before.task?.xml) mayDrop.delete(before.task.xml);
+    if (state !== before && (['show', 'back'].includes(event.type) || event.agreed || (event.type === 'discard' && before.ask?.kind === 'leave'))) mayDrop.add(old.xml);
     const here = state.doc ? [state.doc.snapshot.xml, ...state.doc.aside] : [];
     if (old?.needsSave && ![...mayDrop].some((xml) => xml.startsWith(old.xml)) && !here.some((xml) => xml.startsWith(old.xml)) && !engine.has(old.xml) && !droppedElsewhere.some((xml) => xml.startsWith(old.xml))) lost ??= old.xml;
     const texts = before.doc?.drafts ?? [];
     if ((event.type === 'show' || event.agreed || (event.type === 'discard' && before.ask?.kind === 'leave')) && state !== before) texts.forEach((text) => mayGo.add(text));
-    if (event.type === 'applied') mayGo.add(event.draft);
+    if (event.type === 'moved') mayGo.add(event.applied);
     lost ??= texts.find((text) => !state.doc?.drafts.includes(text) && !mayGo.has(text)) ?? null;
     if (state.stale && !state.task && !looking) void look();
     return state !== before;
@@ -263,12 +307,12 @@ async function game(seed) {
     await Promise.allSettled([...edits]);
     try {
       if (next.close) {
-        await call(() => engine.close(doc.path, task.xml));
+        await call(() => task.expected && engine.close(task.expected, task.xml));
         send({ type: 'closed', id });
       } else {
         if (task.save) await call(() => engine.save(task.expected, undefined, undefined, 'raise'));
         const snapshot = await call(() => engine.open(next.open, task.expected, task.xml));
-        send({ type: 'opened', id, run: snapshot.run, snapshot });
+        send({ type: 'opened', id, snapshot });
       }
     } catch (err) {
       if (['BROKEN', 'OVERWRITE'].includes(err.code)) return void send({ type: 'failed', id, message: err.code });
@@ -276,7 +320,7 @@ async function game(seed) {
       if (!found) return void send({ type: 'failed', id, message: 'NO_ANSWER' });
       send({ type: 'refused', id, ...found });
       // Nothing to ask about: the same request, once more
-      if (again && !task.keep && !state.ask && !state.task && (next.close ? state.doc?.path === doc.path : state.doc?.visit === doc?.visit || state.doc?.path !== next.open)) await go(next, false);
+      if (again && !task.keep && !state.ask && !state.task && state.doc && (next.close || state.doc.snapshot.path !== next.open)) await go(next, false);
     }
   }
   async function go(next, again, agreed) {
@@ -287,7 +331,7 @@ async function game(seed) {
     async edit() {
       const { doc, ask } = state;
       if (doc?.owner !== 'here' || ask) return;
-      const edit = call(() => engine.edit(doc.path, `+e${++count}`));
+      const edit = call(() => engine.edit(doc.snapshot.path, `+e${++count}`));
       edits.add(edit);
       const snapshot = await edit.catch(() => null);
       edits.delete(edit);
@@ -295,7 +339,7 @@ async function game(seed) {
     },
     open: () => go({ open: 'ABC'[rnd(3)] }),
     close: () => go({ close: true }),
-    reload: () => state.doc?.owner === 'here' && go({ open: state.doc.path }, true, true),
+    reload: () => state.doc?.owner === 'here' && go({ open: state.doc.snapshot.path }, true, true),
     cancel: () => send({ type: 'cancel' }),
     async discard() { if (send({ type: 'discard' })) await leaveNow(); },
     async back() { if (send({ type: 'back' })) await leaveNow(); },
@@ -309,13 +353,13 @@ async function game(seed) {
     },
     async save() {
       if (!send({ type: 'save', target: !state.ask && rnd(3) === 0 ? 'ABCS'[rnd(4)] : undefined, version: state.ask?.kind === 'version' ? 'raise' : undefined })) return;
-      const { task: { id, next, target, disk, version }, doc: { visit, path, drafts } } = state;
+      const { task: { id, next, target, disk, version }, doc: { visit, snapshot: { path }, drafts } } = state;
       await Promise.allSettled([...edits]);
       try {
         for (const draft of drafts) {
           if (rnd(8) === 0) continue; // changed elsewhere since: the user must choose
           const snapshot = await call(() => engine.edit(path, `+${draft}`));
-          send({ type: 'applied', visit, draft });
+          send({ type: 'moved', visit, applied: draft, change: { drafts: state.doc?.drafts.filter((one) => one !== draft) } });
           send({ type: 'edited', visit, snapshot });
         }
         send({ type: 'saved', id, path: await call(() => engine.save(path, disk, target, version)) });
@@ -326,13 +370,13 @@ async function game(seed) {
           await go(next);
         }
       } catch (err) {
-        if (err.code === 'OVERWRITE') send({ type: 'conflict', id, kind: 'overwrite', disk: err.detail });
-        else if (err.code === 'VERSION') send({ type: 'conflict', id, kind: 'version' });
+        if (err.code === 'OVERWRITE') send({ type: 'conflict', id, ask: { kind: 'overwrite', disk: err.detail } });
+        else if (err.code === 'VERSION') send({ type: 'conflict', id, ask: { kind: 'version' } });
         else send({ type: 'failed', id, message: err.code });
       }
     },
     /** The page stops waiting. The engine may still do the work */
-    giveUp: () => state.task && rnd(4) === 0 && send({ type: 'failed', id: state.task.id, message: 'TIME', late: true }),
+    giveUp: () => state.task && rnd(4) === 0 && send({ type: 'failed', id: state.task.id, message: 'TIME' }),
   };
   const tell = (follow) => waiting.push(() => send({ type: 'event', follow }));
   const others = {
@@ -356,7 +400,13 @@ async function game(seed) {
       engine.close(now.path, now.xml);
       tell();
     },
-    restart() { if (rnd(3) === 0) { engine.restart(); tell(); } },
+    /** Edits lost before this window knows of it are out of reach: it can read another report, or the file, first */
+    restart() {
+      if (rnd(3)) return;
+      droppedElsewhere.push(engine.read()?.xml ?? '');
+      engine.restart();
+      tell();
+    },
     write: () => { engine.disk['ABC'[rnd(3)]] += `+d${++count}`; },
   };
   const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -384,7 +434,7 @@ async function game(seed) {
   await rest();
   assert.equal(lost, null, `typed text or an unsaved edit gone: ${lost}. ${story()}`);
   assert.equal(state.task, null, `a task never ends. ${story()}`);
-  if (state.doc?.owner === 'here') assert.equal(state.doc.path, engine.read()?.path, `not the report of the engine. ${story()}`);
+  if (state.doc?.owner === 'here') assert.equal(state.doc.snapshot.xml, engine.read()?.xml, `not the report of the engine. ${story()}`);
 
   // Mine again, with its text
   if (state.doc && state.doc.owner !== 'here' && typed(state.doc) && rnd(2)) {
@@ -399,11 +449,11 @@ async function game(seed) {
   }
 
   // From anywhere, the user can open a report
-  const there = () => state.doc?.path === 'C' && state.doc.owner === 'here' && !dirty(state.doc);
+  const there = () => state.doc?.snapshot.path === 'C' && state.doc.owner === 'here' && !dirty(state.doc);
   for (let i = 0; i < 12 && !there(); i++) {
     if (state.ask?.kind === 'leave') void user.discard();
     else if (state.ask) user.cancel();
-    else if (typeof state.doc?.owner === 'object') void user.show();
+    else if (mustChoose(state.doc)) void user.show();
     else void go({ open: 'C' });
     await tick();
     await rest();
