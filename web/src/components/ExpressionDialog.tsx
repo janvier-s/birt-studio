@@ -135,7 +135,7 @@ export function ExpressionDialog({ value, place, label, report, axelor: isAxelor
   // Autocomplete: what this place of the report offers, only while the builder is open
   useEffect(() => {
     if (!monaco || !context) return;
-    const lib = monaco.languages.typescript.javascriptDefaults.addExtraLib(buildDeclarations(context), 'ts:birt-expression.d.ts');
+    const lib = monaco.typescript.javascriptDefaults.addExtraLib(buildDeclarations(context), 'ts:birt-expression.d.ts');
     return () => lib.dispose();
   }, [monaco, context]);
 

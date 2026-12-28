@@ -1,8 +1,8 @@
 import { getSetting, subscribeSettings } from './lib/settings';
 import * as monaco from 'monaco-editor';
 import { loader } from '@monaco-editor/react';
-import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
-import scriptWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import editorWorker from 'monaco-editor/editor/editor.worker?worker';
+import scriptWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 import { codeColors, THEMES, type Mode } from './lib/themes';
 import { colorsIn } from './lib/code-hints';
 import { reportXml } from './lib/xml-language';
@@ -49,7 +49,7 @@ monaco.editor.onDidCreateEditor((editor) => {
   });
 });
 
-const { typescript } = monaco.languages;
+const { typescript } = monaco;
 // Reports run in BIRT, not in a browser: do not offer window or document
 typescript.javascriptDefaults.setCompilerOptions({
   ...typescript.javascriptDefaults.getCompilerOptions(),

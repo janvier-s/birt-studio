@@ -1,5 +1,6 @@
 // Brings the versions Dependabot cannot see to their newest release, with their checksums. It stays on the same major
 // version (Node, Java, PostgreSQL driver, pnpm). Changes files only; prints one line for each change.
+// Lines that start with "By hand:" are only reported (new major versions, BIRT, voice): they must be tried first.
 //   node scripts/update-pins.mjs
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 const RUNTIME = 'scripts/package-runtime.mjs';
 const WORKFLOW = '.github/workflows/windows.yml';
 const MAVEN = 'https://repo1.maven.org/maven2';
+const VOICE = 'server/voice.mjs';
 
 const numbers = (version) => version.match(/\d+/g).map(Number);
 function compare(a, b) {
@@ -123,6 +125,30 @@ export async function updatePins(root, get = fetch) {
   const driver = jar.slice('postgresql-'.length, -'.jar'.length);
   const nextDriver = await mavenJar('org/postgresql', 'postgresql', driver, numbers(driver)[0]);
   if (nextDriver) changes.push(`PostgreSQL driver ${driver} -> ${nextDriver.version}`);
+
+  // Voice: TinyASR (engine and models, one repository)
+  const voice = read(VOICE);
+  const tiny = found(voice, /dkaraush\/tinyasr\/([0-9a-f]{40})/)[1];
+  const { ahead_by: ahead } = await json(`https://api.github.com/repos/dkaraush/tinyasr/compare/${tiny}...HEAD`);
+  if (ahead > 0) changes.push(`By hand: TinyASR has ${ahead} new commit(s), not applied: https://github.com/dkaraush/tinyasr/compare/${tiny}...main`);
+
+  // Voice: the Whisper model, only if its own file changed
+  const [, model, sha256] = found(voice, /file: '(ggml-[\w.-]+\.bin)', size: \d+, sha256: '([0-9a-f]{64})'/);
+  const listed = await json('https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main');
+  const latest = listed.find((f) => f.path === model)?.lfs?.oid;
+  if (latest !== sha256) changes.push(`By hand: the Whisper model ${model} ${latest ? 'changed' : 'is gone'}, not applied: https://huggingface.co/ggerganov/whisper.cpp`);
+
+  // New major versions, and BIRT itself
+  const major1 = (name, current, latest) => {
+    if (latest && numbers(latest)[0] > numbers(current)[0]) changes.push(`By hand: ${name} ${latest} is out (here: ${current})`);
+  };
+  major1('Node', node, newest(released)?.slice(1));
+  major1('Java (LTS)', major, String((await json('https://api.adoptium.net/v3/info/available_releases')).most_recent_lts));
+  major1('pnpm', pnpm, newest(published));
+  major1('PostgreSQL driver', driver, (await mavenJar('org/postgresql', 'postgresql', driver))?.version);
+  const birt = found(workflow, /birt-engine-([\d.]+)\.tar/)[1];
+  const latestBirt = (await json('https://api.github.com/repos/eclipse-birt/birt/releases/latest')).tag_name.replace(/^v/, '');
+  if (compare(latestBirt, birt) > 0) changes.push(`By hand: BIRT ${latestBirt} is out (here: ${birt})`);
 
   // Written at the end: a source that fails leaves the files as they were
   writeFileSync(file(RUNTIME), runtime);
