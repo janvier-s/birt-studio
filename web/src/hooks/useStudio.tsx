@@ -393,7 +393,7 @@ export function useStudio() {
       showNow(before);
       // Nothing to ask about: the same request, once more
       const now = held.state;
-      if (again && !keep && !now.ask && !now.task && now.doc && (next!.close || now.doc.snapshot.path !== next!.open) && held.send({ type: 'leave', next: next!, visit: now.doc.visit }) && held.state.task) await leaveNow({ at, again: false });
+      if (again && !keep && !now.ask && !now.task && (next!.close || now.doc?.snapshot.path !== next!.open) && held.send({ type: 'leave', next: next!, visit: now.doc?.visit }) && held.state.task) await leaveNow({ at, again: false });
     }
   }
 
@@ -506,20 +506,24 @@ export function useStudio() {
   const connect = useCallback(async () => {
     if (!held.send({ type: 'connect' })) return;
     const { id } = held.state.task!;
+    // The user did not wait, and opened a report
+    const late = () => held.state.task?.id !== id;
     setErrorMsg(null);
     setStatusMsg(t.connecting);
     let answered = false;
     try {
-      const h = await api.health();
+      const h = await inTime(api.health(), t.engineDown);
       answered = true;
       if (h.birtVersion) setBirtVersion(h.birtVersion);
       if (h.defaultDir) {
         setDefaultWorkspaceDir(h.defaultDir);
         setWorkspaceDir(reportFolders(getSetting('folders'), h.defaultDir)[0]);
       }
+      if (late()) return;
       const last = getRecentFiles()[0];
       if (h.openPath) {
-        const snap = await api.getReport();
+        const snap = await inTime(api.getReport(), t.engineDown);
+        if (late()) return;
         tell({ type: 'opened', id, snapshot: snap });
         showNow(null);
         recordRecent(snap.path);
@@ -537,6 +541,7 @@ export function useStudio() {
         }
       }
     } catch (e: any) {
+      if (late()) return;
       setStatusMsg('');
       tell({ type: 'failed', id, down: !answered || isEngineDown(String(e?.message)) });
     }
@@ -569,10 +574,11 @@ export function useStudio() {
 
   /** Its file is in the trash, and the user agreed to lose the rest: also what another tab changed since */
   async function closeTrashed() {
+    const seq = held.state.doc?.typedSeq;
     const now = await api.getReport().catch(() => null);
     if (now) tell({ type: 'edited', visit, snapshot: now });
     await leave({ close: true }, { agreed: true, about: visit });
-    if (isHere() && held.state.ask?.kind === 'leave' && held.send({ type: 'discard' })) await leaveNow();
+    if (isHere() && held.state.doc?.typedSeq === seq && held.state.ask?.kind === 'leave' && held.send({ type: 'discard' })) await leaveNow();
   }
 
   /** The answers to the question before leaving, and to "another report is open" */
@@ -964,6 +970,21 @@ export function useStudio() {
 
   const [typedComments, setTypedComments] = useState({ path: '', count: 0 });
 
+  /** The XML replaces the whole report. What another tab changed in it is shown first, and the typed text is set aside */
+  async function applyTypedXml(xml: string, onSnapshot?: (xml: string) => void) {
+    let now: ReportSnapshot;
+    let rev: number;
+    do {
+      ({ rev } = held.state);
+      now = await api.getReport();
+    } while (rev !== held.state.rev);
+    if (isHere() && now.path === held.state.doc!.snapshot.path && now.xml !== held.state.doc!.snapshot.xml) {
+      showReport(now);
+      throw new Error(t.xmlReplaced);
+    }
+    await handleApplyXml(xml, onSnapshot);
+  }
+
   async function handleApplyXml(xml: string, onSnapshot?: (xml: string) => void) {
     const before = report?.xml ?? '';
     const snap = await api.applyXml(xml, report?.path);
@@ -1234,7 +1255,7 @@ export function useStudio() {
     handleDuplicateElement, handleCopyElement, handleCutElement, handleNewPage, handlePasteElement,
     handleTableOp, handleCreateDataSource, handleCreateDataSet, handleDataChanged, handleReportEdited,
     handleBindTableColumn, handleManageTableGroup, handleDeleteElement, handleDeleteMany,
-    handleSetPropertyBatch, handleSelectMany, applyDraft, typedComments, handleApplyXml, applyTyped,
+    handleSetPropertyBatch, handleSelectMany, applyDraft, typedComments, applyTypedXml, applyTyped,
     restoreVersion, revertTurn, handleUndo, handleRedo, aiInsert, setAiInsert, renameAsked, setRenameAsked,
     revealAsked, setRevealAsked, scriptAsked, setScriptAsked, xmlLineAsked, setXmlLineAsked, scriptPlace,
     askAi, askFix, openScript, pickMatch, cleanAxelorLogins, elementRefOf, handleSendReference, nameOfElement,

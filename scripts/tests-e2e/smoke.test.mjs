@@ -1536,3 +1536,47 @@ flow('86. After the engine started again: what is unsaved can be copied, and the
   await app.edit(TITLE, 'Again');
   await app.saved();
 });
+
+flow('87. XML typed here does not erase what another tab changed in the same report', CODE, async ({ app, newPage }) => {
+  const other = await newPage();
+  await other.edit(TITLE, 'Theirs');
+  await app.page.bringToFront();
+  await typeXml(app);
+  await app.page.keyboard.press('ControlOrMeta+s');
+  const back = app.panel('code').getByRole('button', { name: 'Reprendre mon texte' });
+  await back.waitFor();
+  await see(app.element(TITLE), 'Theirs');
+  assert.match(await engineXml(), />Theirs</);
+  await back.click();
+  await typedXml(app).waitFor();
+});
+
+flow('88. Discard and open, after an engine that started again: the other report opens', { ...CODE, restarts: true }, async ({ app }) => {
+  const target = newReport('restarted-target');
+  await app.edit(TITLE, 'Mine');
+  await stack.restartDaemon();
+  await pickAnother(app, target);
+  await app.dialog(UNSAVED).getByText('Ne pas enregistrer').click();
+  await until('the other report', async () => (await openInEngine()) === target);
+  await app.bar.getByText(/^restarted-target/).waitFor();
+});
+
+flow('89. A slow start does not take away the report opened meanwhile', { ...CODE, restarts: true }, async ({ app }) => {
+  const target = newReport('meanwhile-target');
+  await stack.restartDaemon();
+  const health = await holdAnswer(app, '**/api/health');
+  await app.page.reload();
+  await health.done;
+  // Nothing is open yet: the button is there twice
+  await app.button(/^Ouvrir un BIRT/).first().click();
+  const address = app.dialog(/^Ouvrir un BIRT/).getByPlaceholder(/^Collez le chemin/);
+  await address.fill(target);
+  await address.press('Enter');
+  await app.bar.getByText(/^meanwhile-target/).waitFor();
+  await app.edit(TITLE, 'Mine');
+  health.release();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(await app.dialog(UNSAVED).count(), 0, 'a question nobody asked for');
+  assert.equal(await openInEngine(), target);
+  await app.bar.getByText(/^meanwhile-target/).waitFor();
+});

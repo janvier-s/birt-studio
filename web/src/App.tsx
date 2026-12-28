@@ -76,7 +76,7 @@ export default function App() {
     handleCutElement, handleNewPage, handlePasteElement, handleTableOp, handleCreateDataSource,
     handleCreateDataSet, handleDataChanged, handleReportEdited, handleBindTableColumn, handleManageTableGroup,
     handleDeleteElement, handleDeleteMany, handleSetPropertyBatch, handleSelectMany, applyDraft,
-    typedComments, handleApplyXml, applyTyped, restoreVersion, revertTurn, aiInsert, setAiInsert, renameAsked,
+    typedComments, applyTypedXml, applyTyped, restoreVersion, revertTurn, aiInsert, setAiInsert, renameAsked,
     setRenameAsked, revealAsked, setRevealAsked, scriptAsked, setScriptAsked, xmlLineAsked, setXmlLineAsked,
     scriptPlace, askAi, askFix, typeCommand, openScript, pickMatch, cleanAxelorLogins, elementRefOf, handleSendReference,
     nameOfElement, showNote, handleSave, answerSave, askRender,
@@ -244,7 +244,7 @@ export default function App() {
                     xmlLineAsked={xmlLineAsked}
                     onXmlLineShown={() => setXmlLineAsked(null)}
                     t={t}
-                    onApplyXml={handleApplyXml}
+                    onApplyXml={applyTypedXml}
                     drafts={codeDrafts}
                     onDraftsChange={changeDrafts}
                     onApplyDraft={applyDraft}
