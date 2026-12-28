@@ -732,6 +732,7 @@ export function useStudio() {
     opts: { index?: number; item?: Record<string, unknown> },
     agreed?: boolean,
   ): Promise<void> {
+    if (!isHere()) return; // the caller read the element first
     let res;
     try {
       res = await api.mutateStructure(id, name, action, opts, agreed);
@@ -778,7 +779,8 @@ export function useStudio() {
       showReport(res.report);
       handleSelect(res.newId);
       if (toFooter) setStatusMsg(t.pageNumberInFooter);
-      return res.newId;
+      // The caller opens a form on it
+      return isHere() ? res.newId : undefined;
     } catch (e: any) {
       setErrorMsg(e.message);
     }
@@ -1199,7 +1201,7 @@ export function useStudio() {
         const toChoose = left.filter((d) => d.report === snap.path && elementSpot(snap.xml, d.id) !== null);
         if (toChoose.length > 0) setErrorMsg(t.draftsNotSaved.replace('{list}', describeDrafts(toChoose)));
       }
-      return left.length === 0 && isHere();
+      return left.length === 0 && held.doc?.snapshot.path === res.path;
     } catch (e: any) {
       if (e.code === 'FILE_CHANGED' || e.code === 'FILE_EXISTS') setOverwrite({ code: e.code, path: targetPath, diskRevision: e.detail, version, next });
       else if (e.code === 'VERSION') setVersionAsk({ need: e.detail, path: targetPath, diskRevision, next });

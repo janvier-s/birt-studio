@@ -1234,3 +1234,35 @@ flow('69. Taking back a text keeps what is typed at that moment', CODE, async ({
   await aside.waitFor({ state: 'detached' });
   await showsText('Second');
 });
+
+flow('70. A window of the data goes away with its report', { settings: FILES }, async ({ app, newPage }) => {
+  await app.page.getByText('Total Sales By Product', { exact: true }).last().click({ button: 'right' });
+  await app.page.getByRole('menuitem', { name: 'Colonnes calculées et filtres' }).click();
+  const rules = app.dialog(/^Colonnes calculées et filtres/);
+  await rules.waitFor();
+  const { other } = await takeOver(app, newPage, newReport('data-target'));
+  await other.edit(PRODUCT, 'Theirs');
+  await app.page.bringToFront();
+  await tellEdited(app);
+  await see(app.element(PRODUCT), 'Theirs');
+  await rules.waitFor({ state: 'detached' });
+});
+
+flow('71. An apply that ends after its report was closed does not block the next one', CODE, async ({ app }) => {
+  await app.element(PRODUCT).click();
+  await typeXml(app, 'First');
+  const late = await holdAnswer(app, `**/api/element/${PRODUCT}`);
+  await app.panel('code').getByRole('button', { name: /^Appliquer/ }).first().click();
+  await late.done;
+  await app.panel('code').locator('.view-line', { hasText: 'First</text' }).click();
+  await app.page.keyboard.type('x');
+  await app.button('Fermer le BIRT').click();
+  await app.dialog(UNSAVED).getByText('Ne pas enregistrer').click();
+  await app.element(TITLE).waitFor({ state: 'detached' });
+  late.release();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const target = newReport('next-target');
+  await app.button(/^Ouvrir un BIRT/).first().click();
+  await app.dialog(/^Ouvrir un BIRT/).getByRole('button', { name: path.basename(target) }).click();
+  await see(app.element(TITLE), 'Best Selling Product');
+});

@@ -1,4 +1,4 @@
-import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Editor from '@monaco-editor/react';
 import { ChevronsDownUp, ChevronsUpDown, AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, MessageSquarePlus, MessageSquareText, RotateCcw, Search, Settings, Table2, WrapText, Zap } from 'lucide-react';
 import { discardDraft, elementAt, elementData, elementRange, findDraft, isOutdated, keepDraft, lineInView, rebaseDraft, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
@@ -122,11 +122,17 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const { text: draftXml, dirty, aside } = typed;
   // Read and told at once: a change elsewhere, a save or a close can come before the next drawing
   const typedRef = useRef(typed);
+  // The answer to an apply can come after the panel is gone: it says nothing about the next report
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   function changeTyped(change: Partial<typeof typed>) {
     const next = { ...typedRef.current, ...change };
     typedRef.current = next;
     drawTyped(next);
-    onDirtyChange?.(next.dirty || next.aside.length > 0);
+    if (mounted.current) onDirtyChange?.(next.dirty || next.aside.length > 0);
   }
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);

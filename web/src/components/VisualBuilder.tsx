@@ -1141,6 +1141,7 @@ export function VisualBuilder({
             count: report.dataSources.length + report.dataSets.length + report.cubes.length + report.parameters.length,
             body: (
         <DataExplorer
+          key={visit}
           report={report}
           selectedId={selectedId}
           t={t}

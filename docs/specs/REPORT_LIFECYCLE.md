@@ -181,8 +181,8 @@ Each step is one commit that can be tested and undone alone. After each: `./scri
 |---|---|---|
 | 0 | Start from `elegant/smallbugs` (0849d92). Run every test again | |
 | 1 | Move the model to `web/src/lib/report-session.ts`, typed, and point test 111 to it. The app does not use it yet | |
-| 2 | One `doc` for the snapshot, the selection and the questions about elements. **Typed text stays where it is**: without `owner`, a `doc` replaced by an event would drop it. `showReport` takes the `visit` it was made for, and the setters keep their names. Two-step handlers (cut, revert, restore, save) check the `visit` between their requests. Until step 4, [`open-report.ts`](../../web/src/lib/open-report.ts) holds this `doc`. The windows of the canvas that are about an element close with their report | 55, 59, 66, 68 |
-| 3 | The code editor tells each typed change at once, not after it is drawn, and gives its `replaced` text to a list. The bar offers the last text; taking it back puts what is typed at the other end | 67, 69 |
+| 2 | One `doc` for the snapshot, the selection and the questions about elements. **Typed text stays where it is**: without `owner`, a `doc` replaced by an event would drop it. `showReport` takes the `visit` it was made for, and the setters keep their names. Two-step handlers (cut, revert, restore, save) check the `visit` between their requests. Until step 4, [`open-report.ts`](../../web/src/lib/open-report.ts) holds this `doc`. The windows of the canvas and of the data that are about an element close with their report | 55, 59, 66, 68, 70 |
+| 3 | The code editor tells each typed change at once, not after it is drawn, and gives its `replaced` text to a list. The bar offers the last text; taking it back puts what is typed at the other end | 67, 69, 71 |
 | 4 | The daemon gives `run` and `n`; until then the present sequence guards stay. Events become hints, `owner` replaces `takenOver`, typed text moves into `doc` | 53, 54 |
 | 5 | Start, open, close, "back" and "show" become tasks | 50, 51, 52, 58, 63, 65 |
 | 6 | Save and its questions become a task | 57 |
