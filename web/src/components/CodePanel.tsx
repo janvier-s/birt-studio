@@ -458,8 +458,11 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     typedXml: () => typedRef.current.text,
     flushPending: async () => {
       const sent = typedRef.current.text;
-      // An apply on its way may already cover what is typed
-      if (inFlight.current && (await inFlight.current) && typedRef.current.text === sent) return true;
+      if (inFlight.current) {
+        // Refused: the report may have changed elsewhere, and the text is about to be set aside. It must not go a second time
+        if (!(await inFlight.current)) return false;
+        if (typedRef.current.text === sent) return true;
+      }
       return typedRef.current.dirty ? handleApplyXml() : true;
     },
   }));

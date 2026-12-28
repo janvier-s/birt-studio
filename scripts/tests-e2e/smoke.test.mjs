@@ -1593,3 +1593,19 @@ flow('90. The "save as" window goes away with its report', {}, async ({ app, new
   await see(app.element(PRODUCT), 'Theirs');
   await form.waitFor({ state: 'detached' });
 });
+
+flow('91. Save, clicked while typed XML is being applied, keeps what another tab changed', { panels: ['code', 'visual'], settings: { 'auto-apply': 'on', 'auto-apply-delay': '5000', ...FILES } }, async ({ app, report, newPage }) => {
+  const original = readFileSync(report, 'utf8');
+  const other = await newPage();
+  await other.edit(TITLE, 'Theirs');
+  await app.page.bringToFront();
+  await typeXml(app);
+  await app.button(/^Enregistrer \(/).click();
+  const back = app.panel('code').getByRole('button', { name: 'Reprendre mon texte' });
+  await back.waitFor();
+  await new Promise((resolve) => setTimeout(resolve, 6000));
+  assert.match(await engineXml(), />Theirs</);
+  assert.equal(readFileSync(report, 'utf8'), original);
+  await back.click();
+  await typedXml(app).waitFor();
+});
