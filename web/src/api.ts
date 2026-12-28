@@ -50,6 +50,9 @@ export type ApiError = Error & { code?: string; detail?: string; /** Of a render
 /** Of a commit: what Git or a check answered, the programs or the passwords to ask about, the files it is about */
 type GitRefusal = { said?: string; programs?: string[]; secrets?: SecretFile[]; paths?: string[]; both?: BothSides[]; address?: string; branch?: string };
 
+/** An edit that stopped at the question about a rename: nothing changed, and there is no error to show */
+export const NOT_RENAMED = 'NOT_RENAMED';
+
 /** Detail of PARAM_NAME, PARAM_LEFT and IN_USE errors: the element, and what uses it */
 export type InUse = { name: string; ids: number[] };
 /** Detail of a PASTE_MISSING error: the names this report lacks, by kind */

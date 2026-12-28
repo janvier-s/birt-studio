@@ -117,8 +117,8 @@ async function unsaved(app, expected) {
   });
 }
 
-/** One flow: `open: false` starts with no report. `panels`: those on screen. `todo`: a known bug, which this flow shows */
-function flow(name, { open = true, legacy = false, panels = ['visual'], settings = {}, todo }, run) {
+/** One flow: `open: false` starts with no report. `change`: gives another XML to the sample. `panels`: those on screen. `todo`: a known bug, which this flow shows */
+function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {}, todo }, run) {
   test(name, { skip, todo, timeout: 120_000 }, async () => {
     const problems = [];
     const stored = { lang: 'fr', tours: '{"offered":true,"done":[]}', 'panels-v1': JSON.stringify(Object.fromEntries(panels.map((key) => [key, true]))), 'code-wrap': 'off', ...settings };
@@ -143,6 +143,7 @@ function flow(name, { open = true, legacy = false, panels = ['visual'], settings
     let app;
     try {
       if (legacy) writeFileSync(report, readFileSync(report, 'utf8').replace('version="3.2.28"', 'version="3.2.15"'));
+      if (change) writeFileSync(report, change(readFileSync(report, 'utf8')));
       if (open) {
         const res = await stack.daemonFetch('/api/open', { method: 'POST', json: { path: report } });
         assert.equal(res.status, 200, await res.text());
@@ -452,6 +453,231 @@ flow('16. Repeated Enter during Save As sends one write', {}, async ({ app }) =>
   await dialog.waitFor({ state: 'hidden' });
   await app.button('single-write').waitFor();
   assert.equal(await app.page.evaluate(() => window.writes), 1);
+});
+
+flow('17. Duplicate, delete, undo: what is selected, and a new preview after each', { panels: ['visual', 'preview'], settings: { 'auto-render': 'on' } }, async ({ app }) => {
+  const { page } = app;
+  const isSelected = (id) => until(`${id} selected in the Outline`, async () => (await app.outline(id).getAttribute('aria-selected', { timeout: 1000 }).catch(() => null)) === 'true');
+  // The answer of an edit, once the preview has asked for the report again
+  const edit = async (key, method, url) => {
+    const drawn = page.waitForRequest('**/api/render', { timeout: RENDER_MS });
+    const [answer] = await Promise.all([page.waitForResponse((res) => res.request().method() === method && url.test(res.url())), page.keyboard.press(key)]);
+    await drawn;
+    return answer.json();
+  };
+  await app.render('HTML');
+  await app.panel('preview').frameLocator('iframe').getByText('Harbour Sailboat').waitFor({ timeout: RENDER_MS });
+  await app.element(TITLE).click();
+  await isSelected(TITLE);
+
+  // A refusal is shown, and the next edit that works takes it away
+  await page.route('**/duplicate', (route) => route.fulfill({ status: 400, json: { error: 'Refused for the test' } }), { times: 1 });
+  await page.keyboard.press('ControlOrMeta+d');
+  const refusal = page.getByRole('alert').filter({ hasText: 'BIRT n’a pas pu le faire' });
+  await refusal.waitFor();
+  await isSelected(TITLE);
+  const { newId: twin } = await edit('ControlOrMeta+d', 'POST', /\/duplicate$/);
+  await isSelected(twin);
+  await refusal.waitFor({ state: 'hidden' });
+
+  const { report } = await edit('Delete', 'DELETE', /\/api\/element\//);
+  await app.element(twin).waitFor({ state: 'detached' });
+  // Nothing is left to show about it: the report itself is selected
+  await page.getByText(`Report #${report.id}`, { exact: true }).waitFor();
+  await edit('ControlOrMeta+z', 'POST', /\/undo$/);
+  await app.element(twin).waitFor();
+});
+
+/** The next call to `url` is refused, and `act` makes it. Gives the message on screen */
+async function refused({ page }, url, act) {
+  await page.route(url, (route) => route.fulfill({ status: 400, json: { error: 'Refused for the test' } }), { times: 1 });
+  await act();
+  const message = page.getByRole('alert').filter({ hasText: 'BIRT n’a pas pu le faire' });
+  await message.waitFor();
+  return message;
+}
+
+flow('18. An element added, deleted or cut takes the earlier error away', {}, async ({ app }) => {
+  const { page } = app;
+  const refuseTwin = () => refused(app, '**/duplicate', () => page.keyboard.press('ControlOrMeta+d'));
+  const insert = () => app.panel('visual').getByRole('button', { name: 'Insérer : Label', exact: true }).click();
+  for (const act of [insert, () => page.keyboard.press('Delete'), () => page.keyboard.press('ControlOrMeta+x')]) {
+    await app.element(TITLE).click();
+    // Delete and cut wait for its properties
+    await page.locator('[data-tour="properties"]').getByText(/ #29$/).waitFor();
+    const refusal = await refuseTwin();
+    await act();
+    await unsaved(app, true);
+    await refusal.waitFor({ state: 'hidden' });
+    await page.keyboard.press('ControlOrMeta+z');
+    await unsaved(app, false);
+  }
+});
+
+flow('19. An undo or a redo that is refused says so, and the next one that works takes the error away', {}, async ({ app }) => {
+  const { keyboard } = app.page;
+  await app.edit(TITLE, 'Edited title');
+  const undone = await refused(app, '**/api/undo', () => keyboard.press('ControlOrMeta+z'));
+  await see(app.element(TITLE), 'Edited title');
+  await app.button(/^Annuler/).click();
+  await see(app.element(TITLE), 'Best Selling Product');
+  await undone.waitFor({ state: 'hidden' });
+
+  const redone = await refused(app, '**/api/redo', () => app.button(/^Rétablir/).click());
+  await see(app.element(TITLE), 'Best Selling Product');
+  await keyboard.press('ControlOrMeta+Shift+z');
+  await see(app.element(TITLE), 'Edited title');
+  await redone.waitFor({ state: 'hidden' });
+});
+
+/** What the engine has now, not the screen */
+const inEngine = async () => (await (await stack.daemonFetch('/api/report')).json()).xml;
+const parameter = (id, name) => `<scalar-parameter name="${name}" id="${id}"><property name="dataType">string</property></scalar-parameter>`;
+/** A chart in the table: a rename cannot change what it reads */
+const withChart = (xml, reads) => xml.replace(/<data id="56">[\s\S]*?<\/data>/, (data) => `${data}<extended-item extensionName="Chart" id="902"><xml-property name="xmlRepresentation"><![CDATA[<model:ChartWithoutAxes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:model="http://www.birt.eclipse.org/ChartModel" xmlns:layout="http://www.birt.eclipse.org/ChartModelLayout" xmlns:type="http://www.birt.eclipse.org/ChartModelType"><Version>2.6.1</Version><Type>Pie Chart</Type><Block><Children xsi:type="layout:TitleBlock"><Label><Caption><Value>Title</Value><Font/></Caption></Label></Children><Children xsi:type="layout:Plot"/><Children xsi:type="layout:Legend"/></Block><SeriesDefinitions><Series xsi:type="type:PieSeries"><DataDefinition><Definition>${reads}</Definition></DataDefinition></Series></SeriesDefinitions></model:ChartWithoutAxes>]]></xml-property></extended-item>`);
+const withParameters = (xml) => withChart(xml, 'params["Month"]')
+  .replace('<data-sources>', () => `<parameters>${parameter(900, 'Year')}${parameter(901, 'Month')}</parameters><data-sources>`);
+
+flow('20. The question about a rename in Properties puts back the name, and nothing else', { change: withParameters, settings: { 'sidebar-sections': '["structure","data"]' } }, async ({ app }) => {
+  const { page } = app;
+  const properties = page.locator('[data-tour="properties"]');
+  const name = properties.locator('[data-property="name"] input');
+  const search = properties.getByRole('searchbox');
+  const cases = [
+    { item: /^Year/, old: 'Year', list: 'selectionList', title: 'Renommer ce paramètre ?', key: 'Enter' },
+    { item: /^Total Sales By Product(?! Line)/, old: 'Total Sales By Product', list: 'filter', title: 'Renommer partout ?', key: 'Tab' },
+    { item: /^Month/, old: 'Month', list: 'selectionList', title: 'Renommer ce paramètre ?', key: 'Enter', left: true },
+  ];
+  for (const { item, old, list, title, key, left } of cases) {
+    await page.getByRole('treeitem', { name: item }).last().click();
+    await until(`${old} in Properties`, async () => (await properties.innerText()).includes(old));
+    await properties.getByRole('radio', { name: 'All' }).click();
+    await search.fill('e');
+    const form = properties.locator(`[data-property="${list}"]`);
+    await form.getByRole('button', { name: 'Ajouter' }).click();
+    const typed = form.locator('input[type="text"], textarea').first();
+    await typed.fill('Typed before');
+    const shows = async (expected) => {
+      await until(`the name ${expected}`, async () => (await name.inputValue()) === expected);
+      assert.equal(await search.inputValue(), 'e');
+      assert.equal(await typed.inputValue({ timeout: 1000 }), 'Typed before');
+    };
+    const question = app.dialog(title);
+    const ask = async () => {
+      await name.fill('Renamed');
+      await name.press(key);
+      await question.waitFor();
+      await shows(old);
+    };
+    const before = await inEngine();
+    await ask();
+    await question.getByRole('button', { name: 'Annuler' }).click();
+    await question.waitFor({ state: 'hidden' });
+    await shows(old);
+    assert.equal(await inEngine(), before);
+
+    await ask();
+    await question.getByRole('button', { name: 'Renommer' }).click();
+    if (left) {
+      await question.getByRole('button', { name: 'Renommer' }).waitFor({ state: 'hidden' });
+      await question.getByText('Fermer', { exact: true }).click();
+      await question.waitFor({ state: 'hidden' });
+      await shows(old);
+      assert.equal(await inEngine(), before);
+      assert.equal(await page.getByRole('alert').filter({ hasText: 'n’a pas pu' }).count(), 0);
+    } else {
+      await shows('Renamed');
+      await page.keyboard.press('ControlOrMeta+z');
+      await until('the first name again', async () => (await inEngine()) === before);
+    }
+  }
+});
+
+flow('21. The form of a table column in Properties waits for the answer about its new name', { change: (xml) => withChart(xml, 'row["TOTALREVENUE"]') }, async ({ app }) => {
+  const { page } = app;
+  await app.outline(46).click();
+  const properties = page.locator('[data-tour="properties"]');
+  await properties.getByText(/ #46$/).waitFor();
+  await properties.getByRole('radio', { name: 'All' }).click();
+  const list = properties.locator('[data-property="boundDataColumns"]');
+  const entry = (n) => list.getByRole('button', { name: 'Modifier l’entrée' }).nth(n);
+  const field = (n) => list.locator(`input[placeholder="${n}"]`);
+  const save = list.getByRole('button', { name: 'Enregistrer' });
+  const question = app.dialog('Renommer partout ?');
+  const before = await inEngine();
+  const fill = async (n) => {
+    await entry(n).click();
+    await field('name').fill('Renamed');
+    await field('displayName').fill('Typed title');
+    await save.click();
+    await question.waitFor();
+  };
+  const kept = async () => {
+    await question.waitFor({ state: 'hidden' });
+    assert.equal(await field('name').inputValue({ timeout: 1000 }), 'Renamed');
+    assert.equal(await field('displayName').inputValue({ timeout: 1000 }), 'Typed title');
+    assert.equal(await inEngine(), before);
+    assert.equal(await properties.getByRole('alert').count(), 0);
+  };
+  // A chart reads this one: there is only a button to close
+  await fill(1);
+  assert.equal(await question.getByRole('button', { name: 'Renommer' }).count(), 0);
+  await question.getByText('Fermer', { exact: true }).click();
+  await kept();
+  await entry(1).click();
+
+  await fill(0);
+  await page.keyboard.press('Escape');
+  await kept();
+  await save.click();
+  await question.getByRole('button', { name: 'Renommer' }).click();
+  await save.waitFor({ state: 'hidden' });
+  const now = await inEngine();
+  assert.match(now, /<property name="name">Renamed<\/property>\s*<text-property name="displayName">Typed title</);
+  assert.match(now, /<property name="resultSetColumn">Renamed</);
+});
+
+/** The table does not have this column of its data set yet */
+const withoutRevenue = (xml) => xml.replace(/<structure>\s*<property name="name">TOTALREVENUE<\/property>\s*<expression name="expression">dataSetRow[\s\S]*?<\/structure>/, '');
+
+flow('22. The window of the columns keeps its form until the new name is agreed and applied', { change: withoutRevenue }, async ({ app }) => {
+  const { page } = app;
+  await page.getByRole('button', { name: 'Colonnes, totaux et groupes' }).first().click();
+  const work = app.dialog('Colonnes, totaux et groupes');
+  await work.getByRole('button', { name: 'Modifier PRODUCTNAME' }).click();
+  const name = work.getByLabel('Nom interne');
+  await name.fill('Renamed');
+  await work.getByText('Options avancées').click();
+  const formula = work.locator('form textarea, form input[placeholder^="dataSetRow"]').first();
+  await formula.fill('row["TOTALREVENUE"]');
+  const before = await inEngine();
+  const question = app.dialog('Renommer partout ?');
+  const save = work.getByRole('button', { name: 'Enregistrer' });
+  const kept = async () => {
+    await question.waitFor({ state: 'hidden' });
+    assert.equal(await name.inputValue({ timeout: 1000 }), 'Renamed');
+    assert.equal(await formula.inputValue({ timeout: 1000 }), 'row["TOTALREVENUE"]');
+    await until('a form ready to save', () => save.isEnabled());
+    assert.equal(await inEngine(), before);
+  };
+  await save.click();
+  await question.getByRole('button', { name: 'Annuler' }).click();
+  await kept();
+  assert.equal(await work.getByRole('alert').count(), 0);
+
+  // The engine can still refuse once the user agreed
+  await save.click();
+  await question.waitFor();
+  await page.route('**/structure', (route) => route.fulfill({ status: 400, json: { error: 'Refused for the test' } }), { times: 1 });
+  await question.getByRole('button', { name: 'Renommer' }).click();
+  await work.getByRole('alert').waitFor();
+  await kept();
+
+  await save.click();
+  await question.getByRole('button', { name: 'Renommer' }).click();
+  await name.waitFor({ state: 'hidden' });
+  await work.getByRole('button', { name: 'Modifier TOTALREVENUE' }).waitFor();
+  assert.match(await inEngine(), /<property name="name">Renamed<\/property>[\s\S]*?row\["TOTALREVENUE"\]/);
 });
 
 // ---- Opening, saving, closing and switching: docs/specs/REPORT_LIFECYCLE.md ----

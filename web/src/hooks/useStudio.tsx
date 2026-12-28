@@ -11,7 +11,7 @@ import { renderText } from '../lib/render-text';
 import { explainProblem } from '../lib/render-problems';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { meanReport, REPORT_CHANGED } from '../lib/page-key';
-import { api, type ApiError, type InUse, type PasteMissing, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
+import { api, NOT_RENAMED, type ApiError, type InUse, type PasteMissing, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
 import { databasesOf } from '../lib/database';
 import type { VersionChoice, VersionNeed } from '../api';
 import { getMessages } from '../i18n';
@@ -163,7 +163,9 @@ export function useStudio() {
   const [opened, setOpened] = useState(0);
   const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
   // Questions before a change that breaks something else, and copies that do not fit
-  const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; uses?: { count: number; byName?: boolean }; run: () => Promise<void> } | null>(null);
+  const [renameAsk, setRenameAsk] = useState<{ detail: InUse; name: string; left: boolean; uses?: { count: number; byName?: boolean }; run: () => Promise<void>; dropped?: () => void } | null>(null);
+  // Cancelled, replaced by another question or gone with the report: a form that waits for the answer always hears of it
+  useEffect(() => () => renameAsk?.dropped?.(), [renameAsk]);
   const [deleteAsk, setDeleteAsk] = useState<{ detail: InUse; ids: number[] } | null>(null);
   const [pasteMissing, setPasteMissing] = useState<PasteMissing | null>(null);
   const [inspector, updateInspector] = useState<ElementInspector | null>(null);
@@ -692,14 +694,22 @@ export function useStudio() {
   }
 
   /** The report reads parameters by name, and so does the program that runs it: the user decides. True when the question is on screen. */
-  function askRename(e: ApiError, name: string, run: () => Promise<void>): boolean {
+  function askRename(e: ApiError, name: string, run: () => Promise<void>, dropped?: () => void): boolean {
     if (e.code === 'RENAME_USES' || e.code === 'RENAME_LEFT') {
-      setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run });
+      setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run, dropped });
       return true;
     }
     if (e.code !== 'PARAM_NAME' && e.code !== 'PARAM_LEFT') return false;
-    setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'PARAM_LEFT', run });
+    setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'PARAM_LEFT', run, dropped });
     return true;
+  }
+
+  const notRenamed = () => Object.assign(new Error(NOT_RENAMED), { code: NOT_RENAMED });
+
+  /** After an edit: the report it gave, and a new preview. What is selected next, and who shows a refusal, is for each edit to say. */
+  function showReport(next: ReportSnapshot) {
+    setReport(next);
+    setRenderVersion((v) => v + 1);
   }
 
   async function handleRenameElement(id: number, name: string, agreed?: boolean): Promise<void> {
@@ -723,10 +733,9 @@ export function useStudio() {
       res = await api.setProperty(id, name, value, clear, agreed);
     } catch (e) {
       if (!askRename(e as ApiError, String(value ?? ''), () => handleSetProperty(id, name, value, clear, true))) throw e;
-      // Drawn anew, the field shows the name the parameter still has
-      setInspector(null);
-      await loadInspector(selectedRef.current);
-      return;
+      // The field that asked shows again the name the element still has. Once the user agreed, it already does.
+      if (agreed) return;
+      throw notRenamed();
     }
     await showEdit(id, res);
   }
@@ -749,8 +758,12 @@ export function useStudio() {
     try {
       res = await api.mutateStructure(id, name, action, opts, agreed);
     } catch (e) {
-      if (!askRename(e as ApiError, String(opts.item?.name ?? ''), () => handleMutateStructure(id, name, action, opts, true))) throw e;
-      return;
+      // The form that asked stays open until the user agrees and the change is made
+      const agrees = await new Promise<boolean>((answer, refuse) => {
+        if (!askRename(e as ApiError, String(opts.item?.name ?? ''), async () => answer(true), () => answer(false))) refuse(e);
+      });
+      if (!agrees) throw notRenamed();
+      return handleMutateStructure(id, name, action, opts, true);
     }
     await showEdit(id, res);
   }
@@ -777,14 +790,14 @@ export function useStudio() {
     const page = type === 'AutoText' ? (report.masterPages.find((p) => p.id === opts?.pageId) ?? report.masterPages[0]) : undefined;
     const toFooter = !!page && parentId !== page.id && !findNodeInReport({ ...report, body: [] }, parentId);
     try {
+      setErrorMsg(null);
       const res = await api.addElement({
         parentId: toFooter ? page.id : parentId,
         type,
         ...(toFooter ? { slotName: 'pageFooter' } : opts?.slotName ? { slotName: opts.slotName } : {}),
         ...(opts?.text ? { text: opts.text } : type === 'Label' ? { text: t.newLabelText } : {}),
       });
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(res.newId);
       if (toFooter) setStatusMsg(t.pageNumberInFooter);
       return res.newId;
@@ -800,8 +813,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.moveElement(id, target);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(id);
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -812,8 +824,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.duplicateElement(id);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(res.newId);
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -844,8 +855,7 @@ export function useStudio() {
 
   async function handleNewPage(page: NewPage) {
     const res = await api.addMasterPage(page);
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     handleSelect(page.from ?? res.newId);
   }
 
@@ -855,8 +865,7 @@ export function useStudio() {
       setErrorMsg(null);
       const target = { targetParentId, targetSlotName };
       const res = copied.path === report?.path ? await api.pasteElement(copied.id, target) : await api.pasteCopied(copied.copyId, target);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(res.newId);
     } catch (e: any) {
       if (e.code === 'PASTE_MISSING') setPasteMissing(e.detail);
@@ -871,8 +880,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.tableOp(id, op);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(res.focusId);
     } catch (e: any) {
       setErrorMsg(e.message);
@@ -882,8 +890,7 @@ export function useStudio() {
   async function handleCreateDataSource(payload: CreateDataSourcePayload) {
     setErrorMsg(null);
     const res = await api.createDataSource(payload);
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     const createdId =
       res.id ?? res.newId ?? res.report.dataSources.find((d) => d.name === payload.name)?.id;
     if (createdId != null) {
@@ -895,8 +902,7 @@ export function useStudio() {
     setErrorMsg(null);
     const res = await api.createDataSet(payload);
     if (res.columnsError) setErrorMsg(fill(t.data.columnsUnread, { reason: explainProblem(queryReason(res.columnsError), t.renderCauses) }));
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     const createdId =
       res.id ?? res.newId ?? res.report.dataSets.find((d) => d.name === payload.name)?.id;
     if (createdId != null) {
@@ -907,15 +913,13 @@ export function useStudio() {
   /** A parameter was created, or a query received its values */
   function handleDataChanged(res: { report: ReportSnapshot; columnsError?: string }, select?: number) {
     setErrorMsg(res.columnsError ? fill(t.data.columnsUnread, { reason: explainProblem(queryReason(res.columnsError), t.renderCauses) }) : null);
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     if (select !== undefined) handleSelect(select);
   }
 
   /** A window that saves by itself gives the report it got back */
   function handleReportEdited(next: ReportSnapshot) {
-    setReport(next);
-    setRenderVersion((v) => v + 1);
+    showReport(next);
     void loadInspector(selectedRef.current);
   }
 
@@ -923,8 +927,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.bindTableColumn(tableId, payload);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       if (typeof res.dataItemId === 'number') {
         handleSelect(res.dataItemId);
       } else {
@@ -942,8 +945,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.manageTableGroup(tableId, payload);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       await loadInspector(selectedRef.current);
     } catch (e: any) {
       e.message = groupMessage(e);
@@ -955,9 +957,9 @@ export function useStudio() {
   async function handleDeleteElement(id: number, agreed = false) {
     if (!report) return;
     try {
+      setErrorMsg(null);
       const res = await api.deleteElement(id, agreed);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(report.id);
     } catch (e: any) {
       if (e.code === 'IN_USE') setDeleteAsk({ detail: e.detail, ids: [id] });
@@ -971,8 +973,7 @@ export function useStudio() {
     try {
       setErrorMsg(null);
       const res = await api.deleteBatch(ids, agreed);
-      setReport(res.report);
-      setRenderVersion((v) => v + 1);
+      showReport(res.report);
       handleSelect(report.id);
     } catch (e: any) {
       if (e.code === 'IN_USE') setDeleteAsk({ detail: e.detail, ids });
@@ -984,8 +985,7 @@ export function useStudio() {
   async function handleSetPropertyBatch(edits: { id: number; name: string; value: unknown }[]) {
     const res = await api.setPropertyBatch(edits);
     if (!res.applied) throw new Error(multiText().select.nothingFits);
-    setReport(res.report);
-    setRenderVersion((v) => v + 1);
+    showReport(res.report);
     await loadInspector(selectedRef.current);
   }
 
@@ -1033,8 +1033,7 @@ export function useStudio() {
   /** The whole text of the report was replaced */
   async function showReplaced(snap: ReportSnapshot, before: string) {
     changeDrafts((drafts) => trackElements(drafts, snap.path, snap.xml, before));
-    setReport(snap);
-    setRenderVersion((v) => v + 1);
+    showReport(snap);
     await reselect(snap);
   }
 
@@ -1064,20 +1063,28 @@ export function useStudio() {
 
   async function handleUndo() {
     if (!report?.canUndo) return;
-    const snap = await api.undo();
-    setReport(snap);
-    // What it says may be undone
-    setStatusMsg('');
-    setRenderVersion((v) => v + 1);
-    await reselect(snap);
+    try {
+      setErrorMsg(null);
+      const snap = await api.undo();
+      showReport(snap);
+      // What it says may be undone
+      setStatusMsg('');
+      await reselect(snap);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
   }
 
   async function handleRedo() {
     if (!report?.canRedo) return;
-    const snap = await api.redo();
-    setReport(snap);
-    setRenderVersion((v) => v + 1);
-    await reselect(snap);
+    try {
+      setErrorMsg(null);
+      const snap = await api.redo();
+      showReport(snap);
+      await reselect(snap);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
   }
 
   // Waits here until the chat panel, opened if needed, has put it in its message box
@@ -1134,8 +1141,7 @@ export function useStudio() {
   async function cleanAxelorLogins() {
     try {
       const { report: snap } = await api.cleanAxelorLogins();
-      setReport(snap);
-      setRenderVersion((v) => v + 1);
+      showReport(snap);
       await reselect(snap);
     } catch (e) {
       setErrorMsg((e as Error).message);
