@@ -216,7 +216,8 @@ final class DatasetRules {
         }
     }
 
-    private static String nameOf(DataSetHandle ds, Object given, String own) {
+    /** The name asked for, when no other column has it, from the query or computed. */
+    static String nameOf(DataSetHandle ds, Object given, String own) {
         String name = required(given, "name").trim();
         for (Map<String, Object> c : DataService.extractDataSetColumns(ds)) {
             if (name.equals(c.get("name")) && !name.equals(own)) {

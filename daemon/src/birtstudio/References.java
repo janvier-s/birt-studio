@@ -121,10 +121,7 @@ final class References {
         try {
             param.setName(name);
             parameterUses(design, old, name);
-            // Charts keep their expressions in a text of their own
-            java.io.ByteArrayOutputStream xml = new java.io.ByteArrayOutputStream();
-            design.serialize(xml);
-            if (readsOf(old).matcher(xml.toString(java.nio.charset.StandardCharsets.UTF_8).replace("&quot;", "\"").replace("&apos;", "'")).find()) {
+            if (stillReads(design, readsOf(old))) {
                 throw new Question("PARAM_LEFT", "The parameter \"" + old + "\" was not renamed: a chart or another part reads it where it cannot be changed here.", detail(old, Set.of()));
             }
             cs.commit();
@@ -134,6 +131,29 @@ final class References {
             if (t instanceof Exception ex) throw ex;
             throw new RuntimeException(t);
         }
+    }
+
+    /** The code that is left as it was: a chart keeps its own in a text. What a label says is no code. */
+    private static boolean stillReads(ReportDesignHandle design, Pattern reads) throws Exception {
+        java.io.ByteArrayOutputStream xml = new java.io.ByteArrayOutputStream();
+        design.serialize(xml);
+        javax.xml.parsers.DocumentBuilderFactory factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setXIncludeAware(false);
+        factory.setExpandEntityReferences(false);
+        org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(xml.toByteArray()));
+        for (String tag : List.of("expression", "method", "value", "xml-property")) {
+            org.w3c.dom.NodeList all = document.getElementsByTagName(tag);
+            for (int i = 0; i < all.getLength(); i++) {
+                org.w3c.dom.Element e = (org.w3c.dom.Element) all.item(i);
+                boolean chart = "xml-property".equals(tag);
+                if (chart && !"xmlRepresentation".equals(e.getAttribute("name")) || ExpressionType.CONSTANT.equals(e.getAttribute("type"))) continue;
+                // Plain texts use the same tag, such as the resource files. A formula without a type has already followed
+                if ("value".equals(tag) && !ExpressionType.JAVASCRIPT.equals(e.getAttribute("type"))) continue;
+                if (reads.matcher(chart ? Renames.unescaped(e.getTextContent()) : e.getTextContent()).find()) return true;
+            }
+        }
+        return false;
     }
 
     // ---- Following a rename -------------------------------------------------

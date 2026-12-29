@@ -259,12 +259,14 @@ final class DataBindings {
     }
 
     /** Totals name the group they are computed on: BIRT refuses the whole table when that group is gone. */
-    static void renameGroup(GroupHandle group, String name) throws Exception {
+    static void renameGroup(GroupHandle group, String wanted) throws Exception {
         String old = group.getName();
         CommandStack cs = group.getModuleHandle().getCommandStack();
         cs.startTrans("Rename group");
         try {
-            group.setName(name);
+            group.setName(wanted.trim());
+            // As BIRT keeps it: the totals must name the same one
+            String name = group.getName();
             if (old != null && !old.equals(name)) {
                 for (DesignElementHandle h : inScope(group.getContainer(), old)) renameInTotals(h, old, name);
             }
@@ -339,7 +341,8 @@ final class DataBindings {
         ListingHandle table = findEnclosingTable(design, id, null);
         String action = str(body.get("action"), "").toLowerCase(Locale.ROOT);
         Long groupId = parseOptionalLong(body.get("groupId"));
-        String name = str(body.get("name"), null);
+        String given = str(body.get("name"), null);
+        String name = given == null ? null : given.trim();
         String keyExpr = str(body.get("keyExpr"), null);
         String sortDirection = str(body.get("sortDirection"), null);
         String pageBreakBefore = str(body.get("pageBreakBefore"), null);
