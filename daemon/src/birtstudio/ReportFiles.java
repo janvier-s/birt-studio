@@ -82,8 +82,9 @@ final class ReportFiles {
 
     /** Not BIRT's own save, which writes its latest version in every file. */
     static byte[] writeReport(Path target, Object versionChoice) throws IOException {
-        fileVersion.prepareSave(serialize(currentDesign), versionChoice == null ? null : String.valueOf(versionChoice));
-        byte[] bytes = serializeDesignBytes();
+        ReportVersion.SavePlan plan = fileVersion.prepareSave(
+            serialize(currentDesign), versionChoice == null ? null : String.valueOf(versionChoice));
+        byte[] bytes = plan.bytes;
         // A crash or a full disk must not truncate the user's report: write a sibling file, then move it into place.
         // Through a symlink: replace the file it points to, not the link itself.
         Path real;
@@ -106,6 +107,7 @@ final class ReportFiles {
             } catch (AtomicMoveNotSupportedException e) {
                 Files.move(tmp, real, StandardCopyOption.REPLACE_EXISTING);
             }
+            plan.commit();
         } finally {
             Files.deleteIfExists(tmp);
         }

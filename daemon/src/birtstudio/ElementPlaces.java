@@ -74,9 +74,11 @@ final class ElementPlaces {
             }
             cs.commit();
             return created.getID();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -276,9 +278,11 @@ final class ElementPlaces {
             kept.requireColumns(findElement(id));
             cs.commit();
             return id;
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -365,9 +369,11 @@ final class ElementPlaces {
             try {
                 for (DesignElementHandle child : new ArrayList<>(cell.getContent().getContents())) child.drop();
                 cs.commit();
-            } catch (Exception e) {
+            } catch (Throwable t) {
                 cs.rollback();
-                throw e;
+                if (t instanceof Error err) throw err;
+                if (t instanceof Exception ex) throw ex;
+                throw new RuntimeException(t);
             }
         } else {
             if (h instanceof GroupHandle group) DataBindings.requireUnused(group);

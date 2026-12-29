@@ -97,9 +97,11 @@ final class Renames {
             walk.on(new Tally(true));
             cs.commit();
             return count;
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -113,9 +115,11 @@ final class Renames {
             column.setName(name);
             cs.commit();
             return count;
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -154,7 +158,7 @@ final class Renames {
     // ---- Styles -------------------------------------------------------------
 
     private static void style(ReportDesignHandle design, String old, String name, Tally tally) throws Exception {
-        Pattern inScript = Pattern.compile("(\\bsetStyleName\\s*\\(\\s*|\\bstyleName\\s*=(?!=)\\s*)([\"'])" + Pattern.quote(old) + "\\2");
+        Pattern inScript = Pattern.compile("(\\bsetStyleName\\s*\\(\\s*|\\bstyleName\\s*=(?!=)\\s*)([\"'])" + ExpressionService.quotedName(old) + "\\2");
         for (DesignElementHandle h : References.everything(design)) {
             reference(h, "style", old, name, tally);
             entries(h, "highlightRules", List.of(HighlightRule.STYLE_MEMBER), old, name, tally);
@@ -169,7 +173,7 @@ final class Renames {
     // ---- Data sets ----------------------------------------------------------
 
     private static void dataSet(ReportDesignHandle design, DesignElementHandle renamed, String old, String name, Tally tally) throws Exception {
-        String text = Pattern.quote(old);
+        String text = ExpressionService.quotedName(old);
         Pattern inCode = Pattern.compile("(\\b(?:openDataSet|findDataSet|getDataSet)\\s*\\(\\s*|\\bdataSets\\s*\\[\\s*)([\"'])" + text + "\\2");
         // The columns of a joined data set carry the name of the one they come from: "Orders::ID"
         Pattern joined = Pattern.compile("([\"'])" + text + "(?=::)");
@@ -195,7 +199,10 @@ final class Renames {
                 entries(h, "joinConditions", List.of(JoinCondition.LEFT_DATASET_MEMBER, JoinCondition.RIGHT_DATASET_MEMBER), old, name, tally);
             }
             code(h, inCode, m -> m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0)), tally);
-            if (isJoined) code(h, joined, m -> m.group(1) + DataService.escapeJsString(name), tally);
+            if (isJoined) code(h, joined, m -> {
+                String q = ExpressionService.quoted(name, m.group(1).charAt(0));
+                return q.substring(0, q.length() - 1);
+            }, tally);
         }
         tally.ids.remove(renamed.getID());
     }
@@ -265,7 +272,7 @@ final class Renames {
     private static Pattern rowPattern(String outer, String old, ReportItemHandle owner) {
         String text = Pattern.quote(old);
         String start = outer.isEmpty() && owner instanceof ExtendedItemHandle ? "(?:row|data)" : "row";
-        return Pattern.compile("((?<![\\w$.])" + start + outer + ")\\s*(?:\\[\\s*([\"'])" + text + "\\2\\s*\\]|\\.\\s*" + text + "(?![\\w$]))");
+        return Pattern.compile("((?<![\\w$.])" + start + outer + ")\\s*(?:\\[\\s*([\"'])" + ExpressionService.quotedName(old) + "\\2\\s*\\]|\\.\\s*" + text + "(?![\\w$]))");
     }
 
     /** A chart keeps its formulas in a text of its own, which is not changed here. */
@@ -284,7 +291,7 @@ final class Renames {
     /** vars["Name"], vars.Name, reportContext.getPageVariable("Name") and the automatic text that shows it. */
     private static void variable(ReportDesignHandle design, String old, String name, Tally tally) throws Exception {
         String text = Pattern.quote(old);
-        Pattern quoted = Pattern.compile("(\\bvars\\s*\\[\\s*|\\b[gs]etPageVariable\\s*\\(\\s*)([\"'])" + text + "\\2");
+        Pattern quoted = Pattern.compile("(\\bvars\\s*\\[\\s*|\\b[gs]etPageVariable\\s*\\(\\s*)([\"'])" + ExpressionService.quotedName(old) + "\\2");
         Pattern dotted = Pattern.compile("(\\bvars)\\s*\\.\\s*" + text + "(?![\\w$])");
         List<DesignElementHandle> all = new ArrayList<>(References.everything(design));
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -312,7 +319,7 @@ final class Renames {
     static void followColumn(DataSetHandle owner, String old, String name) throws Exception {
         for (DesignElementHandle h : References.everything((ReportDesignHandle) owner.getModuleHandle())) {
             boolean inside = h.getElement() == owner.getElement();
-            Pattern reads = Pattern.compile("((?<![\\w$.])" + (inside ? "row" : "dataSetRow") + "\\s*\\[\\s*)([\"'])" + Pattern.quote(old) + "\\2");
+            Pattern reads = Pattern.compile("((?<![\\w$.])" + (inside ? "row" : "dataSetRow") + "\\s*\\[\\s*)([\"'])" + ExpressionService.quotedName(old) + "\\2");
             for (ExpressionService.Found found : ExpressionService.found(h)) {
                 DataSetHandle read = ExpressionService.scopeOf(h, found.property()).dataSet();
                 if (read == null || read.getElement() != owner.getElement()) continue;

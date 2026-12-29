@@ -48,9 +48,10 @@ final class References {
     /** params["Name"], params.Name and reportContext.getParameterValue("Name") */
     private static Pattern readsOf(String name) {
         String text = Pattern.quote(name);
-        return Pattern.compile("(\\bparams\\s*\\[\\s*)([\"'])" + text + "\\2(?=\\s*\\])"
+        String inQuotes = ExpressionService.quotedName(name);
+        return Pattern.compile("(\\bparams\\s*\\[\\s*)([\"'])" + inQuotes + "\\2(?=\\s*\\])"
             + "|\\bparams\\s*\\.\\s*" + text + "(?![\\w$])"
-            + "|(\\b(?:[gs]etParameter(?:Value|DisplayText)|findParameter)\\s*\\(\\s*)([\"'])" + text + "\\4");
+            + "|(\\b(?:[gs]etParameter(?:Value|DisplayText)|findParameter)\\s*\\(\\s*)([\"'])" + inQuotes + "\\4");
     }
 
     private static String rename(String code, Pattern reads, String name) {
@@ -127,9 +128,11 @@ final class References {
                 throw new Question("PARAM_LEFT", "The parameter \"" + old + "\" was not renamed: a chart or another part reads it where it cannot be changed here.", detail(old, Set.of()));
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 

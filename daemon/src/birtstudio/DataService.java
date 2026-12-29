@@ -322,9 +322,11 @@ final class DataService {
             design.getDataSources().add(created);
             cs.commit();
             return created.getID();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -392,9 +394,11 @@ final class DataService {
             if (!rawCols.isEmpty()) populateDataSetColumns(created, rawCols);
             cs.commit();
             return created.getID();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -535,9 +539,11 @@ final class DataService {
             }
             populateDataSetColumns(dsh, read);
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 

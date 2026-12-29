@@ -76,20 +76,35 @@ final class RouteSupport {
             requireOpen();
             requireReport(ex);
             work.run();
+            if (currentDesign != null && currentDesign.getCommandStack().canUndo()) {
+                XML_REDO.clear();
+            }
+        }
+    }
+
+    /** Report-level actions (save, undo, redo, XML apply, close, trust) that manage history themselves. */
+    static void reportAction(HttpExchange ex, Work work) throws Exception {
+        synchronized (LOCK) {
+            requireOpen();
+            requireReport(ex);
+            work.run();
         }
     }
 
     /** One undo step, or no change at all. */
     static <T> T inTransaction(CommandStack stack, String label, Callable<T> work) throws Exception {
         stack.startTrans(label);
+        T result;
         try {
-            T result = work.call();
-            stack.commit();
-            return result;
-        } catch (Exception e) {
+            result = work.call();
+        } catch (Throwable t) {
             stack.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
+        stack.commit();
+        return result;
     }
 
     /** Names and values in turn. A value may be null. */

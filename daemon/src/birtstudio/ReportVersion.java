@@ -63,13 +63,17 @@ final class ReportVersion {
 
     /** The report did not change: only its version is not the one BIRT wrote. */
     byte[] apply(byte[] xml) {
+        return applyVersion(xml, written);
+    }
+
+    private static byte[] applyVersion(byte[] xml, String version) {
         int end = 0;
         // The first tag after the header line
         while (end < xml.length && !(xml[end] == '<' && end + 1 < xml.length && Character.isLetter(xml[end + 1]))) end++;
         int start = end;
         while (end < xml.length && xml[end] != '>') end++;
         String tag = new String(xml, start, end - start, StandardCharsets.UTF_8);
-        byte[] changed = tag.replaceFirst(" version=\"[^\"]*\"", " version=\"" + written + "\"").getBytes(StandardCharsets.UTF_8);
+        byte[] changed = tag.replaceFirst(" version=\"[^\"]*\"", " version=\"" + version + "\"").getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream out = new ByteArrayOutputStream(xml.length + 8);
         out.write(xml, 0, start);
         out.writeBytes(changed);
@@ -77,11 +81,34 @@ final class ReportVersion {
         return out.toByteArray();
     }
 
+    /** Prepared bytes and version state for a save: commit only after the file is moved into place. */
+    static final class SavePlan {
+        private final ReportVersion owner;
+        private final String nextWritten;
+        private final String nextAgreed;
+        private final List<String> addKeptAnyway;
+        final byte[] bytes;
+
+        private SavePlan(ReportVersion owner, String nextWritten, String nextAgreed, List<String> addKeptAnyway, byte[] bytes) {
+            this.owner = owner;
+            this.nextWritten = nextWritten;
+            this.nextAgreed = nextAgreed;
+            this.addKeptAnyway = addKeptAnyway;
+            this.bytes = bytes;
+        }
+
+        void commit() {
+            owner.keptAnyway.addAll(addKeptAnyway);
+            owner.agreed = nextAgreed;
+            owner.written = nextWritten;
+        }
+    }
+
     /**
-     * Before saving: the version to write.
+     * Before saving: the version to write, without mutating this version state until the write succeeds.
      * @param choice "raise", "keep" or null when the user was not asked
      */
-    void prepareSave(byte[] xml, String choice) {
+    SavePlan prepareSave(byte[] xml, String choice) {
         String base = isOlder(original, OLDEST) ? OLDEST : original;
         String needed = base;
         boolean keepable = base.equals(original);
@@ -96,17 +123,19 @@ final class ReportVersion {
             if (refused) keepable = false;
             if (refused || !keptAnyway.contains(e.getKey())) asked = true;
         }
+        String nextAgreed = agreed;
+        List<String> addKeptAnyway = List.of();
         if ("raise".equals(choice)) {
-            agreed = needed;
+            nextAgreed = needed;
         } else if ("keep".equals(choice) && keepable) {
-            keptAnyway.addAll(names);
-            agreed = null;
+            addKeptAnyway = names;
+            nextAgreed = null;
             needed = base;
         } else if (agreed == null || isOlder(agreed, needed)) {
             if (asked) throw new Choice(original, needed, names, keepable);
             needed = base;
         }
-        written = needed;
+        return new SavePlan(this, needed, nextAgreed, addKeptAnyway, applyVersion(xml, needed));
     }
 
     private static boolean isOlder(String version, String than) {

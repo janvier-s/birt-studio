@@ -64,7 +64,7 @@ final class ReportRoutes {
 
     private static void close(HttpExchange ex) throws Exception {
         Map<String, Object> body = readJsonBody(ex);
-        changing(ex, () -> {
+        reportAction(ex, () -> {
             if (!currentPath.equals(body.get("path"))) {
                 throw new ExpressionService.Conflict("REPORT_CHANGED", "Another report is open.");
             }
@@ -91,26 +91,50 @@ final class ReportRoutes {
     }
 
     private static void undo(HttpExchange ex) throws Exception {
-        changing(ex, () -> {
+        reportAction(ex, () -> {
             CommandStack cs = currentDesign.getCommandStack();
             if (cs.canUndo()) {
                 cs.undo();
             } else if (!XML_UNDO.isEmpty()) {
-                XML_REDO.push(serializeDesignBytes());
-                reloadFromXmlBytes(XML_UNDO.pop());
+                List<byte[]> redoChain = new ArrayList<>();
+                int redone = 0;
+                try {
+                    redoChain.add(serializeDesignBytes());
+                    // The steps furthest ahead are dropped when a big report has too many
+                    long size = redoChain.get(0).length;
+                    while (cs.canRedo() && size < MAX_XML_UNDO_BYTES) {
+                        cs.redo();
+                        redone++;
+                        byte[] step = serializeDesignBytes();
+                        redoChain.add(step);
+                        size += step.length;
+                    }
+                    reloadFromXmlBytes(XML_UNDO.peek());
+                } catch (Throwable failure) {
+                    for (int i = 0; i < redone; i++) cs.undo();
+                    if (failure instanceof Error err) throw err;
+                    if (failure instanceof Exception e) throw e;
+                    throw new RuntimeException(failure);
+                }
+                XML_UNDO.pop();
+                for (int i = redoChain.size() - 1; i >= 0; i--) {
+                    XML_REDO.push(redoChain.get(i));
+                }
             }
             sendReport(ex);
         });
     }
 
     private static void redo(HttpExchange ex) throws Exception {
-        changing(ex, () -> {
+        reportAction(ex, () -> {
             CommandStack cs = currentDesign.getCommandStack();
             if (cs.canRedo()) {
                 cs.redo();
             } else if (canRedoXml()) {
-                XML_UNDO.push(serializeDesignBytes());
-                reloadFromXmlBytes(XML_REDO.pop());
+                byte[] prev = serializeDesignBytes();
+                reloadFromXmlBytes(XML_REDO.peek());
+                XML_REDO.pop();
+                pushXmlUndo(prev);
             }
             sendReport(ex);
         });
@@ -118,7 +142,7 @@ final class ReportRoutes {
 
     private static void applyXml(HttpExchange ex) throws Exception {
         Map<String, Object> body = readJsonBody(ex);
-        changing(ex, () -> {
+        reportAction(ex, () -> {
             // Typed for a report that another client has closed since
             if (body.get("report") != null && !currentPath.equals(body.get("report"))) {
                 throw new IllegalStateException("Another report is open now. The XML was not applied.");
@@ -131,15 +155,15 @@ final class ReportRoutes {
     private static void save(HttpExchange ex) throws Exception {
         Map<String, Object> body = readJsonBody(ex);
         String saveAs = body.get("path") != null ? String.valueOf(body.get("path")) : null;
-        changing(ex, () -> {
+        reportAction(ex, () -> {
             if (saveAs != null && !saveAs.isBlank()) {
                 saveUnder(saveAs, body);
             } else {
                 ReportFiles.requireNothingLost(Path.of(currentPath), body);
                 fileAtOpen = ReportFiles.writeReport(Path.of(currentPath), body.get("version"));
             }
-            if (trusted) ReportTrust.remember(currentPath, fileAtOpen);
             savedXml = serializeDesignBytes();
+            if (trusted) ReportTrust.remember(currentPath, fileAtOpen);
             ex.getResponseHeaders().set("X-Save-Source", ReportRender.rememberSource(currentPath, savedXml));
             sendJson(ex, 200, fields("ok", true, "path", currentPath));
         });
@@ -160,14 +184,17 @@ final class ReportRoutes {
             currentDesign.setFileName(target);
             ReportFiles.relinkLibraries(libraries, Path.of(target), links);
             fileAtOpen = ReportFiles.writeReport(Path.of(target), body.get("version"));
-        } catch (Exception e) {
+        } catch (Throwable t) {
             // BIRT keeps the refused name: every later save would fail too
             currentDesign.setFileName(before);
             links.forEach(IncludedLibrary::setFileName);
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception e) throw e;
+            throw new RuntimeException(t);
         }
         // The earlier texts hold the old links: going back to one would lose the libraries
         if (!links.isEmpty()) {
+            currentDesign.getCommandStack().flush();
             XML_UNDO.clear();
             XML_REDO.clear();
         }
@@ -176,7 +203,7 @@ final class ReportRoutes {
 
     private static void trust(HttpExchange ex) throws Exception {
         // From the page only: no tool of the AI leads here
-        changing(ex, () -> {
+        reportAction(ex, () -> {
             ReportTrust.remember(currentPath, fileAtOpen);
             trusted = true;
         });

@@ -73,6 +73,7 @@ final class ElementRoutes {
         } else if (renames && Renames.concerns(h)) {
             Renames.rename(h, String.valueOf(value).trim());
         } else if (clear && !property.contains(".")) {
+            if (h instanceof GroupHandle group && "groupName".equals(property)) DataBindings.requireUnused(group);
             h.clearProperty(property);
         } else {
             ElementEdits.setSmartProperty(h, property, clear ? null : value);

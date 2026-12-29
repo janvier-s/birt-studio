@@ -33,6 +33,7 @@ import org.mozilla.javascript.ast.StringLiteral;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Reads, writes and checks BIRT expressions, and lists what each one may use. */
 final class ExpressionService {
@@ -283,6 +284,16 @@ final class ExpressionService {
     }
 
     /** `name` as a JavaScript text between these quotes. */
+    /** A pattern for the name between quotes: as it is, or escaped as {@link #quoted} writes it. */
+    static String quotedName(String name) {
+        Set<String> forms = new LinkedHashSet<>(List.of(name));
+        for (char quote : new char[] {'"', '\''}) {
+            String text = quoted(name, quote);
+            forms.add(text.substring(1, text.length() - 1));
+        }
+        return forms.stream().map(Pattern::quote).collect(Collectors.joining("|", "(?:", ")"));
+    }
+
     static String quoted(String name, char quote) {
         String text = DataService.escapeJsString(name);
         if (quote == '\'') text = text.replace("\\\"", "\"").replace("'", "\\'");

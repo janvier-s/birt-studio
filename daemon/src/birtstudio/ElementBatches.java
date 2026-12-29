@@ -47,9 +47,11 @@ final class ElementBatches {
                 ElementEdits.setSmartProperty(h, edit.name(), edit.value());
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
         return counts;
     }
@@ -76,9 +78,11 @@ final class ElementBatches {
                 ElementPlaces.deleteElement(h);
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
         return tops.size();
     }

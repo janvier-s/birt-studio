@@ -269,9 +269,11 @@ final class DataBindings {
                 for (DesignElementHandle h : inScope(group.getContainer(), old)) renameInTotals(h, old, name);
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -372,9 +374,11 @@ final class DataBindings {
                     table.getGroups().add(grp);
                     cs.commit();
                     return grp.getID();
-                } catch (Exception e) {
+                } catch (Throwable t) {
                     cs.rollback();
-                    throw e;
+                    if (t instanceof Error err) throw err;
+                    if (t instanceof Exception ex) throw ex;
+                    throw new RuntimeException(t);
                 }
             }
             case "update" -> {
@@ -403,9 +407,11 @@ final class DataBindings {
                     }
                     cs.commit();
                     return grp.getID();
-                } catch (Exception e) {
+                } catch (Throwable t) {
                     cs.rollback();
-                    throw e;
+                    if (t instanceof Error err) throw err;
+                    if (t instanceof Exception ex) throw ex;
+                    throw new RuntimeException(t);
                 }
             }
             case "remove" -> {
@@ -417,9 +423,11 @@ final class DataBindings {
                     grp.drop();
                     cs.commit();
                     return removedId;
-                } catch (Exception e) {
+                } catch (Throwable t) {
                     cs.rollback();
-                    throw e;
+                    if (t instanceof Error err) throw err;
+                    if (t instanceof Exception ex) throw ex;
+                    throw new RuntimeException(t);
                 }
             }
             default -> throw new IllegalArgumentException("Unsupported group action: " + action);

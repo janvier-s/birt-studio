@@ -61,9 +61,11 @@ final class ParameterService {
             write(design, p, rest);
             cs.commit();
             return p.getID();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -75,9 +77,11 @@ final class ParameterService {
         try {
             write(design, p, body);
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -337,9 +341,11 @@ final class ParameterService {
             if (!only) setInputs(ds, body.get("inputs"));
             if (body.containsKey("among")) setAmong(ds, body.get("among"));
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -355,9 +361,11 @@ final class ParameterService {
                 connect(design, ds, place.intValue(), entry.get("parameter"), entry.get("column"));
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 

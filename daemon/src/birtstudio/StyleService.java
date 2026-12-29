@@ -97,9 +97,11 @@ final class StyleService {
             }
             cs.commit();
             return target.getID();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -238,9 +240,11 @@ final class StyleService {
                 made.add(Map.of("id", target.getID(), "name", target.getName()));
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
         out.put("styles", made);
         return out;
