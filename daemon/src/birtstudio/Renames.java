@@ -227,7 +227,7 @@ final class Renames {
             for (IElementPropertyDefn method : h.getDefn().getMethods()) {
                 PropertyHandle script = h.getPropertyHandle(method.getName());
                 if (script == null || !script.isLocal() || script.getStringValue() == null || !script.getStringValue().contains(old)) continue;
-                String next = inRow(script.getStringValue(), rows, owner, old, name, h, tally);
+                String next = inRowData(inRow(script.getStringValue(), rows, owner, old, name, h, tally), rows, owner, old, name, h, tally);
                 if (tally.rewrite && !next.equals(script.getStringValue())) script.setValue(next);
             }
             if (h instanceof TextItemHandle text && text.getContent() != null && text.getContent().contains(old)) {
@@ -275,15 +275,44 @@ final class Renames {
         return Pattern.compile("((?<![\\w$.])" + start + outer + ")\\s*(?:\\[\\s*([\"'])" + ExpressionService.quotedName(old) + "\\2\\s*\\]|\\.\\s*" + text + "(?![\\w$]))");
     }
 
+    private static final String ROW_DATA = "this\\s*\\.\\s*getRowData\\s*\\(\\s*\\)";
+
+    /** In a script, `this.getRowData().getColumnValue("x")` reads the same binding as `row["x"]`, also by a variable. */
+    private static String inRowData(String source, ReportItemHandle rows, ReportItemHandle owner, String old, String name, DesignElementHandle h, Tally tally) {
+        if (!source.contains("getColumnValue")) return source;
+        StringJoiner known = new StringJoiner("|", "(?<![\\w$.])(?:", ")");
+        known.add(ROW_DATA);
+        Matcher variable = Pattern.compile("(?<![\\w$.])([\\w$]+)\\s*=\\s*" + ROW_DATA + "(?!\\s*\\.)").matcher(source);
+        while (variable.find()) {
+            String given = Pattern.quote(variable.group(1));
+            // Given something else too, it is not known what it reads
+            if (!Pattern.compile("(?<![\\w$.])" + given + "\\s*=(?!=)(?!\\s*" + ROW_DATA + "(?!\\s*\\.))").matcher(source).find()) known.add(given);
+        }
+        String reads = "\\s*\\.\\s*getColumnValue\\s*\\(\\s*)([\"'])" + ExpressionService.quotedName(old) + "\\2(?=\\s*\\))";
+        Pattern own = Pattern.compile("(" + known + reads);
+        if (Pattern.compile("(" + reads).matcher(own.matcher(source).replaceAll("")).find()) {
+            for (ReportItemHandle up = rows; up != null; up = ExpressionService.rowsOwner(up.getContainer())) {
+                if (means(up, owner, old)) throw left(h, old, "a script of #" + h.getID() + " reads it from a row that is not known here.");
+            }
+        }
+        if (rows == null || !means(rows, owner, old)) return source;
+        return replace(source, own, m -> m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0)), h, tally);
+    }
+
     /** A chart keeps its formulas in a text of its own, which is not changed here. */
     private static void requireNoChart(ExtendedItemHandle chart, ReportItemHandle owner, String old) {
+        if (means(chart, owner, old)) requireNoChart(chart, rowPattern("", old, owner), old);
+    }
+
+    private static void requireNoChart(ExtendedItemHandle chart, Pattern reads, String old) {
         Object xml = chart.getProperty("xmlRepresentation");
         if (xml == null) return;
-        String text = String.valueOf(xml).replace("&quot;", "\"").replace("&apos;", "'");
-        if (means(chart, owner, old) && rowPattern("", old, owner).matcher(text).find()) {
-            throw new References.Question("RENAME_LEFT", "\"" + old + "\" was not renamed: the chart #" + chart.getID() + " reads it, and a chart cannot be changed here.",
-                Map.of("name", old, "ids", List.of(chart.getID())));
-        }
+        String text = String.valueOf(xml).replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+        if (reads.matcher(text).find()) throw left(chart, old, "the chart #" + chart.getID() + " reads it, and a chart cannot be changed here.");
+    }
+
+    private static References.Question left(DesignElementHandle h, String old, String why) {
+        return new References.Question("RENAME_LEFT", "\"" + old + "\" was not renamed: " + why, Map.of("name", old, "ids", List.of(h.getID())));
     }
 
     // ---- Page variables -----------------------------------------------------
@@ -317,6 +346,11 @@ final class Renames {
 
     /** Inside the transaction of the caller: `row` or `dataSetRow` in the data set itself, `dataSetRow` in what shows it. */
     static void followColumn(DataSetHandle owner, String old, String name) throws Exception {
+        followColumn(owner, old, name, Set.of());
+    }
+
+    /** `path`: the data sets it came through. A broken report may join one with itself without end. */
+    private static void followColumn(DataSetHandle owner, String old, String name, Set<Long> path) throws Exception {
         String column = "\\s*(?:\\[\\s*([\"'])" + ExpressionService.quotedName(old) + "\\2\\s*\\]|\\.\\s*" + Pattern.quote(old) + "(?![\\w$]))";
         Pattern inside = Pattern.compile("((?<![\\w$.])(?:row|dataSetRow))" + column);
         // On the page, `row` reads a column binding, which keeps its own name
@@ -332,6 +366,8 @@ final class Renames {
                 if (!changed.equals(found.place().text())) ExpressionService.write(found.place(), changed);
             }
             if (!readsRows(h, "", owner)) continue;
+            // BIRT makes a binding of its own for a chart that reads `dataSetRow` without one
+            if (h instanceof ExtendedItemHandle chart && chart.getPropertyDefn("xmlRepresentation") != null) requireNoChart(chart, outside, old);
             scripts(h, reads, next, tally);
             if (h instanceof TextItemHandle text && text.getContent() != null) {
                 String changed = ExpressionService.VALUE_OF.matcher(text.getContent()).replaceAll(part ->
@@ -339,9 +375,44 @@ final class Renames {
                 if (!changed.equals(text.getContent())) text.setContent(changed);
             }
         }
+        Set<Long> through = new HashSet<>(path);
+        through.add(owner.getID());
+        for (DesignElementHandle h : References.everything((ReportDesignHandle) owner.getModuleHandle())) {
+            if (h instanceof JointDataSetHandle joint && !through.contains(joint.getID())) followJoined(joint, owner, old, name, inside, next, tally, through);
+        }
+    }
+
+    /** What joins the data set compares its column, and has it as "Orders::ID": as "Orders1::ID" and "Orders2::ID" when joined with itself. */
+    private static void followJoined(JointDataSetHandle joint, DataSetHandle owner, String old, String name,
+                                     Pattern reads, java.util.function.Function<Matcher, String> next, Tally tally, Set<Long> path) throws Exception {
+        boolean left = false;
+        boolean right = false;
+        for (Iterator<?> it = joint.joinConditionsIterator(); it.hasNext();) {
+            if (!(it.next() instanceof JoinConditionHandle c)) continue;
+            left = owner.getName().equals(c.getLeftDataSet());
+            right = owner.getName().equals(c.getRightDataSet());
+            if (left) condition(joint, ExpressionService.find(c, JoinCondition.LEFT_EXPRESSION_MEMBER), reads, next, tally);
+            if (right) condition(joint, ExpressionService.find(c, JoinCondition.RIGHT_EXPRESSION_MEMBER), reads, next, tally);
+        }
+        List<String> prefixes = left && right ? List.of(owner.getName() + "1::", owner.getName() + "2::")
+            : left || right ? List.of(owner.getName() + "::") : List.of();
+        for (String prefix : prefixes) {
+            // It may be joined again: "Sales::Orders::ID"
+            followColumn(joint, prefix + old, prefix + name, path);
+            DatasetRules.forget(joint, prefix + old, prefix + name);
+        }
+    }
+
+    private static void condition(JointDataSetHandle joint, ExpressionService.Place place, Pattern reads,
+                                  java.util.function.Function<Matcher, String> next, Tally tally) throws Exception {
+        if (place == null || place.text() == null || ExpressionType.CONSTANT.equals(place.type())) return;
+        String changed = replace(place.text(), reads, next, joint, tally);
+        if (!changed.equals(place.text())) ExpressionService.write(place, changed);
     }
 
     private static boolean readsRows(DesignElementHandle h, String property, DataSetHandle owner) {
+        // The conditions of a join read the data sets it joins, not its own rows
+        if (h instanceof JointDataSetHandle && JointDataSetHandle.JOIN_CONDITONS_PROP.equals(property)) return false;
         DataSetHandle read = ExpressionService.scopeOf(h, property).dataSet();
         return read != null && read.getElement() == owner.getElement();
     }

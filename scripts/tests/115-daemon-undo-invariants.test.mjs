@@ -482,6 +482,164 @@ describe('Daemon edit, rename, save, and undo/redo invariants', () => {
     assert.ok(!(await get('/api/report')).data.xml.includes('Net total'), 'one step to undo');
   });
 
+  // Q and P both compute "x". What joins them names their columns "Q::x" and "P::x", or "Q1::x" and "Q2::x" for Q with itself.
+  const queryWith = (name, id) => `<oda-data-set extensionID="org.eclipse.birt.report.data.oda.jdbc.JdbcSelectDataSet" name="${name}" id="${id}">
+    <list-property name="computedColumns"><structure><property name="name">x</property><expression name="expression" type="javascript">1</expression><property name="dataType">decimal</property></structure></list-property>
+    <property name="dataSource">DS</property><xml-property name="queryText"><![CDATA[SELECT id FROM t]]></xml-property></oda-data-set>`;
+  const join = (name, id, left, right, onLeft, onRight, more = '') => `<joint-data-set name="${name}" id="${id}">${more}
+    <list-property name="joinConditions"><structure><property name="joinType">inner</property><property name="joinOperator">eq</property>
+      <property name="leftDataSet">${left}</property><property name="rightDataSet">${right}</property>
+      <expression name="leftExpression" type="javascript">${onLeft}</expression><expression name="rightExpression" type="javascript">${onRight}</expression></structure></list-property>
+    <simple-property-list name="dataSets"><value>${left}</value>${left === right ? '' : `<value>${right}</value>`}</simple-property-list></joint-data-set>`;
+  const showing = (dataSet, id, ...reads) => `<table id="${id}"><property name="dataSet">${dataSet}</property><list-property name="boundDataColumns">${reads.map((read, i) =>
+    `<structure><property name="name">c${i}</property><expression name="expression" type="javascript">${read}</expression></structure>`).join('')}</list-property></table>`;
+  const columnsReport = (sets, body) => COMPUTED_REPORT
+    .replace(/<data-sets>[\s\S]*<\/data-sets>/, () => `<data-sets>${queryWith('Q', 11)}${queryWith('P', 12)}${sets}</data-sets>`)
+    .replace(/<body>[\s\S]*<\/body>/, () => `<body>${body}</body>`);
+  const renameColumn = (id, name, index = 0) => post(`/api/data/dataset/${id}/computed-column`, { op: 'update', index, name });
+  /** Every read of a column, by the id of the element that holds it, in the order of the file. */
+  const readsOf = (xml, id) => [...(xml.match(new RegExp(`id="${id}">[\\s\\S]*?(?=</(?:table|joint-data-set|oda-data-set)>)`))?.[0] ?? '').matchAll(/type="javascript">([^<]*)</g)].map((m) => m[1]);
+
+  test('INV-7c: a renamed computed column is followed in what joins its data set, on its side only', async () => {
+    const own = `<list-property name="computedColumns"><structure><property name="name">x</property><expression name="expression" type="javascript">row["Q::x"] + row["P::x"]</expression><property name="dataType">decimal</property></structure></list-property>`;
+    const lists = `<list-property name="resultSetHints"><structure><property name="position">1</property><property name="name">Q::x</property></structure><structure><property name="position">2</property><property name="name">P::x</property></structure></list-property>
+      <list-property name="columnHints"><structure><property name="columnName">Q::x</property></structure><structure><property name="columnName">P::x</property></structure></list-property>`;
+    const { report } = await openXml(columnsReport(
+      join('J', 13, 'Q', 'P', 'dataSetRow["x"]', 'dataSetRow["x"]', own + lists)
+        + join('Right', 14, 'P', 'Q', 'dataSetRow["x"]', 'row.x')
+        + join('Self', 15, 'Q', 'Q', 'dataSetRow["x"]', 'dataSetRow["x"]')
+        + join('Twice', 16, 'J', 'P', 'dataSetRow["Q::x"] + dataSetRow["x"]', 'dataSetRow["x"]'),
+      showing('J', 30, 'dataSetRow["Q::x"]', 'dataSetRow["P::x"]', 'dataSetRow["x"]')
+        + showing('Self', 31, 'dataSetRow["Q1::x"]', "dataSetRow['Q2::x']", 'dataSetRow["Q::x"]')
+        + showing('Twice', 32, 'dataSetRow["J::Q::x"]', 'dataSetRow["J::P::x"]', 'dataSetRow["P::x"]', 'dataSetRow["J::x"]')
+        + showing('P', 33, 'dataSetRow["x"]'),
+    ));
+    const before = report.xml;
+    const res = await renameColumn(11, 'y');
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    const { xml } = (await get('/api/report')).data;
+    assert.deepEqual(Object.fromEntries([13, 14, 15, 16, 30, 31, 32, 33].map((id) => [id, readsOf(xml, id)])), {
+      13: ['row["Q::y"] + row["P::x"]', 'dataSetRow["y"]', 'dataSetRow["x"]'],
+      14: ['dataSetRow["x"]', 'row["y"]'],
+      15: ['dataSetRow["y"]', 'dataSetRow["y"]'],
+      16: ['dataSetRow["Q::y"] + dataSetRow["x"]', 'dataSetRow["x"]'],
+      30: ['dataSetRow["Q::y"]', 'dataSetRow["P::x"]', 'dataSetRow["x"]'],
+      // BIRT knows no "Q::x" there
+      31: ['dataSetRow["Q1::y"]', "dataSetRow['Q2::y']", 'dataSetRow["Q::x"]'],
+      32: ['dataSetRow["J::Q::y"]', 'dataSetRow["J::P::x"]', 'dataSetRow["P::x"]', 'dataSetRow["J::x"]'],
+      33: ['dataSetRow["x"]'],
+    });
+    assert.deepEqual([...xml.matchAll(/<property name="(?:name|columnName)">([QP]::\w)</g)].map((m) => m[1]).sort(), ['P::x', 'P::x', 'Q::y', 'Q::y']);
+    await post('/api/undo');
+    assert.equal((await get('/api/report')).data.xml, before, 'one step to undo');
+  });
+
+  test('INV-7c: a renamed column of a joined data set is not the one its conditions compare', async () => {
+    const own = `<list-property name="computedColumns"><structure><property name="name">x</property><expression name="expression" type="javascript">1</expression><property name="dataType">decimal</property></structure></list-property>`;
+    await openXml(columnsReport(join('J', 13, 'Q', 'P', 'dataSetRow["x"]', 'dataSetRow["x"]', own), showing('J', 30, 'dataSetRow["x"]', 'dataSetRow["Q::x"]')));
+    // By the other route
+    const res = await post('/api/element/13/structure', { name: 'computedColumns', action: 'update', index: 0, item: { name: 'y' } });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    const { xml } = (await get('/api/report')).data;
+    assert.deepEqual(readsOf(xml, 13), ['1', 'dataSetRow["x"]', 'dataSetRow["x"]']);
+    assert.deepEqual(readsOf(xml, 30), ['dataSetRow["y"]', 'dataSetRow["Q::x"]']);
+  });
+
+  test('INV-7c: data sets that join each other without end do not stop a rename', async () => {
+    await openXml(columnsReport(
+      join('A', 13, 'Q', 'B', 'dataSetRow["x"]', 'dataSetRow["x"]') + join('B', 14, 'P', 'A', 'dataSetRow["x"]', 'dataSetRow["Q::x"]'), ''));
+    const res = await renameColumn(11, 'y');
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    const { xml } = (await get('/api/report')).data;
+    assert.deepEqual([readsOf(xml, 13), readsOf(xml, 14)], [['dataSetRow["y"]', 'dataSetRow["x"]'], ['dataSetRow["x"]', 'dataSetRow["Q::y"]']]);
+  });
+
+  const scripted = (id, script) => `<label id="${id}"><method name="onCreate"><![CDATA[${script}]]></method></label>`;
+  const inTable = (content) => (xml) => xml.replace('</table>', () => `<column id="31"/><detail><row id="32"><cell id="33">${content}</cell></row></detail></table>`);
+  const scriptOf = (xml, id) => xml.match(new RegExp(`id="${id}">\\s*<method name="onCreate"><!\\[CDATA\\[([\\s\\S]*?)\\]\\]>`))?.[1];
+  const renameBinding = (body) => post('/api/element/30/rename-binding', { name: 'Net', newName: 'Total', ...body });
+
+  test('INV-7d: a renamed binding is followed where a script reads it from the data of the row', async () => {
+    const inner = `<table id="40"><property name="dataSet">Q</property><list-property name="boundDataColumns"><structure><property name="name">Net</property><expression name="expression" type="javascript">1</expression></structure></list-property>
+      <column id="41"/><detail><row id="42"><cell id="43">${scripted(44, 'this.getRowData().getColumnValue("Net");')}</cell></row></detail></table>`;
+    const { report } = await openXml(inTable(
+      scripted(34, `var a = this.getRowData().getColumnValue("Net"), b = this . getRowData( ).getColumnValue( 'Net' ), c = this.getRowData().getColumnValue("Network");`)
+        + scripted(35, 'var data = this.getRowData();\nif (data.getColumnValue("Net") > row["Net"]) metadata.getColumn("Net");')
+        + inner,
+    )(COMPUTED_REPORT));
+    assert.equal((await renameBinding({ preview: true })).data.count, 4);
+    const res = await renameBinding({});
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    const { xml } = (await get('/api/report')).data;
+    assert.equal(scriptOf(xml, 34), `var a = this.getRowData().getColumnValue("Total"), b = this . getRowData( ).getColumnValue( 'Total' ), c = this.getRowData().getColumnValue("Network");`);
+    assert.equal(scriptOf(xml, 35), 'var data = this.getRowData();\nif (data.getColumnValue("Total") > row["Total"]) metadata.getColumn("Net");');
+    assert.equal(scriptOf(xml, 44), 'this.getRowData().getColumnValue("Net");', 'the table inside has its own');
+    await post('/api/undo');
+    assert.equal((await get('/api/report')).data.xml, report.xml, 'one step to undo');
+
+    // It reads the binding, which keeps its name when the column of the data set changes
+    assert.equal((await renameColumn(11, 'Other')).status, 200);
+    const after = (await get('/api/report')).data.xml;
+    assert.ok(after.includes('dataSetRow["Other"]'));
+    assert.equal(scriptOf(after, 34), scriptOf(report.xml, 34));
+  });
+
+  test('INV-7d: a binding read from the data of a row that is not known is not renamed', async () => {
+    for (const script of [
+      'this.getParent().getRowData().getColumnValue("Net");',
+      'var d = this.getRowData(); d = other; d.getColumnValue("Net");',
+    ]) {
+      const { report } = await openXml(inTable(scripted(34, script))(COMPUTED_REPORT));
+      for (const preview of [true, false]) {
+        const res = await renameBinding({ preview });
+        assert.equal(res.data.code, 'RENAME_LEFT', `${script} ${JSON.stringify(res.data).slice(0, 200)}`);
+        assert.deepEqual(res.data.detail.ids, [34]);
+      }
+      const now = (await get('/api/report')).data;
+      assert.equal(now.xml, report.xml);
+      assert.equal(now.canUndo, false);
+    }
+  });
+
+  // What BIRT accepts there besides row["..."]: it makes a binding of its own for it
+  const chart = (dataSet, reads, binding = '') => `<extended-item extensionName="Chart" id="50"><xml-property name="xmlRepresentation"><![CDATA[<model:ChartWithoutAxes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:model="http://www.birt.eclipse.org/ChartModel" xmlns:layout="http://www.birt.eclipse.org/ChartModelLayout" xmlns:type="http://www.birt.eclipse.org/ChartModelType"><Version>2.6.1</Version><Type>Pie Chart</Type><Block><Children xsi:type="layout:TitleBlock"><Label><Caption><Value>Title</Value><Font/></Caption></Label></Children><Children xsi:type="layout:Plot"/><Children xsi:type="layout:Legend"/></Block><SeriesDefinitions><Series xsi:type="type:PieSeries"><DataDefinition><Definition>${reads.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}</Definition></DataDefinition></Series></SeriesDefinitions></model:ChartWithoutAxes>]]></xml-property>
+    <property name="dataSet">${dataSet}</property><list-property name="boundDataColumns"><structure><property name="name">x</property><expression name="expression" type="javascript">${binding}</expression></structure></list-property></extended-item>`;
+
+  test('INV-7c: a computed column a chart reads by a binding is followed, one it reads itself is not renamed', async () => {
+    const joined = join('J', 13, 'Q', 'P', 'dataSetRow["x"]', 'dataSetRow["x"]');
+    await openXml(columnsReport(joined, chart('Q', 'row["x"]', 'dataSetRow["x"]')));
+    assert.equal((await renameColumn(11, 'y')).status, 200);
+    const { xml } = (await get('/api/report')).data;
+    assert.ok(xml.includes('type="javascript">dataSetRow["y"]<'));
+    assert.ok(xml.includes('<Definition>row[&quot;x&quot;]<'));
+
+    for (const [dataSet, reads] of [['Q', 'dataSetRow["x"]'], ['J', 'dataSetRow["Q::x"]']]) {
+      const { report } = await openXml(columnsReport(joined, chart(dataSet, reads, '1')));
+      for (const rename of [
+        () => renameColumn(11, 'y'),
+        () => post('/api/element/11/structure', { name: 'computedColumns', action: 'update', index: 0, item: { name: 'y' } }),
+      ]) {
+        const res = await rename();
+        assert.equal(res.data.code, 'RENAME_LEFT', JSON.stringify(res.data).slice(0, 200));
+        assert.deepEqual(res.data.detail.ids, [50]);
+      }
+      const now = (await get('/api/report')).data;
+      assert.equal(now.xml, report.xml);
+      assert.equal(now.canUndo, false);
+      // The column of the same name of another data set
+      assert.equal((await renameColumn(12, 'y')).status, 200);
+      assert.ok((await get('/api/report')).data.xml.includes(`<Definition>${reads.replaceAll('"', '&quot;')}<`));
+    }
+  });
+
+  test('INV-7c: a chart that reads a column with a sign XML writes its own way is found too', async () => {
+    const named = (reads) => columnsReport('', chart('Q', reads, '1')).replaceAll('<property name="name">x</property>', '<property name="name">A&amp;B</property>');
+    await openXml(named('dataSetRow["A&B"]'));
+    assert.equal((await renameColumn(11, 'y')).data.code, 'RENAME_LEFT');
+    await openXml(named('row["A&B"]'));
+    assert.equal((await post('/api/element/50/rename-binding', { name: 'A&B', newName: 'y' })).data.code, 'RENAME_LEFT');
+  });
+
   // Reading its columns takes a moment: time to change something else
   const SLOW_REPORT = `<?xml version="1.0" encoding="UTF-8"?>
 <report xmlns="http://www.eclipse.org/birt/2005/design" version="3.2.23" id="1">
