@@ -121,6 +121,8 @@ export function isReadQuery(sql) {
 
 // Drivers that only read files
 const FILE_DATA_SET = /oda\.(flatfile|xml|excel)/i;
+// The only one whose query names the file: the others keep it in their source
+const FLAT_FILE = /oda\.flatfile/i;
 // Code of a report that can change its own queries, or reach Java
 const RISKY_SCRIPT = /queryText|Packages|\bjava\b|javax|importPackage|importClass|JavaImporter|getDesignHandle|extensionProperties|execute/i;
 
@@ -281,6 +283,24 @@ export function outsidePath(value, { reportPath, workspace }) {
   return root && (place === root || place.startsWith(root + path.sep)) ? null : place;
 }
 
+/** The file named by the query of a flat file, when it is outside the folder of its source and the reports. */
+async function queryFileReasons(query, source, { element, place }) {
+  if (!FLAT_FILE.test(source?.extensionId || '')) return [];
+  const home = propertyOf((await element(source.id)) || {}, 'HOME')?.value;
+  const folder = home ? path.resolve(path.dirname(place.reportPath || '/'), String(home)) : null;
+  for (const { index, 0: from } of String(query ?? '').matchAll(/\bfrom\s+/gi)) {
+    const rest = String(query).slice(index + from.length);
+    const name = /^"((?:[^"\\]|\\.)*)"/.exec(rest)?.[1] ?? rest.replace(/\s*:\s*\{[\s\S]*$/, '').trim();
+    for (const file of new Set([name, name.replaceAll('\\', '')])) {
+      // The driver puts the folder before any name, also before "/x"
+      const full = folder ? path.join(folder, file) : file;
+      const outside = outsidePath(full, place);
+      if (outside && !(folder && !outsidePath(full, { ...place, workspace: folder }))) return [{ kind: 'file', text: outside, source: 'queryText' }];
+    }
+  }
+  return [];
+}
+
 const SECRET_FIELD = /password|passwd|passphrase|secret|token|(?:api|access|private)[_-]?key|^pwd$|^authorization$/i;
 
 /** The agent never receives a password stored in the report. */
@@ -405,7 +425,7 @@ const DESCRIBERS = {
     }
   },
 
-  async birt_set_property(args, { report, out, target, change, check, reason }) {
+  async birt_set_property(args, { report, out, target, change, check, checkFile, reason }) {
     const el = await target(args.id);
     const prop = propertyOf(el, args.name);
     const empty = args.clear || args.value === undefined || args.value === null || args.value === '' || (Array.isArray(args.value) && !args.value.length);
@@ -419,6 +439,7 @@ const DESCRIBERS = {
       if (held) reason({ kind: 'delete', text: `${args.name} (${held}) · ${el.type} #${el.id}` });
     } else if (/DataSet$/.test(el.type) && args.name === 'queryText') {
       if (!isReadQuery(args.value)) reason({ kind: 'sql', text: String(args.value), source: `${el.name} · ${connectionOf(report, propertyOf(el, 'dataSource')?.value)}` });
+      await checkFile(args.value, propertyOf(el, 'dataSource')?.value);
     } else if (el.type === 'TextData' && args.name.split('.')[0] === 'valueExpr') {
       check(args.name, 'htmlExpression', args.value);
     } else {
@@ -506,7 +527,7 @@ const DESCRIBERS = {
     check('keyExpr', 'expression', args.keyExpr);
   },
 
-  birt_create_data_set(args, { report, change, reason }) {
+  async birt_create_data_set(args, { report, change, checkFile, reason }) {
     change('DataSet', '', args.name);
     if (args.queryText !== undefined) change('queryText', '', args.queryText);
     const source = (report.dataSources || []).find((s) => s.name === args.dataSource);
@@ -515,6 +536,7 @@ const DESCRIBERS = {
       if (!files && args.queryText && !isReadQuery(args.queryText)) {
         reason({ kind: 'sql', text: args.queryText, source: connectionOf(report, args.dataSource) });
       }
+      await checkFile(args.queryText, args.dataSource);
       if (computedQuery(report.xml)) reason({ kind: 'sql', text: '', source: args.name || '', computed: true });
       for (const s of scriptsIn(report.xml)) if (RISKY_SCRIPT.test(s.code)) reason({ kind: 'run-script', text: s.code, source: s.name });
     }
@@ -621,6 +643,7 @@ export async function describeAction(name, args, ctx) {
     },
     change: (field, before, after) => out.changes.push({ field, before: show(field, before), after: show(field, after) }),
     check: (field, type, value) => reason(...fieldReasons(field, type, value, place)),
+    checkFile: async (query, sourceName) => reason(...(await queryFileReasons(query, (report.dataSources || []).find((s) => s.name === sourceName), { element, place }))),
     /** A name written inside an expression must not end it */
     checkName(field, text) {
       if (/["'\\\]\n;]/.test(text || '')) reason({ kind: 'script', text, source: field });

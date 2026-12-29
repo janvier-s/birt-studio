@@ -1,8 +1,14 @@
 // Failing regression and property tests for High-severity AI permission & gate counterexamples.
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { startTestStack } from './_harness.mjs';
 import { createGate } from '../../server/ai-gate.mjs';
 import { describeAction, isReadQuery } from '../../server/ai-permissions.mjs';
+import { structureOnly } from '../../server/ai-web.mjs';
 import { TOOLS } from '../../server/mcp-stdio.mjs';
 
 const BASE_REPORT = {
@@ -369,5 +375,117 @@ describe('I8: Active HTML guard on TextData valueExpr', () => {
       expression: '"<script>alert(1)</script>"',
     }, ctx);
     assert.ok(bindAct.reasons.some((r) => r.kind === 'script'));
+  });
+});
+
+describe('Web "structure": the layout, the columns and the queries, never the connection or a value', () => {
+  // As the daemon gives it: the root holds the bindings of every data source and data set
+  const ROOT = {
+    id: 1, type: 'ReportDesign', name: null,
+    properties: [
+      { name: 'layoutPreference', value: 'fixed layout' },
+      { name: 'pageVariables.Step', value: '"Draft"' },
+      { name: 'propertyBindings', value: [
+        { name: 'odaURL', id: '10', value: '"jdbc:postgresql://db.CANARY/x"' },
+        { name: 'HOME', id: '12', value: '"/Users/CANARY/data"' },
+        { name: 'queryText', id: '11', value: '"SELECT a FROM t"' },
+      ] },
+    ],
+    scripts: [{ name: 'initialize', value: 'var total = 0;' }, { name: 'beforeFactory', value: 'var url = "jdbc:postgresql://CANARY/x";' }],
+  };
+
+  test('the root element hides the connections, and keeps its layout, its queries and its other scripts', () => {
+    const seen = structureOnly('birt_get_element', ROOT);
+    assert.ok(!JSON.stringify(seen).includes('CANARY'), JSON.stringify(seen));
+    assert.deepEqual(seen.properties.slice(0, 2), ROOT.properties.slice(0, 2));
+    // The entries keep their numbers: the AI changes them by these
+    assert.equal(seen.properties[2].value.length, 3);
+    assert.deepEqual(seen.properties[2].value[2], ROOT.properties[2].value[2]);
+    assert.deepEqual(seen.scripts[0], ROOT.scripts[0]);
+  });
+
+  test('page variables and the places of Axelor logins are layout: they stay', () => {
+    const state = { axelorLogins: [{ place: 'odaURL', elementId: 10 }], pageVariables: [{ name: 'Step', type: 'page', value: '"Draft"' }], parameters: [] };
+    assert.deepEqual(structureOnly('birt_get_state', state), state);
+  });
+
+  test('a stored expression, a database error and the path of a save do not come back', () => {
+    // The default value of a parameter, or an address, is an expression too
+    const context = structureOnly('birt_get_expression_context', { elementId: 5, type: 'constant', value: 'CANARY', columns: ['row["a"] : string (Q)'] });
+    assert.ok(!JSON.stringify(context).includes('CANARY'));
+    assert.deepEqual(context.columns, ['row["a"] : string (Q)']);
+    const connected = structureOnly('birt_connect_query', { ok: true, columnsError: 'invalid input syntax for type integer: "CANARY"', inputs: [{ position: 1, parameter: 'p' }] });
+    assert.ok(connected.columnsError && !connected.columnsError.includes('CANARY'));
+    assert.deepEqual(connected.inputs, [{ position: 1, parameter: 'p' }]);
+    assert.deepEqual(structureOnly('birt_save', { ok: true, path: '/Users/CANARY/a.rptdesign' }), { ok: true });
+  });
+
+  describe('with an open report', () => {
+    let stack;
+    let dir;
+    before(async () => {
+      dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'birt-structure-')));
+      const cli = path.join(dir, 'claude');
+      writeFileSync(cli, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      writeFileSync(path.join(dir, 'a.rptdesign'), `<?xml version="1.0" encoding="UTF-8"?>
+<report xmlns="http://www.eclipse.org/birt/2005/design" version="3.2.23" id="1">
+  <property name="author">Layout team</property>
+  <list-property name="propertyBindings"><structure><property name="name">odaURL</property><property name="id">3</property><expression name="value" type="javascript">"jdbc:none:CANARY"</expression></structure></list-property>
+  <data-sources><oda-data-source extensionID="org.eclipse.birt.report.data.oda.jdbc" name="Base" id="3"/></data-sources>
+</report>`);
+      stack = await startTestStack({ daemonPort: 4411, bridgePort: 4410, bridgeEnv: { BIRT_CLI_CLAUDE: cli } });
+    });
+    after(async () => {
+      await stack?.stop();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    test('the selected root is told without its connections', async () => {
+      const post = async (route, json) => (await stack.bridgeFetch(route, { method: 'POST', json })).json();
+      const opened = await stack.daemonFetch('/api/open', { method: 'POST', json: { path: path.join(dir, 'a.rptdesign') } });
+      const { id } = await opened.json();
+      await post('/api/selection', { selectedElementId: id });
+      const chat = randomUUID();
+      await post('/api/chat/web', { chat, answer: 'structure' });
+      const { prompt } = await post('/api/chat/dry-run', { provider: 'claude', lang: 'en', mode: 'report', chat, web: true, message: 'q', refs: [] });
+      assert.match(prompt, /Layout team/);
+      assert.ok(!prompt.includes('CANARY'), prompt.match(/.{80}CANARY/)?.[0]);
+    });
+  });
+});
+
+describe('A flat file query names a file: outside the folder of its source it asks', () => {
+  const report = {
+    ...BASE_REPORT,
+    dataSources: [{ id: 4, name: 'CSV', extensionId: 'org.eclipse.datatools.connectivity.oda.flatfile' }, { id: 5, name: 'Loose', extensionId: 'org.eclipse.datatools.connectivity.oda.flatfile' }],
+    dataSets: [{ id: 6, name: 'Rows', type: 'OdaDataSet', dataSource: 'CSV', extensionId: 'org.eclipse.datatools.connectivity.oda.flatfile.dataSet', queryText: 'select a from in.csv' }],
+  };
+  // A folder outside the reports: the user agreed to it when the source was made
+  const elements = {
+    4: { id: 4, type: 'OdaDataSource', name: 'CSV', properties: [{ name: 'HOME', type: 'string', value: '/data/csv' }] },
+    5: { id: 5, type: 'OdaDataSource', name: 'Loose', properties: [{ name: 'HOME', type: 'string', value: null }] },
+    6: { id: 6, type: 'OdaDataSet', name: 'Rows', properties: [{ name: 'queryText', type: 'xml', value: '' }, { name: 'dataSource', type: 'elementRef', value: 'CSV' }] },
+  };
+  const ctx = { report, element: async (id) => elements[id], workspace: '/r' };
+  const asked = async (dataSource, queryText) => {
+    const { reasons } = await describeAction('birt_create_data_set', { kind: 'oda', name: 'N', dataSource, queryText }, ctx);
+    return reasons.map((r) => [r.kind, r.text]);
+  };
+
+  test('"..", quoted or not, and an address without a folder ask, on a new data set and on a changed query', async () => {
+    for (const query of ['select a from ../../secret/x.csv', 'SELECT a FROM "../../secret/x.csv" : {"a","a",STRING}', 'select "from", a\nfrom sub/../../../secret/x.csv']) {
+      assert.deepEqual(await asked('CSV', query), [['file', '/secret/x.csv']], query);
+      const changed = await describeAction('birt_set_property', { id: 6, name: 'queryText', value: query }, ctx);
+      assert.deepEqual(changed.reasons.map((r) => [r.kind, r.text]), [['file', '/secret/x.csv']], query);
+    }
+    assert.deepEqual(await asked('Loose', 'select a from /secret/x.csv'), [['file', '/secret/x.csv']]);
+  });
+
+  test('a file of the folder of the source, or of the reports, does not ask', async () => {
+    for (const query of ['select a from in.csv', 'select "a", b from "sub/my file.csv" : {"a","a",STRING}', 'select a from sub/../in.csv']) {
+      assert.deepEqual(await asked('CSV', query), [], query);
+      assert.deepEqual((await describeAction('birt_set_property', { id: 6, name: 'queryText', value: query }, ctx)).reasons, [], query);
+    }
+    assert.deepEqual(await asked('Loose', 'select a from data/in.csv'), []);
   });
 });

@@ -144,8 +144,9 @@ export function chatRoutes({
       const elRes = await daemonFetch(`/api/element/${selected()}`);
       if (!elRes.ok) return context;
       // A selected connection holds its password
-      const el = hideSecrets(await elRes.json());
-      if (structure && structureOnly('birt_get_element', el).note) return context;
+      const read = hideSecrets(await elRes.json());
+      const el = structure ? structureOnly('birt_get_element', read) : read;
+      if (el.note) return context;
       const setProps = (el.properties || [])
         .filter((p) => p.isLocal)
         .map((p) => `${p.name}=${JSON.stringify(p.value)}`)
