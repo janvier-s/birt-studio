@@ -7,6 +7,8 @@ import static birtstudio.RouteSupport.*;
 import com.ibm.icu.util.ULocale;
 import com.sun.net.httpserver.HttpExchange;
 import org.eclipse.birt.report.model.api.*;
+import org.eclipse.birt.report.model.api.metadata.IElementPropertyDefn;
+import org.eclipse.birt.report.model.api.metadata.IPropertyType;
 
 import java.io.*;
 import java.util.*;
@@ -111,6 +113,7 @@ final class DataRoutes {
         Map<String, Object> body = readJsonBody(ex);
         String unread = null;
         ReportDesignHandle original = null;
+        List<String> readFrom = List.of();
         if (DataService.needsColumns(body)) {
             byte[] xmlBytes;
             String baseName;
@@ -119,6 +122,7 @@ final class DataRoutes {
                 requireOpen();
                 requireReport(ex);
                 original = currentDesign;
+                readFrom = columnsReadFrom(null, sourceOf(body));
                 xmlBytes = serializeDesignBytes();
                 baseName = currentPath;
                 trustedNow = trusted;
@@ -136,6 +140,10 @@ final class DataRoutes {
             requireOpen();
             requireReport(ex);
             if (original != null) requireSameDesign(original);
+            if (original != null && !readFrom.equals(columnsReadFrom(null, sourceOf(body)))) {
+                body.remove("columns");
+                unread = "The connection changed while the columns were read.";
+            }
             long createdId = DataService.createDataSet(currentDesign, body);
             sendChanged(ex, unread == null ? fields("id", createdId) : fields("columnsError", unread, "id", createdId));
         }
@@ -218,6 +226,38 @@ final class DataRoutes {
         if (currentDesign != original) throw new ExpressionService.Conflict("REPORT_CHANGED", "The report changed while reading columns.");
     }
 
+    private static DataSourceHandle sourceOf(Map<String, Object> body) {
+        return body.get("dataSource") == null ? null : currentDesign.findDataSource(String.valueOf(body.get("dataSource")));
+    }
+
+    /** What decides the columns of a query: its text, its connection, and their scripts and formulas. Read before and after the database, to compare. */
+    private static List<String> columnsReadFrom(OdaDataSetHandle query, DataSourceHandle source) {
+        List<String> out = new ArrayList<>();
+        if (query != null) {
+            out.add(query.getQueryText());
+            out.add(query.getPropertyBinding("queryText"));
+            addLocal(out, query, query.getDefn().getMethods());
+        }
+        if (source != null) {
+            out.add(String.valueOf(source.getID()));
+            addLocal(out, source, source.getDefn().getMethods());
+            addLocal(out, source, source.getDefn().getProperties());
+        }
+        return out;
+    }
+
+    private static void addLocal(List<String> out, DesignElementHandle h, List<IElementPropertyDefn> properties) {
+        for (IElementPropertyDefn p : properties) {
+            // A new name or note changes nothing that is read
+            if (List.of("name", "displayName", "comments").contains(p.getName())) continue;
+            PropertyHandle value = h.getPropertyHandle(p.getName());
+            if (value == null || p.getTypeCode() == IPropertyType.STRUCT_TYPE) continue;
+            if (value.isLocal()) out.add(p.getName() + "=" + value.getStringValue());
+            String formula = h.getPropertyBinding(p.getName());
+            if (formula != null) out.add(p.getName() + ":" + formula);
+        }
+    }
+
     /** Gives values to the "?" of a query. A query that could not run before may now tell its columns: one undo step for both. */
     private static void connectQuery(HttpExchange ex, long id, Map<String, Object> body) throws Exception {
         // An empty change list retries column discovery without rewriting existing bindings.
@@ -226,11 +266,13 @@ final class DataRoutes {
         ReportDesignHandle original;
         String baseName;
         boolean trustedNow;
+        List<String> readFrom;
         synchronized (LOCK) {
             requireOpen();
             requireReport(ex);
             OdaDataSetHandle ds = ParameterService.queryOf(findElement(id), id);
             original = currentDesign;
+            readFrom = columnsReadFrom(ds, ds.getDataSource());
             baseName = currentPath;
             trustedNow = trusted;
             if (DataService.extractDataSetColumns(ds).isEmpty() && !DataSqlGuard.hasDdlStatements(ds)) xmlBytes = serializeDesignBytes();
@@ -261,6 +303,9 @@ final class DataRoutes {
             requireReport(ex);
             requireSameDesign(original);
             OdaDataSetHandle ds = ParameterService.queryOf(findElement(id), id);
+            if (!readFrom.equals(columnsReadFrom(ds, ds.getDataSource()))) {
+                throw new ExpressionService.Conflict("NO_INPUT", "The query or its connection changed while its columns were read. Nothing was changed: try again.");
+            }
             List<Map<String, Object>> found = columns;
             inTransaction(currentDesign.getCommandStack(), "Connect Query", () -> {
                 if (!retry) ParameterService.connect(ds, body);

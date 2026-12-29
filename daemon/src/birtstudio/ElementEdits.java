@@ -87,6 +87,8 @@ final class ElementEdits {
             } catch (NameException e) {
                 // Rows, cells and columns take no name: keep a label instead. A label would not show on a named element.
                 if (h.getName() != null && !h.getName().isEmpty()) throw e;
+                // Any other reason, such as a name already used, is about the name
+                if (!NameException.DESIGN_EXCEPTION_NAME_FORBIDDEN.equals(e.getErrorCode())) throw e;
             }
         }
         if (h.getPropertyDefn("bookmarkDisplayName") != null) {

@@ -420,4 +420,127 @@ describe('Daemon edit, rename, save, and undo/redo invariants', () => {
     }
     assert.ok(expected < 6 && expected > 0, `kept down to T${expected + 1}`);
   });
+
+  const NAMES_REPORT = SIMPLE_REPORT.replace('</body>', '<label id="25"/><grid id="30"><column id="31"/><row id="32"><cell id="33"/></row></grid></body>');
+
+  test('INV-7f: an element without a name cannot take one that is used or not valid', async () => {
+    const { report } = await openXml(NAMES_REPORT);
+    for (const name of ['Title', 'a.b', 'x/y']) {
+      for (const [route, body] of [
+        ['/api/element/25/rename', { name }],
+        ['/api/elements/rename-batch', { items: [{ id: 24, name: 'Other' }, { id: 25, name: name === 'Title' ? 'Other' : name }] }],
+        ['/api/element/25/property', { name: 'name', value: name }],
+      ]) {
+        const res = await post(route, body);
+        assert.equal(res.status, 400, `${route} ${name}`);
+        assert.ok(res.data.error, `${route} ${name}`);
+      }
+    }
+    assert.equal((await get('/api/report')).data.xml, report.xml, 'nothing changed');
+    const free = await post('/api/element/25/rename', { name: 'Subtitle' });
+    assert.equal(free.data.element.name, 'Subtitle');
+  });
+
+  test('INV-7f: a row, a cell and a column keep a label, also one that is used or not a valid name', async () => {
+    await openXml(NAMES_REPORT);
+    for (const id of [31, 32, 33]) {
+      for (const name of ['Title', 'a.b', 'Header row']) {
+        const res = await post(`/api/element/${id}/rename`, { name });
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        assert.equal(res.data.element.displayLabel, name);
+      }
+    }
+  });
+
+  test('INV-7c: a renamed computed column is followed in the dotted form, in scripts and in dynamic text, and only there', async () => {
+    const other = `<oda-data-set extensionID="org.eclipse.birt.report.data.oda.jdbc.JdbcSelectDataSet" name="Other" id="12">
+      <list-property name="computedColumns"><structure><property name="name">Twice</property><expression name="expression" type="javascript">row.Net * 2</expression><property name="dataType">decimal</property></structure></list-property>
+      <property name="dataSource">DS</property><xml-property name="queryText"><![CDATA[SELECT Net FROM other]]></xml-property>
+    </oda-data-set></data-sets>`;
+    await openXml(COMPUTED_REPORT
+      .replace('</structure>', `</structure><structure><property name="name">Tax</property><expression name="expression" type="javascript">row.Net * 0.2 + row . Network + row["Net"]</expression><property name="dataType">decimal</property></structure>`)
+      .replace('<property name="dataSource">', '<method name="onFetch"><![CDATA[row.Net = 1; narrow.Net = dataSetRow["Net"];]]></method><property name="dataSource">')
+      .replace('</data-sets>', other)
+      .replace('dataSetRow["Net"]', 'dataSetRow.Net')
+      .replace('</table>', `<column id="31"/><detail><row id="32"><cell id="33">
+        <text id="34"><property name="contentType">html</property><text-property name="content"><![CDATA[dataSetRow.Net is <VALUE-OF>dataSetRow.Net + dataSetRow['Net']</VALUE-OF> <VALUE-OF>row["Net"]</VALUE-OF>]]></text-property></text>
+        <label id="35"><method name="onCreate"><![CDATA[var a = dataSetRow.Net, b = row.Net;]]></method></label>
+      </cell></row></detail></table>`));
+    const res = await post('/api/data/dataset/11/computed-column', { op: 'update', index: 0, name: 'Net total' });
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    const { xml } = (await get('/api/report')).data;
+    for (const kept of [
+      'row["Net total"] * 0.2 + row . Network + row["Net total"]',
+      'row["Net total"] = 1; narrow.Net = dataSetRow["Net total"];',
+      'type="javascript">dataSetRow["Net total"]<',
+      `dataSetRow.Net is <VALUE-OF>dataSetRow["Net total"] + dataSetRow['Net total']</VALUE-OF> <VALUE-OF>row["Net"]</VALUE-OF>`,
+      // On the page, row is the column of the table: its name did not change
+      'var a = dataSetRow["Net total"], b = row.Net;',
+      'row.Net * 2',
+    ]) assert.ok(xml.includes(kept), `${kept}\n${xml.match(/<data-sets>[\s\S]*<\/body>/)?.[0]}`);
+    await post('/api/undo');
+    assert.ok(!(await get('/api/report')).data.xml.includes('Net total'), 'one step to undo');
+  });
+
+  // Reading its columns takes a moment: time to change something else
+  const SLOW_REPORT = `<?xml version="1.0" encoding="UTF-8"?>
+<report xmlns="http://www.eclipse.org/birt/2005/design" version="3.2.23" id="1">
+  <parameters><scalar-parameter name="p" id="5"><property name="dataType">integer</property><simple-property-list name="defaultValue"><value type="constant">0</value></simple-property-list></scalar-parameter></parameters>
+  <data-sources><oda-data-source extensionID="org.eclipse.birt.report.data.oda.jdbc" name="DS" id="10">
+    <method name="beforeOpen"><![CDATA[var end = new Date().getTime() + 1500; while (new Date().getTime() < end) {}]]></method>
+    <property name="odaDriverClass">org.eclipse.birt.report.data.oda.sampledb.Driver</property>
+    <property name="odaURL">jdbc:classicmodels:sampledb</property>
+    <property name="odaUser">ClassicModels</property>
+  </oda-data-source></data-sources>
+  <data-sets><oda-data-set extensionID="org.eclipse.birt.report.data.oda.jdbc.JdbcSelectDataSet" name="Q" id="11">
+    <property name="dataSource">DS</property>
+    <xml-property name="queryText"><![CDATA[SELECT CUSTOMERNAME FROM CLASSICMODELS.CUSTOMERS WHERE CUSTOMERNUMBER > ?]]></xml-property>
+  </oda-data-set></data-sets>
+  <page-setup><simple-master-page name="Simple" id="2"/></page-setup>
+  <body><label name="Title" id="24"><text-property name="text">S0</text-property></label></body>
+</report>
+`;
+  const connect = () => post('/api/data/dataset/11/inputs', { inputs: [{ position: 1, parameter: 'p' }] });
+  const columnsOf = (report, name) => report.dataSets.find((d) => d.name === name).columns.map((c) => c.name);
+  /** `edit` while `slow` reads the database. The engine still answers meanwhile. */
+  async function meanwhile(slow, edit) {
+    let done = false;
+    const running = slow().finally(() => { done = true; });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const edited = await edit();
+    assert.equal(edited.status, 200, JSON.stringify(edited.data));
+    assert.equal(done, false, 'the edit came during the reading');
+    return running;
+  }
+
+  test('INV-8: a query edited while its columns are read does not get the columns of the old one', async () => {
+    await openXml(SLOW_REPORT);
+    const res = await meanwhile(connect, () => post('/api/element/11/property', { name: 'queryText', value: 'SELECT CITY FROM CLASSICMODELS.CUSTOMERS WHERE CUSTOMERNUMBER > ?' }));
+    const { data: report } = await get('/api/report');
+    assert.deepEqual(columnsOf(report, 'Q'), []);
+    assert.equal(res.status, 409);
+    assert.equal(res.data.code, 'NO_INPUT');
+    assert.equal(report.undoLabel.includes('Connect'), false);
+    // Tried again, it reads the new query
+    assert.deepEqual(columnsOf((await connect()).data.report, 'Q'), ['CITY']);
+  });
+
+  test('INV-8: a change elsewhere while the columns are read is no reason to refuse them', async () => {
+    await openXml(SLOW_REPORT);
+    const res = await meanwhile(connect, () => post('/api/element/24/property', { name: 'text', value: 'S1' }));
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    assert.deepEqual(columnsOf(res.data.report, 'Q'), ['CUSTOMERNAME']);
+  });
+
+  test('INV-8: a new data set keeps no columns read at an address that changed meanwhile', async () => {
+    await openXml(SLOW_REPORT);
+    const create = (name) => post('/api/data/dataset', { kind: 'oda', name, dataSource: 'DS', queryText: 'SELECT CITY FROM CLASSICMODELS.CUSTOMERS' });
+    const moved = await meanwhile(() => create('New'), () => post('/api/element/10/property', { name: 'odaURL', value: 'jdbc:none:other' }));
+    assert.equal(moved.status, 200, JSON.stringify(moved.data));
+    assert.deepEqual(columnsOf(moved.data.report, 'New'), []);
+    assert.match(moved.data.columnsError, /changed/);
+    await post('/api/element/10/property', { name: 'odaURL', value: 'jdbc:classicmodels:sampledb' });
+    const same = await meanwhile(() => create('Next'), () => post('/api/element/24/property', { name: 'text', value: 'S1' }));
+    assert.deepEqual(columnsOf(same.data.report, 'Next'), ['CITY']);
+  });
 });

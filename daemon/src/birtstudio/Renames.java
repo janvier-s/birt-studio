@@ -315,19 +315,35 @@ final class Renames {
 
     // ---- Computed columns of a data set --------------------------------------
 
-    /** Inside the transaction of the caller: `row` in the data set itself, `dataSetRow` in what shows it. */
+    /** Inside the transaction of the caller: `row` or `dataSetRow` in the data set itself, `dataSetRow` in what shows it. */
     static void followColumn(DataSetHandle owner, String old, String name) throws Exception {
+        String column = "\\s*(?:\\[\\s*([\"'])" + ExpressionService.quotedName(old) + "\\2\\s*\\]|\\.\\s*" + Pattern.quote(old) + "(?![\\w$]))";
+        Pattern inside = Pattern.compile("((?<![\\w$.])(?:row|dataSetRow))" + column);
+        // On the page, `row` reads a column binding, which keeps its own name
+        Pattern outside = Pattern.compile("((?<![\\w$.])dataSetRow)" + column);
+        java.util.function.Function<Matcher, String> next =
+            m -> m.group(1) + "[" + ExpressionService.quoted(name, m.group(2) == null ? '"' : m.group(2).charAt(0)) + "]";
+        Tally tally = new Tally(true);
         for (DesignElementHandle h : References.everything((ReportDesignHandle) owner.getModuleHandle())) {
-            boolean inside = h.getElement() == owner.getElement();
-            Pattern reads = Pattern.compile("((?<![\\w$.])" + (inside ? "row" : "dataSetRow") + "\\s*\\[\\s*)([\"'])" + ExpressionService.quotedName(old) + "\\2");
+            Pattern reads = h.getElement() == owner.getElement() ? inside : outside;
             for (ExpressionService.Found found : ExpressionService.found(h)) {
-                DataSetHandle read = ExpressionService.scopeOf(h, found.property()).dataSet();
-                if (read == null || read.getElement() != owner.getElement()) continue;
-                String next = reads.matcher(found.place().text())
-                    .replaceAll(m -> Matcher.quoteReplacement(m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0))));
-                if (!next.equals(found.place().text())) ExpressionService.write(found.place(), next);
+                if (!readsRows(h, found.property(), owner)) continue;
+                String changed = replace(found.place().text(), reads, next, h, tally);
+                if (!changed.equals(found.place().text())) ExpressionService.write(found.place(), changed);
+            }
+            if (!readsRows(h, "", owner)) continue;
+            scripts(h, reads, next, tally);
+            if (h instanceof TextItemHandle text && text.getContent() != null) {
+                String changed = ExpressionService.VALUE_OF.matcher(text.getContent()).replaceAll(part ->
+                    Matcher.quoteReplacement(part.group(1) + replace(part.group(2), reads, next, h, tally) + part.group(3)));
+                if (!changed.equals(text.getContent())) text.setContent(changed);
             }
         }
+    }
+
+    private static boolean readsRows(DesignElementHandle h, String property, DataSetHandle owner) {
+        DataSetHandle read = ExpressionService.scopeOf(h, property).dataSet();
+        return read != null && read.getElement() == owner.getElement();
     }
 
     // ---- Shared -------------------------------------------------------------
