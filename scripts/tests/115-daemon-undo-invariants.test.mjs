@@ -640,6 +640,150 @@ describe('Daemon edit, rename, save, and undo/redo invariants', () => {
     assert.equal((await post('/api/element/50/rename-binding', { name: 'A&B', newName: 'y' })).data.code, 'RENAME_LEFT');
   });
 
+  // What a cube names is written into the report twice: with the old name, and as it has to be afterwards
+  const named = (name, id, column = 'x') => queryWith(name, id).replace('<property name="name">x<', `<property name="name">${column}<`);
+  const cubesReport = (sets, cubes, body = '') => COMPUTED_REPORT
+    .replace(/<data-sets>[\s\S]*<\/data-sets>/, () => `<data-sets>${sets}</data-sets>${cubes ? `<cubes>${cubes}</cubes>` : ''}`)
+    .replace(/<body>[\s\S]*<\/body>/, () => `<body>${body}</body>`);
+  const formula = (name, code) => `<expression name="${name}" type="javascript">${code}</expression>`;
+  const keep = (code) => `<list-property name="filter"><structure><property name="operator">is-not-null</property>${formula('expr', code)}</structure></list-property>`;
+  const dimension = (name, id, column, { dataSet = '', keys = '', filter = '' } = {}) => `<tabular-dimension name="${name}" id="${id}"><property name="defaultHierarchy">${name}H</property><property name="hierarchies"><tabular-hierarchy name="${name}H" id="${id + 1}">
+    ${filter}${dataSet && `<property name="dataSet">${dataSet}</property>`}${keys}<property name="levels"><tabular-level name="L" id="${id + 2}"><property name="dataType">string</property><property name="levelType">dynamic</property>
+      <property name="columnName">${column}</property>${formula('displayColumnName', `dataSetRow["${column}"] + row["x"]`)}${formula('memberACLExpression', `dataSetRow["${column}"]`)}
+      <list-property name="attributes"><structure><property name="name">${column}</property><property name="dataType">string</property></structure><structure><property name="name">id</property><property name="dataType">string</property></structure></list-property>
+    </tabular-level></property></tabular-hierarchy></property></tabular-dimension>`;
+  const cube = (name, id, dataSet, column, dimensions, more = '') => `<tabular-cube name="${name}" id="${id}">${keep(`dataSetRow["${column}"]`)}${more}<property name="dataSet">${dataSet}</property>
+    <property name="dimensions">${dimensions}</property>
+    <property name="measureGroups"><tabular-measure-group name="${name}G" id="${id + 1}"><property name="measures">
+      <tabular-measure name="${name}M" id="${id + 2}"><property name="function">sum</property>${formula('measureExpression', `dataSetRow["${column}"] + row["x"]`)}<property name="dataType">float</property></tabular-measure>
+      <tabular-measure name="${name}C" id="${id + 3}">${formula('measureExpression', 'measure["x"]')}<property name="isCalculated">true</property><property name="dataType">float</property></tabular-measure></property></tabular-measure-group></property></tabular-cube>`;
+  const starJoin = (hierarchy, cubeKey, hierarchyKey) => `<list-property name="dimensionConditions"><structure><property name="hierarchy">${hierarchy}</property><list-property name="joinConditions"><structure>
+    <property name="cubeKey">${cubeKey}</property><property name="hierarchyKey">${hierarchyKey}</property></structure></list-property></structure></list-property>`;
+  const primary = (column) => `<simple-property-list name="primaryKeys"><value>${column}</value></simple-property-list>`;
+  const crosstab = (id, of, ...reads) => `<extended-item extensionName="Crosstab" id="${id}"><property name="cube">${of}</property><list-property name="boundDataColumns">${reads.map((read, i) =>
+    `<structure><property name="name">c${i}</property>${formula('expression', read)}</structure>`).join('')}</list-property></extended-item>`;
+
+  /** `write('old')` becomes `write('new')`, to the last character, and one undo brings it back. */
+  async function follows(write, rename) {
+    const wanted = (await openXml(write(true))).report.xml;
+    const { report } = await openXml(write(false));
+    const res = await rename();
+    assert.equal(res.status, 200, JSON.stringify(res.data).slice(0, 400));
+    assert.equal((await get('/api/report')).data.xml, wanted);
+    await post('/api/undo');
+    const now = (await get('/api/report')).data;
+    assert.equal(now.xml, report.xml, 'one step to undo');
+    assert.equal(now.canUndo, false);
+  }
+
+  test('INV-7c: a renamed computed column is followed in a cube, and not in the cube of another data set', async () => {
+    await follows((done) => {
+      const q = done ? 'y' : 'x';
+      return cubesReport(named('Q', 11, q) + named('P', 12),
+        // One dimension reads the rows of the cube, the other those of its own data set
+        cube('A', 80, 'Q', q, dimension('D', 100, q) + dimension('E', 110, 'x', { dataSet: 'P', keys: primary('x'), filter: keep('dataSetRow["x"]') }), starJoin('EH', q, 'x'))
+          + cube('B', 90, 'P', 'x', dimension('F', 120, 'x') + dimension('G', 130, q, { dataSet: 'Q', keys: primary(q), filter: keep(`dataSetRow["${q}"]`) }), starJoin('GH', 'x', q)),
+        crosstab(50, 'A', `dimension["D"]["L"]["${q}"]`, `dimension['D']['L']['${q}']`, 'dimension["E"]["L"]["x"]', 'dimension["D"]["x"]', 'measure["x"]', 'dimension["D"]["L"]["id"]')
+          + crosstab(51, 'B', 'dimension["F"]["L"]["x"]', `dimension["G"]["L"]["${q}"]`, 'dimension["D"]["L"]["x"]'));
+    }, () => renameColumn(11, 'y'));
+  });
+
+  test('INV-7c: a renamed computed column is followed in a cube on what joins its data set, on its side only', async () => {
+    await follows((done) => {
+      const q = done ? 'y' : 'x';
+      return cubesReport(named('Q', 11, q) + named('P', 12) + join('J', 13, 'Q', 'P', `dataSetRow["${q}"]`, 'dataSetRow["x"]') + join('Self', 14, 'Q', 'Q', `dataSetRow["${q}"]`, `dataSetRow["${q}"]`),
+        cube('A', 80, 'J', `Q::${q}`, dimension('D', 100, `Q::${q}`) + dimension('E', 110, 'P::x'))
+          + cube('B', 90, 'Self', `Q2::${q}`, dimension('F', 120, `Q1::${q}`) + dimension('G', 130, 'Q::x')),
+        crosstab(50, 'A', `dimension["D"]["L"]["Q::${q}"]`, 'dimension["E"]["L"]["P::x"]'));
+    }, () => renameColumn(11, 'y'));
+  });
+
+  const hints = (...columns) => `<list-property name="resultSetHints">${columns.map((c, i) => `<structure><property name="position">${i + 1}</property><property name="name">${c}</property></structure>`).join('')}</list-property>
+    <list-property name="columnHints">${columns.map((c) => `<structure><property name="columnName">${c}</property></structure>`).join('')}</list-property>`;
+  const renameSet = (id, name) => post(`/api/element/${id}/rename`, { name });
+
+  test('INV-7e: a renamed data set is followed in the cubes on it and on what joins it', async () => {
+    await follows((done) => {
+      const q = done ? 'N' : 'Q';
+      return cubesReport(named(q, 11) + named('P', 12) + join('J', 13, q, 'P', 'dataSetRow["x"]', 'dataSetRow["x"]', hints(`${q}::x`, 'P::x')) + join('K', 14, 'J', 'P', `dataSetRow["${q}::x"]`, 'dataSetRow["x"]'),
+        cube('A', 80, q, 'x', dimension('D', 100, 'x'))
+          + cube('B', 90, 'J', `${q}::x`, dimension('E', 110, 'P::x') + dimension('F', 120, 'x', { dataSet: q, keys: primary('x') }), starJoin('FH', `${q}::x`, 'x'))
+          + cube('C', 140, 'K', `J::${q}::x`, dimension('G', 150, 'P::x'))
+          // Not the name of a joined column here
+          + cube('Z', 160, 'P', 'Q::x', dimension('Y', 170, 'Q::x')),
+        crosstab(50, 'B', 'dimension["E"]["L"]["P::x"]') + showing('K', 31, `dataSetRow["J::${q}::x"]`, 'dataSetRow["P::x"]'));
+    }, () => renameSet(11, 'N'));
+  });
+
+  test('INV-7e: a data set joined with itself is followed on both sides, and one really named so is left alone', async () => {
+    const write = (done) => {
+      const q = done ? 'N' : 'Q';
+      return cubesReport(named(q, 11) + named('Q1', 12) + join('Self', 13, q, q, 'dataSetRow["x"]', 'dataSetRow["x"]') + join('Other', 14, 'Q1', q, 'dataSetRow["x"]', 'dataSetRow["x"]')
+        + join('Again', 15, 'Self', 'Q1', `dataSetRow["${q}1::x"]`, 'dataSetRow["x"]'),
+      cube('A', 80, 'Self', `${q}1::x`, dimension('D', 100, `${q}2::x`)),
+      showing('Self', 30, `dataSetRow["${q}1::x"]`, `dataSetRow['${q}2::x']`) + showing('Other', 31, 'dataSetRow["Q1::x"]', `dataSetRow["${q}::x"]`)
+        + showing('Again', 32, `dataSetRow["Self::${q}2::x"]`, 'dataSetRow["Q1::x"]') + showing('Q1', 33, 'dataSetRow["x"]'));
+    };
+    await follows(write, () => renameSet(11, 'N'));
+    await openXml(write(false));
+    assert.equal((await post('/api/element/11/rename', { name: 'N', preview: true })).data.count, 16);
+  });
+
+  test('INV-7e: a column binding that has the name of a joined column keeps it', async () => {
+    await follows((done) => {
+      const q = done ? 'N' : 'Q';
+      return cubesReport(named(q, 11) + named('P', 12) + join('J', 13, q, 'P', 'dataSetRow["x"]', 'dataSetRow["x"]'), '',
+        `<table id="30"><property name="dataSet">J</property><list-property name="boundDataColumns"><structure><property name="name">Q::x</property>${formula('expression', `dataSetRow["${q}::x"]`)}</structure></list-property>
+          <column id="31"/><detail><row id="32"><cell id="33"><text-data id="34">${formula('valueExpr', 'row["Q::x"]')}</text-data>${scripted(35, `this.getRowData().getColumnValue("Q::x"); this.getRowData().getExpressionValue('row["Q::x"]');`)}</cell></row></detail></table>`);
+    }, () => renameSet(11, 'N'));
+  });
+
+  test('INV-7e: a data set whose joined column a chart reads itself is not renamed', async () => {
+    const { report } = await openXml(cubesReport(named('Q', 11) + named('P', 12) + join('J', 13, 'Q', 'P', 'dataSetRow["x"]', 'dataSetRow["x"]'), '', chart('J', 'dataSetRow["Q::x"]', '1')));
+    for (const more of [{ preview: true }, {}]) {
+      const res = await post('/api/element/11/rename', { name: 'N', ...more });
+      assert.equal(res.data.code, 'RENAME_LEFT', JSON.stringify(res.data).slice(0, 200));
+      assert.deepEqual([res.data.detail.name, res.data.detail.ids], ['Q', [50]]);
+    }
+    const now = (await get('/api/report')).data;
+    assert.equal(now.xml, report.xml);
+    assert.equal(now.canUndo, false);
+    assert.equal((await renameSet(12, 'N')).status, 200);
+  });
+
+  test('INV-7d: a renamed binding is followed in the older form that takes an expression', async () => {
+    const write = (done) => {
+      const [plain, single, double] = done ? [`row[\\"Total\\"]`, `row["Total"]`, `row[\\"Total\\"]`] : ['row[Net]', 'row["Net"]', 'row[\\"Net\\"]'];
+      return inTable(scripted(34, `var a = this.getRowData().getExpressionValue("${plain}"), b = this.getRowData().getExpressionValue('${single}'), c = this.getRowData().getExpressionValue( "${double} * 2" );`)
+        + scripted(35, `var data = this.getRowData();\ndata.getExpressionValue("${done ? plain : 'row.Net'}"); data.getExpressionValue("row[Network]"); data.getExpressionValue("Net"); data.getExpressionValue(1);`)
+        + `<table id="40"><property name="dataSet">Q</property><list-property name="boundDataColumns"><structure><property name="name">Net</property>${formula('expression', '1')}</structure></list-property>
+          <column id="41"/><detail><row id="42"><cell id="43">${scripted(44, 'this.getRowData().getExpressionValue("row[Net]");')}</cell></row></detail></table>`)(
+        done ? COMPUTED_REPORT.replace(/(<table id="30">[\s\S]*?"name">)Net/, '$1Total') : COMPUTED_REPORT);
+    };
+    await follows(write, () => renameBinding({}));
+    await openXml(write(false));
+    assert.equal((await renameBinding({ preview: true })).data.count, 4);
+    // It reads the binding, which keeps its name when the column of the data set changes
+    assert.equal((await renameColumn(11, 'Other')).status, 200);
+    assert.equal(scriptOf((await get('/api/report')).data.xml, 44), 'this.getRowData().getExpressionValue("row[Net]");');
+  });
+
+  test('INV-7d: the older form is not renamed for a row that is not known, or in a text that would not come back as it was', async () => {
+    for (const script of [
+      'this.getParent().getRowData().getExpressionValue("row[Net]");',
+      `var d = this.getRowData(); d = other; d.getExpressionValue('row["Net"]');`,
+      'this.getRowData().getExpressionValue("row[Net] +\\n1");',
+    ]) {
+      const { report } = await openXml(inTable(scripted(34, script))(COMPUTED_REPORT));
+      for (const preview of [true, false]) {
+        const res = await renameBinding({ preview });
+        assert.equal(res.data.code, 'RENAME_LEFT', `${script} ${JSON.stringify(res.data).slice(0, 200)}`);
+        assert.deepEqual(res.data.detail.ids, [34]);
+      }
+      assert.equal((await get('/api/report')).data.xml, report.xml);
+    }
+  });
+
   // Reading its columns takes a moment: time to change something else
   const SLOW_REPORT = `<?xml version="1.0" encoding="UTF-8"?>
 <report xmlns="http://www.eclipse.org/birt/2005/design" version="3.2.23" id="1">
