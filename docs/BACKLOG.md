@@ -70,7 +70,7 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [x] **Stop a preview** - Cancel a slow one and set a time limit. (M) [O11]
 - [x] **Readable AI answers** - Formatted text, copyable code and the steps the AI took. (M) [O12]
 - [ ] **AI can create more** - Let it make new reports, parameters and styles. (M) [A3]
-- [ ] **AI sees the pages** - It can check its own result in the PDF. (M) [O17]
+- [ ] **AI sees the pages** - It can check its own result in the PDF, such as cut-off text or a table that is too wide. Asks first, because the page pictures go to the AI provider. (M) [O17]
 - [ ] **AI report rules** - Write preferences once and have them always applied. (S) [O18]
 - [x] **Attach files to chat** - Show the AI a scan, picture or data file. (M) [O14]
 - [x] **Changed elsewhere warning** - Know at once when another program saves the open report. (S) [O13]
@@ -100,7 +100,7 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [ ] **Script messages** - Follow what a script does and what values it sees. (L) [E31]
 - [ ] **Libraries** - Share headers, logos and styles between reports. (M) [E27]
 - [x] **Import style sheet** - Turn a CSS file into report styles. (M) [E24]
-- [ ] **Saved snippets** - Reuse an address block or a VAT table. (M) [O39]
+- [ ] **Saved snippets** - Reuse an address block, a VAT table or a page footer. (M) [O39]
 - [ ] **Translation helper** - Translated labels, missing keys and a chosen language on the page. (L) [E23, AX11]
 - [ ] **Links inside and between reports** - Jump to a section or open a detail report. (M) [E25, E26]
 - [ ] **Import Axelor parameters** - Compare a template's parameters with the report's. (M) [AX8]
@@ -114,11 +114,11 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [ ] **Mention names to AI** - Point to an exact data set, parameter or file. (M) [O23]
 - [ ] **Faster chat** - Queue requests, resend an edited one and save favourite prompts. (M) [O24, O25, O26]
 - [x] **Read-only for outside AI** - Let other AI tools read without changing anything. (S) [O32]
-- [ ] **Command search** - Type to find any action. (M) [O27]
+- [ ] **Command search** - One box to find a report, run any action or change its shortcut, with favourites and recent actions first. (M) [O27]
 - [ ] **Report library** - Previews, tags, bookmarks and a recycle bin. (M) [O28]
 - [ ] **Several reports open** - Copy between reports side by side. (L) [O29]
 - [ ] **Better PDF viewing** - Contents panel, own window, two pages and copy as image. (M) [O33, O34, O36]
-- [ ] **Automatic PDF copy** - Keep an up-to-date PDF next to the report. (S) [O35]
+- [ ] **Automatic PDF copy** - A switch that keeps an up-to-date PDF next to the report after each preview. (S) [O35]
 - [ ] **More room to work** - Focus mode and your own panel layouts. (S) [O37]
 - [ ] **Report overview** - Unused data sets, sizes and the slowest query. (M) [O38]
 - [x] **Spelling check** - Catch mistakes in labels and titles. (M) [O40]
@@ -126,6 +126,19 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [ ] **Small learning aids** - Rulers, "why is this locked" hints and a first-run tour. (M) [E30, O43, O45]
 - [x] **Report files in the sidebar** - The reports of the folder, one click to open; right-click to copy, rename, show in Finder or move to the Trash; a button for a new report. (M)
 - [x] **Version history with Git** - View changes and save them for the team. (L) [O44]
+
+## Added on 2026-12-29, from Oleafly's release notes (0.1.0 to 0.6.0)
+Proposed order: Command search, AI sees the pages, Automatic PDF copy, Saved snippets (all listed above), with these new ones:
+- [ ] **Panels in their own windows** - Move the AI chat, the code, the page or the terminal to another window or screen, as the preview already can. Same report in every window. In the browser and in the desktop app. (L) [O46]
+- [ ] **Replace in all reports** - See every match before anything changes, and undo it all at once. (M) [O47]
+- [ ] **PDF of an older version** - Save it without restoring that version. (S) [O48]
+- [ ] **Window size and place** - The desktop app reopens where it was, on the same screen. (S) [O49]
+- [ ] **What's new** - The changes of each version, inside the app. (S) [O51]
+- [ ] **First page on hover** - See a report's first page by pointing at it in the list. (S) [O52]
+- [ ] **Quit from the Dock, log off, shut down** - Ask about unsaved changes there too. Closing the window and Cmd+Q ask since 2026-12-29; on the Mac, Tauri has no hook for the Dock, and on Windows a shutdown does not wait. (M)
+- [ ] **Unsent chat text** - Keep it when the desktop app closes. (S)
+
+Focus mode is "More room to work" [O37]. Several reports at once is "Several reports open" [O29], a separate and larger job: the engine holds one open report today.
 
 ## Remove
 - [ ] **Fixed folder buttons** - Drop the two personal folder shortcuts once a folder window exists. (S) [S8]
