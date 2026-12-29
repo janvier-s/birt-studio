@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncE
 import { meanReport, REPORT_CHANGED } from '../lib/page-key';
 import { api, editsAnswered, NOT_RENAMED, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
 import { databasesOf } from '../lib/database';
+import { answerClosing, typedElsewhere } from '../lib/app-close';
 import type { VersionChoice } from '../api';
 import { getMessages } from '../i18n';
 import type {
@@ -1141,6 +1142,31 @@ export function useStudio() {
   }
 
   const handleSave = (typedPath?: string) => save({ target: typedPath && withReportExtension(typedPath) });
+  /** The desktop window wants to close: `answer` tells it */
+  const [quitting, setQuitting] = useState<{ name: string; formula: boolean; answer: (yes: boolean) => void } | null>(null);
+  async function mayQuit(): Promise<boolean> {
+    // A name or a label still being typed is applied when its field is left
+    if (!typedElsewhere() && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await new Promise((resolve) => setTimeout(resolve));
+    await editsAnswered();
+    // The engine may have edits that this page was not told about. Without an answer, the page only knows its own
+    const engine = await Promise.race([api.getReport().catch(() => null), new Promise<null>((resolve) => setTimeout(resolve, 3000, null))]);
+    const { doc: open } = held.state;
+    const mine = !!open && dirty(open);
+    const formula = typedElsewhere();
+    if (!mine && !engine?.needsSave && !formula) return true;
+    const name = (mine ? open.snapshot.fileName : engine?.fileName) ?? open?.snapshot.fileName ?? '';
+    return new Promise((answer) => setQuitting({ name, formula, answer }));
+  }
+  function answerQuit(yes: boolean) {
+    quitting?.answer(yes);
+    // A slow save can answer a question that was cancelled meanwhile
+    setQuitting((now) => (now === quitting ? null : now));
+  }
+  const quitRef = useRef(mayQuit);
+  quitRef.current = mayQuit;
+  useEffect(() => answerClosing(() => quitRef.current()), []);
+
   /** Yes to a question that a save answers. The next one keeps what was chosen, also where to go after */
   const answerSave = (version?: VersionChoice) => save({ answer: true, version });
 
@@ -1246,7 +1272,7 @@ export function useStudio() {
     setWorkspaceDir, files, fileFilter, setFileFilter, recentDates, openError, setOpenError, folderError,
     previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
     openTour, openDemoForTour, requestOpen, submitPickerPath, shownFiles, shownRecent, connect,
-    closeReport, closeTrashed, leave, answer, leaving, showOther, outsideAsks, setOutsideAsks, openPicker,
+    quitting, answerQuit, closeReport, closeTrashed, leave, answer, leaving, showOther, outsideAsks, setOutsideAsks, openPicker,
     handleRenameElement, handleSetProperty, handleMutateStructure, handleAddElement, handleMoveElement,
     handleDuplicateElement, handleCopyElement, handleCutElement, handleNewPage, handlePasteElement,
     handleTableOp, handleCreateDataSource, handleCreateDataSet, handleDataChanged, handleReportEdited,

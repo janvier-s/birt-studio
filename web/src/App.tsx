@@ -69,7 +69,7 @@ export default function App() {
     tourFrom, setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom,
     searchAll, saveAs, leaving, leave, answer, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
     ask, defaultWorkspaceDir, recentFiles, openError,
-    setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
+    setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, quitting, answerQuit, handleSelect,
     openTour, openDemoForTour, requestOpen, connect, closeTrashed,
     showOther, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
     handleMutateStructure, handleAddElement, handleMoveElement, handleDuplicateElement, handleCopyElement,
@@ -815,6 +815,31 @@ export default function App() {
             }}
           />
         </div>
+      )}
+
+      {/* The desktop window wants to close: above every other window. Cancel works while a save hangs */}
+      {quitting && (
+        <Dialog
+          title={t.unsavedChanges}
+          closeLabel={t.closeDialog}
+          onClose={() => answerQuit(false)}
+          closeOnBackdrop={false}
+          className="max-w-md"
+          layer="z-[90]"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" autoFocus={quitting.formula} onClick={() => answerQuit(false)}>{t.cancel}</Button>
+              <Button variant="outline" size="sm" className="text-destructive" onClick={() => answerQuit(true)}>{t.discardAndOpen}</Button>
+              {owner === 'here' && !quitting.formula && (
+                <Button variant="primary" size="sm" autoFocus disabled={saving} onClick={async () => answerQuit(await handleSave())}>
+                  {saving ? t.saving : t.saveAndCloseReport}
+                </Button>
+              )}
+            </>
+          }
+        >
+          <p>{fill(quitting.formula ? t.unsavedFormulaPrompt : t.unsavedQuitPrompt, { current: quitting.name })}</p>
+        </Dialog>
       )}
     </div>
     </ExpressionBuilder>

@@ -1,6 +1,7 @@
 import { useCodeOptions } from '../lib/code-options';
 import { useCodeTheme } from '../lib/look';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { holdTyped } from '../lib/app-close';
 import Editor, { useMonaco, type OnMount } from '@monaco-editor/react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from 'lucide-react';
 import { api, type ApiError } from '../api';
@@ -185,6 +186,10 @@ export function ExpressionDialog({ value, place, label, report, axelor: isAxelor
     : sections;
 
   const unknown = context && !isConstant ? unknownNames(text, context) : [];
+
+  // Neither must the desktop window when it closes
+  const changed = text !== initial;
+  useEffect(() => (changed ? holdTyped() : undefined), [changed]);
 
   /** Escape and the close buttons must not lose what was typed. */
   function requestClose() {

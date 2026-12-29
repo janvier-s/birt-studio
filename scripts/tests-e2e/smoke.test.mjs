@@ -833,6 +833,77 @@ flow('40. Leaving with changes: cancel keeps them, discard drops them', CODE, as
   assert.doesNotMatch(readFileSync(report, 'utf8'), /Mine/);
 });
 
+flow('96. Closing the desktop window: nothing is lost without a question', CODE, async ({ app, report }) => {
+  // What closing.rs does with the page
+  const says = (first) => app.page.evaluate((first) => globalThis.birtMayClose(first), first);
+  const closing = async (wanted) => until(`the answer ${wanted}`, async () => (await says(false)) === wanted);
+  const ask = app.dialog(UNSAVED);
+  await says(true);
+  await closing('close');
+  assert.equal(await ask.count(), 0);
+
+  // Typed in the code, and not in the engine yet
+  await typeXml(app);
+  await says(true);
+  await ask.getByText('Enregistrer et fermer').click();
+  await closing('close');
+  assert.match(readFileSync(report, 'utf8'), /Typed<\/text/);
+
+  await app.edit(TITLE, 'Mine');
+  assert.equal(await says(true), 'wait');
+  await ask.getByText('Annuler').click();
+  await closing('stay');
+  await unsaved(app, true);
+
+  await says(true);
+  await ask.getByText('Ne pas enregistrer').click();
+  await closing('close');
+  assert.doesNotMatch(readFileSync(report, 'utf8'), /Mine/);
+});
+
+flow('97. Closing the desktop window: text still in a field, a formula, a save that hangs', CODE, async ({ app, report }) => {
+  const { page } = app;
+  const says = (first) => page.evaluate((first) => globalThis.birtMayClose(first), first);
+  const closing = async (wanted) => until(`the answer ${wanted}`, async () => (await says(false)) === wanted);
+  const ask = app.dialog(UNSAVED);
+
+  // Not applied yet: its field has not been left
+  await app.element(TITLE).dblclick();
+  await app.element(TITLE).locator('input').fill('In a field');
+  await says(true);
+  await ask.getByText('Annuler').waitFor();
+  await see(app.element(TITLE), 'In a field');
+
+  // Cancel works while a save hangs, and its late answer closes nothing
+  let release;
+  await page.route('**/api/save', async (route) => {
+    await new Promise((resolve) => (release = resolve));
+    await route.continue();
+  });
+  await ask.getByText('Enregistrer et fermer').click();
+  await until('the save', () => !!release);
+  await ask.getByText('Annuler').click();
+  await closing('stay');
+  release();
+  await unsaved(app, false);
+  assert.equal(await says(false), 'stay');
+  assert.match(readFileSync(report, 'utf8'), /In a field/);
+  await page.unroute('**/api/save');
+
+  // The report is saved, the formula is not: the question is above its window, and offers no save that would lose it
+  await app.element(54).click();
+  await page.getByRole('button', { name: /^Éditeur de formule/ }).first().click();
+  const builder = app.dialog(/^Éditeur de formule/);
+  await builder.locator('.view-lines').click();
+  await page.keyboard.type('1 + ');
+  await says(true);
+  await ask.getByText('Une formule est en cours de saisie').waitFor();
+  assert.equal(await ask.getByText('Enregistrer et fermer').count(), 0);
+  await ask.getByText('Annuler').click();
+  await closing('stay');
+  assert.match(await builder.locator('.view-lines').innerText(), /1.\+/);
+});
+
 flow('41. Typed XML: asked before leaving, and saved with the rest', CODE, async ({ app, report }) => {
   const target = newReport('typed-target');
   await typeXml(app);
