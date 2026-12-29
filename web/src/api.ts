@@ -464,15 +464,15 @@ export const api = {
   cleanAxelorLogins: () => jsonReq<{ removed: number; report: ReportSnapshot }>('/api/axelor/clean-logins', { method: 'POST', body: '{}' }),
   undo: () => jsonReq<ReportSnapshot>('/api/undo', { method: 'POST', body: '{}' }),
   redo: () => jsonReq<ReportSnapshot>('/api/redo', { method: 'POST', body: '{}' }),
-  /** Refused when `report`, the path it was typed for, is not the open one */
-  applyXml: (xml: string, report?: string) => {
-    const apply = jsonReq<ReportSnapshot>('/api/xml', { method: 'POST', body: JSON.stringify({ xml, report }) });
+  /** The report and revision the editor started from must still be current. */
+  applyXml: (xml: string, report: string, baseRevision: string) => {
+    const apply = jsonReq<ReportSnapshot>('/api/xml', { method: 'POST', body: JSON.stringify({ xml, report, baseRevision }) });
     xmlApply = apply.catch(() => {});
     return apply;
   },
   /** Confirm only the disk revision the user saw. Keep that choice across version prompts. */
   save: (path?: string, diskRevision?: string, version?: VersionChoice, /** Another report than the one on screen */ report?: string) =>
-    jsonReq<{ ok: boolean; path: string }>('/api/save', {
+    jsonReq<{ ok: boolean; path: string; revision: string }>('/api/save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(report && { 'X-Birt-Report': encodeURIComponent(report) }) },
       body: JSON.stringify({ path, force: diskRevision !== undefined, diskRevision, version }),

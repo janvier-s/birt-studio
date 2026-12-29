@@ -1837,3 +1837,44 @@ flow('98. A name that is refused says why in the language of the page', { change
   }
   assert.equal(await inEngine(), before);
 });
+
+flow('99. Another tab edits the report while the XML request is on its way', CODE, async ({ app, report, newPage }) => {
+  const original = readFileSync(report, 'utf8');
+  const other = await newPage();
+  await app.page.bringToFront();
+  await app.element(PRODUCT).click();
+  await typeXml(app);
+  const request = await hold(app, '**/api/xml');
+  const answer = app.page.waitForResponse('**/api/xml');
+  try {
+    await app.page.keyboard.press('ControlOrMeta+s');
+    await request.asked;
+    await other.edit(TITLE, 'Theirs');
+  } finally {
+    request.release();
+  }
+  assert.equal((await answer).status(), 409);
+  await app.panel('code').getByRole('button', { name: 'Reprendre mon texte' }).click();
+  await typedXml(app).waitFor();
+  assert.match(await engineXml(), />Theirs</);
+  assert.equal(readFileSync(report, 'utf8'), original);
+});
+
+flow('100. A late save reply keeps the next edit recoverable after an engine restart', { ...CODE, restarts: true }, async ({ app, report }) => {
+  await app.edit(TITLE, 'Earlier');
+  const reply = await holdAnswer(app, '**/api/save');
+  const answer = app.page.waitForResponse('**/api/save');
+  try {
+    await app.page.keyboard.press('ControlOrMeta+s');
+    await reply.done;
+    await app.edit(TITLE, 'Later');
+    await stack.restartDaemon();
+  } finally {
+    reply.release();
+  }
+  await answer;
+  await tellEdited(app);
+  assert.match(readFileSync(report, 'utf8'), />Earlier</);
+  await app.page.getByText(/Le moteur BIRT a redémarré. Les modifications non enregistrées/).waitFor();
+  await see(app.element(TITLE), 'Later');
+});

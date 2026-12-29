@@ -102,8 +102,8 @@ const gate = createGate({
 const turnChanges = createTurnChanges({
   alone: gate.alone,
   report: () => daemonJson('/api/report'),
-  apply: async (report, xml) => {
-    const answer = await daemonFetch('/api/xml', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report, xml }) });
+  apply: async (report, xml, baseRevision) => {
+    const answer = await daemonFetch('/api/xml', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ report, xml, baseRevision }) });
     const snapshot = await answer.json();
     if (!answer.ok) throw new Error(snapshot.error || `HTTP ${answer.status}`);
     return snapshot;

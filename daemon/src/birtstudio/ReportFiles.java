@@ -67,7 +67,14 @@ final class ReportFiles {
         // Legacy API clients may explicitly force a write without an interactive confirmation.
         if (force && !body.containsKey("diskRevision")) return;
         if (!Files.isRegularFile(target)) return;
+        BasicFileAttributes before = Files.readAttributes(target, BasicFileAttributes.class);
         byte[] disk = Files.readAllBytes(target);
+        BasicFileAttributes after = Files.readAttributes(target, BasicFileAttributes.class);
+        if (!Objects.equals(before.fileKey(), after.fileKey()) || before.size() != after.size()
+            || !before.lastModifiedTime().equals(after.lastModifiedTime())) {
+            throw new ExpressionService.Conflict("FILE_CHANGED", "Not saved: " + target + " changed while being read.",
+                ReportTrust.hash(Files.readAllBytes(target)));
+        }
         if (force && ReportTrust.hash(disk).equals(body.get("diskRevision"))) return;
         Path current = Path.of(currentPath);
         if (!Files.exists(current) || !Files.isSameFile(target, current)) {
@@ -80,19 +87,24 @@ final class ReportFiles {
         }
     }
 
+    /** Follow existing links. A new report or a dangling link is replaced at the requested name. */
+    private static Path destination(Path target) throws IOException {
+        try {
+            return target.toRealPath();
+        } catch (NoSuchFileException missing) {
+            return target.toAbsolutePath().getParent().toRealPath().resolve(target.getFileName());
+        }
+    }
+
     /** Not BIRT's own save, which writes its latest version in every file. */
-    static byte[] writeReport(Path target, Object versionChoice) throws IOException {
+    static byte[] writeReport(Path target, Map<String, Object> body) throws IOException {
+        Object versionChoice = body.get("version");
         ReportVersion.SavePlan plan = fileVersion.prepareSave(
             serialize(currentDesign), versionChoice == null ? null : String.valueOf(versionChoice));
         byte[] bytes = plan.bytes;
         // A crash or a full disk must not truncate the user's report: write a sibling file, then move it into place.
         // Through a symlink: replace the file it points to, not the link itself.
-        Path real;
-        try {
-            real = Files.exists(target, LinkOption.NOFOLLOW_LINKS) ? target.toRealPath() : target.toAbsolutePath();
-        } catch (IOException danglingLink) {
-            real = target.toAbsolutePath();
-        }
+        Path real = destination(target);
         Path tmp = Files.createTempFile(real.getParent(), ".birt-save-", ".tmp");
         try {
             Files.write(tmp, bytes);
@@ -102,6 +114,12 @@ final class ReportFiles {
             } catch (IOException | UnsupportedOperationException keepDefault) {
                 // A new file, or a filesystem without POSIX permissions: the default permissions stand
             }
+            // Staging large reports takes time. Recheck the approved bytes at the last possible moment.
+            // Java cannot combine this check with the atomic rename against an unrelated writer.
+            if (!destination(target).equals(real)) {
+                throw new IOException("Not saved: the destination of " + target + " changed.");
+            }
+            requireNothingLost(target, body);
             try {
                 Files.move(tmp, real, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException e) {

@@ -147,6 +147,10 @@ final class ReportRoutes {
             if (body.get("report") != null && !currentPath.equals(body.get("report"))) {
                 throw new IllegalStateException("Another report is open now. The XML was not applied.");
             }
+            // Compare and replace under the same lock. Older API callers omit the revision.
+            if (body.containsKey("baseRevision") && !ReportTrust.hash(serializeDesignBytes()).equals(body.get("baseRevision"))) {
+                throw new ExpressionService.Conflict("XML_CHANGED", "The report changed elsewhere. The XML was not applied.");
+            }
             applyRawXml(String.valueOf(body.getOrDefault("xml", "")));
             sendReport(ex);
         });
@@ -156,16 +160,20 @@ final class ReportRoutes {
         Map<String, Object> body = readJsonBody(ex);
         String saveAs = body.get("path") != null ? String.valueOf(body.get("path")) : null;
         reportAction(ex, () -> {
+            // Save As can rewrite library paths. Acknowledge the revision the page actually sent.
+            String sourceRevision = null;
             if (saveAs != null && !saveAs.isBlank()) {
+                sourceRevision = ReportTrust.hash(serializeDesignBytes());
                 saveUnder(saveAs, body);
             } else {
                 ReportFiles.requireNothingLost(Path.of(currentPath), body);
-                fileAtOpen = ReportFiles.writeReport(Path.of(currentPath), body.get("version"));
+                fileAtOpen = ReportFiles.writeReport(Path.of(currentPath), body);
             }
             savedXml = serializeDesignBytes();
             if (trusted) ReportTrust.remember(currentPath, fileAtOpen);
             ex.getResponseHeaders().set("X-Save-Source", ReportRender.rememberSource(currentPath, savedXml));
-            sendJson(ex, 200, fields("ok", true, "path", currentPath));
+            sendJson(ex, 200, fields("ok", true, "path", currentPath,
+                "revision", sourceRevision == null ? ReportTrust.hash(savedXml) : sourceRevision));
         });
     }
 
@@ -183,7 +191,7 @@ final class ReportRoutes {
             Map<IncludedLibrary, URL> libraries = ReportFiles.librariesFor(Path.of(target));
             currentDesign.setFileName(target);
             ReportFiles.relinkLibraries(libraries, Path.of(target), links);
-            fileAtOpen = ReportFiles.writeReport(Path.of(target), body.get("version"));
+            fileAtOpen = ReportFiles.writeReport(Path.of(target), body);
         } catch (Throwable t) {
             // BIRT keeps the refused name: every later save would fail too
             currentDesign.setFileName(before);

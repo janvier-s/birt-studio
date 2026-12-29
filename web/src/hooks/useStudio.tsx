@@ -977,22 +977,17 @@ export function useStudio() {
 
   /** The XML replaces the whole report. What another tab changed in it is shown first, and the typed text is set aside */
   async function applyTypedXml(xml: string, onSnapshot?: (xml: string) => void) {
-    let now: ReportSnapshot;
-    let rev: number;
-    do {
-      ({ rev } = held.state);
-      now = await api.getReport();
-    } while (rev !== held.state.rev);
-    if (isHere() && now.path === held.state.doc!.snapshot.path && now.xml !== held.state.doc!.snapshot.xml) {
-      showReport(now);
+    if (!report || !isHere()) throw new Error(t.xmlReplaced);
+    const before = report.xml;
+    let snap: ReportSnapshot;
+    try {
+      // Use the revision drawn with this editor, even when a newer one already reached the session.
+      snap = await api.applyXml(xml, report.path, report.revision);
+    } catch (e: any) {
+      if (e.code !== 'XML_CHANGED') throw e;
+      tell({ type: 'event' });
       throw new Error(t.xmlReplaced);
     }
-    await handleApplyXml(xml, onSnapshot);
-  }
-
-  async function handleApplyXml(xml: string, onSnapshot?: (xml: string) => void) {
-    const before = report?.xml ?? '';
-    const snap = await api.applyXml(xml, report?.path);
     if (hasXmlComments(xml)) setTypedComments((was) => ({ path: snap.path, count: was.path === snap.path ? was.count + 1 : 1 }));
     onSnapshot?.(snap.xml);
     await showReplaced(snap, before);
@@ -1015,7 +1010,7 @@ export function useStudio() {
   }
 
   async function restoreVersion(xml: string) {
-    await handleApplyXml(xml);
+    await applyTypedXml(xml);
     if (!isHere()) return;
     void api.tellRestored().catch(() => {});
     setStatusMsg(t.versions.restored);
@@ -1197,13 +1192,13 @@ export function useStudio() {
       if (!isHere()) return false;
       const res = await api.save(target, disk, version);
       changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path), 'moved');
-      tell({ type: 'saved', id, path: res.path });
+      tell({ type: 'saved', id, path: res.path, revision: res.revision });
       // The preview belongs to one file: under its new name it is rendered again
       if (res.path !== report.path) setRenderVersion((v) => v + 1);
       const snap = held.state.doc!.snapshot;
       recordRecent(res.path);
       changeSaveAs(null);
-      setStatusMsg(`${t.saved} ${snap.fileName}`);
+      setStatusMsg(snap.needsSave ? t.unsavedChanges : `${t.saved} ${snap.fileName}`);
       logEvent('info', t.journal.saved.replace('{name}', snap.fileName));
       if (left.length > 0) {
         // Show what changed, for the choice. The texts without an element have their own message.
@@ -1211,7 +1206,7 @@ export function useStudio() {
         const toChoose = left.filter((d) => d.report === snap.path && elementSpot(snap.xml, d.id) !== null);
         if (toChoose.length > 0) setErrorMsg(t.draftsNotSaved.replace('{list}', describeDrafts(toChoose)));
       }
-      const all = left.length === 0 && isHere() && !typed(held.state.doc!);
+      const all = left.length === 0 && isHere() && !dirty(held.state.doc!);
       if (all && next) await leave(next);
       return all;
     } catch (e: any) {

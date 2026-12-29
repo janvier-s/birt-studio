@@ -283,6 +283,7 @@ export interface ElementNode {
 }
 
 export interface ReportSnapshot {
+  revision: string;
   path: string;
   fileName: string;
   id: number;

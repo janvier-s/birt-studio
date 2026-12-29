@@ -42,6 +42,7 @@ final class ReportSnapshot {
         out.put("units", safeStr(currentDesign.getStringProperty("units")));
         CommandStack cs = currentDesign.getCommandStack();
         byte[] xml = serializeDesignBytes();
+        out.put("revision", ReportTrust.hash(xml));
         out.put("needsSave", !Arrays.equals(xml, savedXml));
         out.put("hadXmlComments", hasComments(new String(OpenReport.fileAtOpen, StandardCharsets.UTF_8)));
         out.put("canUndo", cs.canUndo() || !XML_UNDO.isEmpty());

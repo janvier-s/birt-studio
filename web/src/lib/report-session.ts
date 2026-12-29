@@ -91,7 +91,7 @@ export type SessionEvent =
   | { type: 'failed'; id: number; down?: boolean }
   | ({ type: 'refused'; id: number } & Found)
   | { type: 'conflict'; id: number; ask: SaveAsk }
-  | { type: 'saved'; id: number; path: string }
+  | { type: 'saved'; id: number; path: string; revision: string }
   | { type: 'event' | 'unread'; follow?: boolean }
   | ({ type: 'seen'; rev: number; follow?: boolean } & Found);
 
@@ -207,8 +207,12 @@ function step(s: Session, e: SessionEvent): Session {
       const { next, target, disk, version }: SaveChoices = task ?? {};
       return answers ? { ...done, ask: { next, target, disk, version, ...e.ask } } : s;
     }
-    case 'saved': // A new name is still the same report
-      return answers ? { ...put(done, { snapshot: { ...doc!.snapshot, path: e.path, fileName: e.path.split('/').pop()!, needsSave: false } }), stale: true } : late;
+    case 'saved': { // A new name is still the same report, but a later edit may already be on screen.
+      if (!answers) return late;
+      const snapshot = doc!.snapshot;
+      const needsSave = e.revision !== snapshot.revision;
+      return { ...put(done, { snapshot: { ...snapshot, path: e.path, fileName: e.path.split('/').pop()!, needsSave } }), stale: true };
+    }
     case 'event': return { ...late, follow: s.follow || !!e.follow };
     case 'look': return { ...s, stale: false, follow: false };
     case 'unread': return { ...s, follow: s.follow || !!e.follow }; // No answer says nothing about the report
