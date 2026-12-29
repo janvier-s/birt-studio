@@ -70,7 +70,6 @@ final class ElementEdits {
             }
             return;
         }
-        String old = h.getName();
         if (defn.getNameOption() != MetaDataConstants.NO_NAME) {
             if (Renames.concerns(h) && !clear) {
                 Renames.rename(h, newName);
@@ -79,11 +78,7 @@ final class ElementEdits {
             try {
                 h.setName(clear ? null : newName);
                 // Without a name, the label stored below would show again
-                if (!clear) {
-                    // BIRT does not follow a data set or page model name written in plain text
-                    References.followRename(currentDesign, h, old, newName);
-                    return;
-                }
+                if (!clear) return;
             } catch (NameException e) {
                 // Rows, cells and columns take no name: keep a label instead. A label would not show on a named element.
                 if (h.getName() != null && !h.getName().isEmpty()) throw e;

@@ -217,10 +217,10 @@ describe('parts of a cube', () => {
 
   // 7. The attribute of a level is a column of the data set
   test('a computed column read as an attribute is followed in a text and in a script', async () => {
-    const script = both.replace(data(95, 'CAT_B'), `<data id="95"><method name="onCreate"><![CDATA[/* dimension["Dim"]["Lvl"]["TAG"] */]]></method>${prop('resultSetColumn', 'CAT_B')}</data>`);
+    const script = both.replace(data(95, 'CAT_B'), `<data id="95"><method name="onCreate"><![CDATA[/* dimension["Dim"]["Lvl"]["TAG"] */ if (false) dimension["Dim"]["Lvl"]["TAG"];]]></method>${prop('resultSetColumn', 'CAT_B')}</data>`);
     const xml = await follows(script, 'data/dataset/5/computed-column', { op: 'update', index: 0, name: 'TAG2' }, `${one} ${one}`);
-    assert.ok(!xml.includes('"TAG"'));
-    assert.ok(xml.includes('/* dimension["Dim"]["Lvl"]["TAG2"] */'));
+    assert.ok(xml.includes('/* dimension["Dim"]["Lvl"]["TAG"] */ if (false) dimension["Dim"]["Lvl"]["TAG2"];'), 'the code follows, the comment stays');
+    assert.equal(xml.match(/"TAG"/g).length, 1);
   });
 });
 

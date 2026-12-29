@@ -11,17 +11,17 @@ import org.eclipse.birt.report.model.api.metadata.IElementPropertyDefn;
 import org.eclipse.birt.report.model.api.metadata.IPropertyType;
 import org.eclipse.birt.report.model.api.olap.*;
 import org.eclipse.birt.report.model.api.olap.DimensionHandle;
+import org.eclipse.birt.report.model.metadata.ElementRefValue;
 
 import java.util.*;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
-/** Renames a style, a data set, a part of a cube or a column binding everywhere it is used, and tells first how many places change. */
+/** Renames an element or a column binding everywhere it is used, and tells first how many places change. What code reads is found by `JsRenames`. */
 final class Renames {
     private Renames() {}
 
     /** The places that name the old one. With `rewrite`, they are changed on the way. */
-    private static final class Tally {
+    static final class Tally {
         final boolean rewrite;
         final Set<Long> ids = new LinkedHashSet<>();
         int count;
@@ -41,11 +41,17 @@ final class Renames {
         void on(Tally tally) throws Exception;
     }
 
+    /** What is renamed here. A parameter is in `References`, a group in `DataBindings`, and BIRT follows the rest by itself. */
     static boolean concerns(DesignElementHandle h) {
-        return h instanceof SharedStyleHandle || h instanceof DataSetHandle || isCubePart(h);
+        return asks(h) || h instanceof MasterPageHandle;
     }
 
-    /** What would change, without changing it. */
+    /** What the page asks about before it is renamed. */
+    static boolean asks(DesignElementHandle h) {
+        return h instanceof SharedStyleHandle || h instanceof DataSetHandle || h instanceof DataSourceHandle || isCubePart(h);
+    }
+
+    /** What would change, without changing it. For any element: nothing may use it. */
     static Map<String, Object> preview(DesignElementHandle h, String name) throws Exception {
         return detail(h.getName(), name, count(walkOf(h, h.getName(), name)), predefined(h));
     }
@@ -158,16 +164,35 @@ final class Renames {
 
     private static Walk walkOf(DesignElementHandle h, String old, String name) {
         ReportDesignHandle design = (ReportDesignHandle) h.getModuleHandle();
+        if (old == null) return t -> {};
         if (h instanceof SharedStyleHandle) return t -> style(design, old, name, t);
         if (h instanceof DataSetHandle) return t -> dataSet(design, h, old, name, t);
+        if (h instanceof DataSourceHandle) return t -> dataSource(design, old, name, t);
         if (isCubePart(h)) return t -> cubePart(design, h, old, name, t);
-        throw new IllegalArgumentException("Only a style, a data set or a part of a cube is renamed everywhere: #" + h.getID());
+        if (h instanceof MasterPageHandle) return t -> {
+            for (DesignElementHandle e : References.everything(design)) reference(e, "masterPage", old, name, t);
+        };
+        if (h instanceof ParameterHandle) return t -> References.parameter(design, old, name, t);
+        if (h instanceof GroupHandle group) return t -> DataBindings.followGroup(group, old, name, t);
+        return t -> pointers(design, h, t);
+    }
+
+    /** The properties that point to the element itself, such as the cube of a crosstab. BIRT follows them by itself: they are only counted. */
+    private static void pointers(ReportDesignHandle design, DesignElementHandle to, Tally tally) {
+        for (DesignElementHandle h : References.everything(design)) {
+            for (Object o : h.getDefn().getProperties()) {
+                IElementPropertyDefn p = (IElementPropertyDefn) o;
+                if (p.getTypeCode() == IPropertyType.ELEMENT_REF_TYPE && h.getElement().getLocalProperty(design.getModule(), p.getName()) instanceof ElementRefValue ref
+                    && ref.getElement() == to.getElement()) tally.add(h, 1);
+            }
+        }
     }
 
     // ---- Styles -------------------------------------------------------------
 
     private static void style(ReportDesignHandle design, String old, String name, Tally tally) throws Exception {
-        Pattern inScript = Pattern.compile("(\\bsetStyleName\\s*\\(\\s*|\\bstyleName\\s*=(?!=)\\s*)([\"'])" + ExpressionService.quotedName(old) + "\\2");
+        JsRenames.Key key = new JsRenames.Key(old, name, false);
+        JsRenames.Search inScript = JsRenames.Search.of(key, JsRenames.argument(key, "setStyleName"), JsRenames.assigned(key, "styleName"));
         for (DesignElementHandle h : References.everything(design)) {
             reference(h, "style", old, name, tally);
             entries(h, "highlightRules", List.of(HighlightRule.STYLE_MEMBER), old, name, tally);
@@ -175,26 +200,14 @@ final class Renames {
                 && StructureService.at(h.getPropertyHandle(ExpressionService.TOC_ENTRY), 0) instanceof StructureHandle toc) {
                 member(h, toc, TOC.TOC_STYLE, old, name, tally);
             }
-            scripts(h, inScript, m -> m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0)), tally);
+            scripts(h, inScript, tally);
         }
     }
 
     // ---- Data sets ----------------------------------------------------------
 
     private static void dataSet(ReportDesignHandle design, DesignElementHandle renamed, String old, String name, Tally tally) throws Exception {
-        String text = ExpressionService.quotedName(old);
-        Pattern inCode = Pattern.compile("(\\b(?:openDataSet|findDataSet|getDataSet)\\s*\\(\\s*|\\bdataSets\\s*\\[\\s*)([\"'])" + text + "\\2");
-        // The columns of a joined data set carry the name of the one they come from: "Orders::ID"
-        // What reads one from the rows is followed below, where it is known which rows they are. On the page, `row` and
-        // `getColumnValue` read a column binding, which keeps its own name
-        String elsewhere = "(?<!\\b(?:row|dataSetRow|_outer)\\s{0,9}\\[\\s{0,9})";
-        Pattern joined = Pattern.compile(elsewhere + "([\"'])" + text + "(?=::)");
-        Pattern joinedOnPage = Pattern.compile("(?<!\\bgetColumnValue\\s{0,9}\\(\\s{0,9})" + joined.pattern());
-        boolean isJoined = false;
-        for (DesignElementHandle h : References.everything(design)) {
-            if (h instanceof JointDataSetHandle joint && (joint.getDataSetNames().contains(old)
-                || tally.rewrite && joint.getDataSetNames().contains(name))) isJoined = true;
-        }
+        JsRenames.Search inCode = named(old, name, "dataSets", "openDataSet", "findDataSet", "getDataSet");
         for (DesignElementHandle h : References.everything(design)) {
             reference(h, "dataSet", old, name, tally);
             if (h instanceof AbstractScalarParameterHandle param && old.equals(param.getDataSetName())) {
@@ -212,12 +225,10 @@ final class Renames {
                 if (tally.rewrite) bothSides(joint, old, name);
                 entries(h, "joinConditions", List.of(JoinCondition.LEFT_DATASET_MEMBER, JoinCondition.RIGHT_DATASET_MEMBER), old, name, tally);
             }
-            code(h, inCode, m -> m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0)), tally);
-            if (isJoined) code(h, h instanceof DataSetHandle ? joined : joinedOnPage, m -> {
-                String q = ExpressionService.quoted(name, m.group(1).charAt(0));
-                return q.substring(0, q.length() - 1);
-            }, tally);
+            code(h, inCode, tally);
         }
+        // The columns of a joined data set carry the name of the one they come from: "Orders::ID". They are followed only
+        // where the rows of the join are read
         for (DesignElementHandle h : References.everything(design)) {
             if (!(h instanceof JointDataSetHandle joint)) continue;
             for (String side : sides(joint, (DataSetHandle) renamed)) {
@@ -227,7 +238,20 @@ final class Renames {
                 joinedParameters(joint, new Columns(old + side + "::", name + side + "::", old, true), tally, Set.of(renamed.getID()));
             }
         }
-        tally.ids.remove(renamed.getID());
+    }
+
+    /** Where code reaches one by its name: `dataSets["Orders"]`, `report.dataSets["Orders"]` or `x.findDataSet("Orders")`. */
+    private static JsRenames.Search named(String old, String name, String list, String... methods) {
+        JsRenames.Key key = new JsRenames.Key(old, name, false);
+        return JsRenames.Search.of(key, JsRenames.member(key, list), JsRenames.member(key, "report", list), JsRenames.argument(key, methods));
+    }
+
+    private static void dataSource(ReportDesignHandle design, String old, String name, Tally tally) throws Exception {
+        JsRenames.Search inCode = named(old, name, "dataSources", "openDataSource", "findDataSource", "getDataSource");
+        for (DesignElementHandle h : References.everything(design)) {
+            reference(h, "dataSource", old, name, tally);
+            code(h, inCode, tally);
+        }
     }
 
     /** The values given to the parameters of the data sets of a join, which are named "Orders::from" where the join is used. */
@@ -276,33 +300,24 @@ final class Renames {
             for (ExpressionService.Found found : ExpressionService.found(h)) {
                 String source = found.place().text();
                 if (!mentions(source, old)) continue;
-                String next = inRow(source, ExpressionService.scopeOf(h, found.property()).item(), owner, old, name, h, tally);
+                String next = replace(source, inRow(ExpressionService.scopeOf(h, found.property()).item(), owner, old, name), old, h, tally);
                 if (tally.rewrite && !next.equals(source)) ExpressionService.write(found.place(), next);
             }
             ReportItemHandle rows = ExpressionService.scopeOf(h, "").item();
             for (IElementPropertyDefn method : h.getDefn().getMethods()) {
                 PropertyHandle script = h.getPropertyHandle(method.getName());
                 if (script == null || !script.isLocal() || script.getStringValue() == null || !mentions(script.getStringValue(), old)) continue;
-                String next = inExpressionValue(script.getStringValue(), rows, owner, old, name, h, tally);
-                next = inRowData(inRow(next, rows, owner, old, name, h, tally), rows, owner, old, name, h, tally);
+                String next = replace(script.getStringValue(), inScript(rows, owner, old, name, h), old, h, tally);
                 if (tally.rewrite && !next.equals(script.getStringValue())) script.setValue(next);
             }
-            if (h instanceof TextItemHandle text && text.getContent() != null && mentions(text.getContent(), old)) {
-                StringBuilder next = new StringBuilder();
-                Matcher part = ExpressionService.VALUE_OF.matcher(text.getContent());
-                while (part.find()) {
-                    part.appendReplacement(next, Matcher.quoteReplacement(part.group(1) + inRow(part.group(2), rows, owner, old, name, h, tally) + part.group(3)));
-                }
-                part.appendTail(next);
-                if (tally.rewrite && !next.toString().equals(text.getContent())) text.setContent(next.toString());
-            }
-            if (h instanceof ExtendedItemHandle chart && chart.getPropertyDefn("xmlRepresentation") != null) requireNoChart(chart, owner, old);
+            if (h instanceof TextItemHandle text && mentions(text.getContent(), old)) valuesOf(h, inRow(rows, owner, old, name), old, tally);
+            requireNoChart(h, inRow(rows, owner, old, name), old);
         }
     }
 
-    /** Quick answer before the real search. Code writes a quote or a backslash of the name in several ways. */
+    /** Quick answer before the real search. Code may write any sign with a backslash. */
     private static boolean mentions(String source, String old) {
-        return source.contains(old) || old.matches("(?s).*[\"'\\\\\n\r].*");
+        return source != null && (source.contains(old) || source.indexOf('\\') >= 0);
     }
 
     private static boolean shows(DataItemHandle item, ReportItemHandle owner, String old) {
@@ -323,99 +338,62 @@ final class Renames {
         return c != null && c.getElementHandle().getID() == owner.getID();
     }
 
-    private static String inRow(String source, ReportItemHandle rows, ReportItemHandle owner, String old, String name, DesignElementHandle h, Tally tally) {
-        String outer = "";
+    /** How `row` reads the binding from a place that has these rows. */
+    private static List<JsRenames.Rule> rowRules(ReportItemHandle rows, ReportItemHandle owner, JsRenames.Key key, boolean inFormula) {
+        List<JsRenames.Rule> out = new ArrayList<>();
+        List<String> path = new ArrayList<>(List.of("row"));
         for (ReportItemHandle up = rows; up != null; up = ExpressionService.rowsOwner(up.getContainer())) {
-            if (means(up, owner, old)) source = replace(source, rowPattern(outer, old, owner), m -> m.group(1) + "[" + ExpressionService.quoted(name, m.group(2) == null ? '"' : m.group(2).charAt(0)) + "]", h, tally);
-            outer += OUTER;
-        }
-        return source;
-    }
-
-    private static final String OUTER = "\\s*\\.\\s*_outer";
-
-    private static Pattern rowPattern(String outer, String old, ReportItemHandle owner) {
-        String text = Pattern.quote(old);
-        String start = outer.isEmpty() && owner instanceof ExtendedItemHandle ? "(?:row|data)" : "row";
-        return Pattern.compile("((?<![\\w$.])" + start + outer + ")\\s*(?:\\[\\s*([\"'])" + ExpressionService.quotedName(old) + "\\2\\s*\\]|\\.\\s*" + text + "(?![\\w$]))");
-    }
-
-    private static final String ROW_DATA = "this\\s*\\.\\s*getRowData\\s*\\(\\s*\\)";
-
-    /** In a script, `this.getRowData().getColumnValue("x")` reads the same binding as `row["x"]`, also by a variable. */
-    private static String inRowData(String source, ReportItemHandle rows, ReportItemHandle owner, String old, String name, DesignElementHandle h, Tally tally) {
-        if (!source.contains("getColumnValue")) return source;
-        String known = knownRows(source);
-        String reads = "\\s*\\.\\s*getColumnValue\\s*\\(\\s*)([\"'])" + ExpressionService.quotedName(old) + "\\2(?=\\s*\\))";
-        Pattern own = Pattern.compile("(" + known + reads);
-        if (Pattern.compile("(" + reads).matcher(own.matcher(source).replaceAll("")).find()) {
-            for (ReportItemHandle up = rows; up != null; up = ExpressionService.rowsOwner(up.getContainer())) {
-                if (means(up, owner, old)) throw left(h, old, "a script of #" + h.getID() + " reads it from a row that is not known here.");
+            if (means(up, owner, key.old())) {
+                String[] from = path.toArray(String[]::new);
+                out.add(JsRenames.member(key, from));
+                if (inFormula) out.add(JsRenames.withoutQuotes(key, from));
+                if (path.size() == 1 && owner instanceof ExtendedItemHandle) out.add(JsRenames.member(key, "data"));
             }
+            path.add("_outer");
         }
-        if (rows == null || !means(rows, owner, old)) return source;
-        return replace(source, own, m -> m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0)), h, tally);
+        return out;
     }
 
-    /** What gives the data of the row in a script: `this.getRowData()` and the variables that hold it. */
-    private static String knownRows(String source) {
-        StringJoiner known = new StringJoiner("|", "(?<![\\w$.])(?:", ")");
-        known.add(ROW_DATA);
-        Matcher variable = Pattern.compile("(?<![\\w$.])([\\w$]+)\\s*=\\s*" + ROW_DATA + "(?!\\s*\\.)").matcher(source);
-        while (variable.find()) {
-            String given = Pattern.quote(variable.group(1));
-            // Given something else too, it is not known what it reads
-            if (!Pattern.compile("(?<![\\w$.])" + given + "\\s*=(?!=)(?!\\s*" + ROW_DATA + "(?!\\s*\\.))").matcher(source).find()) known.add(given);
-        }
-        return known.toString();
+    private static JsRenames.Search inRow(ReportItemHandle rows, ReportItemHandle owner, String old, String name) {
+        List<JsRenames.Rule> rules = rowRules(rows, owner, new JsRenames.Key(old, name, false), false);
+        if (!rules.isEmpty()) rules.add(JsRenames.evaluated(old, List.copyOf(rules)));
+        return new JsRenames.Search(old, rules);
     }
 
     /**
-     * The older `this.getRowData().getExpressionValue("row[x]")` takes a formula as text, where BIRT also reads a name
-     * without quotes. The text given back has the new name even when only counting: the other searches must not find it again.
+     * In a script, `this.getRowData().getColumnValue("x")` reads the same binding as `row["x"]`, also by a variable. The
+     * older `getExpressionValue("row[x]")` takes a formula as text, where BIRT also reads a name without quotes.
      */
-    private static String inExpressionValue(String source, ReportItemHandle rows, ReportItemHandle owner, String old, String name, DesignElementHandle h, Tally tally) {
-        if (!source.contains("getExpressionValue")) return source;
-        Matcher call = Pattern.compile("(" + knownRows(source) + ")?(\\s*\\.\\s*getExpressionValue\\s*\\(\\s*)([\"'])((?:\\\\.|(?!\\3)[^\\\\])*)\\3").matcher(source);
-        StringBuilder out = new StringBuilder();
-        while (call.find()) {
-            String formula = call.group(4).replaceAll("\\\\([\"'\\\\])", "$1");
-            // Another sign written with a backslash would not come back as it was
-            boolean plain = call.group(4).replaceAll("\\\\[\"'\\\\]", "").indexOf('\\') < 0;
-            // A number there is a position, not a name
-            if (old.matches("\\w*[A-Za-z_]\\w*")) formula = formula.replace("row[" + old + "]", "row[\"" + old + "\"]");
-            Tally inside = new Tally(true);
-            formula = inRow(formula, rows, owner, old, name, h, inside);
-            if (inside.count == 0) continue;
-            if (call.group(1) == null) throw left(h, old, "a script of #" + h.getID() + " reads it from a row that is not known here.");
-            if (!plain) throw left(h, old, "a script of #" + h.getID() + " reads it in a text that cannot be changed here.");
-            tally.add(h, inside.count);
-            call.appendReplacement(out, Matcher.quoteReplacement(call.group(1) + call.group(2) + ExpressionService.quoted(formula, call.group(3).charAt(0))));
-        }
-        return call.appendTail(out).toString();
+    private static JsRenames.Search inScript(ReportItemHandle rows, ReportItemHandle owner, String old, String name, DesignElementHandle h) {
+        JsRenames.Search inFormula = new JsRenames.Search(old, rowRules(rows, owner, new JsRenames.Key(old, name, false), true));
+        List<JsRenames.Rule> rules = new ArrayList<>(inRow(rows, owner, old, name).rules());
+        // Without them, no row around reads this binding
+        if (rules.isEmpty()) return new JsRenames.Search(old, rules);
+        rules.add((node, code) -> {
+            String method = JsRenames.methodOf(node);
+            boolean formula = JsRenames.ROW_EXPRESSION.equals(method);
+            org.mozilla.javascript.ast.AstNode from = JsRenames.receiverOf(node);
+            if (!formula && !"getColumnValue".equals(method) || from == null || code.isOwn(from)) return;
+            org.mozilla.javascript.ast.AstNode given = JsRenames.firstArgument(node);
+            String text = JsRenames.textOf(given);
+            JsRenames.Result next = formula ? inFormula.in(text) : null;
+            if (formula ? next.places() == 0 : !old.equals(text)) return;
+            if (!code.isRowData(from)) throw left(h, old, "a script of #" + h.getID() + " reads it from a row that is not known here.");
+            if (formula) code.writeCode(given, next);
+            else if (means(rows, owner, old)) code.write(given, name, 1);
+        });
+        return new JsRenames.Search(old, rules);
     }
 
     /** A chart keeps its formulas in a text of its own, which is not changed here. */
-    private static void requireNoChart(ExtendedItemHandle chart, ReportItemHandle owner, String old) {
-        String outer = "";
-        for (ReportItemHandle up = ExpressionService.rowsOwner(chart); up != null; up = ExpressionService.rowsOwner(up.getContainer())) {
-            if (means(up, owner, old)) requireNoChart(chart, rowPattern(outer, old, owner), old);
-            outer += OUTER;
-        }
+    private static void requireNoChart(DesignElementHandle h, JsRenames.Search reads, String shown) {
+        if (chartReads(h, reads)) throw left(h, shown, "the chart #" + h.getID() + " reads it, and a chart cannot be changed here.");
     }
 
-    private static void requireNoChart(ExtendedItemHandle chart, Pattern reads, String old) {
-        if (chartReads(chart, reads)) throw left(chart, old, "the chart #" + chart.getID() + " reads it, and a chart cannot be changed here.");
-    }
-
-    private static boolean chartReads(ExtendedItemHandle chart, Pattern reads) {
-        Object xml = chart.getProperty("xmlRepresentation");
-        return xml != null && reads.matcher(unescaped(String.valueOf(xml))).find();
-    }
-
-    /** The formulas of a chart as they are written. */
-    static String unescaped(String xml) {
-        return xml.replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+    static boolean chartReads(DesignElementHandle h, JsRenames.Search search) {
+        if (!(h instanceof ExtendedItemHandle) || h.getPropertyDefn("xmlRepresentation") == null || search.rules().isEmpty()) return false;
+        Object xml = h.getProperty("xmlRepresentation");
+        return xml != null && JsRenames.anyInXml(String.valueOf(xml), search::reads);
     }
 
     private static References.Question left(DesignElementHandle h, String old, String why) {
@@ -426,24 +404,18 @@ final class Renames {
 
     /** vars["Name"], vars.Name, reportContext.getPageVariable("Name") and the automatic text that shows it. */
     private static void variable(ReportDesignHandle design, String old, String name, Tally tally) throws Exception {
-        String text = Pattern.quote(old);
-        Pattern quoted = Pattern.compile("(\\bvars\\s*\\[\\s*|\\b[gs]etPageVariable\\s*\\(\\s*)([\"'])" + ExpressionService.quotedName(old) + "\\2");
-        Pattern dotted = Pattern.compile("(\\bvars)\\s*\\.\\s*" + text + "(?![\\w$])");
+        JsRenames.Key key = new JsRenames.Key(old, name, false);
+        JsRenames.Search reads = JsRenames.Search.of(key, JsRenames.member(key, "vars"), JsRenames.argument(key, "getPageVariable", "setPageVariable"));
         List<DesignElementHandle> all = new ArrayList<>(References.everything(design));
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (DesignElementHandle h : all) seen.add(h.getElement());
         for (VariableElementHandle v : ExpressionService.pageVariables(design)) if (seen.add(v.getElement())) all.add(v);
         for (DesignElementHandle h : all) {
-            if (h instanceof ExtendedItemHandle chart && chart.getPropertyDefn("xmlRepresentation") != null) {
-                // Only counted, it is one more place that uses the variable
-                if (tally.rewrite) {
-                    requireNoChart(chart, quoted, old);
-                    requireNoChart(chart, dotted, old);
-                } else if (chartReads(chart, quoted) || chartReads(chart, dotted)) tally.add(h, 1);
-            }
+            // Only counted, it is one more place that uses the variable
+            if (tally.rewrite) requireNoChart(h, reads, old);
+            else if (chartReads(h, reads)) tally.add(h, 1);
             reference(h, "pageVariable", old, name, tally);
-            code(h, quoted, m -> m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0)), tally);
-            code(h, dotted, m -> m.group(1) + "[" + ExpressionService.quoted(name, '"') + "]", tally);
+            code(h, reads, tally);
         }
     }
 
@@ -463,16 +435,24 @@ final class Renames {
      * renamed data set brings to a join. `shown` is the name the user knows.
      */
     private record Columns(String old, String name, String shown, boolean start) {
-        /** Where a script or a formula reads one from `rows`. */
-        Pattern in(String rows) {
-            String quoted = "\\s*\\[\\s*([\"'])" + ExpressionService.quotedName(old);
-            return Pattern.compile("((?<![\\w$.])" + rows + ")" + (start ? quoted
-                : "(?:" + quoted + "\\2\\s*\\]|\\s*\\.\\s*" + Pattern.quote(old) + "(?![\\w$]))"));
+        /** Where a script or a formula reads one, from any of these paths. */
+        JsRenames.Search in(String[]... paths) {
+            return in(List.of(), paths);
         }
 
-        String next(Matcher m) {
-            String text = ExpressionService.quoted(name, m.group(2) == null ? '"' : m.group(2).charAt(0));
-            return m.group(1) + "[" + (start ? text.substring(0, text.length() - 1) : text + "]");
+        private JsRenames.Search in(List<JsRenames.Rule> more, String[]... paths) {
+            List<JsRenames.Rule> rules = new ArrayList<>(more);
+            for (String[] path : paths) rules.add(JsRenames.member(key(), path));
+            return JsRenames.Search.of(key(), rules.toArray(JsRenames.Rule[]::new));
+        }
+
+        /** In the data set itself, whose scripts also read a row by its methods. */
+        JsRenames.Search inside() {
+            return in(List.of(JsRenames.argument(key(), "getColumnValue", "setColumnValue")), ROW, DATA_SET_ROW);
+        }
+
+        JsRenames.Key key() {
+            return new JsRenames.Key(old, name, start);
         }
 
         boolean has(String column) {
@@ -489,6 +469,9 @@ final class Renames {
         }
     }
 
+    private static final String[] ROW = {"row"};
+    private static final String[] DATA_SET_ROW = {"dataSetRow"};
+
     /** Inside the transaction of the caller: `row` or `dataSetRow` in the data set itself, `dataSetRow` in what shows it. */
     static void followColumn(DataSetHandle owner, String old, String name) throws Exception {
         followColumns(owner, new Columns(old, name, old, false), new Tally(true), Set.of());
@@ -496,26 +479,25 @@ final class Renames {
 
     /** `path`: the data sets it came through. A broken report may join one with itself without end. */
     private static void followColumns(DataSetHandle owner, Columns columns, Tally tally, Set<Long> path) throws Exception {
-        Pattern inside = columns.in("(?:row|dataSetRow)");
+        JsRenames.Search inside = columns.inside();
         // On the page, `row` reads a column binding, which keeps its own name. In a cube, it reads a level or a measure
-        Pattern outside = columns.in("dataSetRow");
-        java.util.function.Function<Matcher, String> next = columns::next;
+        JsRenames.Search outside = columns.in(DATA_SET_ROW);
         List<DesignElementHandle> all = References.everything((ReportDesignHandle) owner.getModuleHandle());
         // Before the names in the cubes change: they tell which attributes are read
         for (DesignElementHandle h : all) attributeReads(h, owner, columns, tally);
         for (DesignElementHandle h : all) {
-            Pattern reads = h.getElement() == owner.getElement() ? inside : outside;
+            JsRenames.Search reads = h.getElement() == owner.getElement() ? inside : outside;
             for (ExpressionService.Found found : ExpressionService.found(h)) {
                 if (!readsRows(h, found.property(), owner)) continue;
-                String changed = replace(found.place().text(), reads, next, h, tally);
+                String changed = replace(found.place().text(), reads, columns.shown(), h, tally);
                 if (!changed.equals(found.place().text())) ExpressionService.write(found.place(), changed);
             }
             if (ofCube(h)) namesInCube(h, owner, columns, tally);
             if (!readsRows(h, "", owner)) continue;
             // BIRT makes a binding of its own for a chart that reads `dataSetRow` without one
-            if (h instanceof ExtendedItemHandle chart && chart.getPropertyDefn("xmlRepresentation") != null) requireNoChart(chart, outside, columns.shown());
-            scripts(h, reads, next, tally);
-            valuesOf(h, reads, next, tally);
+            requireNoChart(h, outside, columns.shown());
+            scripts(h, reads, columns.shown(), tally);
+            valuesOf(h, reads, columns.shown(), tally);
         }
         Set<Long> through = new HashSet<>(path);
         through.add(owner.getID());
@@ -525,11 +507,11 @@ final class Renames {
     }
 
     /** What joins the data set compares its column, and has it as "Orders::ID". */
-    private static void followJoined(JointDataSetHandle joint, DataSetHandle owner, Columns columns, Pattern reads, Tally tally, Set<Long> path) throws Exception {
+    private static void followJoined(JointDataSetHandle joint, DataSetHandle owner, Columns columns, JsRenames.Search reads, Tally tally, Set<Long> path) throws Exception {
         for (Iterator<?> it = joint.joinConditionsIterator(); it.hasNext();) {
             if (!(it.next() instanceof JoinConditionHandle c)) continue;
-            if (owner.getName().equals(c.getLeftDataSet())) condition(joint, ExpressionService.find(c, JoinCondition.LEFT_EXPRESSION_MEMBER), reads, columns::next, tally);
-            if (owner.getName().equals(c.getRightDataSet())) condition(joint, ExpressionService.find(c, JoinCondition.RIGHT_EXPRESSION_MEMBER), reads, columns::next, tally);
+            if (owner.getName().equals(c.getLeftDataSet())) condition(joint, ExpressionService.find(c, JoinCondition.LEFT_EXPRESSION_MEMBER), reads, columns.shown(), tally);
+            if (owner.getName().equals(c.getRightDataSet())) condition(joint, ExpressionService.find(c, JoinCondition.RIGHT_EXPRESSION_MEMBER), reads, columns.shown(), tally);
         }
         for (String side : sides(joint, owner)) joinedColumns(joint, columns.joined(owner.getName() + side + "::"), tally, path);
     }
@@ -556,10 +538,9 @@ final class Renames {
         }
     }
 
-    private static void condition(JointDataSetHandle joint, ExpressionService.Place place, Pattern reads,
-                                  java.util.function.Function<Matcher, String> next, Tally tally) throws Exception {
+    private static void condition(JointDataSetHandle joint, ExpressionService.Place place, JsRenames.Search reads, String shown, Tally tally) throws Exception {
         if (place == null || place.text() == null || ExpressionType.CONSTANT.equals(place.type())) return;
-        String changed = replace(place.text(), reads, next, joint, tally);
+        String changed = replace(place.text(), reads, shown, joint, tally);
         if (!changed.equals(place.text())) ExpressionService.write(place, changed);
     }
 
@@ -637,16 +618,12 @@ final class Renames {
                 for (Object l : ((HierarchyHandle) one).getContents(HierarchyHandle.LEVELS_PROP)) {
                     if (!(l instanceof TabularLevelHandle level) || !same(rowsOfCube(level), owner)
                         || attributes(level).stream().noneMatch(a -> columns.has(a.getMember(LevelAttribute.NAME_MEMBER).getStringValue()))) continue;
-                    Pattern reads = columns.in("dimension" + part(((DimensionHandle) d).getName()) + part(level.getName()));
-                    if (h instanceof ExtendedItemHandle chart && chart.getPropertyDefn("xmlRepresentation") != null) requireNoChart(chart, reads, columns.shown());
-                    codeOnly(h, reads, columns::next, tally);
+                    JsRenames.Search reads = columns.in(new String[] {"dimension", ((DimensionHandle) d).getName(), level.getName()});
+                    requireNoChart(h, reads, columns.shown());
+                    code(h, reads, columns.shown(), tally);
                 }
             }
         }
-    }
-
-    private static String part(String name) {
-        return "\\s*(?:\\[\\s*[\"']" + ExpressionService.quotedName(name) + "[\"']\\s*\\]|\\.\\s*" + Pattern.quote(name) + "(?![\\w$]))";
     }
 
     /** The cube that `dimension` and `measure` read at a place. */
@@ -675,7 +652,7 @@ final class Renames {
             if (renamed instanceof MeasureHandle) {
                 if (!inside(renamed, cube)) continue;
                 reference(h, "measure", old, name, tally);
-                cubeCode(h, new Columns(old, name, old, false), "measure", tally);
+                cubeCode(h, new Columns(old, name, old, false), tally, "measure");
                 continue;
             }
             for (Object o : cube.getContents(CubeHandle.DIMENSIONS_PROP)) {
@@ -684,11 +661,11 @@ final class Renames {
                     if (d.getElement() != renamed.getElement()) continue;
                     reference(h, "dimension", old, name, tally);
                     levelNames(h, new Columns(old + "/", name + "/", old, true), tally);
-                    cubeCode(h, new Columns(old, name, old, false), "dimension", tally);
+                    cubeCode(h, new Columns(old, name, old, false), tally, "dimension");
                 } else {
                     if (!inside(renamed, d)) continue;
                     levelNames(h, new Columns(d.getName() + "/" + old, d.getName() + "/" + name, old, false), tally);
-                    cubeCode(h, new Columns(old, name, old, false), "dimension" + part(d.getName()), tally);
+                    cubeCode(h, new Columns(old, name, old, false), tally, "dimension", d.getName());
                 }
             }
         }
@@ -699,10 +676,10 @@ final class Renames {
         return false;
     }
 
-    private static void cubeCode(DesignElementHandle h, Columns names, String from, Tally tally) throws Exception {
-        Pattern reads = names.in(from);
-        if (h instanceof ExtendedItemHandle chart && chart.getPropertyDefn("xmlRepresentation") != null) requireNoChart(chart, reads, names.shown());
-        codeOnly(h, reads, names::next, tally);
+    private static void cubeCode(DesignElementHandle h, Columns names, Tally tally, String... from) throws Exception {
+        JsRenames.Search reads = names.in(from);
+        requireNoChart(h, reads, names.shown());
+        code(h, reads, names.shown(), tally);
     }
 
     private static void levelNames(DesignElementHandle h, Columns levels, Tally tally) throws Exception {
@@ -753,54 +730,45 @@ final class Renames {
         if (tally.rewrite) m.setValue(name);
     }
 
-    private static void code(DesignElementHandle h, Pattern pattern, java.util.function.Function<Matcher, String> next, Tally tally) throws Exception {
-        for (ExpressionService.Place place : ExpressionService.places(h)) {
-            String changed = replace(place.text(), pattern, next, h, tally);
-            if (tally.rewrite && !changed.equals(place.text())) ExpressionService.write(place, changed);
-        }
-        scripts(h, pattern, next, tally);
-        if (h instanceof TextItemHandle text && text.getContent() != null) {
-            String changed = replace(text.getContent(), pattern, next, h, tally);
-            if (tally.rewrite && !changed.equals(text.getContent())) text.setContent(changed);
-        }
+    private static void code(DesignElementHandle h, JsRenames.Search search, Tally tally) throws Exception {
+        code(h, search, search.old(), tally);
     }
 
-    /** As `code`, but in a text only what is computed: what it says stays. */
-    private static void codeOnly(DesignElementHandle h, Pattern pattern, java.util.function.Function<Matcher, String> next, Tally tally) throws Exception {
+    /** In the formulas and scripts of the element, and in a text only in what is computed: what it says stays. */
+    private static void code(DesignElementHandle h, JsRenames.Search search, String shown, Tally tally) throws Exception {
         for (ExpressionService.Place place : ExpressionService.places(h)) {
-            String changed = replace(place.text(), pattern, next, h, tally);
+            String changed = replace(place.text(), search, shown, h, tally);
             if (!changed.equals(place.text())) ExpressionService.write(place, changed);
         }
-        scripts(h, pattern, next, tally);
-        valuesOf(h, pattern, next, tally);
+        scripts(h, search, shown, tally);
+        valuesOf(h, search, shown, tally);
     }
 
-    private static void valuesOf(DesignElementHandle h, Pattern pattern, java.util.function.Function<Matcher, String> next, Tally tally) throws Exception {
+    private static void valuesOf(DesignElementHandle h, JsRenames.Search search, String shown, Tally tally) throws Exception {
         if (!(h instanceof TextItemHandle text) || text.getContent() == null) return;
         String changed = ExpressionService.VALUE_OF.matcher(text.getContent()).replaceAll(part ->
-            Matcher.quoteReplacement(part.group(1) + replace(part.group(2), pattern, next, h, tally) + part.group(3)));
+            Matcher.quoteReplacement(part.group(1) + replace(part.group(2), search, shown, h, tally) + part.group(3)));
         if (!changed.equals(text.getContent())) text.setContent(changed);
     }
 
-    private static void scripts(DesignElementHandle h, Pattern pattern, java.util.function.Function<Matcher, String> next, Tally tally) throws Exception {
+    private static void scripts(DesignElementHandle h, JsRenames.Search search, Tally tally) throws Exception {
+        scripts(h, search, search.old(), tally);
+    }
+
+    private static void scripts(DesignElementHandle h, JsRenames.Search search, String shown, Tally tally) throws Exception {
         for (IElementPropertyDefn method : h.getDefn().getMethods()) {
             PropertyHandle script = h.getPropertyHandle(method.getName());
             if (script == null || !script.isLocal() || script.getStringValue() == null) continue;
-            String changed = replace(script.getStringValue(), pattern, next, h, tally);
-            if (tally.rewrite && !changed.equals(script.getStringValue())) script.setValue(changed);
+            String changed = replace(script.getStringValue(), search, shown, h, tally);
+            if (!changed.equals(script.getStringValue())) script.setValue(changed);
         }
     }
 
-    private static String replace(String source, Pattern pattern, java.util.function.Function<Matcher, String> next, DesignElementHandle h, Tally tally) {
-        Matcher m = pattern.matcher(source);
-        StringBuilder out = new StringBuilder();
-        int places = 0;
-        while (m.find()) {
-            places++;
-            m.appendReplacement(out, Matcher.quoteReplacement(next.apply(m)));
-        }
-        m.appendTail(out);
-        tally.add(h, places);
-        return tally.rewrite ? out.toString() : source;
+    /** The code with the new name, or as it was when only counting. */
+    private static String replace(String source, JsRenames.Search search, String shown, DesignElementHandle h, Tally tally) {
+        JsRenames.Result found = search.in(source);
+        if (found.stuck()) throw left(h, shown, "#" + h.getID() + " reads it in a text that cannot be changed here.");
+        tally.add(h, found.places());
+        return tally.rewrite ? found.text() : source;
     }
 }

@@ -67,7 +67,7 @@ final class ElementRoutes {
         Object value = body.get("value");
         ElementEdits.requireNoContents(h, property);
         boolean renames = "name".equals(property) && !clear && !ElementEdits.isBlank(value);
-        if (renames && Boolean.TRUE.equals(body.get("ask")) && Renames.concerns(h)) Renames.ask(h, String.valueOf(value).trim());
+        if (renames && Boolean.TRUE.equals(body.get("ask")) && Renames.asks(h)) Renames.ask(h, String.valueOf(value).trim());
         if (renames && h instanceof ParameterHandle param) {
             References.renameParameter(param, String.valueOf(value).trim(), Boolean.TRUE.equals(body.get("agreed")));
         } else if (renames && Renames.concerns(h)) {
@@ -123,7 +123,7 @@ final class ElementRoutes {
                 sendJson(ex, 200, Renames.preview(h, newName));
                 return;
             }
-            if (Boolean.TRUE.equals(body.get("ask")) && !newName.isEmpty() && Renames.concerns(h)) Renames.ask(h, newName);
+            if (Boolean.TRUE.equals(body.get("ask")) && !newName.isEmpty() && Renames.asks(h)) Renames.ask(h, newName);
             if (h instanceof ParameterHandle param && !newName.isEmpty()) {
                 References.renameParameter(param, newName, Boolean.TRUE.equals(body.get("agreed")));
             } else {

@@ -27,6 +27,7 @@ import org.mozilla.javascript.ErrorReporter;
 import org.mozilla.javascript.EvaluatorException;
 import org.mozilla.javascript.Parser;
 import org.mozilla.javascript.ast.AstNode;
+import org.mozilla.javascript.ast.AstRoot;
 import org.mozilla.javascript.ast.FunctionCall;
 import org.mozilla.javascript.ast.Name;
 import org.mozilla.javascript.ast.PropertyGet;
@@ -35,7 +36,6 @@ import org.mozilla.javascript.ast.StringLiteral;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /** Reads, writes and checks BIRT expressions, and lists what each one may use. */
 final class ExpressionService {
@@ -261,16 +261,23 @@ final class ExpressionService {
         return out;
     }
 
-    static void renameGroup(DesignElementHandle h, String old, String name) throws Exception {
+    /** Gives how many totals name the group. They are changed only with `write`. */
+    static int renameGroup(DesignElementHandle h, String old, String name, boolean write) throws Exception {
+        int places = 0;
         for (Labelled e : expressions(h)) {
-            String next = renameGroup(e.place().text(), old, name);
-            if (!next.equals(e.place().text())) write(e.place(), next);
+            int here = groupArguments(e.place().text(), old).size();
+            places += here;
+            if (write && here > 0) write(e.place(), renameGroup(e.place().text(), old, name));
         }
         if (h instanceof TextItemHandle text && text.getContent() != null) {
-            String next = VALUE_OF.matcher(text.getContent()).replaceAll(part ->
-                Matcher.quoteReplacement(part.group(1) + renameGroup(part.group(2), old, name) + part.group(3)));
-            if (!next.equals(text.getContent())) text.setContent(next);
+            Matcher part = VALUE_OF.matcher(text.getContent());
+            int here = 0;
+            while (part.find()) here += groupArguments(part.group(2), old).size();
+            places += here;
+            if (write && here > 0) text.setContent(part.replaceAll(m ->
+                Matcher.quoteReplacement(m.group(1) + renameGroup(m.group(2), old, name) + m.group(3))));
         }
+        return places;
     }
 
     private static String renameGroup(String source, String old, String name) {
@@ -286,16 +293,6 @@ final class ExpressionService {
     }
 
     /** `name` as a JavaScript text between these quotes. */
-    /** A pattern for the name between quotes: as it is, or escaped as {@link #quoted} writes it. */
-    static String quotedName(String name) {
-        Set<String> forms = new LinkedHashSet<>(List.of(name));
-        for (char quote : new char[] {'"', '\''}) {
-            String text = quoted(name, quote);
-            forms.add(text.substring(1, text.length() - 1));
-        }
-        return forms.stream().map(Pattern::quote).collect(Collectors.joining("|", "(?:", ")"));
-    }
-
     static String quoted(String name, char quote) {
         String text = DataService.escapeJsString(name);
         if (quote == '\'') text = text.replace("\\\"", "\"").replace("'", "\\'");
@@ -330,23 +327,15 @@ final class ExpressionService {
     private static List<StringLiteral> groupArguments(String source, String group) {
         List<StringLiteral> out = new ArrayList<>();
         if (!TOTAL_CALL.matcher(source).find()) return out;
-        CompilerEnvirons env = new CompilerEnvirons();
-        Context cx = Context.enter();
-        try {
-            cx.setLanguageVersion(Context.VERSION_ES6);
-            env.initFromContext(cx);
-            new Parser(env, env.getErrorReporter()).parse(source, "expression", 1).visit(node -> {
-                if (node instanceof FunctionCall call && call.getTarget() instanceof PropertyGet target
-                    && target.getTarget() instanceof Name object && "Total".equals(object.getIdentifier())
-                    && endsWithGroup(target.getProperty().getIdentifier(), call.getArguments().size())
-                    && call.getArguments().getLast() instanceof StringLiteral s && group.equals(s.getValue())) out.add(s);
-                return true;
-            });
-        } catch (EvaluatorException ignored) {
-            // Not valid code: nothing to find
-        } finally {
-            Context.exit();
-        }
+        AstRoot code = JsRenames.parse(source);
+        if (code == null) return out;
+        code.visit(node -> {
+            if (node instanceof FunctionCall call && call.getTarget() instanceof PropertyGet target
+                && target.getTarget() instanceof Name object && "Total".equals(object.getIdentifier())
+                && endsWithGroup(target.getProperty().getIdentifier(), call.getArguments().size())
+                && call.getArguments().getLast() instanceof StringLiteral s && group.equals(s.getValue())) out.add(s);
+            return true;
+        });
         return out;
     }
 
