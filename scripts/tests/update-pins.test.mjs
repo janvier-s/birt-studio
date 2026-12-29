@@ -20,13 +20,16 @@ function copy() {
 }
 
 /** Each source offers a higher release on the same major, and a higher major that must be left alone */
-function releases({ macJava = 'jdk-25.9.0+1', sha1 = hex('sha1', 'jar'), ahead = 0, whisper, birt = '4.26.0' } = {}) {
+function releases({ macJava = 'jdk-25.9.0+1', sha1 = hex('sha1', 'jar'), ahead = 0, whisper, nano, birt = '4.26.0' } = {}) {
   const pinned = readFileSync(path.join(ROOT, 'server/voice.mjs'), 'utf8').match(/ggml-[\w.-]+\.bin', size: \d+, sha256: '([0-9a-f]{64})'/)[1];
   const java = (system, architecture, release, name) =>
     ({ release_name: release, binary: { os: system, architecture, package: { name, checksum: hex('sha256', name) } } });
   return async (url) => {
     let body;
     if (url.includes('/tinyasr/compare/')) body = { ahead_by: ahead };
+    else if (url.includes('/cohere-transcribe-2.0-nano-gguf/')) body = [{
+      path: 'cohere-transcribe-2.0-nano-Q4_K_M.gguf', lfs: { oid: nano ?? '96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81' },
+    }];
     else if (url.includes('huggingface')) body = [{ path: 'ggml-large-v3-turbo-q5_0.bin', lfs: { oid: whisper ?? pinned } }];
     else if (url.endsWith('index.json')) body = [{ version: 'v27.0.0' }, { version: 'v26.99.0' }];
     else if (url.endsWith('SHASUMS256.txt')) body = ['win-x64.zip', 'darwin-arm64.tar.gz'].map((a) => `${hex('sha256', a)}  node-v26.99.0-${a}`).join('\n');
@@ -72,8 +75,8 @@ test('new voice and BIRT versions are reported, not applied', async () => {
   const root = copy();
   try {
     const before = read(root, 'server/voice.mjs');
-    const changes = await updatePins(root, releases({ ahead: 2, whisper: '0'.repeat(64), birt: '4.99.0' }));
-    assert.equal(changes.filter((c) => /TinyASR|Whisper|BIRT/.test(c)).length, 3);
+    const changes = await updatePins(root, releases({ ahead: 2, nano: '0'.repeat(64), whisper: '0'.repeat(64), birt: '4.99.0' }));
+    assert.equal(changes.filter((c) => /TinyASR|Whisper|Cohere Nano|BIRT/.test(c)).length, 4);
     assert.equal(read(root, 'server/voice.mjs'), before);
   } finally {
     rmSync(root, { recursive: true, force: true });

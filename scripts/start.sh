@@ -11,9 +11,8 @@ if [[ ! -d "$ROOT/web/dist" ]]; then
   (cd "$ROOT/web" && pnpm install && pnpm build)
 fi
 
-# Only for the terminal: the app also starts without it
-if [[ ! -d "$ROOT/server/node_modules/node-pty" ]]; then
-  (cd "$ROOT/server" && npm ci --ignore-scripts --no-audit --no-fund) || echo "[birt-studio] The terminal is not installed. The rest works."
+if [[ ! -d "$ROOT/server/node_modules/node-pty" || ! -d "$ROOT/server/node_modules/transcribe-cpp" ]]; then
+  (cd "$ROOT/server" && npm ci --ignore-scripts --no-audit --no-fund) || echo "[birt-studio] Nano and the terminal may be unavailable."
 fi
 
 # An older BIRT Studio still running would answer instead of this one, and the old screens would open

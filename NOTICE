@@ -25,6 +25,8 @@ Parts that keep their own licence:
   It reads the scripts with acorn and acorn-walk (MIT)
 - Spelling: hunspell-asm (MIT) with Hunspell (MPL-1.1, GPL-2.0 or LGPL-2.1), French dictionary Dicollecte / Grammalecte (MPL-2.0),
   English dictionary SCOWL (MIT and BSD)
+- Local dictation uses transcribe.cpp (https://github.com/handy-computer/transcribe.cpp, MIT) and Koffi (MIT).
+  Cohere Transcribe 2 Nano (Apache-2.0) is downloaded on request.
 - Dictation: TinyASR, Copyright its authors (https://github.com/dkaraush/tinyasr, GPL-3.0, server/tinyasr/TINYASR-LICENSE.txt), unchanged,
   commit 39021c5, with Silero VAD (MIT, server/tinyasr/SILERO-LICENSE.txt). The voice models are downloaded on request.
 - class-variance-authority (Apache-2.0), clsx (MIT), tailwind-merge (MIT)

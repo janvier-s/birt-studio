@@ -3,6 +3,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+if [[ ! -d "$ROOT/server/node_modules/transcribe-cpp" ]]; then
+  npm ci --prefix "$ROOT/server" --ignore-scripts --no-audit --no-fund
+fi
+
 cleanup() {
   echo ""
   echo "[birt-studio] Shutting down..."

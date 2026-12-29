@@ -2,8 +2,11 @@
   "name": "birt-studio-server",
   "private": true,
   "type": "module",
-  "description": "Only the terminal needs a package. The rest of the server works without it.",
+  "description": "Local dictation and terminal dependencies for BIRT Studio.",
   "optionalDependencies": {
     "node-pty": "1.1.0"
+  },
+  "dependencies": {
+    "transcribe-cpp": "0.6.0"
   }
 }

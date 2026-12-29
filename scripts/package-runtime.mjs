@@ -96,6 +96,18 @@ try {
   const pty = path.join(ROOT, 'server', 'node_modules', 'node-pty');
   const ptyOut = path.join(out, 'server', 'node_modules', 'node-pty');
   for (const name of ['package.json', 'LICENSE', 'lib', path.join('prebuilds', target.terminal)]) cpSync(path.join(pty, name), path.join(ptyOut, name), { recursive: true, dereference: true, filter: (from) => !from.endsWith('.pdb') });
+  // Nano needs native libraries for the target, including when building Windows on a Mac.
+  let modules = path.join(ROOT, 'server', 'node_modules');
+  if (target.terminal !== `${process.platform}-${process.arch}`) {
+    const [os, cpu] = target.terminal.split('-');
+    for (const name of ['package.json', 'package-lock.json']) cpSync(path.join(ROOT, 'server', name), path.join(work, name));
+    execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', `--os=${os}`, `--cpu=${cpu}`], { cwd: work });
+    modules = path.join(work, 'node_modules');
+  }
+  const backend = args.target === 'mac-arm64' ? 'metal' : 'cpu-vulkan';
+  for (const name of ['transcribe-cpp', 'koffi', `@koromix/koffi-${target.terminal}`, `@transcribe-cpp/${target.terminal}-${backend}`]) {
+    cpSync(path.join(modules, name), path.join(out, 'server', 'node_modules', name), { recursive: true, dereference: true });
+  }
   // Some files of Java are read-only: a new build, an update or an uninstall could not replace them
   if (process.platform !== 'win32') execFileSync('/bin/chmod', ['-R', 'u+w', out]);
   console.log(out);

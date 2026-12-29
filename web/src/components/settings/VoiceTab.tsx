@@ -32,6 +32,8 @@ export function VoiceTab({ lang, t }: { lang: Lang; t: Messages }) {
   }, [loading]);
 
   const used = state && readyModel(state.models, chosen);
+  const nano = (used ?? chosen) === 'nano';
+  const languages = nano ? (['app', 'fr', 'en'] as const) : (['app', 'fr', 'en', 'auto'] as const);
   return (
     <>
       <p className="text-dense text-muted-foreground">{s.intro}</p>
@@ -56,7 +58,7 @@ export function VoiceTab({ lang, t }: { lang: Lang; t: Messages }) {
         <SettingRow
           title={s.language}
           hint={s.languageHint}
-          control={<SegmentedControl label={s.language} value={language} onValueChange={setLanguage} options={(['app', 'fr', 'en', 'auto'] as const).map((value) => ({ value, label: s.languages[value] }))} />}
+          control={<SegmentedControl label={s.language} value={nano && language === 'auto' ? 'app' : language} onValueChange={setLanguage} options={languages.map((value) => ({ value, label: s.languages[value] }))} />}
         />
       </SettingGroup>
     </>

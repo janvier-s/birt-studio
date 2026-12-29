@@ -225,7 +225,7 @@ export const SETTINGS = {
   /** The keys the user changed, by action: see `shortcuts.ts`. Empty: no key. */
   shortcuts: texts('shortcuts'),
   /** Dictation. `app`: the language of the app */
-  voiceModel: choice('voice-model', ['tiny', 'turbo'] as const, () => 'tiny'),
+  voiceModel: choice('voice-model', ['nano', 'tiny', 'turbo'] as const, () => 'nano'),
   voiceLanguage: choice('voice-language', ['app', 'fr', 'en', 'auto'] as const, () => 'app'),
   aiModelSort: choice<ModelSort>('ai-model-sort', ['recommended', 'name'], () => 'recommended'),
 };

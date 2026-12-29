@@ -132,11 +132,18 @@ export async function updatePins(root, get = fetch) {
   const { ahead_by: ahead } = await json(`https://api.github.com/repos/dkaraush/tinyasr/compare/${tiny}...HEAD`);
   if (ahead > 0) changes.push(`By hand: TinyASR has ${ahead} new commit(s), not applied: https://github.com/dkaraush/tinyasr/compare/${tiny}...main`);
 
-  // Voice: the Whisper model, only if its own file changed
+  // Voice: report changes to the exact model files we tested.
+  async function checkModel(name, repo, model, sha256) {
+    const listed = await json(`https://huggingface.co/api/models/${repo}/tree/main`);
+    const latest = listed.find((f) => f.path === model)?.lfs?.oid;
+    if (latest !== sha256) changes.push(`By hand: the ${name} model ${model} ${latest ? 'changed' : 'is gone'}, not applied: https://huggingface.co/${repo}`);
+  }
   const [, model, sha256] = found(voice, /file: '(ggml-[\w.-]+\.bin)', size: \d+, sha256: '([0-9a-f]{64})'/);
-  const listed = await json('https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main');
-  const latest = listed.find((f) => f.path === model)?.lfs?.oid;
-  if (latest !== sha256) changes.push(`By hand: the Whisper model ${model} ${latest ? 'changed' : 'is gone'}, not applied: https://huggingface.co/ggerganov/whisper.cpp`);
+  await checkModel('Whisper', 'ggerganov/whisper.cpp', model, sha256);
+
+  // Dependabot tracks transcribe-cpp in server/package.json.
+  const [, nano, digest] = found(voice, /file: '(cohere-[\w.-]+\.gguf)', size: \d+, sha256: '([0-9a-f]{64})'/);
+  await checkModel('Cohere Nano', 'handy-computer/cohere-transcribe-2.0-nano-gguf', nano, digest);
 
   // New major versions, and BIRT itself
   const major1 = (name, current, latest) => {
