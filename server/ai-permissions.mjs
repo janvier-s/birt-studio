@@ -46,18 +46,75 @@ function cleanValue(spec, value, name) {
 
 const WRITE_WORDS =
   /\b(INSERT|UPDATE|DELETE|MERGE|UPSERT|INTO|DROP|CREATE|ALTER|TRUNCATE|CALL|EXEC|EXECUTE|GRANT|REVOKE|DENY|LOCK|BACKUP|RESTORE|SHUTDOWN|KILL|DBCC|BULK|RECONFIGURE|OPENROWSET|OPENQUERY|OPENDATASOURCE|WAITFOR|HANDLER|DECLARE|BEGIN|COMMIT|ROLLBACK)\b/i;
-// Known functions that write, or that read files or other servers
-const WRITE_CALLS =
-  /\b(nextval|setval|lo_\w+|dblink\w*|pg_(?:read|write|ls|terminate|cancel|reload|rotate|advisory|switch|create|drop|file|stat_file)\w*|query_to_xml\w*|load_file|load_extension|sys_\w+|xp_\w+|sp_\w+|csvwrite|file_write|file_read|link_schema|set_config|utl_\w+|dbms_\w+|sleep|pg_sleep|benchmark)\s*\(/i;
+const SQL_DOT_MEMBER = String.raw`(?:["\x60\]]?\s*\.\s*["\x60\[]?\w+)?`;
+const SQL_DBLINK = String.raw`(?:\s*@\s*["\x60\[]?\w+(?:\.\w+)*["\x60\]]?)?`;
+const WRITE_CALL_NAMES = String.raw`nextval|setval|lo_\w+|dblink\w*|pg_(?:read|write|ls|terminate|cancel|reload|rotate|advisory|switch|create|drop|file|stat_file)\w*|query_to_xml\w*|load_file|load_extension|sys_\w+|xp_\w+|sp_\w+|csvwrite|file_write|file_read|link_schema|set_config|utl_\w+${SQL_DOT_MEMBER}|dbms_\w+${SQL_DOT_MEMBER}|sleep|pg_sleep|benchmark`;
+// Known functions that write, or that read files or other servers (checked after linear comment stripping)
+const WRITE_CALLS = new RegExp(String.raw`\b(?:${WRITE_CALL_NAMES})["\x60\]]?${SQL_DBLINK}\s*\(`, 'i');
+
+/** Linear-time SQL comment stripper supporting nested block comments, quotes, and PostgreSQL dollar quotes. */
+function stripSqlComments(sql) {
+  let out = '';
+  let depth = 0;
+  let quote = '';
+  let dollarTag = '';
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+    if (dollarTag) {
+      if (sql.startsWith(dollarTag, i)) {
+        out += dollarTag;
+        i += dollarTag.length - 1;
+        dollarTag = '';
+      } else {
+        out += ch;
+      }
+      continue;
+    }
+    if (quote) {
+      out += ch;
+      if (quote === "'" && ch === '\\' && next !== undefined) { out += next; i++; }
+      else if (ch === quote && next === quote) { out += next; i++; }
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (depth > 0) {
+      if (ch === '/' && next === '*') { depth++; i++; }
+      else if (ch === '*' && next === '/') { depth--; i++; if (depth === 0) out += ' '; }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; out += ch; continue; }
+    if (ch === '$') {
+      const m = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i));
+      if (m) {
+        dollarTag = m[0];
+        out += dollarTag;
+        i += dollarTag.length - 1;
+        continue;
+      }
+    }
+    if (ch === '/' && next === '*') { depth = 1; i++; continue; }
+    if ((ch === '-' && next === '-') || ch === '#') {
+      out += ' ';
+      while (i < sql.length && sql[i] !== '\n') i++;
+      if (i < sql.length) out += '\n';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
 
 /** True only for one plain SELECT, or WITH ... SELECT. Doubt means false: a question costs little. */
 export function isReadQuery(sql) {
   if (typeof sql !== 'string') return false;
-  // MySQL runs what is inside /*! ... */
-  if (/\/\*[!+M]/i.test(sql) || sql.includes('\0')) return false;
+  // MySQL runs what is inside /*! ... */; PostgreSQL U&"..." can hide identifier characters
+  if (/\/\*[!+M]/i.test(sql) || /\bU&"/i.test(sql) || sql.includes('\0')) return false;
   // The words are looked for in the whole text, comments and quotes included: no way to hide one there
   if (WRITE_WORDS.test(sql) || WRITE_CALLS.test(sql)) return false;
-  const bare = sql.replace(/^(\s+|--[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)+/, '');
+  const stripped = stripSqlComments(sql);
+  if (WRITE_CALLS.test(stripped)) return false;
+  const bare = stripped.trimStart();
   if (!/^(SELECT|WITH)\b/i.test(bare)) return false;
   return !bare.replace(/;\s*$/, '').includes(';');
 }
@@ -126,13 +183,63 @@ export function isSimpleExpression(text) {
 }
 
 const ACTIVE_HTML = /<\s*\/?\s*(script|iframe|object|embed|link|img|image|meta|base|form|svg|style|video|audio|source)\b|\bon\w+\s*=|javascript:|url\s*\(/i;
+const ACTIVE_HTML_SCHEMES = /javascript:|url\s*\(/i;
+const SAFE_HTML_TAG = /<\/?(?:b|i|u|em|strong|small|sub|sup|br|hr|p|div|span|ul|ol|li|h[1-6]|table|thead|tbody|tr|td|th)\s*\/?>/gi;
+
+function decodeHtmlEntities(text) {
+  return text
+    .replace(/&colon;/gi, ':')
+    .replace(/&tab;/gi, '\t')
+    .replace(/&newline;/gi, '\n')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(?:x([0-9a-f]+)|(\d+));?/gi, (_, hex, dec) => {
+      const code = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    });
+}
+
+function unescapeJsString(text) {
+  return text.replace(/\\(["'\\nrt/])/g, (_, ch) => ({ n: '\n', r: '\r', t: '\t' })[ch] ?? ch);
+}
+
+function matchesActiveHtml(text) {
+  if (ACTIVE_HTML.test(text)) return true;
+  const decoded = decodeHtmlEntities(text);
+  if (ACTIVE_HTML.test(decoded)) return true;
+  // Browsers strip ASCII control chars (tab/LF/CR) inside URL schemes such as java\tscript:
+  return ACTIVE_HTML_SCHEMES.test(decoded.replace(/[\x00-\x1f]+/g, ''));
+}
+
+/** True when HTML text (or a JS expression building HTML) contains active tags, handlers, split HTML tags, javascript: or url(). */
+function hasActiveHtml(text, isExpr = false) {
+  const s = String(text);
+  if (matchesActiveHtml(s)) return true;
+  if (!isExpr) return false;
+  const literals = [];
+  const unescaped = s.replace(new RegExp(STRING, 'g'), (lit) => {
+    const val = unescapeJsString(lit.slice(1, -1));
+    literals.push(val);
+    return `"${val}"`;
+  });
+  for (const val of literals) {
+    if (matchesActiveHtml(val)) return true;
+    // Block dynamic tag assembly (e.g. "<" + (true ? "script" : "") + ">"): only complete benign tags may use "<"
+    const withoutSafeTags = decodeHtmlEntities(val).replace(SAFE_HTML_TAG, '');
+    if (withoutSafeTags.includes('<')) return true;
+  }
+  const folded = unescaped.replace(/"\s*(?:\)\s*)?(?:\+|,)\s*(?:\(\s*)?"/g, '');
+  return matchesActiveHtml(folded);
+}
 
 /** A Text can hold code in <VALUE-OF>, and HTML that loads files. */
 function isPlainText(text) {
-  if (ACTIVE_HTML.test(text)) return false;
+  if (hasActiveHtml(text)) return false;
   let codes = 0;
-  const rest = text.replace(/<(viewtime-)?value-of\b[^>]*>([\s\S]*?)<\/\1?value-of\s*>/gi, (_, _v, code) => {
-    codes += isSimpleExpression(plainXml(code)) ? 0 : 1;
+  const rest = text.replace(/<(viewtime-)?value-of\b([^>]*)>([\s\S]*?)<\/\1?value-of\s*>/gi, (_, _v, attrs, code) => {
+    const expr = plainXml(code);
+    const htmlFormat = /\bformat\s*=\s*["']?html\b/i.test(attrs || '');
+    codes += isSimpleExpression(expr) && (!htmlFormat || !hasActiveHtml(expr, true)) ? 0 : 1;
     return '';
   });
   return codes === 0 && !/value-of/i.test(rest);
@@ -203,6 +310,7 @@ function fieldReasons(field, type, value, place) {
     // "constant" only means something for a formula: a script stays a script, whatever the agent calls it
     if (value.type !== 'constant' || type === 'script' || CODE_FIELD.test(base)) return fieldReasons(field, type, value.value, place);
     if (PATH_FIELD.test(base)) return fieldReasons(field, 'uri', value.value, place);
+    if (type === 'htmlExpression') return fieldReasons(field, 'html', value.value, place);
     return type === 'expression' ? [] : fieldReasons(field, type, value.value, place);
   }
   if (Array.isArray(value)) return value.flatMap((v) => fieldReasons(field, type, v, place));
@@ -218,6 +326,7 @@ function fieldReasons(field, type, value, place) {
   }
   if (type === 'struct' && !LISTS.has(base)) return [{ kind: 'unknown', text, source: field }];
   if (type === 'expression') return isSimpleExpression(text) ? [] : [{ kind: 'script', text, source: field }];
+  if (type === 'htmlExpression') return isSimpleExpression(text) && !hasActiveHtml(text, true) ? [] : [{ kind: 'script', text, source: field }];
   if (typeof value === 'object') {
     return stringsIn(value).every((s) => isSimpleExpression(s) || /^[\w -]*$/.test(s)) ? [] : [{ kind: 'script', text, source: field }];
   }
@@ -310,6 +419,8 @@ const DESCRIBERS = {
       if (held) reason({ kind: 'delete', text: `${args.name} (${held}) · ${el.type} #${el.id}` });
     } else if (/DataSet$/.test(el.type) && args.name === 'queryText') {
       if (!isReadQuery(args.value)) reason({ kind: 'sql', text: String(args.value), source: `${el.name} · ${connectionOf(report, propertyOf(el, 'dataSource')?.value)}` });
+    } else if (el.type === 'TextData' && args.name.split('.')[0] === 'valueExpr') {
+      check(args.name, 'htmlExpression', args.value);
     } else {
       check(args.name, prop.type, args.value);
     }
@@ -335,7 +446,10 @@ const DESCRIBERS = {
     if (args.parentId != null) await target(args.parentId);
     change(args.type, '', args.text ?? '');
     if (args.text && args.type === 'Text' && !isPlainText(args.text)) reason({ kind: 'script', text: args.text, source: 'Text' });
-    if (args.text && args.type === 'TextData') check('valueExpr', 'expression', args.text);
+    if (args.text && args.type === 'TextData') {
+      if (hasActiveHtml(args.text, true)) reason({ kind: 'script', text: args.text, source: 'TextData' });
+      else check('valueExpr', 'expression', args.text);
+    }
   },
 
   async birt_add_master_page(args, { target, change }) {
@@ -376,10 +490,11 @@ const DESCRIBERS = {
     }
   },
 
-  async birt_bind_column(args, { target, change, check, checkName }) {
+  async birt_bind_column(args, { target, change, check, checkName, reason }) {
     await target(args.id);
     change(args.bindingName || args.columnName, '', args.expression || [args.aggregateFunction, args.columnName].filter(Boolean).join(' '));
     for (const key of ['expression', 'filterExpr']) check(key, 'expression', args[key]);
+    if (args.expression && matchesActiveHtml(String(args.expression))) reason({ kind: 'script', text: String(args.expression), source: 'expression' });
     // These names are written inside an expression
     for (const key of ['columnName', 'bindingName', 'aggregateOn', 'aggregateFunction', 'dataSetName']) checkName(key, args[key]);
   },
@@ -396,8 +511,12 @@ const DESCRIBERS = {
     if (args.queryText !== undefined) change('queryText', '', args.queryText);
     const source = (report.dataSources || []).find((s) => s.name === args.dataSource);
     const files = FILE_DATA_SET.test(source?.extensionId || '') && !args.extensionId;
-    if (args.kind === 'oda' && args.queryText && !files && !isReadQuery(args.queryText)) {
-      reason({ kind: 'sql', text: args.queryText, source: connectionOf(report, args.dataSource) });
+    if (args.kind === 'oda') {
+      if (!files && args.queryText && !isReadQuery(args.queryText)) {
+        reason({ kind: 'sql', text: args.queryText, source: connectionOf(report, args.dataSource) });
+      }
+      if (computedQuery(report.xml)) reason({ kind: 'sql', text: '', source: args.name || '', computed: true });
+      for (const s of scriptsIn(report.xml)) if (RISKY_SCRIPT.test(s.code)) reason({ kind: 'run-script', text: s.code, source: s.name });
     }
     for (const key of ['openScript', 'fetchScript']) if (args[key]) reason({ kind: 'script', text: args[key], source: key });
   },
@@ -412,8 +531,10 @@ const DESCRIBERS = {
     if (args.removeList === true) reason({ kind: 'delete', text: `list · ${el.type} #${el.id}` });
   },
 
-  async birt_connect_query(args, { target, change, reason }) {
+  async birt_connect_query(args, { report, target, change, reason }) {
     const el = await target(args.id);
+    const ds = (report.dataSets || []).find((d) => d.id === args.id);
+    reason(...queryReasons(report, ds ? [ds] : []));
     for (const one of Array.isArray(args.inputs) ? args.inputs : []) change(`? ${one?.position}`, '', one?.parameter ?? one?.column);
     for (const one of Array.isArray(args.among) ? args.among : []) change(String(one?.column), '', one?.parameter);
     if (Array.isArray(args.among)) {
@@ -453,6 +574,7 @@ const DESCRIBERS = {
     }
     for (const key of ['name', 'type', 'value']) if (args[key] !== undefined) change(key, args.op === 'update' ? known?.[key] : '', args[key]);
     check('value', 'expression', args.value);
+    if (args.value !== undefined && matchesActiveHtml(String(args.value))) reason({ kind: 'script', text: String(args.value), source: 'value' });
     if (args.op === 'update') checkName('name', args.name);
   },
 
