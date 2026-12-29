@@ -929,6 +929,15 @@ flow('42. XML that cannot be applied stops the save, and the switch', CODE, asyn
   assert.equal(await openInEngine(), report);
   assert.equal(readFileSync(report, 'utf8'), original);
   await unsaved(app, true);
+  // The mistake is told in the Code panel: that nothing was saved has to be told too
+  const told = app.page.getByText(/^Rien n’a été enregistré/);
+  await told.waitFor();
+  await app.page.keyboard.press('Escape'); // The window that opens another report
+  await told.locator('xpath=ancestor::*[.//button][1]').getByRole('button').last().click();
+  await told.waitFor({ state: 'detached' });
+  await app.page.keyboard.press('ControlOrMeta+s');
+  await told.waitFor();
+  assert.equal(readFileSync(report, 'utf8'), original);
 });
 
 flow('43. A report that cannot be opened leaves the first one, and its edits', CODE, async ({ app, report }) => {
@@ -1799,4 +1808,32 @@ flow('95. Script and formula editors: JavaScript proposed, without the browser',
     await new Promise((resolve) => setTimeout(resolve, 700));
     return /PRODUCTNAME/.test((await suggestions(page).allInnerTexts()).join('\n'));
   });
+});
+
+const NET = '<list-property name="computedColumns"><structure><property name="name">Net</property><expression name="expression" type="javascript">1</expression><property name="dataType">decimal</property></structure></list-property>';
+const withNetInChart = (xml) => withChart(xml, 'dataSetRow["Net"]').replace(/<oda-data-set [^>]*name="Total Sales By Product"[^>]*>/, (tag) => `${tag}${NET}`);
+
+flow('98. A name that is refused says why in the language of the page', { change: withNetInChart, settings: FILES }, async ({ app }) => {
+  const { page } = app;
+  await page.getByText('Total Sales By Product', { exact: true }).last().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Colonnes calculées et filtres' }).click();
+  const rules = app.dialog(/^Colonnes calculées et filtres/);
+  await rules.getByRole('button', { name: /^Modifier/ }).first().click();
+  await rules.getByRole('textbox').first().fill('Other');
+  await rules.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await rules.getByText('Pas renommé : l’élément #902 lit « Net » d’une façon qui ne peut pas être changée ici.').waitFor();
+  await page.keyboard.press('Escape');
+
+  await stack.daemonFetch(`/api/element/${TITLE}/rename`, { method: 'POST', json: { name: 'Taken' } });
+  await tellEdited(app);
+  const before = await inEngine();
+  const name = page.locator('[data-tour="properties"] [data-property="name"] input');
+  for (const [typed, said] of [['Taken', 'Ce nom existe déjà.'], ['a.b', /BIRT refuse ce nom/]]) {
+    await app.element(PRODUCT).click();
+    await page.locator('[data-tour="properties"]').getByRole('radio', { name: 'All' }).click();
+    await name.fill(typed);
+    await name.press('Enter');
+    await page.getByText(said).first().waitFor();
+  }
+  assert.equal(await inEngine(), before);
 });

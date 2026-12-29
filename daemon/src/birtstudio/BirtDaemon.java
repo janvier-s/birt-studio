@@ -5,6 +5,8 @@ import static birtstudio.OpenReport.*;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.eclipse.birt.report.model.api.command.NameException;
+import org.eclipse.birt.report.model.api.metadata.PropertyValueException;
 
 import java.io.*;
 import java.net.InetSocketAddress;
@@ -99,6 +101,15 @@ public final class BirtDaemon {
             sendJson(ex, 409, Map.of("error", e.getMessage(), "code", e.code, "detail", e.detail));
         } catch (ReportVersion.Choice e) {
             sendJson(ex, 409, Map.of("error", e.getMessage(), "code", "VERSION", "detail", e.detail));
+        } catch (NameException e) {
+            // With a code, the page says it in its own language
+            String code = NameException.DESIGN_EXCEPTION_DUPLICATE.equals(e.getErrorCode()) ? "NAME_TAKEN"
+                : NameException.DESIGN_EXCEPTION_INVALID_NAME.equals(e.getErrorCode()) ? "NAME_INVALID" : "NAME";
+            sendJson(ex, 400, Map.of("ok", false, "error", messageOf(e), "code", code, "detail", String.valueOf(e.getName())));
+        } catch (PropertyValueException e) {
+            // Set as a property, a name that is not valid is a wrong value for BIRT
+            if (!"name".equals(e.getPropertyName())) sendError(ex, 400, messageOf(e));
+            else sendJson(ex, 400, Map.of("ok", false, "error", messageOf(e), "code", "NAME_INVALID", "detail", String.valueOf(e.getInvalidValue())));
         } catch (RenderProblems.Failed e) {
             sendJson(ex, 400, Map.of("ok", false, "error", messageOf(e), "detail", Map.of("problems", e.problems)));
         } catch (Throwable e) {

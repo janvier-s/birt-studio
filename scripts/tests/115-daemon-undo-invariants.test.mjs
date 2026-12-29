@@ -434,6 +434,7 @@ describe('Daemon edit, rename, save, and undo/redo invariants', () => {
         const res = await post(route, body);
         assert.equal(res.status, 400, `${route} ${name}`);
         assert.ok(res.data.error, `${route} ${name}`);
+        assert.equal(res.data.code, name === 'Title' ? 'NAME_TAKEN' : 'NAME_INVALID', `${route} ${name}`);
       }
     }
     assert.equal((await get('/api/report')).data.xml, report.xml, 'nothing changed');

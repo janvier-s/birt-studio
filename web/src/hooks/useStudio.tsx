@@ -41,6 +41,7 @@ import { multiText } from '../lib/multi-annot-text';
 import type { Selection } from '../lib/multi-select';
 import { elementLabel, elementName } from '../lib/element-name';
 import { fill, queryReason } from '../lib/data-text';
+import { comfortText } from '../lib/data-comfort-text';
 import { isEngineDown, openProblem } from '../lib/plain-error';
 import { logEvent } from '../lib/log';
 import { dirty, holdSession, NOTHING, onlyHere, START, typed, type Doc, type Next, type SessionEvent, type SetAside, type View } from '../lib/report-session';
@@ -640,6 +641,9 @@ export function useStudio() {
 
   /** The report reads parameters by name, and so does the program that runs it: the user decides. True when it is such a question, also when its report is gone. */
   function askRename(e: ApiError, name: string, run: () => Promise<void>, dropped?: () => void): boolean {
+    // Not a question: whoever shows the refusal takes its message
+    if (e.code === 'NAME_TAKEN') e.message = comfortText().taken;
+    if (e.code === 'NAME_INVALID') e.message = comfortText().invalidName;
     if (e.code === 'RENAME_USES' || e.code === 'RENAME_LEFT') {
       const shown = setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run, dropped });
       if (!shown) dropped?.();
@@ -1181,8 +1185,10 @@ export function useStudio() {
       if (codePanelRef.current) {
         const ok = await codePanelRef.current.flushPending();
         if (!ok) {
-          // The reason is written there
+          // The reason is written there, but not that nothing was saved
           if (!visible.code) togglePanel('code');
+          if (target) changeSaveAs({ error: t.typedNotSaved });
+          else setErrorMsg(t.typedNotSaved);
           return false;
         }
       }
