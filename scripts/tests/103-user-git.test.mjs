@@ -789,3 +789,17 @@ describe('When a commit is not possible', () => {
     await assert.rejects(commitReport(atHome, { message: 'x' }), { code: 'NO_REPOSITORY' });
   });
 });
+
+test('Java properties spellings of the same password all protect its decoded and printed forms', async () => {
+  const { secretsIn } = await import('../../server/template-secrets.mjs');
+  for (const key of ['db.pass', 'clé.api-key', 'db.mdp', 'db.pa\\u0073sword']) {
+    for (const separator of ['=', ' : ', '\t']) {
+      for (const newline of ['\n', '\r\n', '\r']) {
+        const lines = ['! password=Ignored', 'password=Mot de passe :', key + separator + 'first part\\', '   s\\u0065cond'];
+        const found = new Set();
+        secretsIn(lines.join(newline), 'db.properties', (value) => found.add(value));
+        assert.deepEqual(found, new Set(['first partsecond', 'first parts\\u0065cond', 'first part', 's\\u0065cond']), JSON.stringify(lines));
+      }
+    }
+  }
+});

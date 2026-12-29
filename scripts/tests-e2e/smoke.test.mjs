@@ -1878,3 +1878,163 @@ flow('100. A late save reply keeps the next edit recoverable after an engine res
   await app.page.getByText(/Le moteur BIRT a redémarré. Les modifications non enregistrées/).waitFor();
   await see(app.element(TITLE), 'Later');
 });
+
+flow('101. The welcome tour identifies the Help button that opens it again', { settings: { tours: '{"offered":false,"done":[]}' } }, async ({ app }) => {
+  const hint = app.page.getByText(/Vous pourrez relancer ce tuto/);
+  const icon = hint.getByRole('img', { name: 'Aide' });
+  await icon.waitFor();
+  assert.doesNotMatch(await hint.innerText(), /\{icon\}/);
+  const drawing = (locator) => locator.evaluate((svg) => svg.innerHTML);
+  assert.equal(await drawing(icon), await drawing(app.button('Aide').locator('svg')));
+});
+
+flow('102. Clicking XML selects the named label in the path and the outline', {
+  ...CODE, change: (xml) => xml.replace('<label id="51">', '<label name="NetSales" id="51">'),
+}, async ({ app }) => {
+  await app.element(PRODUCT).click();
+  await app.panel('code').locator('.view-line', { hasText: /Revenue<\/text/ }).click();
+  await see(app.page.getByRole('navigation', { name: 'Chemin de la sélection' }).locator('[aria-current]'), 'NetSales');
+  await app.panel('code').getByRole('navigation').getByRole('button', { name: 'NetSales' }).waitFor();
+  const row = app.outline(REVENUE);
+  assert.equal(await row.getAttribute('aria-selected'), 'true');
+  const number = row.getByText('#51', { exact: true });
+  await number.waitFor();
+  const color = (locator) => locator.evaluate((el) => getComputedStyle(el).color);
+  assert.equal(await color(number), await color(row));
+});
+
+flow('103. Only movable borders have handles, and they move during the drag', {
+  change: (xml) => xml.replace('</body>', `<grid id="810">
+    <column id="811"/><column id="812"/><column id="813"/>
+    <row id="814"><cell id="815"><property name="colSpan">2</property><property name="rowSpan">2</property></cell><cell id="816"/></row>
+    <row id="817"><cell id="818"/></row>
+  </grid></body>`),
+}, async ({ app }) => {
+  const first = app.element(48);
+  const column = '[title^="Changer la largeur de la colonne"]';
+  const row = '[title^="Changer la hauteur de la ligne"]';
+  await app.element(50).waitFor();
+  assert.equal(await app.element(50).locator(column).count(), 0);
+  const merged = app.element(815);
+  await merged.waitFor();
+  assert.equal(await merged.locator(`${column}, ${row}`).count(), 0);
+  for (const [handle, side] of [[column, 'width'], [row, 'height']]) {
+    const before = await first.boundingBox();
+    const box = await first.locator(handle).boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const { mouse } = app.page;
+    await mouse.move(x, y);
+    await mouse.down();
+    try {
+      await mouse.move(x + 25, y + 25, { steps: 5 });
+      assert.ok((await first.boundingBox())[side] > before[side] + 5, side);
+      await mouse.move(x, y);
+    } finally {
+      await mouse.up();
+    }
+    await unsaved(app, false);
+  }
+});
+
+flow('104. File actions precede the layout menu, and the AI picker names the agent and model', { panels: ['visual', 'ai'] }, async ({ app }) => {
+  const layout = app.button('Disposition des panneaux');
+  const picker = app.panel('ai').getByTitle(/Agent.*Claude Code.*Modèle/);
+  await picker.click();
+  await app.page.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: 'Claude Code' }).waitFor();
+  await app.page.getByRole('radiogroup', { name: 'Modèle' }).waitFor();
+  await app.page.keyboard.press('Escape');
+  assert.ok((await app.save.boundingBox()).x < (await layout.boundingBox()).x);
+  await layout.click();
+  await app.page.getByRole('menuitemcheckbox', { name: 'Code + Visuel', exact: true }).click();
+  await app.panel('code').waitFor();
+  await app.panel('ai').waitFor({ state: 'hidden' });
+  await app.button('Switch to English').click();
+  await app.button('Panel layout').waitFor();
+});
+
+flow('105. A JDBC password field explains who can read the stored password', { settings: { 'sidebar-sections': '["structure","data"]' } }, async ({ app }) => {
+  await app.page.getByRole('button', { name: 'Nouvelle source de données' }).click();
+  const form = app.dialog('Nouvelle source de données');
+  const password = form.locator('input[type="password"]');
+  await password.waitFor();
+  const hint = await password.getAttribute('aria-describedby');
+  assert.ok(hint);
+  const warning = form.locator(`[id="${hint}"]`);
+  await warning.waitFor();
+  assert.match(await warning.innerText(), /toute personne qui a le fichier peut le lire/);
+});
+
+flow('106. Properties accept a custom size, font and colour together', {}, async ({ app }) => {
+  await app.element(TITLE).click();
+  const properties = app.page.locator('[data-tour="properties"]');
+  await properties.getByRole('radio', { name: 'All' }).click();
+  const values = { fontSize: '17.5pt', fontFamily: 'Example Sans', color: '#547ABC' };
+  const titleXml = async () => (await engineXml()).match(/<label id="29">[\s\S]*?<\/label>/)?.[0] ?? '';
+  for (const [name, value] of Object.entries(values)) {
+    const field = properties.locator(`[data-property="${name}"] input:not([type="color"])`);
+    await field.fill(value);
+    await field.press('Enter');
+    await until(name, async () => (await titleXml()).includes(value));
+  }
+  const xml = await titleXml();
+  // BIRT quotes a family name with spaces.
+  for (const [name, value] of Object.entries(values)) {
+    const written = name === 'fontFamily' ? `"${value}"` : value;
+    assert.ok(xml.includes(`name="${name}">${written}</property>`), xml);
+  }
+});
+
+flow('107. Git keeps the draft message and saves typed XML before a slow commit', CODE, async ({ app, report }) => {
+  const { page } = app;
+  // Simulate only Git. The XML editor, apply and save use the real engine and file.
+  await page.route('**/api/versions/git/state?*', (route) => route.fulfill({ json: { state: 'new', repository: { branch: 'main' } } }));
+  await page.route('**/api/versions/git/changes?*', (route) => route.fulfill({ status: 400, json: { error: 'List unavailable' } }));
+  const versions = app.dialog('Versions et Git');
+  const message = versions.getByRole('textbox', { name: 'Message du commit' });
+  const openGit = async () => {
+    await app.button('Versions et Git').click();
+    await versions.getByRole('radio', { name: 'Git', exact: true }).click();
+  };
+  await app.element(PRODUCT).click();
+  await typeXml(app);
+  await openGit();
+  await message.fill('Change the heading');
+  await page.keyboard.press('Escape');
+  await versions.waitFor({ state: 'hidden' });
+  await openGit();
+  assert.equal(await message.inputValue(), 'Change the heading');
+  const gate = Promise.withResolvers();
+  await page.route('**/api/versions/git/commit', async (route) => {
+    await gate.promise;
+    await route.fulfill({ json: { id: '12345678' } });
+  });
+  try {
+    const [request] = await Promise.all([
+      page.waitForRequest('**/api/versions/git/commit'),
+      versions.getByRole('button', { name: 'Enregistrer et commit' }).click(),
+    ]);
+    assert.equal(request.postDataJSON().message, 'Change the heading');
+    assert.match(readFileSync(report, 'utf8'), />Typed</);
+    await versions.getByText(/Git attend une signature ou un contrôle/).waitFor();
+  } finally {
+    gate.resolve();
+  }
+  await versions.getByText(/12345678/).waitFor();
+});
+
+flow('108. XML folds a whole tag even when its contents have no indentation', CODE, async ({ app }) => {
+  const { keyboard } = app.page;
+  const code = app.panel('code');
+  await code.locator('.monaco-editor').first().click();
+  await keyboard.press('ControlOrMeta+a');
+  await keyboard.insertText('<report>\n<body>\n<label>\n<![CDATA[a < b]]>\n</label>\n</body>\n</report>');
+  const lines = code.locator('.view-line');
+  await code.locator('.view-line', { hasText: 'CDATA' }).waitFor();
+  await code.locator('.codicon-folding-expanded').nth(1).click();
+  await code.locator('.codicon-folding-collapsed').waitFor();
+  const shown = (await lines.allInnerTexts()).join('\n');
+  assert.match(shown, /<body>/);
+  assert.match(shown, /<\/body>/);
+  assert.doesNotMatch(shown, /label|CDATA/);
+});
