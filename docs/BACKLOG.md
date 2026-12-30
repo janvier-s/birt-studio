@@ -1,19 +1,19 @@
 # Backlog
 
-A ticked box is built in the app (checked against the code on 2026-12-27; most still await the user's own test). An open box is not built, or only in part.
+A ticked box is built in the app (checked against the code on 2026-12-30; most still await the user's own test). An open box is not built, or only in part.
 Bugs and work already under way are not listed.
 Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse comparison, O = Oleafly comparison, AX = Axelor comparison.
 
 ## Asked on 2026-12-25, in the proposed order
 
 1. ~~**Terminal**~~ built, see `specs/TERMINAL.md`.
-2. **Shortcuts page**: every shortcut, with search.
+2. ~~**Shortcuts page**~~ built, Settings > Shortcuts with search and key editing (`web/src/components/settings/Pages.tsx`, `web/src/lib/shortcuts.ts`).
 3. **Agents**: installed version, and a sign when an update exists.
-4. **Fonts and report templates**: a short list to download on demand, with licences.
-5. **Logs**: renders, errors and AI actions, with a button to copy them.
+4. ~~**Fonts and report templates**~~ built, Settings > Fonts and Settings > Templates with licences (`FontsPage.tsx`, `Templates.tsx`, `server/font-library.mjs`, `server/templates.mjs`).
+5. ~~**Logs**~~ built, Settings > Journal with search, level filter and copy/save (`Journal` in `settings/Pages.tsx`, `web/src/lib/log.ts`).
 6. **Git**: ~~step 1, commit this report, go back to a commit, start a repository~~ built, see `specs/GIT_COMMIT.md`. ~~Step 2, several reports and the files they use in one commit~~ built, see `specs/GIT_COMMIT_FILES.md`. ~~Step 3, receive and send (pull and push)~~ built, see `specs/GIT_SHARE.md`. No automatic push.
-7. **Notes in the sidebar**: join them to the work on `specs/ANNOTATIONS.md`.
-8. **Integrations**, proposed: web search for the chat (off by default, asks first), BIRT and Axelor documentation, a running Axelor (read only), database structure (read only), GitHub or GitLab.
+7. ~~**Notes in the sidebar**~~ built on PDF, HTML, Visual and Code (`ReportNotes.tsx`, `PdfNotes.tsx`, `CanvasNotes.tsx`).
+8. **Integrations**, proposed: ~~web search for the chat (off by default, asks first)~~ (`WebSearch.tsx`), ~~database structure (read only)~~ (`DbSchemaBrowser.tsx`); still open: BIRT and Axelor documentation, a running Axelor (read only), GitHub or GitLab.
 9. **Later: AI providers with API keys**, kept in the macOS keychain, never in the browser.
 
 ## Security, to decide
@@ -21,17 +21,16 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - Done 2026-12-25: a report that uses Java outside of what a report needs asks for trust first (`ReportTrust.java`, `34-report-trust.test.mjs`).
 - **Developer mode**: run Claude Code in a system sandbox. Today it has the rights of the user. Changes in `web/dist` are not in its list of changes.
 
-## Suggested first batch, in order
-1. New report
-2. Create parameters
-3. Query parameters
-4. Pick from lists
-5. Clear errors
-6. Preview language and time zone
-7. Connection profiles
-8. Images
-9. Excel and Word export
-10. Undo one AI request
+## Suggested next batch (open items), in order
+(The original 10-item first batch is built except for image paste/drop and data-bound images.)
+1. Images (paste/drop and image from data)
+2. Values inside text
+3. Page setup form
+4. Preview with sample data
+5. Real values in filters
+6. Data list shortcuts
+7. CSV options
+8. Command search
 
 ## Open questions for you
 1. Which Axelor and BIRT versions run at work?
@@ -49,7 +48,7 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [x] **Preview language and time zone** - See dates, numbers and translations as a given reader will. (S) [E8, AX4]
 - [x] **Connection profiles** - Keep database settings outside the report and reuse them, test or live. (M) [AX3, E7]
 - [x] **Test connection** - Find a wrong address or password before the first preview. (S) [D4]
-- [ ] **Images** - Choose, paste or drop a logo, or take an image from the data. (M) [T4, O8]
+- [ ] **Images** - Choose, paste or drop a logo, or take an image from the data. File picker is built (`ImagePicker.tsx`); paste/drop and data-bound images remain. (M) [T4, O8]
 - [x] **Excel and Word export** - Deliver these formats and be told what may be lost. (M) [O5, AX10]
 - [x] **Undo one AI request** - See everything one request changed and take it all back. (M) [O2]
 - [x] **More items to insert** - Add total pages and the date from the Insert menu. (S) [T9]
@@ -70,8 +69,8 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [x] **Stop a preview** - Cancel a slow one and set a time limit. (M) [O11]
 - [x] **Readable AI answers** - Formatted text, copyable code and the steps the AI took. (M) [O12]
 - [ ] **AI can create more** - Let it make new reports, parameters and styles. (M) [A3]
-- [ ] **AI sees the pages** - It can check its own result in the PDF, such as cut-off text or a table that is too wide. Asks first, because the page pictures go to the AI provider. (M) [O17]
-- [ ] **AI report rules** - Write preferences once and have them always applied. (S) [O18]
+- [x] **AI sees the pages** - It can check its own result in the PDF, such as cut-off text or a table that is too wide. Asks first, because the page pictures go to the AI provider (`PdfReview.tsx`, `server/pdf-review.mjs`). (M) [O17]
+- [x] **AI report rules** - Write preferences once and have them always applied (Settings > AI instructions). (S) [O18]
 - [x] **Attach files to chat** - Show the AI a scan, picture or data file. (M) [O14]
 - [x] **Changed elsewhere warning** - Know at once when another program saves the open report. (S) [O13]
 - [x] **Folder window** - Browse to open or save instead of typing a path. (M) [S3]
@@ -96,7 +95,7 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [ ] **Sample database** - Ready-made data for learning and trials. (S) [D6]
 - [ ] **Show final SQL** - See the query after scripts have changed it. (M) [AX16]
 - [ ] **Code help** - Suggestions and explanations while typing SQL, script or XML. (L) [X6, O19]
-- [ ] **Errors underlined in code** - Jump from one mistake to the next. (S) [O20]
+- [x] **Errors underlined in code** - Jump from one mistake to the next (`CodeHints.tsx`). (S) [O20]
 - [ ] **Script messages** - Follow what a script does and what values it sees. (L) [E31]
 - [ ] **Libraries** - Share headers, logos and styles between reports. (M) [E27]
 - [x] **Import style sheet** - Turn a CSS file into report styles. (M) [E24]
@@ -109,7 +108,7 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [ ] **Compare with standard report** - Spot your changes when Axelor is upgraded. (L) [AX15]
 - [ ] **Try a newer BIRT** - Compare pages and errors before an upgrade. (L) [O30]
 - [ ] **Command line checks** - Check every report before a delivery. (M) [O31]
-- [ ] **Before and after PDF** - See what changed on the page and accept or undo it. (L) [O21]
+- [x] **Before and after PDF** - See what changed on the page (`PdfDiffSlider.tsx`). (L) [O21]
 - [x] **AI on the selection** - Ask for a change right where you are. (M) [O22]
 - [ ] **Mention names to AI** - Point to an exact data set, parameter or file. (M) [O23]
 - [ ] **Faster chat** - Queue requests, resend an edited one and save favourite prompts. (M) [O24, O25, O26]
@@ -139,6 +138,18 @@ Proposed order: Command search, AI sees the pages, Automatic PDF copy, Saved sni
 - [ ] **Unsent chat text** - Keep it when the desktop app closes. (S)
 
 Focus mode is "More room to work" [O37]. Several reports at once is "Several reports open" [O29], a separate and larger job: the engine holds one open report today.
+
+## Left from the audit of 2026-12-29
+
+Small gaps found while fixing undo, renames and AI permissions.
+
+- [x] **Refused data set rename** - Refused rename dialog now uses its own "Not renamed" / "Pas renommé" title and names the blocking element(s). (S) [A1]
+- [ ] **Rename a computed column** - Ask first with the number of places, as for data sets and table columns. (S) [A2]
+- [x] **Refused name in the outline** - Keep the typed name for correction (`VisualBuilder.tsx`). (S) [A3]
+- [ ] **AI previews hold edits** - A preview started by the AI makes the user's edits wait until it ends (`server/ai-gate.mjs`). (M) [A4]
+- [x] **Parameters of a joined data set** - `Q::param` in the parameter bindings of a table may keep the old name when the data set is renamed. Proven and fixed in `Renames.java` (`116-rename-rom-invariants.test.mjs`). (S) [A5]
+- [ ] **Row formulas in a variable** - `row[x]` put in a variable before `getExpressionValue` is not followed by a rename. From reading only. (S) [A6]
+- [ ] **Stray report** - `copie œuvre.rptdesign` in the project folder, probably left by a test. Check it, delete it, and find out which test writes there. (S) [A7]
 
 ## Remove
 - [ ] **Fixed folder buttons** - Drop the two personal folder shortcuts once a folder window exists. (S) [S8]
