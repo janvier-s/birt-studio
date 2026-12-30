@@ -5,6 +5,7 @@ export interface PreviewSnapshot {
   format: 'PDF' | 'HTML';
   pdf?: Blob;
   html?: string;
+  trusted?: boolean;
   /** When the render ended */
   at: number;
 }

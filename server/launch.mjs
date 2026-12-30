@@ -33,6 +33,7 @@ async function choosePorts() {
   })));
 }
 
+// Its mode is 0700: of the user only
 const temp = mkdtempSync(path.join(os.tmpdir(), 'birt-studio-app-'));
 let java;
 /** What waits for BIRT waits for this */

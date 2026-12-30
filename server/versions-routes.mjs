@@ -72,7 +72,7 @@ function newSecrets(texts, last, file = '') {
 }
 
 /** Answers /api/versions and /api/settings/versions. False for any other address. `changed(report)`: its Git history has. `placing(report)`: files are being put in place, and nothing stops it. */
-export function versionRoutes({ versions, daemonJson, readJson, sendJson, changed = () => {}, placing = () => {}, now = Date.now }) {
+export function versionRoutes({ versions, savedFolders, daemonJson, readJson, sendJson, changed = () => {}, placing = () => {}, now = Date.now }) {
   /** The report open in the daemon, when it is the one the page means */
   async function openReport(req) {
     const current = await daemonJson('/api/report');
@@ -219,7 +219,7 @@ export function versionRoutes({ versions, daemonJson, readJson, sendJson, change
 
     // Before the open report is asked for: the "Files" list can show the folder of another one
     if (method === 'GET' && id === 'git' && action === 'marks') {
-      return { marks: await folderMarks(await folderToShow(searchParams.get('dir'), searchParams.getAll('folder'), () => daemonJson('/api/health'))) };
+      return { marks: await folderMarks(await folderToShow(searchParams.get('dir'), searchParams.getAll('folder'), () => daemonJson('/api/health'), savedFolders)) };
     }
     const report = searchParams.get('report') ?? '';
     if (!path.isAbsolute(report)) throw refuse('BAD_REQUEST', 'Report missing', 400);

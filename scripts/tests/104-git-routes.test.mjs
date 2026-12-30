@@ -269,7 +269,11 @@ describe('Git from the page', () => {
     assert.deepEqual((await marks(work)).marks, { [path.join(work, 'b.rptdesign')]: 'changed' });
     assert.deepEqual((await marks(path.join(work, 'sub'))).marks, { [path.join(work, 'sub', 'new.rptdesign')]: 'new' });
     assert.deepEqual(code(await marks(base)), [403, 'OUTSIDE']);
-    assert.deepEqual((await marks(base, [['folder', base]])).marks, {});
+    assert.deepEqual(code(await marks(base, [['folder', base]])), [403, 'OUTSIDE'], 'a request adds no folder');
+    const save = (folders) => stack.bridgeFetch('/api/settings/folders', { method: 'POST', headers: { Origin: stack.bridgeUrl }, json: { folders } });
+    assert.equal((await save([base])).status, 200);
+    assert.deepEqual((await marks(base)).marks, {});
+    assert.equal((await save([])).status, 200);
     assert.equal((await commit({ files: await ticked('b.rptdesign', 'sub/new.rptdesign') })).status, 200);
   });
 

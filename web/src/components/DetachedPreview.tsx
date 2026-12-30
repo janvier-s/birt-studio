@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import { getMessages } from '../i18n';
 import { addDownloadedFonts } from '../lib/font-library';
 import { isDark, watchLook } from '../lib/look';
 import { ASK_EVERY, openPreviewLink, type PreviewSnapshot, type PreviewStatus } from '../lib/preview-channel';
+import { previewHtml } from '../lib/preview-html';
 import { previewExtrasText } from '../lib/preview-extras-text';
 import { useSetting } from '../lib/settings';
 import { HtmlZoom, contentWidth } from './HtmlZoom';
@@ -22,6 +23,9 @@ export function DetachedPreview() {
   const t = getMessages(lang);
   const s = previewExtrasText().detached;
   const [snapshot, setSnapshot] = useState<PreviewSnapshot | null>(null);
+  const shownHtml = snapshot?.format === 'HTML' ? snapshot.html : null;
+  const shownTrusted = Boolean(snapshot?.trusted);
+  const frameHtml = useMemo(() => (shownHtml ? previewHtml(shownHtml, shownTrusted) : ''), [shownHtml, shownTrusted]);
   const [status, setStatus] = useState<PreviewStatus>('idle');
   const [connected, setConnected] = useState(false);
   const [works, setWorks] = useState(true);
@@ -130,7 +134,7 @@ export function DetachedPreview() {
           <HtmlZoom needed={htmlWidth} t={t}>{(style) => (
             <iframe
               style={style}
-              srcDoc={snapshot.html}
+              srcDoc={frameHtml}
               // As in the main window: a script in the report would act as the app
               sandbox="allow-same-origin"
               title={t.previewFormat}

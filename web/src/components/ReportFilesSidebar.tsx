@@ -63,7 +63,7 @@ export function ReportFilesSidebar({ folders, openPath, dirty, hasUnsaved, onOpe
   const load = useCallback(async (dir?: string) => {
     const turn = ++asked.current;
     try {
-      const next = await api.workspaceFiles(dir, JSON.parse(foldersKey));
+      const next = await api.workspaceFiles(dir);
       if (turn !== asked.current) return;
       setList(next);
       setProblem('');
@@ -91,7 +91,7 @@ export function ReportFilesSidebar({ folders, openPath, dirty, hasUnsaved, onOpe
   useEffect(() => {
     if (!list) return;
     let active = true;
-    api.gitMarks(openPath, list.dir, JSON.parse(foldersKey)).then((found) => found.marks, () => ({})).then((found) => active && setMarks(found));
+    api.gitMarks(openPath, list.dir).then((found) => found.marks, () => ({})).then((found) => active && setMarks(found));
     return () => { active = false; };
   }, [list, dirty, commits, openPath, foldersKey]);
 
@@ -121,7 +121,7 @@ export function ReportFilesSidebar({ folders, openPath, dirty, hasUnsaved, onOpe
     const fail = (message: string) => setRenaming((now) => now && { ...now, problem: message });
     if (entry.open && (await hasUnsaved())) return fail(text.renameUnsaved);
     let next = '';
-    if (!(await act(async () => { next = (await api.renameWorkspaceFile(entry.path, stem.trim() + ext, folders)).path; }, fail))) return;
+    if (!(await act(async () => { next = (await api.renameWorkspaceFile(entry.path, stem.trim() + ext)).path; }, fail))) return;
     setRenaming(null);
     if (entry.open) onOpenRenamed(next);
   }
@@ -129,14 +129,14 @@ export function ReportFilesSidebar({ folders, openPath, dirty, hasUnsaved, onOpe
   async function trash() {
     if (!trashing || busy) return;
     const entry = trashing;
-    const done = await act(() => api.trashWorkspaceFile(entry.path, folders));
+    const done = await act(() => api.trashWorkspaceFile(entry.path));
     setTrashing(null);
     if (done && entry.open) onOpenTrashed();
   }
 
   const menuItems = (entry: WorkspaceEntry): ContextMenuItem[] => [
     { label: text.open, disabled: entry.open, onClick: () => onOpen(entry.path) },
-    { label: text.duplicate, dividerBefore: true, onClick: () => void act(() => api.copyWorkspaceFile(entry.path, folders, getSetting('lang'))) },
+    { label: text.duplicate, dividerBefore: true, onClick: () => void act(() => api.copyWorkspaceFile(entry.path, getSetting('lang'))) },
     {
       label: `${text.rename}...`,
       onClick: () => {
@@ -144,7 +144,7 @@ export function ReportFilesSidebar({ folders, openPath, dirty, hasUnsaved, onOpe
         setRenaming({ entry, stem, ext, problem: '' });
       },
     },
-    { label: text.reveal[IS_MAC ? 'mac' : IS_WINDOWS ? 'windows' : 'other'], onClick: () => void act(() => api.revealWorkspaceFile(entry.path, folders)) },
+    { label: text.reveal[IS_MAC ? 'mac' : IS_WINDOWS ? 'windows' : 'other'], onClick: () => void act(() => api.revealWorkspaceFile(entry.path)) },
     { label: `${text.trash}...`, danger: true, dividerBefore: true, onClick: () => setTrashing(entry) },
   ];
   const openMenu = (e: React.MouseEvent | React.KeyboardEvent, entry: WorkspaceEntry) => {

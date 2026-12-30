@@ -11,7 +11,7 @@ import org.eclipse.birt.report.model.api.metadata.PropertyValueException;
 import java.io.*;
 import java.net.InetSocketAddress;
 import java.util.*;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Executor;
 
 /** The program: starts BIRT, answers on its address, and gives each call to the routes that know it. */
 public final class BirtDaemon {
@@ -28,8 +28,9 @@ public final class BirtDaemon {
         long bootMs = System.currentTimeMillis() - t0;
         System.out.println("[birt-daemon] Ready in " + bootMs + "ms on http://127.0.0.1:" + port);
 
+        Executor threads = RequestThreads.create();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.setExecutor(Executors.newCachedThreadPool());
+        server.setExecutor(threads);
         server.createContext("/api/", BirtDaemon::handleApi);
         LocalAccess.key = LocalAccess.writeKey(port);
         server.start();
@@ -56,6 +57,7 @@ public final class BirtDaemon {
     }
 
     private static void handleApi(HttpExchange ex) throws IOException {
+        if (RequestThreads.refused(ex)) return;
         if (!LocalAccess.isLocalProgram(ex)) {
             sendError(ex, 403, "Origin not allowed");
             return;
@@ -110,6 +112,8 @@ public final class BirtDaemon {
             // Set as a property, a name that is not valid is a wrong value for BIRT
             if (!"name".equals(e.getPropertyName())) sendError(ex, 400, messageOf(e));
             else sendJson(ex, 400, Map.of("ok", false, "error", messageOf(e), "code", "NAME_INVALID", "detail", String.valueOf(e.getInvalidValue())));
+        } catch (Limits.TooLarge e) {
+            sendJson(ex, 413, Map.of("ok", false, "error", e.getMessage(), "code", "TOO_LARGE"));
         } catch (RenderProblems.Failed e) {
             sendJson(ex, 400, Map.of("ok", false, "error", messageOf(e), "detail", Map.of("problems", e.problems)));
         } catch (Throwable e) {

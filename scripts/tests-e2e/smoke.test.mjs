@@ -1,8 +1,10 @@
 // Flows of the interface, in a real Chromium, against a private daemon and server. Run by scripts/test-e2e.sh.
 // One app and one browser for all of them. Each flow has its own copy of the sample report and its own browser profile,
-// so none depends on the one before. Any uncaught error of the page, or any 5xx answer, fails the flow.
+// so none depends on the one before. Any uncaught error of the page, any 5xx answer, or anything the policy of the page
+// refuses to load, fails the flow.
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -118,8 +120,8 @@ async function unsaved(app, expected) {
   });
 }
 
-/** One flow: `open: false` starts with no report. `change`: gives another XML to the sample. `panels`: those on screen. `todo`: a known bug, which this flow shows. `restarts`: the engine is away for a moment */
-function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {}, todo, restarts = false }, run) {
+/** One flow: `open: false` starts with no report. `change`: gives another XML to the sample. `panels`: those on screen. `todo`: a known bug, which this flow shows. `restarts`: the engine is away for a moment. `refuses`: the policy of the page has something to refuse */
+function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {}, todo, restarts = false, refuses = false }, run) {
   test(name, { skip, todo, timeout: 120_000 }, async () => {
     const problems = [];
     const stored = { lang: 'fr', tours: '{"offered":true,"done":[]}', 'panels-v1': JSON.stringify(Object.fromEntries(panels.map((key) => [key, true]))), 'code-wrap': 'off', ...settings };
@@ -133,6 +135,7 @@ function flow(name, { open = true, legacy = false, change, panels = ['visual'], 
     context.on('page', (page) => {
       // The code editor says so when it is closed while it still works
       page.on('pageerror', (err) => err.name !== 'Canceled' && problems.push(`Page error: ${err.stack ?? err.message}`));
+      page.on('console', (said) => !refuses && /Content Security Policy/i.test(said.text()) && problems.push(`Refused: ${said.text()}`));
       page.on('response', (res) => res.status() >= 500 && !restarts && problems.push(`${res.status()} ${res.request().method()} ${res.url()}`));
     });
     const newPage = async () => {
@@ -218,6 +221,74 @@ flow('4. PDF and HTML preview', { panels: ['visual', 'preview'] }, async ({ app 
   await html.getByText('Harbour Sailboat').waitFor({ timeout: RENDER_MS });
   await html.getByText('Revenue', { exact: true }).click();
   await until('the clicked label selected in the Outline', async () => (await app.outline(REVENUE).getAttribute('aria-selected', { timeout: 1000 }).catch(() => null)) === 'true');
+});
+
+flow('4b. The HTML preview of a hostile report loads nothing from elsewhere', { panels: ['visual', 'preview'], refuses: true }, async ({ app }) => {
+  const asked = [];
+  const elsewhere = http.createServer((req, res) => { asked.push(req.url); res.end(); });
+  await new Promise((done) => elsewhere.listen(0, '127.0.0.1', done));
+  try {
+    const evil = `http://127.0.0.1:${elsewhere.address().port}`;
+    const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const html = `<!DOCTYPE html><html><head><!-- <head> --><base href="${evil}/base/"><meta http-equiv="refresh" content="0;url=${evil}/refresh">
+<link rel="stylesheet" href="${evil}/link.css"><style>@import url(${evil}/import.css); @font-face{font-family:F;src:url(${evil}/font.ttf)} .mine{color:rgb(1, 2, 3)}</style></head>
+<body style="font-family:F"><p class="mine">Hostile</p><img id="far" src="${evil}/img.png"><img id="near" src="${pixel}"><div style="background:url(${evil}/background.png)">x</div>
+<iframe src="${evil}/frame"></iframe><a id="relative" href="page.html">relative</a> <a id="whole" href="https://example.invalid/whole">whole</a></body></html>`;
+    await app.page.route('**/api/render', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'X-Render-Ms': '1' }, body: html }));
+    await app.render('HTML');
+    const frame = app.panel('preview').frameLocator('iframe');
+    await frame.getByText('Hostile').waitFor({ timeout: RENDER_MS });
+    assert.equal(await frame.locator('.mine').evaluate((el) => getComputedStyle(el).color), 'rgb(1, 2, 3)', 'the styles of BIRT work');
+    await until('the picture that is in the page', () => frame.locator('#near').evaluate((img) => img.naturalWidth === 1));
+
+    // A downloaded font comes from the app, by a rule that the app adds
+    const font = readFileSync(path.join(ROOT_DIR, 'web/node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.ttf'));
+    await app.page.route('**/api/fonts/file/**', (route) => route.fulfill({ contentType: 'font/ttf', body: font }));
+    assert.equal(await frame.locator('body').evaluate(async (body) => {
+      const style = body.ownerDocument.createElement('style');
+      style.textContent = '@font-face{font-family:Own;src:url("/api/fonts/file/own/own.ttf") format("truetype")}';
+      body.ownerDocument.head.append(style);
+      return (await body.ownerDocument.fonts.load('12px Own')).map((face) => face.status).join();
+    }), 'loaded');
+
+    await app.page.evaluate(() => { window.opened = []; window.open = (url) => { window.opened.push(String(url)); return null; }; });
+    await frame.locator('#relative').click();
+    await frame.locator('#whole').click();
+    await until('the link that is a whole address', () => app.page.evaluate(() => window.opened.length > 0));
+    assert.deepEqual(await app.page.evaluate(() => window.opened), ['https://example.invalid/whole']);
+    await frame.getByText('Hostile').waitFor();
+    assert.deepEqual(asked, []);
+  } finally {
+    elsewhere.closeAllConnections();
+    elsewhere.close();
+  }
+});
+
+flow('4c. The policy of the page leaves the PDF and its print frame', {}, async ({ app }) => {
+  const refused = await app.page.evaluate(async () => {
+    const all = [];
+    document.addEventListener('securitypolicyviolation', (e) => all.push(`${e.effectiveDirective} ${e.blockedURI}`));
+    const url = URL.createObjectURL(new Blob(['<p>x</p>'], { type: 'text/html' }));
+    await (await fetch(url)).blob();
+    const frame = document.createElement('iframe');
+    await new Promise((resolve) => { frame.onload = resolve; frame.src = url; document.body.append(frame); });
+    frame.remove();
+    return all;
+  });
+  assert.deepEqual(refused, []);
+});
+
+flow('4d. The report folders of a browser are given to the server once', { settings: { folders: JSON.stringify([dir]) } }, async ({ app }) => {
+  const ask = (init) => stack.bridgeFetch('/api/settings/folders', init).then((res) => res.json());
+  const own = () => app.page.evaluate(() => localStorage.getItem('birt-studio-folders'));
+  await until('the folders on the server', async () => (await ask()).saved);
+  assert.deepEqual((await ask()).folders, [dir]);
+  // Later the list of the server is the right one, whatever a browser has
+  await app.page.evaluate(() => localStorage.setItem('birt-studio-folders', '["/Users"]'));
+  await app.page.reload();
+  await until('the list of the server', async () => (await own()) === JSON.stringify([dir]));
+  assert.deepEqual((await ask()).folders, [dir]);
+  await ask({ method: 'POST', headers: { Origin: stack.bridgeUrl }, json: { folders: [] } });
 });
 
 flow('5. Word and Excel files', { panels: ['visual', 'preview'] }, async ({ app }) => {

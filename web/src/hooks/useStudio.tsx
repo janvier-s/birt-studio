@@ -51,6 +51,7 @@ import { elementRef, type UiRef } from '../lib/ui-refs';
 import { RUN_EVENT, typeInTerminal } from '../lib/run-in-terminal';
 import { finishTour, nextTour, pausedTour, toursSeen, type TourId } from '../lib/tours';
 import { GIT_PLACING, problemText, VERSIONS_CHANGED } from '../lib/versions';
+import { loadReportFolders } from '../lib/report-folders';
 import { getSetting, reportFolders, resolveTheme, useSetting } from '../lib/settings';
 
 import { usePanelLayout } from './usePanelLayout';
@@ -515,10 +516,14 @@ export function useStudio() {
     setErrorMsg(null);
     setStatusMsg(t.connecting);
     let answered = false;
+    const folders = loadReportFolders();
+    folders.catch(() => {});
     try {
       const h = await inTime(api.health(), t.engineDown);
       answered = true;
       if (h.birtVersion) setBirtVersion(h.birtVersion);
+      // Before the list of the files asks for them. Without an answer, the ones this browser knows are shown
+      await inTime(folders, t.engineDown).catch(() => {});
       if (h.defaultDir) {
         setDefaultWorkspaceDir(h.defaultDir);
         setWorkspaceDir(reportFolders(getSetting('folders'), h.defaultDir)[0]);

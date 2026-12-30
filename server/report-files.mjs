@@ -467,23 +467,31 @@ export async function searchReports({ query, dirs, kind = 'all', caseSensitive =
 
 // ---- The routes
 
-/** { roots, scope, openFile } for the folders that come with a request */
-async function allowedFor(asked, state) {
+/**
+ * { roots, scope, openFile }. `saved` gives the folders of the settings, kept by the server. `asked` are those of a request:
+ * they can only choose among the allowed ones. One that is outside is refused; one that is not there today is left out.
+ */
+async function allowedFor(asked, state, saved = () => []) {
   const { openPath, defaultDir = process.env.BIRT_WORKSPACE_DIR } = (await Promise.resolve().then(state).catch(() => null)) ?? {};
   const openFile = openPath ? await realpath(openPath).catch(() => null) : null;
   const openDir = openFile && path.dirname(openFile);
+  const own = await saved();
+  const roots = allowedRoots([...own, defaultDir, openDir]);
+  if (asked.map(realFolder).some((dir) => dir && !roots.some((root) => isInside(root, dir)))) throw outside();
   // The folders of the settings take the place of the usual one, as in the window that opens a report
-  return { openFile, roots: allowedRoots([...asked, defaultDir, openDir]), scope: allowedRoots([...(asked.length ? asked : [defaultDir]), openDir]) };
+  const chosen = asked.length ? asked : own.length ? own : [defaultDir];
+  return { openFile, roots, scope: allowedRoots([...chosen, openDir]) };
 }
 
 /** The real place of a folder that the "Files" list may show. Any other is refused. */
-export const folderToShow = async (dir, asked, state) => resolveFolder(dir, (await allowedFor(asked, state)).roots);
+export const folderToShow = async (dir, asked, state, saved) => resolveFolder(dir, (await allowedFor(asked, state, saved)).roots);
 
 /**
  * Answers /api/workspace/*. The allowed folders: the one of the open report, the usual one (BIRT_WORKSPACE_DIR, which the
- * daemon knows: `state` gives { openPath, defaultDir }), and those of the settings, which live in the browser and come with each request as `folders` (repeated `folder=` in a GET).
+ * daemon knows: `state` gives { openPath, defaultDir }), and those of the settings, which `saved` gives. A request can name
+ * some of them as `folders` (repeated `folder=` in a GET) to look in these only: it never adds one.
  */
-export function workspaceFileRoutes({ sendJson, readJson, state, tools = {} }) {
+export function workspaceFileRoutes({ sendJson, readJson, state, saved, tools = {} }) {
   const ROUTES = {
     'GET files': ({ query, roots, scope, openFile }) => {
       const dir = query.get('dir') || (openFile && path.dirname(openFile)) || scope[0];
@@ -506,11 +514,13 @@ export function workspaceFileRoutes({ sendJson, readJson, state, tools = {} }) {
     try {
       let body = {};
       if (req.method === 'POST') {
-        body = await readJson(req).catch(() => null);
+        body = await readJson(req).catch((err) => {
+          if (err.status === 413) throw new FilesRefusal(413, 'size', err.message);
+        });
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new FilesRefusal(400, 'QUERY', 'A JSON object is needed');
       }
       const asked = req.method === 'GET' ? url.searchParams.getAll('folder') : Array.isArray(body.folders) ? body.folders : [];
-      const { openFile, roots, scope } = await allowedFor(asked, state);
+      const { openFile, roots, scope } = await allowedFor(asked, state, saved);
       const answer = await route({ query: url.searchParams, body, roots, scope, openFile, res });
       if (!res.destroyed) sendJson(res, 200, { ok: true, ...answer, ...(name === 'files' && { roots: scope }) });
     } catch (err) {

@@ -13,8 +13,15 @@ if [[ ! -d "$BUILD_DIR/birtstudio" ]]; then
   "$ROOT/scripts/build-daemon.sh"
 fi
 
-TMPDIR_BIRT="${BIRT_TMPDIR:-/tmp/birt-studio}"
-mkdir -p "$TMPDIR_BIRT/workspace_dtp"
+# Of the user only: anyone on this computer can plant files in a folder of /tmp, or read what BIRT writes there
+TMPDIR_BIRT="${BIRT_TMPDIR:-${BIRT_STUDIO_HOME:-$HOME/.birt-studio}/tmp}"
+if [[ -z "${BIRT_TMPDIR:-}" && -L "$TMPDIR_BIRT" ]]; then
+  echo "The temporary folder is a link: $TMPDIR_BIRT" >&2
+  exit 1
+fi
+(umask 077 && mkdir -p "$TMPDIR_BIRT/workspace_dtp")
+# A folder that the user names keeps the rights it has: it may be shared on purpose
+[[ -n "${BIRT_TMPDIR:-}" ]] || chmod 700 "$TMPDIR_BIRT"
 
 BIRT_HOME_ARG=()
 if [[ -d "$BIRT_ENGINE/platform" ]]; then

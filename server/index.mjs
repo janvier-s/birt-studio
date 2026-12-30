@@ -7,7 +7,7 @@ import { maskText } from './redact.mjs';
 import { questionTime } from './ai-plan.mjs';
 import { readNotes, saveNotes } from './annotations.mjs';
 import { createTurnChanges } from './turn-changes.mjs';
-import { FileRefusal } from './attachments.mjs';
+import { MAX_BODY_BYTES, readBody } from './read-body.mjs';
 import { createGate } from './ai-gate.mjs';
 import { createFontLibrary } from './font-library.mjs';
 import { createTemplates } from './templates.mjs';
@@ -18,7 +18,7 @@ import { templateRoutes } from './template-routes.mjs';
 import { createTerminal } from './terminal.mjs';
 import { createVoice, handleVoice } from './voice.mjs';
 import { TOOLS, connectTools, runTool } from './mcp-stdio.mjs';
-import { HOME, hashOf, newSecret, pageSessions, readAiSettings, readDaemonKey, removeOldLinks, useLink, writeExternalKey, readTerminalOn } from './studio-home.mjs';
+import { HOME, hashOf, newSecret, pageSessions, readAiSettings, readDaemonKey, readReportFolders, removeOldLinks, useLink, writeExternalKey, readTerminalOn } from './studio-home.mjs';
 import { PROVIDERS, discoverCliModels, lookForAgents } from './cli-models.mjs';
 import { createVersions } from './versions.mjs';
 import { versionRoutes, watchDaemon } from './versions-routes.mjs';
@@ -163,21 +163,6 @@ const fileWatch = watchFile({
   tell: (state) => broadcast('file-changed', state),
 });
 
-async function readBody(req, max = Infinity) {
-  if (Number(req.headers['content-length']) > max) {
-    req.resume(); // Read to its end, so that the page gets the answer
-    throw new FileRefusal('size', 413);
-  }
-  const chunks = [];
-  let size = 0;
-  for await (const c of req) {
-    size += c.length;
-    if (size > max) throw new FileRefusal('size', 413);
-    chunks.push(c);
-  }
-  return Buffer.concat(chunks);
-}
-
 function sendJson(res, status, obj) {
   if (typeof obj?.error === 'string') obj = { ...obj, error: maskText(obj.error) };
   const buf = Buffer.from(JSON.stringify(obj), 'utf8');
@@ -188,7 +173,7 @@ function sendJson(res, status, obj) {
   res.end(buf);
 }
 
-async function readJson(req, max) {
+async function readJson(req, max = MAX_BODY_BYTES) {
   const raw = (await readBody(req, max)).toString('utf8');
   try {
     return raw ? JSON.parse(raw) : {};
@@ -201,12 +186,14 @@ const handleTemplates = templateRoutes({ templates: createTemplates({ home: HOME
 const handleFolders = folderRoutes({ sendJson });
 const connections = createConnections(path.join(HOME, 'connections.json'));
 const openReport = async () => (await daemonJson('/api/health')).openPath;
-const handleWorkspaceFiles = workspaceFileRoutes({ sendJson, readJson, state: () => daemonJson('/api/health') });
+/** Those the user chose in the settings. Read again at each request: another window may have changed them */
+const reportFoldersNow = () => readReportFolders().folders;
+const handleWorkspaceFiles = workspaceFileRoutes({ sendJson, readJson, state: () => daemonJson('/api/health'), saved: reportFoldersNow });
 const handleConnections = connectionRoutes({
   connections, openReport, readJson, sendJson,
   test: async (login) => (await daemonFetch('/api/data/connection-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(login) })).json(),
 });
-const handleVersions = versionRoutes({ versions, daemonJson, readJson, sendJson, changed: (report) => broadcast('versions', { report }), placing: (report) => broadcast('git-placing', { report }) });
+const handleVersions = versionRoutes({ versions, savedFolders: reportFoldersNow, daemonJson, readJson, sendJson, changed: (report) => broadcast('versions', { report }), placing: (report) => broadcast('git-placing', { report }) });
 
 async function reportFolder() {
   try {
@@ -290,6 +277,25 @@ async function handleAiTool(req, res, pathname) {
   }
 }
 
+/**
+ * What the pages of the app may load: its own files. The PDF and its print frame are `blob:` addresses. Pictures of the web
+ * stay possible for the visual, which shows them only for a report the user trusts; the HTML preview has its own policy,
+ * without them (web/src/lib/preview-html.ts).
+ */
+const PAGE_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: http: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' blob: data:",
+  "worker-src 'self' blob:",
+  "frame-src 'self' blob:",
+  "object-src 'self' blob:",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join('; ');
+
 async function handleRequest(req, res) {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const pathname = url.pathname;
@@ -304,7 +310,7 @@ async function handleRequest(req, res) {
   // No other site may show the app in a frame and trick the user into clicking in it
   // An answer opened as a page runs nothing: an SVG picture of a report can hold a script. The app runs its own files only
   const answer = pathname.startsWith('/api/') && pathname !== '/api/session';
-  res.setHeader('Content-Security-Policy', `${answer ? "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:" : "script-src 'self' 'wasm-unsafe-eval'"}; frame-ancestors 'self'`);
+  res.setHeader('Content-Security-Policy', `${answer ? "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:" : PAGE_POLICY}; frame-ancestors 'self'`);
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
 
   if (req.method === 'OPTIONS') {
@@ -403,7 +409,7 @@ async function handleRequest(req, res) {
       }
       return sendJson(res, 200, { notes: saveNotes(report, notes) });
     } catch (err) {
-      return sendJson(res, 400, { ok: false, error: err.message });
+      return sendJson(res, err.status || 400, { ok: false, error: err.message });
     }
   }
 
@@ -435,7 +441,7 @@ const server = http.createServer((req, res) => {
   // An unhandled error would stop the whole bridge
   handleRequest(req, res).catch((err) => {
     if (res.headersSent) return res.destroy();
-    sendJson(res, 400, { ok: false, error: err.message });
+    sendJson(res, err.status || 400, { ok: false, ...(err.status && { code: err.code }), error: err.message });
   });
 });
 

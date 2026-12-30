@@ -212,14 +212,17 @@ export const api = {
   testSavedConnection: (draft: ConnectionDraft) => jsonReq<{ connected: boolean; code: string; detail?: string }>('/api/connections/test', { method: 'POST', body: JSON.stringify(draft) }),
   /** The folders inside `dir`, for "Parcourir" */
   folders: (dir: string) => jsonReq<FolderList>(`/api/folders?dir=${encodeURIComponent(dir)}`),
-  /** `folders`: the report folders of the settings, which the server cannot read. Nothing outside them is touched */
-  workspaceFiles: (dir: string | undefined, folders: readonly string[]) =>
-    jsonReq<WorkspaceFolder>(`/api/workspace/files?${new URLSearchParams([...(dir ? [['dir', dir]] : []), ...folders.map((f) => ['folder', f])])}`),
-  copyWorkspaceFile: (path: string, folders: readonly string[], lang: string) => workspacePost<{ path: string }>('files/copy', { path, folders, lang }),
-  renameWorkspaceFile: (path: string, newName: string, folders: readonly string[]) => workspacePost<{ path: string }>('files/rename', { path, newName, folders }),
-  trashWorkspaceFile: (path: string, folders: readonly string[]) => workspacePost('files/trash', { path, folders }),
-  revealWorkspaceFile: (path: string, folders: readonly string[]) => workspacePost('files/reveal', { path, folders }),
-  searchWorkspace: (what: { query: string; dirs: string[]; folders: readonly string[]; kind: WorkspaceSearchKind; caseSensitive: boolean }, signal?: AbortSignal) =>
+  /** The report folders of the settings, kept by the server. `first`: those of this browser, taken only when it has none yet */
+  reportFolders: () => jsonReq<{ saved: boolean; folders: string[] }>('/api/settings/folders'),
+  saveReportFolders: (folders: readonly string[], first = false) =>
+    jsonReq<{ saved: boolean; folders: string[] }>('/api/settings/folders', { method: 'POST', body: JSON.stringify({ folders, first }) }),
+  /** The server knows the report folders. Nothing outside them is touched */
+  workspaceFiles: (dir: string | undefined) => jsonReq<WorkspaceFolder>(`/api/workspace/files?${new URLSearchParams(dir ? { dir } : {})}`),
+  copyWorkspaceFile: (path: string, lang: string) => workspacePost<{ path: string }>('files/copy', { path, lang }),
+  renameWorkspaceFile: (path: string, newName: string) => workspacePost<{ path: string }>('files/rename', { path, newName }),
+  trashWorkspaceFile: (path: string) => workspacePost('files/trash', { path }),
+  revealWorkspaceFile: (path: string) => workspacePost('files/reveal', { path }),
+  searchWorkspace: (what: { query: string; dirs: string[]; kind: WorkspaceSearchKind; caseSensitive: boolean }, signal?: AbortSignal) =>
     workspacePost<WorkspaceSearch>('search', what, signal),
   fonts: () => jsonReq<{ families: string[] }>('/api/fonts'),
   /** The short list of fonts to download */
@@ -510,8 +513,8 @@ export const api = {
   compareChange: (report: string, path: string) =>
     jsonReq<{ xml: string; current: string; summary: VersionSummary; hidden: boolean }>(`/api/versions/git/changes/compare?${new URLSearchParams({ report, path })}`),
   /** For the "Files" list: the reports of `dir` that are not as in the last commit, by path */
-  gitMarks: (report: string, dir: string, folders: readonly string[]) =>
-    jsonReq<{ marks: Record<string, 'changed' | 'new'> }>(`/api/versions/git/marks?${new URLSearchParams([['report', report], ['dir', dir], ...folders.map((f) => ['folder', f])])}`),
+  gitMarks: (report: string, dir: string) =>
+    jsonReq<{ marks: Record<string, 'changed' | 'new'> }>(`/api/versions/git/marks?${new URLSearchParams({ report, dir })}`),
   /** Without `files`: the open report only */
   gitCommit: (commit: { message: string; files?: ChosenFile[]; allowSecrets?: boolean; allowPrograms?: boolean }) =>
     jsonReq<{ id: string; subject: string }>('/api/versions/git/commit', { method: 'POST', body: JSON.stringify(commit) }),
@@ -617,19 +620,20 @@ export const api = {
       throw Object.assign(apiError(err.error || `Render failed (${res.status})`, err.code, err.detail), { phase: res.headers.get('x-render-phase') });
     }
     const renderMs = Number(res.headers.get('x-render-ms') || 0);
+    const trusted = res.headers.get('x-render-trusted') === '1';
     const errors = decodeURIComponent(res.headers.get('x-render-errors') || '');
     const problems = parseProblems(res.headers.get('x-render-problems'));
     const missingFonts: string[] = JSON.parse(decodeURIComponent(res.headers.get('x-render-missing-fonts') || '[]'));
     if (format === 'HTML') {
       const html = await res.text();
-      return { format, html, pdf: null, pdfUrl: null, file: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
+      return { format, html, trusted, pdf: null, pdfUrl: null, file: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     }
     const blob = await res.blob();
-    if (format !== 'PDF') return { format, html: null, pdf: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
+    if (format !== 'PDF') return { format, html: null, trusted, pdf: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
     const map = key ? await apiFetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
     const pdfUrl = URL.createObjectURL(blob);
-    return { format, html: null, pdf: blob, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
+    return { format, html: null, trusted, pdf: blob, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
   },
 };

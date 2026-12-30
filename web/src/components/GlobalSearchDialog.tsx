@@ -49,7 +49,7 @@ export function GlobalSearchDialog({ folders, dir, onClose, onPick }: Props) {
     running.current = own;
     setSearching(true);
     try {
-      const found = await api.searchWorkspace({ query, kind, caseSensitive, folders, dirs: everywhere || !dir ? [] : [dir] }, own.signal);
+      const found = await api.searchWorkspace({ query, kind, caseSensitive, dirs: everywhere || !dir ? [] : [dir] }, own.signal);
       if (own.signal.aborted) return;
       setResult(found);
       setProblem('');

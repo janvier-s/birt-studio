@@ -17,7 +17,7 @@ export type Pause = 'pausedStopped' | 'pausedOff' | 'pausedDatabase' | 'pausedWr
 export type Run = { id: string; since: number; target: RenderTarget; at: number };
 /** The errors of a render. `refused`: the chosen connection refuses this BIRT, another try would say the same */
 export type Said = { text: string; problems: RenderProblem[]; refused?: boolean };
-export type Pages = { ms: number; fonts: string[]; at: number } & ({ format: 'PDF'; url: string; areas: PdfArea[]; blob: Blob } | { format: 'HTML'; html: string | null });
+export type Pages = { ms: number; fonts: string[]; at: number } & ({ format: 'PDF'; url: string; areas: PdfArea[]; blob: Blob } | { format: 'HTML'; html: string | null; trusted?: boolean });
 /** Queries that change the database wait for an answer, at every render */
 export type Question = WritingQueries & { target: RenderTarget };
 

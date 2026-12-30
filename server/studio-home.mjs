@@ -4,6 +4,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { wholePath } from './folders.mjs';
 
 export const HOME = process.env.BIRT_STUDIO_HOME || path.join(os.homedir(), '.birt-studio');
 const RUN = path.join(HOME, 'run');
@@ -101,6 +102,42 @@ export function saveTerminalOn(on, file = SETTINGS_FILE) {
     }
   }
   writePrivate(file, `${JSON.stringify({ ...rest, version: 1, ai, terminal: on === true }, null, 2)}\n`);
+}
+
+const MAX_FOLDERS = 50;
+
+/** The folder as it is kept, or null: a whole path, and never a whole disk, which would allow everything */
+function reportFolder(typed) {
+  if (typeof typed !== 'string' || !typed.trim() || typed.length > 4096 || typed.includes('\0')) return null;
+  const dir = wholePath(typed);
+  if (!dir || path.dirname(dir) === dir) return null;
+  return dir.replace(/[\\/]+$/, '');
+}
+
+/** The folders the user works in. `saved`: false until the user, or the first page, gave a list. */
+export function readReportFolders(file = SETTINGS_FILE) {
+  try {
+    const { folders } = JSON.parse(readFileSync(file, 'utf8'));
+    if (Array.isArray(folders)) return { saved: true, folders: [...new Set(folders.map(reportFolder).filter(Boolean))].slice(0, MAX_FOLDERS) };
+  } catch {
+    // No file yet, or a damaged one: no folder is allowed because of it
+  }
+  return { saved: false, folders: [] };
+}
+
+/**
+ * `first`: the list a browser kept before the server did. It is taken once, when there is none yet and the file is sound:
+ * later, only the user changes the list.
+ */
+export function saveReportFolders(typed, { first = false, file = SETTINGS_FILE } = {}) {
+  if (!Array.isArray(typed) || typed.length > MAX_FOLDERS) throw new Error(`Report folders: a list of ${MAX_FOLDERS} at most`);
+  if (first && (readReportFolders(file).saved || readAiSettings(file).problem)) return readReportFolders(file);
+  const known = typed.map(reportFolder);
+  if (!first && known.includes(null)) throw new Error('Report folders: whole paths only, and not a whole disk');
+  // Rewrites a damaged file with the levels in force: read only
+  saveAiSettings({}, file);
+  writePrivate(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), folders: [...new Set(known.filter(Boolean))] }, null, 2)}\n`);
+  return readReportFolders(file);
 }
 
 /** Written by the daemon at each start. Read again when it refuses: it may have restarted. */

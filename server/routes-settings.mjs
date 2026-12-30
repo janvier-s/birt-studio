@@ -4,7 +4,7 @@ import { agentEnvironment } from './ai-plan.mjs';
 import { PRIVATE_FREE } from './ai-setup.mjs';
 import { loadPty } from './terminal.mjs';
 import { hasQuota, quotaOf } from './ai-quota.mjs';
-import { HOME, saveAiSettings, readInstructions, readTerminalOn, readUsage, saveTerminalOn, saveInstructions } from './studio-home.mjs';
+import { HOME, saveAiSettings, readInstructions, readReportFolders, readTerminalOn, readUsage, saveReportFolders, saveTerminalOn, saveInstructions } from './studio-home.mjs';
 import { PROVIDERS, setup } from './cli-models.mjs';
 
 import { getProvider, INSTALL } from './routes-chat.mjs';
@@ -32,6 +32,16 @@ export async function handleSettings(req, res, url, {
     }
     const on = readTerminalOn();
     return sendJson(res, 200, { ok: true, on, installed: !on || loadPty() !== null });
+  }
+  // What the "Files" list and the search may reach: only the page of the user changes it, never an agent
+  if (pathname === '/api/settings/folders') {
+    if (req.method === 'POST') {
+      if (!req.headers.origin) return sendJson(res, 403, { ok: false, error: 'Origin not allowed' });
+      const { folders, first } = await readJson(req);
+      return sendJson(res, 200, { ok: true, ...saveReportFolders(folders, { first: first === true }) });
+    }
+    if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+    return sendJson(res, 200, { ok: true, ...readReportFolders() });
   }
   if (req.method === 'POST' && pathname.startsWith('/api/terminal/')) {
     try {

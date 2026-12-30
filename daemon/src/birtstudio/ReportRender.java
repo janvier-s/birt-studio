@@ -66,9 +66,10 @@ final class ReportRender {
 
         @Override
         protected String handleImage(IImage image, Object context, String prefix, boolean needMap) {
-            if (blocked(image)) return "";
             byte[] data = image.getImageData();
-            if (data == null || data.length == 0) return super.handleImage(image, context, prefix, needMap);
+            if (data == null || data.length == 0) {
+                return blocked(image) ? "" : super.handleImage(image, context, prefix, needMap);
+            }
             String mime = image.getMimeType();
             if (mime == null || mime.isBlank()) mime = ElementImage.guessImageMime(String.valueOf(image.getExtension()));
             return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(data);
@@ -168,7 +169,7 @@ final class ReportRender {
                     else task.setParameterValue(e.getKey(), value);
                 }
             }
-            ByteArrayOutputStream out = new ByteArrayOutputStream(65536);
+            Limits.Output out = new Limits.Output(Limits.RENDER_BYTES, task::cancel);
             List<long[]> areas = new ArrayList<>();
             if ("HTML".equals(format)) {
                 HTMLRenderOption opt = new HTMLRenderOption();
@@ -210,11 +211,15 @@ final class ReportRender {
                     task.run();
                     return null;
                 });
-            } catch (EngineException e) {
-                throw RenderProblems.explained(e, task.getErrors(), xmlBytes);
+            } catch (Throwable e) {
+                // The cause, not one of the many errors that follow from it
+                out.check();
+                if (e instanceof EngineException failed) throw RenderProblems.explained(failed, task.getErrors(), xmlBytes);
+                throw e;
             } finally {
                 if (guard != null) ReportTrust.require(List.of(), guard, xmlBytes);
             }
+            out.check();
             long elapsed = System.currentTimeMillis() - t0;
             List<?> errors = task.getErrors();
             String errSummary = "";
@@ -234,9 +239,9 @@ final class ReportRender {
             if (errSummary.isEmpty() && !problems.isEmpty()) errSummary = String.valueOf(problems.get(0).get("message"));
 
             job.done();
-            byte[] bytes = out.toByteArray();
             ex.getResponseHeaders().set("Content-Type", RENDER_TYPES.get(format));
             ex.getResponseHeaders().set("X-Render-Ms", String.valueOf(elapsed));
+            if (guard == null) ex.getResponseHeaders().set("X-Render-Trusted", "1");
             // Encoded: a header refuses most characters, and one accent would lose the whole preview
             ex.getResponseHeaders().set("X-Render-Errors", URLEncoder.encode(errSummary, StandardCharsets.UTF_8).replace("+", "%20"));
             if (!errSummary.isEmpty()) {
@@ -250,9 +255,10 @@ final class ReportRender {
             }
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
             if ("PDF".equals(format)) ex.getResponseHeaders().set("X-Render-Source", rememberSource(baseName, xmlBytes));
-            ex.sendResponseHeaders(200, bytes.length);
+            ex.sendResponseHeaders(200, out.size());
             try (OutputStream os = ex.getResponseBody()) {
-                os.write(bytes);
+                // Without a second copy
+                out.writeTo(os);
             }
         } finally {
             task.close();

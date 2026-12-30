@@ -4,6 +4,7 @@ import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronUp, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast, Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet, Accessibility, AppWindow, ListTree, Presentation, SquareSplitHorizontal } from 'lucide-react';
 import { extraText } from '../lib/extra-text';
 import { previewExtrasText } from '../lib/preview-extras-text';
+import { previewHtml } from '../lib/preview-html';
 import { usePreviewShare } from '../lib/preview-share';
 import type { PreviewSnapshot } from '../lib/preview-channel';
 import { tellDone } from '../lib/notify-done';
@@ -133,6 +134,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const pdf = made?.format === 'PDF' ? made : null;
   const pdfUrl = pdf?.url ?? null;
   const html = made?.format === 'HTML' ? made.html : null;
+  const htmlTrusted = made?.format === 'HTML' && Boolean(made.trusted);
+  const frameHtml = useMemo(() => (html ? previewHtml(html, htmlTrusted) : ''), [html, htmlTrusted]);
   const renderMs = made && !failed ? made.ms : null;
   const missingFonts = made && !failed ? made.fonts : [];
   // Said once per report and list of fonts
@@ -144,7 +147,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [outlineSize, setOutlineSize] = useState(0);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const snapshot = useMemo<PreviewSnapshot | null>(
-    () => made && { report: reportName ?? '', at: made.at, ...(made.format === 'PDF' ? { format: 'PDF', pdf: made.blob } : { format: 'HTML', html: made.html ?? undefined }) },
+    () => made && { report: reportName ?? '', at: made.at, ...(made.format === 'PDF' ? { format: 'PDF', pdf: made.blob } : { format: 'HTML', html: made.html ?? undefined, trusted: made.trusted }) },
     [made],
   );
   const [popupBlocked, setPopupBlocked] = useState(false);
@@ -415,7 +418,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       const about = { ms: res.renderMs, fonts: res.missingFonts, at: Date.now() };
       send({
         type: 'done', id, said,
-        pages: target === 'PDF' ? { ...about, format: 'PDF', url: res.pdfUrl!, areas: res.areas, blob: res.pdf! } : { ...about, format: 'HTML', html: res.html && chartsAsPictures(res.html) },
+        pages: target === 'PDF' ? { ...about, format: 'PDF', url: res.pdfUrl!, areas: res.areas, blob: res.pdf! } : { ...about, format: 'HTML', html: res.html && chartsAsPictures(res.html), trusted: res.trusted },
       });
     } catch (e: any) {
       if (live.current.run?.id !== id) return;
@@ -827,7 +830,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           <iframe
             style={style}
             ref={htmlFrame}
-            srcDoc={html}
+            srcDoc={frameHtml}
             // No allow-scripts: a script in the report would act as the app. The app itself still reads the page.
             sandbox="allow-same-origin"
             title={t.previewFormat}

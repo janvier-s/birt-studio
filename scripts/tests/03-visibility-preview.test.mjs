@@ -84,6 +84,8 @@ describe('Visibility', () => {
     const copy = path.join(mkdtempSync(path.join(os.tmpdir(), 'birt-params-')), 'Invoice.rptdesign');
     writeFileSync(copy, readFileSync(AXELOR_INVOICE_REPORT, 'utf8').replaceAll('5432', '9'));
     await post('/api/open', { path: copy });
+    // This report binds odaURL and odaDriverClass via expressions, which requires trust before rendering
+    await post('/api/trust');
     const render = (params) => post('/api/render', { format: 'PDF', params, allowDdl: true });
     // The integer gets through: BIRT moves on to the next requirement
     assert.match((await render({ AddressPositionSelect: '0' })).error, /Required parameter ReportType/);
