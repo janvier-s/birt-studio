@@ -44,6 +44,7 @@ final class ReportSnapshot {
         byte[] xml = serializeDesignBytes();
         out.put("revision", ReportTrust.hash(xml));
         out.put("needsSave", !Arrays.equals(xml, savedXml));
+        out.put("trusted", trusted);
         out.put("hadXmlComments", hasComments(new String(OpenReport.fileAtOpen, StandardCharsets.UTF_8)));
         out.put("canUndo", cs.canUndo() || !XML_UNDO.isEmpty());
         out.put("canRedo", cs.canRedo() || canRedoXml());

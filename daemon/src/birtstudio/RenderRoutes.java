@@ -47,7 +47,11 @@ final class RenderRoutes {
                     if (DataService.readsOnly(body)) ReportRender.requireNothingWrites();
                     else if (!Boolean.TRUE.equals(body.get("allowDdl"))) ReportRender.requireNoWriting(xmlBytes, body.get("acceptWrites"));
                     guard = trusted ? null : new ReportTrust.Guard();
-                    if (guard != null) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
+                    if (guard != null) {
+                        ReportTrust.require(
+                            ReportTrust.parts(currentDesign, body.get("connection") != null),
+                            guard, xmlBytes, ReportTrust.companionTexts(currentDesign, baseName));
+                    }
                 }
                 SlowWork.takeSlowPlace(job);
                 try {

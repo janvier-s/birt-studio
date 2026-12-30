@@ -168,7 +168,12 @@ final class ElementRoutes {
 
     private static void pasteFromOtherReport(HttpExchange ex) throws Exception {
         Map<String, Object> body = readJsonBody(ex);
-        changing(ex, () -> sendChanged(ex, "newId", ElementPlaces.pasteFromOtherReport(body)));
+        changing(ex, () -> {
+            long newId = ElementPlaces.pasteFromOtherReport(body);
+            // Elements copied from another report may carry untrusted scripts or handlers
+            trusted = false;
+            sendChanged(ex, "newId", newId);
+        });
     }
 
     private static void add(HttpExchange ex) throws Exception {

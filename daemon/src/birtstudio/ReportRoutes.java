@@ -170,7 +170,7 @@ final class ReportRoutes {
                 fileAtOpen = ReportFiles.writeReport(Path.of(currentPath), body);
             }
             savedXml = serializeDesignBytes();
-            if (trusted) ReportTrust.remember(currentPath, fileAtOpen);
+            if (trusted) ReportTrust.remember(currentPath, ReportTrust.trustMaterial(currentDesign, currentPath, fileAtOpen));
             ex.getResponseHeaders().set("X-Save-Source", ReportRender.rememberSource(currentPath, savedXml));
             sendJson(ex, 200, fields("ok", true, "path", currentPath,
                 "revision", sourceRevision == null ? ReportTrust.hash(savedXml) : sourceRevision));
@@ -212,7 +212,10 @@ final class ReportRoutes {
     private static void trust(HttpExchange ex) throws Exception {
         // From the page only: no tool of the AI leads here
         reportAction(ex, () -> {
-            ReportTrust.remember(currentPath, fileAtOpen);
+            // Persist trust on disk only when the approved in-memory report matches the opened/saved bytes
+            if (Arrays.equals(serializeDesignBytes(), savedXml)) {
+                ReportTrust.remember(currentPath, ReportTrust.trustMaterial(currentDesign, currentPath, fileAtOpen));
+            }
             trusted = true;
         });
         sendJson(ex, 200, Map.of("ok", true));

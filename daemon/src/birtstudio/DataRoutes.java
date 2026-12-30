@@ -88,7 +88,9 @@ final class DataRoutes {
             requireOpen();
             login = DatabaseSchemaService.loginOf(findElement(id), body.get("connection"));
             // The address was written by the author of the file, not by the user
-            if (!trusted && !login.chosen()) ReportTrust.require(ReportTrust.parts(currentDesign), new ReportTrust.Guard(), serializeDesignBytes());
+            if (!trusted && !login.chosen() && login.problem() == null) {
+                ReportTrust.require(ReportTrust.parts(currentDesign, false), new ReportTrust.Guard(), serializeDesignBytes(), ReportTrust.companionTexts(currentDesign, currentPath));
+            }
         }
         sendJson(ex, 200, DatabaseSchemaService.browse(login, body));
     }
@@ -187,7 +189,9 @@ final class DataRoutes {
             xmlBytes = serializeDesignBytes();
             baseName = currentPath;
             guard = trusted ? null : new ReportTrust.Guard();
-            if (guard != null && !"mock".equals(body.get("mode"))) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
+            if (guard != null && !"mock".equals(body.get("mode"))) {
+                ReportTrust.require(ReportTrust.parts(currentDesign, body.get("connection") != null), guard, xmlBytes, ReportTrust.companionTexts(currentDesign, baseName));
+            }
         }
         DataPreviewService.PreviewResult pr;
         SlowWork.takeSlowPlace(null);
@@ -212,7 +216,9 @@ final class DataRoutes {
             xmlBytes = serializeDesignBytes();
             baseName = currentPath;
             guard = trusted ? null : new ReportTrust.Guard();
-            if (guard != null) ReportTrust.require(ReportTrust.parts(currentDesign), guard, xmlBytes);
+            if (guard != null) {
+                ReportTrust.require(ReportTrust.parts(currentDesign, body.get("connection") != null), guard, xmlBytes, ReportTrust.companionTexts(currentDesign, baseName));
+            }
         }
         SlowWork.takeSlowPlace(null);
         try {

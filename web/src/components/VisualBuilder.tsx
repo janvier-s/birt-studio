@@ -1451,6 +1451,7 @@ export function VisualBuilder({
                         dropIndicator={dropIndicator}
                         columnDropTarget={columnDropTarget}
                         renderVersion={renderVersion}
+                        trusted={report.trusted}
                         zoom={zoom}
                         t={t}
                         onSelect={onSelect}
@@ -1509,6 +1510,7 @@ export function VisualBuilder({
                   dropIndicator={dropIndicator}
                   columnDropTarget={columnDropTarget}
                   renderVersion={renderVersion}
+                  trusted={report.trusted}
                   zoom={zoom}
                   t={t}
                   onSelect={onSelect}
@@ -1623,6 +1625,7 @@ export function VisualBuilder({
                         dropIndicator={dropIndicator}
                         columnDropTarget={columnDropTarget}
                         renderVersion={renderVersion}
+                        trusted={report.trusted}
                         zoom={zoom}
                         t={t}
                         onSelect={onSelect}

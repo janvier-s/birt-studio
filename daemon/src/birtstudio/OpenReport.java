@@ -78,7 +78,7 @@ final class OpenReport {
         fileVersion = version;
         fileAtOpen = file;
         currentPath = p.toString();
-        trusted = ReportTrust.isTrusted(currentPath, file);
+        trusted = ReportTrust.isTrusted(currentPath, ReportTrust.trustMaterial(currentDesign, currentPath, file));
         XML_UNDO.clear();
         XML_REDO.clear();
         watchEdits(currentDesign);
@@ -155,6 +155,8 @@ final class OpenReport {
         // Older texts cannot be reached past edits that were left out
         if (cs.canUndo()) XML_UNDO.clear();
         replaceDesign(next);
+        // Raw XML can introduce untrusted scripts, handlers, or data sources: require re-verification
+        trusted = false;
         for (int i = steps.size() - 1; i >= 0; i--) pushXmlUndo(steps.get(i));
         XML_REDO.clear();
     }

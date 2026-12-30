@@ -2,6 +2,7 @@ package birtstudio;
 
 import static birtstudio.DataService.*;
 import org.eclipse.birt.report.model.api.*;
+import org.eclipse.birt.report.model.api.metadata.IElementPropertyDefn;
 
 import java.util.*;
 import java.util.regex.Pattern;
@@ -17,6 +18,9 @@ final class DataSqlGuard {
     private static final Pattern WRITE_COMMAND = Pattern.compile(
         "(?:REPLACE|RENAME|COPY|VACUUM|ATTACH|DETACH|LOAD|IMPORT|EXPORT|REINDEX)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern PREFIX = Pattern.compile("\\s+|/\\*[\\s\\S]*?\\*/|--[^\\r\\n]*");
+    /** Scripts that dynamically set or construct SQL on a data set bypass static SQL keyword scanning. */
+    private static final Pattern MUTATES_QUERY = Pattern.compile(
+        "(?i)\\b(?:setQueryText|queryText)\\b|this\\s*\\[|\\beval\\s*\\(|\\bFunction\\s*\\(");
 
     static boolean hasDdlStatements(String queryText) {
         if (queryText == null || queryText.isBlank()) return false;
@@ -47,9 +51,21 @@ final class DataSqlGuard {
     /** The query, or the code that makes it, when it may change the database. Null when it only reads. */
     private static String writingQuery(DataSetHandle dsh) {
         if (!(dsh instanceof OdaDataSetHandle odsh)) return null;
-        String script = odsh.getBeforeOpen();
-        for (String text : new String[] {odsh.getQueryText(), odsh.getPropertyBinding("queryText"), script != null && script.contains("queryText") ? script : null}) {
-            if (hasDdlStatements(text)) return text;
+        if (hasDdlStatements(odsh.getQueryText())) return odsh.getQueryText();
+        String bound = odsh.getPropertyBinding("queryText");
+        if (bound != null && !bound.isBlank()) return bound;
+        String script = writingScript(odsh);
+        if (script != null) return script;
+        DataSourceHandle src = odsh.getDataSource();
+        return src != null ? writingScript(src) : null;
+    }
+
+    private static String writingScript(DesignElementHandle h) {
+        for (IElementPropertyDefn method : h.getDefn().getMethods()) {
+            PropertyHandle ph = h.getPropertyHandle(method.getName());
+            if (ph == null || !ph.isLocal()) continue;
+            String script = ph.getStringValue();
+            if (script != null && !script.isBlank() && (hasDdlStatements(script) || MUTATES_QUERY.matcher(script).find())) return script;
         }
         return null;
     }
@@ -64,7 +80,9 @@ final class DataSqlGuard {
         }
         for (String name : List.of("initialize", "beforeFactory")) {
             String script = design.getStringProperty(name);
-            if (script != null && script.contains("queryText") && hasDdlStatements(script)) out.add(Map.of("name", name, "source", "", "text", script));
+            if (script != null && !script.isBlank() && Pattern.compile("(?i)\\b(?:setQueryText|queryText)\\b").matcher(script).find()) {
+                out.add(Map.of("name", name, "source", "", "text", script));
+            }
         }
         return out;
     }

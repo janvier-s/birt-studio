@@ -87,7 +87,7 @@ final class DataPreviewService {
             int rows = maxRows;
             Callable<PreviewResult> live = () -> runLivePreview(
                 designEngine, designXmlBytes, baseName, dataSetId, dataSetName,
-                cachedColumns, rows, params, t0, warnings, body
+                cachedColumns, rows, params, t0, warnings, body, guard != null
             );
             return body.get("expression") == null ? ScriptLimit.run(guard, live) : ComputeRunner.run(guard, live);
         } catch (Exception e) {
@@ -116,10 +116,14 @@ final class DataPreviewService {
         Map<String, Object> params,
         long t0,
         List<String> warnings,
-        Map<String, Object> body
+        Map<String, Object> body,
+        boolean untrusted
     ) throws Exception {
         SessionHandle tmpSession = designEngine.newSessionHandle(ULocale.ENGLISH);
-        ReportDesignHandle tmpDesign = tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
+        ModuleOption options = ReportResources.options(baseName, untrusted);
+        ReportDesignHandle tmpDesign = options != null
+            ? tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes), options)
+            : tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
         try {
             Map<String, Object> login = useConnection(tmpDesign, body.get("connection"));
             if (!login.isEmpty()) {
