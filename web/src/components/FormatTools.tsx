@@ -133,13 +133,14 @@ export function useFormat({ inspector, xml, t, onSetProperty, selectedIds, onSet
   const [error, setError] = useState<string | null>(null);
   const [border, setBorder] = useState({ style: 'solid', width: '1pt', color: 'black' });
   const several = selectedIds.length > 1;
-  const available = several || !!inspector?.properties.some((p) => p.name === 'fontFamily');
-  const prop = (name: string) => inspector?.properties.find((p) => p.name === name);
+  const activeInspector = inspector && (several ? selectedIds.includes(inspector.id) : inspector.id === selectedIds[0]) ? inspector : null;
+  const available = several || !!activeInspector?.properties.some((p) => p.name === 'fontFamily');
+  const prop = (name: string) => activeInspector?.properties.find((p) => p.name === name);
   /** The value in force, also when inherited */
   const value = (name: string) => String(prop(name)?.value ?? prop(name)?.defaultValue ?? '');
   const grey = (name: string) => !prop(name)?.isLocal;
 
-  useEffect(() => setError(null), [inspector?.id]);
+  useEffect(() => setError(null), [activeInspector?.id]);
   const run = (edit: Promise<unknown>) => {
     setError(null);
     return edit.then(
@@ -152,8 +153,8 @@ export function useFormat({ inspector, xml, t, onSetProperty, selectedIds, onSet
   };
   const setAll = (changes: Change[]) =>
     run(onSetPropertyBatch(selectedIds.flatMap((id) => changes.map(({ name, value, clear }) => ({ id, name, value: clear ? '' : (value ?? '') })))));
-  const set = (name: string, next: string) => (several ? setAll([{ name, value: next }]) : inspector && run(onSetProperty(inspector.id, name, next, next === '')));
-  const setMany = (changes: Change[]) => inspector && changes.length && (several ? setAll(changes) : run(api.setProperties(inspector.id, changes)));
+  const set = (name: string, next: string) => (several ? setAll([{ name, value: next }]) : activeInspector && run(onSetProperty(activeInspector.id, name, next, next === '')));
+  const setMany = (changes: Change[]) => changes.length && (several ? setAll(changes) : activeInspector && run(api.setProperties(activeInspector.id, changes)));
   const keys = useKeys();
   const toggles = {
     bold: () => set('fontWeight', isBold(value('fontWeight')) ? 'normal' : 'bold'),
@@ -188,10 +189,10 @@ export function useFormat({ inspector, xml, t, onSetProperty, selectedIds, onSet
     const Current = current;
     return (
       <>
-        <ValueField key={`font-${inspector?.id}`} label={t.fmt.font} listLabel={t.fmt.more} width="w-28" grey={grey('fontFamily')} value={unquote(value('fontFamily'))}
+        <ValueField key={`font-${activeInspector?.id}`} label={t.fmt.font} listLabel={t.fmt.more} width="w-28" grey={grey('fontFamily')} value={unquote(value('fontFamily'))}
           options={[...new Set([...fonts, ...GENERIC_FONTS, ...(installed ?? [])])]} onCommit={(v) => set('fontFamily', v)} />
         <FontWarning value={value('fontFamily')} t={t} iconOnly />
-        <ValueField key={`size-${inspector?.id}`} label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
+        <ValueField key={`size-${activeInspector?.id}`} label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
           options={FONT_SIZES} onCommit={(v) => set('fontSize', fontSizeValue(v))} />
         <span className="flex shrink-0 items-center gap-0.5">
           <IconButton label={withKeys({ label: t.fmt.bold, shortcut: keys('bold') })} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.bold}><Bold aria-hidden /></IconButton>
@@ -205,7 +206,7 @@ export function useFormat({ inspector, xml, t, onSetProperty, selectedIds, onSet
                     <IconButton key={id} label={label} pressed={value('textAlign') === id} onClick={() => { set('textAlign', id); close(); }}><Icon aria-hidden /></IconButton>
                   ))}
                 </span>
-                {(inspector?.type === 'Cell' || inspector?.type === 'Row') && (
+                {(activeInspector?.type === 'Cell' || activeInspector?.type === 'Row') && (
                   <span className="flex gap-0.5">
                     {(['top', 'middle', 'bottom'] as const).map((id) => (
                       <Button key={id} variant="ghost" size="sm" aria-pressed={value('verticalAlign') === id} onClick={() => { set('verticalAlign', id); close(); }}>{t.fmt[id]}</Button>

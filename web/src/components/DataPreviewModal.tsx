@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { currentReportIdentity } from '../lib/page-key';
 import { askTrust } from '../lib/trust';
 import { fill, queryReason } from '../lib/data-text';
 import { InlineAlert } from './ui/inline-alert';
@@ -78,6 +79,7 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
   const typed = useRef(params);
   const runPreview = useCallback(
     async (reqMode: PreviewMode, reqMaxRows: number, allowDdl = false) => {
+      const trustOrigin = currentReportIdentity();
       setLoading(true);
       setError(null);
       try {
@@ -94,7 +96,7 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
         setRefused(readOnly);
         setError(msg);
         setResult(null);
-        askTrust(e, () => void runPreview(reqMode, reqMaxRows, allowDdl));
+        askTrust(e, () => void runPreview(reqMode, reqMaxRows, allowDdl), trustOrigin);
       } finally {
         setLoading(false);
       }

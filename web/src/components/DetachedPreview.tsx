@@ -38,6 +38,7 @@ export function DetachedPreview() {
   const heard = useRef(0);
   const shownAt = useRef(0);
   const shownReport = useRef('');
+  const shownPath = useRef('');
   /** BIRT Studio can be open in several tabs: this window follows the one that opened it, until it closes */
   const followed = useRef(new URLSearchParams(location.search).get('from'));
 
@@ -61,9 +62,13 @@ export function DetachedPreview() {
       // The same pages again: nothing moves
       if (message.snapshot && message.snapshot.at === shownAt.current) return;
       // The main window was reloaded: its last pages stay here until it has new ones, unless it opens another report
-      if (!message.snapshot && (!message.report || message.report === shownReport.current)) return;
+      const sameReport = message.path
+        ? message.path === shownPath.current
+        : !message.report || message.report === shownReport.current;
+      if (!message.snapshot && sameReport) return;
       shownAt.current = message.snapshot?.at ?? 0;
       shownReport.current = message.snapshot?.report ?? '';
+      shownPath.current = message.snapshot?.path ?? '';
       setSnapshot(message.snapshot);
     });
     if (!link) return setWorks(false);

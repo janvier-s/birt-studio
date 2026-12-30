@@ -73,6 +73,9 @@ final class ElementRoutes {
         } else if (renames && Renames.concerns(h)) {
             Renames.rename(h, String.valueOf(value).trim());
         } else if (clear && !property.contains(".")) {
+            if (value instanceof Map<?, ?> edit && edit.containsKey("was")) {
+                ExpressionService.requireUnchanged(edit, h.getStringProperty(property));
+            }
             if (h instanceof GroupHandle group && "groupName".equals(property)) DataBindings.requireUnused(group);
             h.clearProperty(property);
         } else {

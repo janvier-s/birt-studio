@@ -279,6 +279,8 @@ export function VisualBuilder({
   const [outlineFilter, setOutlineFilter] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState('');
+  const renamingRef = useRef(false);
+  const failedRenameRef = useRef<{ id: number; draft: string } | null>(null);
   const [inlineEditId, setInlineEditId] = useState<number | null>(null);
   const [textBlock, setTextBlock] = useState<ElementNode | null>(null);
   const [inlineDraft, setInlineDraft] = useState('');
@@ -451,8 +453,14 @@ export function VisualBuilder({
   }
 
   function startRename(node: ElementNode) {
+    failedRenameRef.current = null;
     setEditingId(node.id);
     setEditDraft(node.displayLabel || node.name || node.comments || '');
+  }
+
+  function changeEditDraft(val: string) {
+    failedRenameRef.current = null;
+    setEditDraft(val);
   }
 
   useEffect(() => {
@@ -465,12 +473,21 @@ export function VisualBuilder({
     startRename(node);
   }, [renameAsked]);
 
-  async function commitRename(id: number) {
-    setEditingId(null);
+  async function commitRename(id: number, explicit = true) {
+    if (renamingRef.current) return;
+    const next = editDraft.trim();
+    // Do not spam the same failing request on repeated blur before the user edits the refused name
+    if (!explicit && failedRenameRef.current?.id === id && failedRenameRef.current.draft === next) return;
+    renamingRef.current = true;
     try {
-      await onRenameElement(id, editDraft.trim());
+      await onRenameElement(id, next);
+      failedRenameRef.current = null;
+      setEditingId((cur) => (cur === id ? null : cur));
     } catch {
-      // ignore
+      // Keep the edit box open with the typed name so the user can correct it
+      failedRenameRef.current = { id, draft: next };
+    } finally {
+      renamingRef.current = false;
     }
   }
 
@@ -491,7 +508,7 @@ export function VisualBuilder({
     if (type === 'TextData' && typeof id === 'number') editDynamicText(id, '');
   }
   const [styleWindow, setStyleWindow] = useState<{ style: ElementNode | null; target: ElementNode | null } | null>(null);
-  const [cssWindow, setCssWindow] = useState(false);
+  const [cssWindow, setCssWindow] = useState<number | null>(null);
   // Begun on an element of the report of before: the same number is another element here
   useEffect(() => {
     setEditingId(null);
@@ -501,6 +518,7 @@ export function VisualBuilder({
     setPreviewDataSetId(null);
     setWorkbenchTableId(null);
     setStyleWindow(null);
+    setCssWindow(null);
   }, [visit]);
 
   function startInlineEdit(node: ElementNode) {
@@ -531,7 +549,7 @@ export function VisualBuilder({
     }
     if (val === (node.text || '')) return;
     const propName = node.type === 'Label' ? 'text' : 'content';
-    await format.run(onSetProperty(node.id, propName, val, false));
+    await format.run(onSetProperty(node.id, propName, { value: val, was: node.text ?? '', report: report.path }, false));
   }
 
   function canDropOn(sourceId: number | null, targetId: number): boolean {
@@ -1006,9 +1024,12 @@ export function VisualBuilder({
     t,
     onSelect,
     onStartRename: startRename,
-    onEditChange: setEditDraft,
+    onEditChange: changeEditDraft,
     onCommitRename: commitRename,
-    onCancelRename: () => setEditingId(null),
+    onCancelRename: () => {
+      failedRenameRef.current = null;
+      setEditingId(null);
+    },
     onContextMenuNode: openNodeContextMenu,
   };
 
@@ -1179,7 +1200,7 @@ export function VisualBuilder({
             <ResourceSubGroup {...resourceRows} title={t.styles} icon={<Palette className="text-link" />} nodes={report.styles} actions={
                 <>
                   <IconButton label={t.styling.newStyle} onClick={() => setStyleWindow({ style: null, target: null })}><Plus aria-hidden /></IconButton>
-                  <IconButton label={t.styling.importCss} onClick={() => setCssWindow(true)}><FileUp aria-hidden /></IconButton>
+                  <IconButton label={t.styling.importCss} onClick={() => setCssWindow(visit ?? null)}><FileUp aria-hidden /></IconButton>
                 </>
               } />
           </div>
@@ -1743,7 +1764,9 @@ export function VisualBuilder({
           onClose={() => setStyleWindow(null)}
         />
       )}
-      {cssWindow && <CssImportDialog t={t} onImported={onReportEdited} onClose={() => setCssWindow(false)} />}
+      {cssWindow !== null && cssWindow === visit && (
+        <CssImportDialog key={visit} reportPath={report.path} t={t} onImported={onReportEdited} onClose={() => setCssWindow(null)} />
+      )}
 
       {textBlock && <TextBlockDialog node={textBlock} run={format.run} onClose={() => setTextBlock(null)} t={t} />}
 

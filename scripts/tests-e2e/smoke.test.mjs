@@ -651,9 +651,11 @@ flow('20. The question about a rename in Properties puts back the name, and noth
     await ask();
     await question.getByRole('button', { name: 'Renommer' }).click();
     if (left) {
-      await question.getByRole('button', { name: 'Renommer' }).waitFor({ state: 'hidden' });
-      await question.getByText('Fermer', { exact: true }).click();
-      await question.waitFor({ state: 'hidden' });
+      const refused = app.dialog('Pas renommé');
+      await refused.waitFor();
+      assert.equal(await refused.getByRole('button', { name: 'Renommer' }).count(), 0);
+      await refused.getByText('Fermer', { exact: true }).click();
+      await refused.waitFor({ state: 'hidden' });
       await shows(old);
       assert.equal(await inEngine(), before);
       assert.equal(await page.getByRole('alert').filter({ hasText: 'n’a pas pu' }).count(), 0);
@@ -676,26 +678,27 @@ flow('21. The form of a table column in Properties waits for the answer about it
   const field = (n) => list.locator(`input[placeholder="${n}"]`);
   const save = list.getByRole('button', { name: 'Enregistrer' });
   const question = app.dialog('Renommer partout ?');
+  const refused = app.dialog('Pas renommé');
   const before = await inEngine();
-  const fill = async (n) => {
+  const fill = async (n, dialog = question) => {
     await entry(n).click();
     await field('name').fill('Renamed');
     await field('displayName').fill('Typed title');
     await save.click();
-    await question.waitFor();
+    await dialog.waitFor();
   };
-  const kept = async () => {
-    await question.waitFor({ state: 'hidden' });
+  const kept = async (dialog = question) => {
+    await dialog.waitFor({ state: 'hidden' });
     assert.equal(await field('name').inputValue({ timeout: 1000 }), 'Renamed');
     assert.equal(await field('displayName').inputValue({ timeout: 1000 }), 'Typed title');
     assert.equal(await inEngine(), before);
     assert.equal(await properties.getByRole('alert').count(), 0);
   };
-  // A chart reads this one: there is only a button to close
-  await fill(1);
-  assert.equal(await question.getByRole('button', { name: 'Renommer' }).count(), 0);
-  await question.getByText('Fermer', { exact: true }).click();
-  await kept();
+  // A chart reads this one: there is only a button to close, with a refusal title
+  await fill(1, refused);
+  assert.equal(await refused.getByRole('button', { name: 'Renommer' }).count(), 0);
+  await refused.getByText('Fermer', { exact: true }).click();
+  await kept(refused);
   await entry(1).click();
 
   await fill(0);
@@ -2108,4 +2111,76 @@ flow('108. XML folds a whole tag even when its contents have no indentation', CO
   assert.match(shown, /<body>/);
   assert.match(shown, /<\/body>/);
   assert.doesNotMatch(shown, /label|CDATA/);
+});
+
+flow('109. Cmd+S commits a focused inspector field before saving to disk', {}, async ({ app, report }) => {
+  await app.element(TITLE).click();
+  const properties = app.page.locator('[data-tour="properties"]');
+  await properties.getByRole('radio', { name: 'All', exact: true }).click();
+  const field = properties.locator('[data-property="text"] textarea');
+  await field.waitFor();
+  await field.click();
+  await field.fill('Saved From Focused Field');
+  await app.page.keyboard.press('ControlOrMeta+s');
+  await until('saved text on disk', () => readFileSync(report, 'utf8').includes('Saved From Focused Field'));
+  await unsaved(app, false);
+});
+
+flow('110. Selecting another element clears stale inspector so Bold never modifies the previous selection', {}, async ({ app }) => {
+  await app.element(TITLE).click();
+  const bold = app.panel('visual').getByRole('button', { name: /^Gras/ });
+  await bold.waitFor();
+  const gate = await hold(app, `**/api/element/${PRODUCT}`);
+  try {
+    await app.element(PRODUCT).click();
+    await gate.asked;
+    // Format controls must not stay enabled with the previous element's inspector
+    assert.equal(await bold.count(), 0);
+  } finally {
+    gate.release();
+  }
+  await bold.waitFor();
+  await bold.click();
+  // PRODUCT inherits bold from the table header row, so toggling Bold writes fontWeight=normal on #49
+  await until('PRODUCT fontWeight toggled', async () => {
+    const xml = await engineXml();
+    const productXml = xml.match(/<label id="49">[\s\S]*?<\/label>/)?.[0] ?? '';
+    return productXml.includes('name="fontWeight">normal</property>');
+  });
+  const titleXml = (await engineXml()).match(/<label id="29">[\s\S]*?<\/label>/)?.[0] ?? '';
+  assert.ok(!titleXml.includes('name="fontWeight"'), 'previous selection TITLE must stay untouched');
+});
+
+flow('111. Trust dialog dismisses automatically when another report replaces the active one', {
+  panels: ['visual', 'preview'],
+  settings: { 'auto-render': 'off' },
+  change: (xml) => xml.replace('<page-setup>', '<property name="eventHandlerClass">evil.SmokeHandler</property><page-setup>'),
+}, async ({ app }) => {
+  await app.button(/^Générer/).click();
+  const trust = app.dialog(/Faites-vous confiance/);
+  await trust.waitFor();
+  const other = newReport('trust-replaced-target');
+  const opened = await stack.daemonFetch('/api/open', { method: 'POST', json: { path: other } });
+  assert.equal(opened.status, 200);
+  await tellEdited(app);
+  await trust.waitFor({ state: 'detached' });
+  await app.bar.getByText(/^trust-replaced-target/).waitFor();
+});
+
+flow('112. Refused outline rename keeps the typed name in the input for correction', {}, async ({ app }) => {
+  await stack.daemonFetch(`/api/element/${TITLE}/rename`, { method: 'POST', json: { name: 'TakenName' } });
+  await tellEdited(app);
+  await app.outline(PRODUCT).click();
+  await app.page.keyboard.press('F2');
+  const box = app.outline(PRODUCT).locator('input');
+  await box.waitFor();
+  await box.fill('TakenName');
+  await box.press('Enter');
+  await app.page.getByRole('alert').waitFor();
+  // The box must stay open with the refused draft so the user can fix it
+  assert.equal(await box.inputValue(), 'TakenName');
+  await box.fill('TakenName2');
+  await box.press('Enter');
+  await box.waitFor({ state: 'detached' });
+  await until('renamed element saved in engine', async () => (await engineXml()).includes('name="TakenName2"'));
 });

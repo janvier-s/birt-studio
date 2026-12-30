@@ -211,9 +211,19 @@ final class ReportRoutes {
 
     private static void trust(HttpExchange ex) throws Exception {
         // From the page only: no tool of the AI leads here
+        Map<String, Object> body = readJsonBody(ex);
         reportAction(ex, () -> {
+            Object wantedPath = body.get("path");
+            if (wantedPath != null && !String.valueOf(wantedPath).equals(currentPath)) {
+                throw new ExpressionService.Conflict("REPORT_CHANGED", "Another report is open now.");
+            }
+            byte[] currentBytes = serializeDesignBytes();
+            Object wantedRevision = body.get("revision");
+            if (wantedRevision != null && !ReportTrust.hash(currentBytes).equals(String.valueOf(wantedRevision))) {
+                throw new ExpressionService.Conflict("REPORT_CHANGED", "The report changed since trust was requested.");
+            }
             // Persist trust on disk only when the approved in-memory report matches the opened/saved bytes
-            if (Arrays.equals(serializeDesignBytes(), savedXml)) {
+            if (Arrays.equals(currentBytes, savedXml)) {
                 ReportTrust.remember(currentPath, ReportTrust.trustMaterial(currentDesign, currentPath, fileAtOpen));
             }
             trusted = true;

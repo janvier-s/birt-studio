@@ -78,7 +78,7 @@ export function renderStep(state: RenderState, event: RenderEvent): RenderState 
     case 'changedOff':
       if (next?.step === 'interrupted') return state; // Made again from the report as it is then
       if (state.madeFrom && state.madeFrom !== event.from) return { ...state, next: { step: 'paused', why: 'pausedOff' } };
-      return next?.step === 'scheduled' ? { ...state, next: null } : state;
+      return next?.step === 'scheduled' || (next?.step === 'paused' && next.why === 'pausedOff') ? { ...state, next: null } : state;
     case 'started':
       if (isOffice(event.run.target)) return { ...state, run: event.run, question: null, next: run && !office ? { step: 'interrupted' } : next };
       // After a file that went first, its errors stay

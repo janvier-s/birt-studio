@@ -12,7 +12,7 @@ import { cn } from '../lib/cn';
 type Found = Awaited<ReturnType<typeof api.cssStyles>>;
 
 /** Copies the classes of a CSS file into the report, as named styles. Nothing changes before "Import". */
-export function CssImportDialog({ t, onImported, onClose }: { t: Messages; onImported: (report: ReportSnapshot) => void; onClose: () => void }) {
+export function CssImportDialog({ t, reportPath, onImported, onClose }: { t: Messages; reportPath?: string; onImported: (report: ReportSnapshot) => void; onClose: () => void }) {
   const s = t.styling;
   const file = useRef<HTMLInputElement>(null);
   const [css, setCss] = useState('');
@@ -37,7 +37,7 @@ export function CssImportDialog({ t, onImported, onClose }: { t: Messages; onImp
   const look = (text: string) =>
     run(async () => {
       setFound(null);
-      setFound(await api.cssStyles(text));
+      setFound(await api.cssStyles(text, reportPath));
       setLeft([]);
     });
 
@@ -55,7 +55,7 @@ export function CssImportDialog({ t, onImported, onClose }: { t: Messages; onImp
           <Button variant="ghost" size="sm" onClick={onClose}>{t.cancel}</Button>
           {found ? (
             <Button variant="primary" size="sm" disabled={busy || !chosen.length} onClick={() => void run(async () => {
-              const res = await api.importCss(css, chosen, replace);
+              const res = await api.importCss(css, chosen, replace, reportPath);
               onImported(res.report);
               onClose();
             })}>

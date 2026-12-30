@@ -12,6 +12,11 @@ describe('Preview parameters', () => {
     assert.deepEqual(startingParams(params, { Lang: 'en', InvoiceId: '7' }, true), { Lang: 'en', InvoiceId: '7' });
     assert.deepEqual(startingParams(params, { Lang: 'en', Old: 'x' }, false), { Lang: 'fr' });
   });
+  test('edited defaults take effect when no user override was typed, and removed overrides are dropped', () => {
+    assert.deepEqual(startingParams([{ name: 'Region', defaultValue: 'West' }], {}, true), { Region: 'West' });
+    assert.deepEqual(startingParams([{ name: 'Region', defaultValue: 'West' }], { Removed: 'x' }, true), { Region: 'West' });
+    assert.deepEqual(startingParams([{ name: 'Region', defaultValue: 'West' }], { Region: 'South' }, true), { Region: 'South' });
+  });
   test('recognises the missing required parameter', () => {
     assert.equal(missingParameter('Required parameter ReportType is not set.'), 'ReportType');
     assert.equal(missingParameter('Cannot connect to the database'), null);

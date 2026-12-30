@@ -74,8 +74,12 @@ const apiError = (message: string, code?: string, detail?: string, { said, progr
 /** The latest edit of an element: reading an expression waits for it */
 let lastEdit: Promise<unknown> = Promise.resolve();
 
-function editReq<T>(url: `/api/${string}`, body: unknown): Promise<T> {
-  const edit = jsonReq<T>(url, { method: 'POST', body: JSON.stringify(body) });
+function editReq<T>(url: `/api/${string}`, body: unknown, report?: string): Promise<T> {
+  const edit = jsonReq<T>(url, {
+    method: 'POST',
+    ...(report !== undefined && { headers: { 'Content-Type': 'application/json', 'X-Birt-Report': encodeURIComponent(report) } }),
+    body: JSON.stringify(body),
+  });
   lastEdit = edit.catch(() => {});
   return edit;
 }
@@ -85,9 +89,33 @@ let xmlApply: Promise<unknown> = Promise.resolve();
 
 const EDIT = /^\/api\/(elements?|table|data|styles?|variables|master-page|paste|xml|undo|redo|axelor)\b(?!.*\/(copy|check|preview|connection-test|parameter-choices|schema)$)/;
 let answered = 0;
+let editSeq = 0;
+let lastEditFailure: { seq: number; message: string } | null = null;
 const onTheirWay = new Set<Promise<unknown>>();
-/** The edits sent before now have their answer, or 5 seconds went by: the engine then says what it still has unsaved */
-export const editsAnswered = () => Promise.race([Promise.allSettled([...onTheirWay]), new Promise((resolve) => setTimeout(resolve, 5000))]);
+/** Sequence number of the last edit sent so callers can detect failures from edits triggered afterward */
+export const editMark = () => editSeq;
+
+/** Waits for in-flight edits to settle, reporting whether they finished in time and whether any failed */
+export async function waitEdits(timeoutMs = 5000, sinceSeq?: number): Promise<{ settled: boolean; failed: boolean; error?: string }> {
+  const pending = [...onTheirWay];
+  if (pending.length > 0) {
+    let timer: ReturnType<typeof setTimeout>;
+    const settled = await Promise.race([
+      Promise.allSettled(pending).then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (!settled) return { settled: false, failed: false };
+  }
+  if (sinceSeq !== undefined && lastEditFailure && lastEditFailure.seq > sinceSeq) {
+    return { settled: true, failed: true, error: lastEditFailure.message };
+  }
+  return { settled: true, failed: false };
+}
+
+/** True when all edits sent before now settled within the timeout; false if timed out */
+export const editsAnswered = (timeoutMs = 5000): Promise<boolean> => waitEdits(timeoutMs).then((r) => r.settled);
 
 function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   const request = send<T>(url, init);
@@ -96,8 +124,16 @@ function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   const before = answered;
   // Overtaken by the answer to a later request: the report it brings may be the older one, so the engine is asked again
   if (edit) {
+    const seq = ++editSeq;
     onTheirWay.add(request);
-    request.catch(() => {}).finally(() => onTheirWay.delete(request));
+    request
+      .then(
+        () => {},
+        (err) => {
+          lastEditFailure = { seq, message: String(err?.message || err || '') };
+        },
+      )
+      .finally(() => onTheirWay.delete(request));
   }
   request.then(() => void (answered++ !== before && edit && dispatchEvent(new Event(REPORT_CHANGED))), () => {});
   return request;
@@ -305,10 +341,10 @@ export const api = {
   /** Without an id, a new style */
   saveStyle: (id: number | null, change: StyleChange, agreed?: boolean) =>
     editReq<{ ok: boolean; id: number; report: ReportSnapshot }>(id == null ? '/api/style' : `/api/style/${id}`, { ...change, ask: !agreed }),
-  cssStyles: (css: string) =>
-    editReq<{ styles: { name: string; exists: boolean; style?: Record<string, string>; ignored?: string[] }[]; unsupported: string[] }>('/api/styles/css', { css, preview: true }),
-  importCss: (css: string, names: string[], replace: boolean) =>
-    editReq<{ styles: { id: number; name: string }[]; report: ReportSnapshot }>('/api/styles/css', { css, names, replace }),
+  cssStyles: (css: string, report?: string) =>
+    editReq<{ styles: { name: string; exists: boolean; style?: Record<string, string>; ignored?: string[] }[]; unsupported: string[] }>('/api/styles/css', { css, preview: true }, report),
+  importCss: (css: string, names: string[], replace: boolean, report?: string) =>
+    editReq<{ styles: { id: number; name: string }[]; report: ReportSnapshot }>('/api/styles/css', { css, names, replace }, report),
   batchRename: (items: { id: number; name: string }[]) =>
     jsonReq<{ ok: boolean; count: number; report: ReportSnapshot }>('/api/elements/rename-batch', {
       method: 'POST',
@@ -546,7 +582,14 @@ export const api = {
   saveVersionSettings: (change: { auto?: boolean; days?: number }) => jsonReq<VersionSettings>('/api/settings/versions', { method: 'POST', body: JSON.stringify(change) }),
   /** Those of one BIRT, or all of them */
   deleteVersions: (store?: string) => jsonReq<VersionSettings>(`/api/settings/versions${store ? `?${new URLSearchParams({ store })}` : ''}`, { method: 'DELETE' }),
-  trustReport: () => jsonReq<{ ok: boolean }>('/api/trust', { method: 'POST' }),
+  trustReport: (path?: string, revision?: string) =>
+    jsonReq<{ ok: boolean }>('/api/trust', {
+      method: 'POST',
+      ...(path !== undefined && { headers: { 'Content-Type': 'application/json', 'X-Birt-Report': encodeURIComponent(path) } }),
+      ...(path !== undefined || revision !== undefined
+        ? { body: JSON.stringify({ ...(path !== undefined && { path }), ...(revision !== undefined && { revision }) }) }
+        : {}),
+    }),
   terminal: () => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal'),
   saveTerminal: (on: boolean) => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal', { method: 'POST', body: JSON.stringify({ on }) }),
   aiSettings: () => jsonReq<AiSettings>('/api/settings/ai'),

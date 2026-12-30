@@ -6,6 +6,7 @@ import Editor, { useMonaco, type OnMount } from '@monaco-editor/react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from 'lucide-react';
 import { api, type ApiError } from '../api';
 import { keysText } from '../lib/keys';
+import { currentReportIdentity } from '../lib/page-key';
 import { askTrust } from '../lib/trust';
 import { valueTypeName } from '../lib/parameter-text';
 import type { Messages } from '../i18n';
@@ -246,6 +247,7 @@ export function ExpressionDialog({ value, place, label, report, axelor: isAxelor
   async function compute() {
     if (!context?.dataSetId) return;
     const expression = textRef.current;
+    const trustOrigin = { ...currentReportIdentity(), reportPath: report };
     setComputing(true);
     // The button is disabled meanwhile and cannot keep the focus
     editorRef.current?.focus();
@@ -263,7 +265,7 @@ export function ExpressionDialog({ value, place, label, report, axelor: isAxelor
       else next = { text: res.value === null ? 'null' : String(res.value) };
     } catch (e) {
       next = { text: describeError(e, t), failed: true };
-      askTrust(e, () => void compute());
+      askTrust(e, () => void compute(), trustOrigin);
     }
     setComputing(false);
     // The text may have changed meanwhile

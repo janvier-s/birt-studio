@@ -61,13 +61,21 @@ export function keepParams(path: string, params: Param[], values: Values) {
   localStorage.setItem(VALUES_KEY, JSON.stringify((typed.length ? [[path, Object.fromEntries(typed)], ...others] : others).slice(0, MAX_REPORTS)));
 }
 
-/** Values sent to the report: typed ones are kept while editing, never carried to another report. */
+/** Values sent to the report: explicit user overrides are kept while editing, never carried to another report. */
 export function startingParams(params: Param[], typed: Values, sameReport: boolean): Values {
   const defaults: Values = {};
+  const names = new Set<string>();
   for (const p of params) {
-    if (p.name && defaultOf(p)) defaults[p.name] = defaultOf(p);
+    if (!p.name) continue;
+    names.add(p.name);
+    if (defaultOf(p)) defaults[p.name] = defaultOf(p);
   }
-  return sameReport ? { ...defaults, ...typed } : defaults;
+  if (!sameReport) return defaults;
+  const kept: Values = {};
+  for (const [name, value] of Object.entries(typed)) {
+    if (names.has(name)) kept[name] = value;
+  }
+  return { ...defaults, ...kept };
 }
 
 /** The names a script reads without being parameters of the report: Axelor gives them itself, so the preview has to ask */

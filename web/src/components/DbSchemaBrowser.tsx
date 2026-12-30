@@ -7,7 +7,8 @@ import { cn } from '../lib/cn';
 import { fill } from '../lib/data-text';
 import { comfortText } from '../lib/data-comfort-text';
 import { insertInQuery, sqlName, sqlTable, starterQuery } from '../lib/sql-names';
-import { askTrust } from '../lib/trust';
+import { currentReportIdentity } from '../lib/page-key';
+import { askTrust, type TrustIdentity } from '../lib/trust';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { Field, Input } from './ui/field';
@@ -37,15 +38,16 @@ export function DbSchemaBrowser({ source, t, className }: { source: ElementNode;
   const [partial, setPartial] = useState(false);
   const asked = partial ? search.trim() : '';
 
-  const failed = (e: unknown, again: () => void) => {
+  const failed = (e: unknown, again: () => void, trustOrigin: TrustIdentity) => {
     const mine = run.current;
-    askTrust(e, () => { if (mine === run.current) again(); });
+    askTrust(e, () => { if (mine === run.current) again(); }, trustOrigin);
     const { code = 'FAILED', message = String(e) } = e as { code?: string; message?: string };
     setProblem({ code, detail: message });
   };
 
   async function load() {
     const mine = ++run.current;
+    const trustOrigin = currentReportIdentity();
     setBusy(true);
     setProblem(null);
     try {
@@ -60,7 +62,7 @@ export function DbSchemaBrowser({ source, t, className }: { source: ElementNode;
         api.connections().then((all) => mine === run.current && setSaved(all.connections), () => {});
       }
     } catch (e) {
-      if (mine === run.current) failed(e, () => void load());
+      if (mine === run.current) failed(e, () => void load(), trustOrigin);
     } finally {
       if (mine === run.current) setBusy(false);
     }
@@ -83,6 +85,7 @@ export function DbSchemaBrowser({ source, t, className }: { source: ElementNode;
   async function withColumns(table: DatabaseTable): Promise<DatabaseTable | null> {
     if (table.columns) return table;
     const mine = run.current;
+    const trustOrigin = currentReportIdentity();
     try {
       const got = await api.databaseSchema(source.id, { table: table.name, schema: table.schema ?? undefined, connectionId: connectionId || undefined });
       if (mine !== run.current) return null;
@@ -94,7 +97,7 @@ export function DbSchemaBrowser({ source, t, className }: { source: ElementNode;
       setSchema((prev) => prev && { ...prev, tables: prev.tables.map((one) => (keyOf(one) === keyOf(table) ? full : one)) });
       return full;
     } catch (e) {
-      if (mine === run.current) failed(e, () => void withColumns(table));
+      if (mine === run.current) failed(e, () => void withColumns(table), trustOrigin);
       return null;
     }
   }

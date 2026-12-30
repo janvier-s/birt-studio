@@ -11,7 +11,7 @@ import { renderText } from '../lib/render-text';
 import { explainProblem } from '../lib/render-problems';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { meanReport, REPORT_CHANGED } from '../lib/page-key';
-import { api, editsAnswered, NOT_RENAMED, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
+import { api, editMark, editsAnswered, NOT_RENAMED, waitEdits, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
 import { databasesOf } from '../lib/database';
 import { answerClosing, typedElsewhere } from '../lib/app-close';
 import type { VersionChoice } from '../api';
@@ -27,7 +27,7 @@ import type {
   ReportSnapshot,
 } from '../types';
 import { filterFiles } from '../lib/canvas';
-import { elementSpot, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
+import { elementSpot, findDraft, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import { useKeys } from '../lib/shortcuts';
 import { lineOfMatch } from '../lib/workspace-files';
 import { type CodePanelHandle } from '../components/CodePanel';
@@ -324,7 +324,8 @@ export function useStudio() {
   }, [changeView]);
 
   const select = useCallback((id: number) => {
-    changeView(held.state.doc?.visit, { selectedId: id, manySelected: [] });
+    const switching = id !== held.state.doc?.selectedId;
+    changeView(held.state.doc?.visit, { selectedId: id, manySelected: [], ...(switching && { inspector: null }) });
     api.setSelection(id);
     void loadInspector(id);
   }, [changeView, loadInspector]);
@@ -367,8 +368,13 @@ export function useStudio() {
     setOpenError(null);
     if (name) setStatusMsg(`${t.opening} ${name}...`);
     try {
-      // A property typed just before the click is an edit too
-      await editsAnswered();
+      // A property typed just before the click is an edit too: do not switch if it has not settled
+      if (!(await editsAnswered())) {
+        setStatusMsg('');
+        tell({ type: 'failed', id });
+        setErrorMsg(t.editStillPending);
+        return;
+      }
       if (save) await api.save(undefined, undefined, undefined, expected!);
       if (next!.open !== undefined) {
         const snapshot = await inTime(api.openReport(next!.open, expected, xml), t.engineDown);
@@ -470,7 +476,7 @@ export function useStudio() {
     [select, loadInspector],
   );
 
-  meanReport(report?.path);
+  meanReport(report?.path, report?.revision);
 
   /** Every event goes through here: when the server said something, the engine is asked again */
   const tell = useCallback((event: SessionEvent): boolean => {
@@ -616,6 +622,12 @@ export function useStudio() {
   const [outsideAsks, setOutsideAsks] = useState<Approval[]>([]);
   useEffect(() => {
     const es = new EventSource('/api/events');
+    let reconcile = false;
+    // Reconnecting after a drop may have missed an open, close or edit event
+    es.addEventListener('connected', () => {
+      if (reconcile) tell({ type: 'event' });
+      reconcile = true;
+    });
     // Hints only: the engine says what it has
     es.addEventListener('report-updated', () => tell({ type: 'event', follow: true }));
     es.addEventListener('report-closed', () => tell({ type: 'event' }));
@@ -634,7 +646,10 @@ export function useStudio() {
     es.addEventListener('approval', (e) => setOutsideAsks((all) => [...all, JSON.parse(e.data)]));
     es.addEventListener('approval-done', (e) => setOutsideAsks((all) => all.filter((a) => a.id !== JSON.parse(e.data).id)));
     // The bridge restarted: its questions are gone
-    es.addEventListener('error', () => setOutsideAsks([]));
+    es.addEventListener('error', () => {
+      reconcile = true;
+      setOutsideAsks([]);
+    });
     return () => es.close();
   }, [tell, t]);
 
@@ -686,6 +701,10 @@ export function useStudio() {
     try {
       res = await api.setProperty(id, name, value, clear, agreed);
     } catch (e) {
+      if ((e as ApiError).code === 'CHANGED' || (e as ApiError).code === 'OTHER_REPORT') {
+        tell({ type: 'event' });
+        throw e;
+      }
       if (!askRename(e as ApiError, String(value ?? ''), () => handleSetProperty(id, name, value, clear, true))) throw e;
       // The field that asked shows again the name the element still has. Once the user agreed, it already does.
       if (agreed) return;
@@ -972,6 +991,15 @@ export function useStudio() {
       const snap = await api.getReport();
       const element = draft.report === snap.path && elementSpot(snap.xml, draft.id) !== null ? await api.getElement(draft.id) : null;
       const saved = [...(element?.scripts ?? []), ...(element?.properties ?? [])].find((p) => p.name === draft.name)?.value;
+      if (!isHere()) return left;
+      const live = findDraft(held.state.doc?.drafts ?? [], draft);
+      // Discarded while validating: do not submit and do not keep as unresolved
+      if (!live) continue;
+      // Edited or rebased while validating: skip stale text and leave the newer draft pending
+      if (live.text !== draft.text || live.base !== draft.base || live.replaced !== draft.replaced) {
+        left.push(live);
+        continue;
+      }
       if (!element || isOutdated(draft, element.type, String(saved ?? ''))) left.push(draft);
       else await applyDraft(draft);
     }
@@ -981,20 +1009,20 @@ export function useStudio() {
   const [typedComments, setTypedComments] = useState({ path: '', count: 0 });
 
   /** The XML replaces the whole report. What another tab changed in it is shown first, and the typed text is set aside */
-  async function applyTypedXml(xml: string, onSnapshot?: (xml: string) => void) {
+  async function applyTypedXml(xml: string, onSnapshot?: (xml: string, revision: string) => void, baseRevision?: string) {
     if (!report || !isHere()) throw new Error(t.xmlReplaced);
-    const before = report.xml;
+    const before = held.state.doc?.snapshot.xml ?? report.xml;
     let snap: ReportSnapshot;
     try {
-      // Use the revision drawn with this editor, even when a newer one already reached the session.
-      snap = await api.applyXml(xml, report.path, report.revision);
+      // Use the revision drawn with this editor (or just acknowledged by its own previous apply), even when a newer one already reached the session.
+      snap = await api.applyXml(xml, report.path, baseRevision ?? report.revision);
     } catch (e: any) {
       if (e.code !== 'XML_CHANGED') throw e;
       tell({ type: 'event' });
       throw new Error(t.xmlReplaced);
     }
     if (hasXmlComments(xml)) setTypedComments((was) => ({ path: snap.path, count: was.path === snap.path ? was.count + 1 : 1 }));
-    onSnapshot?.(snap.xml);
+    onSnapshot?.(snap.xml, snap.revision);
     await showReplaced(snap, before);
   }
 
@@ -1182,6 +1210,31 @@ export function useStudio() {
     changeSaveAs({ error: undefined });
     setErrorMsg(null);
     try {
+      // Commit a focused inspector or toolbar field before flushing code and saving
+      const beforeBlur = editMark();
+      const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const inField = !!active && typeof active.blur === 'function'
+        && (typeof active.matches === 'function'
+          ? active.matches('input, textarea, select, [contenteditable="true"]') && !active.closest?.('.monaco-editor, [role="dialog"]')
+          : active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable);
+      if (inField) {
+        active.blur();
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      const edits = await waitEdits(5000, beforeBlur);
+      if (!edits.settled) {
+        if (target) changeSaveAs({ error: t.editStillPending });
+        else setErrorMsg(t.editStillPending);
+        return false;
+      }
+      if (edits.failed) {
+        if (!held.state.doc?.renameAsk) {
+          const text = edits.error || t.typedNotSaved;
+          if (target) changeSaveAs({ error: text });
+          else setErrorMsg(text);
+        }
+        return false;
+      }
       if (codePanelRef.current) {
         const ok = await codePanelRef.current.flushPending();
         if (!ok) {
