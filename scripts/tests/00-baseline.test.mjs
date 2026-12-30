@@ -340,6 +340,7 @@ describe('Phase 0 + 1 baseline regression suite', () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
+          if (entry.name === 'node_modules') continue;
           collectFiles(full, extFilter);
         } else if (entry.isFile() && extFilter(entry.name)) {
           filesToScan.push(full);
