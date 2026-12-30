@@ -149,7 +149,7 @@ Small gaps found while fixing undo, renames and AI permissions.
 - [ ] **AI previews hold edits** - A preview started by the AI makes the user's edits wait until it ends (`server/ai-gate.mjs`). (M) [A4]
 - [x] **Parameters of a joined data set** - `Q::param` in the parameter bindings of a table may keep the old name when the data set is renamed. Proven and fixed in `Renames.java` (`116-rename-rom-invariants.test.mjs`). (S) [A5]
 - [ ] **Row formulas in a variable** - `row[x]` put in a variable before `getExpressionValue` is not followed by a rename. From reading only. (S) [A6]
-- [ ] **Stray report** - `copie œuvre.rptdesign` in the project folder, probably left by a test. Check it, delete it, and find out which test writes there. (S) [A7]
+- [x] **Stray report** - `copie œuvre.rptdesign` was output of `13-report-safety.test.mjs`. `save` now puts a bare name next to the open report, and a full run no longer writes it. (S) [A7]
 
 ## Remove
 - [ ] **Fixed folder buttons** - Drop the two personal folder shortcuts once a folder window exists. (S) [S8]

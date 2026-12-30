@@ -295,19 +295,25 @@ describe('Limits of the running app', () => {
     const { port } = new URL(stack.daemonUrl);
     const half = `POST /api/open HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nX-Birt-Key: ${readDaemonKey(port)}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{`;
     const sockets = [];
+    const holdOne = (tries = 0) => new Promise((resolve, reject) => {
+      let connected = false;
+      const socket = net.connect(Number(port), '127.0.0.1', () => {
+        connected = true;
+        socket.write(half, () => resolve());
+      });
+      socket.on('error', (err) => {
+        // Once connected, the daemon may cut excess sockets right away when the pool is full
+        if (connected) resolve();
+        // On a busy computer the queue of new connections overflows: try again
+        else if (err.code === 'ECONNRESET' && tries < 30) setTimeout(() => holdOne(tries + 1).then(resolve, reject), 100);
+        else reject(err);
+      });
+      sockets.push(socket);
+    });
     try {
       // Each one holds a thread, or a place in the queue: 64 and 256
       for (let i = 0; i < 17; i++) {
-        await Promise.all(Array.from({ length: 20 }, () => new Promise((resolve, reject) => {
-          let connected = false;
-          const socket = net.connect(Number(port), '127.0.0.1', () => {
-            connected = true;
-            socket.write(half, () => resolve());
-          });
-          // Once connected, the daemon may cut excess sockets right away when the pool is full
-          socket.on('error', (err) => (connected ? resolve() : reject(err)));
-          sockets.push(socket);
-        })));
+        await Promise.all(Array.from({ length: 20 }, () => holdOne()));
       }
       const ask = (method, body = '') => new Promise((resolve, reject) => {
         const req = http.request(`${stack.daemonUrl}/api/health`, { method, agent: false, timeout: 3000, headers: { 'Content-Length': body.length } }, (res) => { res.resume(); resolve(res.statusCode); });

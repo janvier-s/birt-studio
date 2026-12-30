@@ -1211,10 +1211,13 @@ flow('55. A late answer does not bring the first report back', { settings: FILES
   await app.page.keyboard.press('Enter');
   await late.done;
   await row.click();
-  // The engine has the edit: the question comes, without waiting for its answer
+  // No answer yet: after 5 seconds the page says so and stays on this report
+  await app.page.getByText('Une modification est encore en cours d’application').waitFor();
+  await see(app.element(TITLE), 'Mine');
+  late.release();
+  await row.click();
   await app.dialog(UNSAVED).getByText('Ne pas enregistrer').click();
   await see(app.element(TITLE), 'Second report');
-  late.release();
   await new Promise((resolve) => setTimeout(resolve, 500));
   await see(app.element(TITLE), 'Second report');
 });
