@@ -11,7 +11,7 @@ import { after, before, describe, test } from 'node:test';
 import { ROOT_DIR, startTestStack } from './_harness.mjs';
 import { readAiSettings, readDaemonKey, readReportFolders, saveAiSettings, saveReportFolders } from '../../server/studio-home.mjs';
 import { byteLimit } from '../../server/read-body.mjs';
-import { PREVIEW_POLICY, PREVIEW_POLICY_TRUSTED, outsideLink, previewHtml } from '../../web/src/lib/preview-html.ts';
+import { PREVIEW_POLICY, PREVIEW_POLICY_TRUSTED, outsideLink, previewHtml, remoteImageHosts } from '../../web/src/lib/preview-html.ts';
 
 const MAX_BODY = 200_000;
 const MAX_RENDER = 300_000;
@@ -55,12 +55,49 @@ describe('The HTML preview', () => {
     for (const href of ['https://example.com/a?b=1', 'http://example.com', 'HTTPS://example.com', ' https://example.com', 'mailto:a@example.com']) assert.ok(outsideLink(href), href);
     for (const href of ['/api/settings/ai', 'page.html', '../x', '//evil.example/', '?a=1', '', 'https:evil', 'http://', 'javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'blob:http://127.0.0.1/1']) assert.equal(outsideLink(href), null, href);
   });
-  test('both windows use them', () => {
+  test('remoteImageHosts finds remote image and CSS background hosts without false positives', () => {
+    const html = `<!DOCTYPE html><html><head><style>
+      /* url(https://css-comment.example/a.png) */
+      @import url(https://import.example/a.css);
+      @font-face { font-family: F; src: url(https://font.example/f.ttf); }
+      .bg { background-image: url("https://CSS.Example/bg.png"); }
+    </style></head><body>
+      <!-- <img src="https://html-comment.example/a.png"> -->
+      <a href="https://link.example/page">https://plain-text.example</a>
+      <img src="data:image/png;base64,AA==">
+      <img src="/api/image/1">
+      <img src="https://cdn.example.com/logo.png">
+      <img src="&#104;ttp://127.0.0.1:8080/a.png">
+      <img srcset="https://a.example/1x.png 1x, https://b.example/2x.png 2x">
+      <source srcset="https://src.example/pic.webp">
+      <input type="image" src="https://btn.example/go.png">
+      <svg><image xlink:href="https://svg.example/icon.png"/></svg>
+      <div style="background: url('https://inline.example/tile.png')"></div>
+    </body></html>`;
+    assert.deepEqual(remoteImageHosts(html), [
+      'css.example',
+      'cdn.example.com',
+      '127.0.0.1:8080',
+      'a.example',
+      'b.example',
+      'src.example',
+      'btn.example',
+      'svg.example',
+      'inline.example',
+    ]);
+    assert.deepEqual(remoteImageHosts('<p>Visit https://plain.example</p><a href="https://link.example">link</a><img src="data:image/png;base64,AA==">'), []);
+    const start = Date.now();
+    assert.deepEqual(remoteImageHosts('<img '.repeat(20_000)), []);
+    assert.ok(Date.now() - start < 10_000);
+  });
+  test('both windows use them and require explicit opt-in for remote images', () => {
     const read = (file) => readFileSync(path.join(ROOT_DIR, 'web/src/components', file), 'utf8');
     for (const file of ['PreviewPanel.tsx', 'DetachedPreview.tsx']) {
       assert.match(read(file), /previewHtml\(/, file);
       assert.deepEqual([...read(file).matchAll(/srcDoc=\{(.*?)\}/g)].map((m) => m[1]), ['frameHtml'], file);
     }
+    assert.match(read('PreviewPanel.tsx'), /previewHtml\(html,\s*allowRemoteImages\)/);
+    assert.match(read('DetachedPreview.tsx'), /snapshot\?\.trusted\s*&&\s*snapshot\?\.remoteImages/);
     assert.doesNotMatch(read('preview/useHtmlPreview.ts'), /baseURI/);
   });
 });

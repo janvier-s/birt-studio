@@ -8,6 +8,8 @@ export interface PreviewSnapshot {
   pdf?: Blob;
   html?: string;
   trusted?: boolean;
+  /** True only when the user explicitly allowed remote http(s) images for this trusted HTML preview */
+  remoteImages?: boolean;
   /** When the render ended */
   at: number;
 }

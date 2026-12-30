@@ -24,8 +24,8 @@ export function DetachedPreview() {
   const s = previewExtrasText().detached;
   const [snapshot, setSnapshot] = useState<PreviewSnapshot | null>(null);
   const shownHtml = snapshot?.format === 'HTML' ? snapshot.html : null;
-  const shownTrusted = Boolean(snapshot?.trusted);
-  const frameHtml = useMemo(() => (shownHtml ? previewHtml(shownHtml, shownTrusted) : ''), [shownHtml, shownTrusted]);
+  const shownRemote = Boolean(snapshot?.trusted && snapshot?.remoteImages);
+  const frameHtml = useMemo(() => (shownHtml ? previewHtml(shownHtml, shownRemote) : ''), [shownHtml, shownRemote]);
   const [status, setStatus] = useState<PreviewStatus>('idle');
   const [connected, setConnected] = useState(false);
   const [works, setWorks] = useState(true);

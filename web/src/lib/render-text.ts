@@ -15,6 +15,10 @@ const fr = {
   loginsTitle: 'Ce BIRT contient les accès à une base de données ({places}). Axelor les refuse.',
   loginsHint: 'Les retirer ne change pas vos connexions enregistrées.',
   loginsClean: 'Retirer du BIRT',
+  remoteImagesTitle: 'Les images distantes de cet aperçu HTML sont bloquées ({hosts}).',
+  remoteImagesShow: 'Afficher les images',
+  remoteImagesKeepBlocked: 'Laisser bloquées',
+  remoteImagesMenu: 'Images distantes (HTML)',
 };
 const en: typeof fr = {
   showScript: 'Open the script {name}, line {line}',
@@ -32,6 +36,10 @@ const en: typeof fr = {
   loginsTitle: 'This BIRT contains the login of a database ({places}). Axelor refuses it.',
   loginsHint: 'Taking it out does not change your saved connections.',
   loginsClean: 'Take out of the BIRT',
+  remoteImagesTitle: 'Remote images in this HTML preview are blocked ({hosts}).',
+  remoteImagesShow: 'Show images',
+  remoteImagesKeepBlocked: 'Keep blocked',
+  remoteImagesMenu: 'Remote images (HTML)',
 };
 
 export type RenderText = typeof fr;

@@ -291,6 +291,41 @@ flow('4d. The report folders of a browser are given to the server once', { setti
   await ask({ method: 'POST', headers: { Origin: stack.bridgeUrl }, json: { folders: [] } });
 });
 
+flow('4e. Trusted HTML preview prompts before loading remote images', { panels: ['visual', 'preview'], refuses: true }, async ({ app }) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const asked = [];
+  const srv = http.createServer((req, res) => {
+    asked.push(req.url);
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    res.end(png);
+  });
+  await new Promise((done) => srv.listen(0, '127.0.0.1', done));
+  try {
+    const host = `127.0.0.1:${srv.address().port}`;
+    const html = `<!DOCTYPE html><html><body><p>Trusted</p><img id="logo" src="http://${host}/logo.png"></body></html>`;
+    await app.page.route('**/api/render', (route) => route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      headers: { 'X-Render-Ms': '1', 'X-Render-Trusted': '1' },
+      body: html,
+    }));
+    await app.render('HTML');
+    const preview = app.panel('preview');
+    const frame = preview.frameLocator('iframe');
+    await frame.getByText('Trusted').waitFor({ timeout: RENDER_MS });
+    // Blocked by default even when trusted
+    assert.deepEqual(asked, []);
+    await preview.getByText(`Les images distantes de cet aperçu HTML sont bloquées (${host}).`).waitFor();
+    assert.equal(await frame.locator('#logo').evaluate((img) => img.naturalWidth), 0);
+    // User explicitly chooses to show remote images
+    await preview.getByRole('button', { name: 'Afficher les images' }).click();
+    await until('remote image loaded after user consent', () => frame.locator('#logo').evaluate((img) => img.naturalWidth === 1));
+    assert.deepEqual(asked, ['/logo.png']);
+  } finally {
+    srv.closeAllConnections();
+    srv.close();
+  }
+});
+
 flow('5. Word and Excel files', { panels: ['visual', 'preview'] }, async ({ app }) => {
   for (const [name, extension, part] of [[/Word/, '.docx', 'word/document.xml'], [/Excel/, '.xlsx', 'xl/workbook.xml']]) {
     await app.button('Télécharger').click();

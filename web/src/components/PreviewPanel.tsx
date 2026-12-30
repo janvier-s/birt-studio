@@ -4,7 +4,7 @@ import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronUp, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast, Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet, Accessibility, AppWindow, ListTree, Presentation, SquareSplitHorizontal } from 'lucide-react';
 import { extraText } from '../lib/extra-text';
 import { previewExtrasText } from '../lib/preview-extras-text';
-import { previewHtml } from '../lib/preview-html';
+import { previewHtml, remoteImageHosts } from '../lib/preview-html';
 import { usePreviewShare } from '../lib/preview-share';
 import type { PreviewSnapshot } from '../lib/preview-channel';
 import { tellDone } from '../lib/notify-done';
@@ -136,7 +136,15 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const pdfUrl = pdf?.url ?? null;
   const html = made?.format === 'HTML' ? made.html : null;
   const htmlTrusted = made?.format === 'HTML' && Boolean(made.trusted);
-  const frameHtml = useMemo(() => (html ? previewHtml(html, htmlTrusted) : ''), [html, htmlTrusted]);
+  const remoteHosts = useMemo(() => (html && htmlTrusted ? remoteImageHosts(html) : []), [html, htmlTrusted]);
+  const remoteKey = remoteHosts.length > 0 ? `${reportPath ?? ''}\n${remoteHosts.join('\n')}` : '';
+  const [remoteChoice, setRemoteChoice] = useState<{ key: string; allow: boolean; at: number } | null>(null);
+  const chooseRemoteImages = (allow: boolean) =>
+    setRemoteChoice((prev) => ({ key: remoteKey, allow, at: Math.max(Date.now(), (made?.at ?? 0) + 1, (prev?.at ?? 0) + 1) }));
+  const allowRemoteImages = Boolean(htmlTrusted && remoteKey && remoteChoice?.key === remoteKey && remoteChoice.allow);
+  const askRemoteImages = Boolean(htmlTrusted && remoteKey && remoteChoice?.key !== remoteKey);
+  const remoteHostSummary = remoteHosts.length > 3 ? `${remoteHosts.slice(0, 3).join(', ')} (+${remoteHosts.length - 3})` : remoteHosts.join(', ');
+  const frameHtml = useMemo(() => (html ? previewHtml(html, allowRemoteImages) : ''), [html, allowRemoteImages]);
   const renderMs = made && !failed ? made.ms : null;
   const missingFonts = made && !failed ? made.fonts : [];
   // Said once per report and list of fonts
@@ -147,9 +155,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [comparing, setComparing] = useState(false);
   const [outlineSize, setOutlineSize] = useState(0);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const snapshotAt = made ? Math.max(made.at, remoteChoice?.key === remoteKey ? remoteChoice.at : 0) : 0;
   const snapshot = useMemo<PreviewSnapshot | null>(
-    () => made && { report: reportName ?? '', path: reportPath, at: made.at, ...(made.format === 'PDF' ? { format: 'PDF', pdf: made.blob } : { format: 'HTML', html: made.html ?? undefined, trusted: made.trusted }) },
-    [made, reportName, reportPath],
+    () => made && { report: reportName ?? '', path: reportPath, at: snapshotAt, ...(made.format === 'PDF' ? { format: 'PDF', pdf: made.blob } : { format: 'HTML', html: made.html ?? undefined, trusted: made.trusted, remoteImages: allowRemoteImages }) },
+    [made, reportName, reportPath, snapshotAt, allowRemoteImages],
   );
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [accessibleSetting] = useSetting('pdfAccessible');
@@ -175,6 +184,12 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     setActiveNote(null);
     setComparing(false);
   }, [reportPath, format]);
+  useEffect(() => {
+    setRemoteChoice(null);
+  }, [reportPath]);
+  useEffect(() => {
+    if (html && !htmlTrusted) setRemoteChoice(null);
+  }, [html, htmlTrusted]);
   // New pages while a note is being written: its zone follows
   useEffect(() => setDraft((old) => {
     const place = old && pdf && placeOf(old, pdf.areas, Infinity);
@@ -566,6 +581,15 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   if (format === 'HTML' && html) {
     entries.push({ id: 'annotate', label: multiText().notes.annotate, icon: <SquareDashedMousePointer aria-hidden />, checked: annotating, dividerBefore: true, onSelect: () => setAnnotating((v) => !v) });
     entries.push({ id: 'notes', label: `${t.notes.title} (${openNotes})`, icon: <MessageSquareText aria-hidden />, checked: listing, onSelect: () => setListing((v) => !v) });
+    if (htmlTrusted && remoteKey) {
+      entries.push({
+        id: 'remote-images',
+        label: renderText().remoteImagesMenu,
+        icon: <Globe aria-hidden />,
+        checked: allowRemoteImages,
+        onSelect: () => chooseRemoteImages(!allowRemoteImages),
+      });
+    }
   }
   if (output) {
     let exportFirst = true;
@@ -784,6 +808,19 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           )}
           {detail && !said.refused && <p className="whitespace-pre-wrap font-mono text-detail">{errors}</p>}
         </InlineAlert>
+      )}
+      {format === 'HTML' && askRemoteImages && (
+        <InlineAlert
+          tone="warning"
+          className="m-2 shrink-0"
+          title={renderText().remoteImagesTitle.replace('{hosts}', remoteHostSummary)}
+          actions={
+            <>
+              <Button variant="outline" size="sm" onClick={() => chooseRemoteImages(true)}>{renderText().remoteImagesShow}</Button>
+              <Button variant="ghost" size="sm" onClick={() => chooseRemoteImages(false)}>{renderText().remoteImagesKeepBlocked}</Button>
+            </>
+          }
+        />
       )}
       {missingFonts.length > 0 && fontsHidden !== `${reportPath} ${missingFonts}` && (
         <InlineAlert
