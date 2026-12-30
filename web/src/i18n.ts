@@ -97,6 +97,9 @@ const DICT = {
     romBadSize: '{label}: this size is not understood. Type a number and a unit, for example {examples}.',
     chooseImage: 'Choose an image...',
     imageType: 'this file is not a PNG, JPEG, GIF, SVG or BMP image: {detail}.',
+    imagesRefused: 'Not added: {detail}. Use a PNG, JPEG, GIF, SVG or BMP image.',
+    imageReplaced: 'Image replaced. Undo brings the old one back.',
+    dropToReplaceImage: 'Replace',
     saveLibraryMissing: 'Nothing was saved: the library {detail} is not found, and its content would be lost in another folder. Put it back, or save in the same folder.',
     richText: RICH_TEXT.en,
     takenOver: {
@@ -1165,6 +1168,9 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
     romBadSize: '{label} : cette taille n’est pas comprise. Tapez un nombre et une unité, par exemple {examples}.',
     chooseImage: 'Choisir une image...',
     imageType: 'ce fichier n’est pas une image PNG, JPEG, GIF, SVG ou BMP : {detail}.',
+    imagesRefused: 'Non ajouté : {detail}. Utilisez une image PNG, JPEG, GIF, SVG ou BMP.',
+    imageReplaced: 'Image remplacée. Annuler remet l’ancienne.',
+    dropToReplaceImage: 'Remplacer',
     saveLibraryMissing: 'Rien n’a été enregistré : la bibliothèque {detail} est introuvable, et son contenu serait perdu dans un autre dossier. Remettez-la à sa place, ou enregistrez dans le même dossier.',
     richText: RICH_TEXT.fr,
     takenOver: {

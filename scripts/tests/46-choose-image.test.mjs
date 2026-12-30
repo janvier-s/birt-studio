@@ -103,4 +103,24 @@ describe('Choose an image', () => {
     assert.deepEqual([refused.json().code, refused.json().detail], ['IMAGE_TYPE', 'notes.png']);
     assert.equal((await (await stack.bridgeFetch('/api/report')).json()).xml, before);
   });
+
+  test('a pasted picture is added with its image, where asked, in one undo step', async () => {
+    const before = await open();
+    const added = await post('/api/element/add', { parentId: 1, type: 'Image', position: 1, picture: { name: 'red.png', data: PNG } });
+    assert.equal(added.status, 200, added.text.slice(0, 200));
+    const { newId, report } = added.json();
+    assert.deepEqual(report.body.map((n) => n.id), [5, newId, 6]);
+    assert.equal(report.body[1].imageName, 'red.png');
+    assert.deepEqual(embedded(report.xml), [['red.png', 'image/png']]);
+    const undone = (await post('/api/undo')).json();
+    assert.equal((undone.report ?? undone).xml, before);
+  });
+
+  test('a pasted file that BIRT cannot print adds nothing at all', async () => {
+    const before = await open();
+    const refused = await post('/api/element/add', { parentId: 1, type: 'Image', picture: { name: 'notes.png', data: Buffer.from('no').toString('base64') } });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.json().code, 'IMAGE_TYPE');
+    assert.equal((await (await stack.bridgeFetch('/api/report')).json()).xml, before);
+  });
 });

@@ -77,6 +77,7 @@ import type { Messages } from '../i18n';
 import { lengthToPx, pxToLength, pageSizePx, canMergeDown, commandCell, PAPER_THEME, translationKey } from '../lib/canvas';
 import { canMove, findEnclosingTable, findNodeInList, findNodeInReport, findParentContext, findPath, isDescendant } from '../lib/report-tree';
 import { notAPicture } from './ImagePicker';
+import { dropPlace, inBand, type PictureDrop, type PicturePlace } from '../lib/picture-place';
 import { RomInspector } from './RomInspector';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { DataExplorer } from './DataExplorer';
@@ -151,6 +152,8 @@ interface Props {
     opts: { index?: number; item?: Record<string, unknown> },
   ) => Promise<void>;
   onAddElement: (type: string, opts?: { parentId?: number; slotName?: string; text?: string; pageId?: number }) => Promise<number | void>;
+  /** Pictures dropped on the page */
+  onPictures: (files: File[], place: PicturePlace) => Promise<void>;
   /** The styles were changed in their own window */
   onReportEdited: (report: ReportSnapshot) => void;
   onDeleteElement: (id: number) => Promise<void>;
@@ -238,6 +241,7 @@ export function VisualBuilder({
   onSetProperty,
   onMutateStructure,
   onAddElement,
+  onPictures,
   onReportEdited,
   onDeleteElement,
   onMoveElement,
@@ -572,6 +576,23 @@ export function VisualBuilder({
     setDropIndicator(null);
     if (!canDropOn(sourceId, targetParentId)) return;
     await onMoveElement(sourceId, { targetParentId, targetSlotName, position });
+  }
+
+  /** Where a picture file held over the page would go. Null for anything else that is dragged. */
+  function pictureDrop(e: React.DragEvent): PictureDrop | null {
+    if (dragId != null || !e.dataTransfer.types.includes('Files')) return null;
+    const target = e.target as Element;
+    if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return null;
+    const over = target.closest('[data-element-id], [data-list-band], [data-page-band]');
+    const band = over?.getAttribute('data-list-band') ?? over?.getAttribute('data-page-band');
+    if (band) {
+      const [owner, slotName] = band.split(':');
+      return inBand(Number(owner), slotName);
+    }
+    return dropPlace(report, over ? Number(over.getAttribute('data-element-id')) : null, (id) => {
+      const box = pageRef.current?.querySelector(`[data-element-id="${id}"]`)?.getBoundingClientRect();
+      return !box || e.clientY > box.top + box.height / 2;
+    });
   }
 
   function openNodeContextMenu(e: React.MouseEvent, node: ElementNode) {
@@ -1343,6 +1364,27 @@ export function VisualBuilder({
             tabIndex={-1}
             className="outline-none absolute inset-0 overflow-auto bg-desk p-4 pb-16 [scrollbar-gutter:stable]"
             onClick={() => onSelect(report.id)}
+            onDragOver={(e) => {
+              const drop = pictureDrop(e);
+              if (!drop) {
+                if (dragId == null && e.dataTransfer.types.includes('Files')) setDropIndicator(null);
+                return;
+              }
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              const { mark } = drop;
+              setDropIndicator((old) => (old?.targetId === mark.targetId && old.mode === mark.mode && old.slotName === mark.slotName ? old : mark));
+            }}
+            onDragLeave={(e) => {
+              if (dragId == null && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropIndicator(null);
+            }}
+            onDrop={(e) => {
+              const drop = pictureDrop(e);
+              if (!drop) return;
+              e.preventDefault();
+              setDropIndicator(null);
+              void onPictures([...e.dataTransfer.files], drop.place);
+            }}
           >
           {selectionTag && selectedNode && (
             <span
@@ -1381,6 +1423,7 @@ export function VisualBuilder({
             {masterPage && (
               <div
                 data-tour="master-header"
+                data-page-band={`${masterPage.id}:pageHeader`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelect(masterPage.id);
@@ -1557,7 +1600,7 @@ export function VisualBuilder({
                 />
               ))}
               {report.body.length === 0 && (
-                <div className="rounded border border-dashed border-border py-12 text-center text-dense text-muted-foreground">
+                <div className={cn('rounded border border-dashed py-12 text-center text-dense text-muted-foreground', dropIndicator?.targetId === report.id ? 'border-primary bg-primary/10' : 'border-border')}>
                   {t.emptyBody}
                 </div>
               )}
@@ -1567,6 +1610,7 @@ export function VisualBuilder({
             {masterPage && (
               <div
                 data-tour="master-footer"
+                data-page-band={`${masterPage.id}:pageFooter`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelect(masterPage.id);

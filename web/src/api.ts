@@ -369,6 +369,9 @@ export const api = {
     text?: string;
     cols?: number;
     rows?: number;
+    position?: number;
+    /** What a new image shows, in the same undo step. `data` is base64 */
+    picture?: { name: string; data: string };
   }) =>
     jsonReq<{ ok: boolean; newId: number; report: ReportSnapshot }>('/api/element/add', {
       method: 'POST',

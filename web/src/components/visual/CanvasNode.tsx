@@ -59,12 +59,14 @@ export function parseDraggedColumn(e: React.DragEvent): DraggedColumnData | null
 }
 
 /** One part of a list: items and columns can be dropped in it, also when it is empty. */
-export function ListBand({ listId, band, owner, slotName, empty, dragId, canDropOn, onDropMove, t, children }: {
+export function ListBand({ listId, band, owner, slotName, empty, marked, dragId, canDropOn, onDropMove, t, children }: {
   listId: number;
   band: string;
   owner: number;
   slotName: string;
   empty: boolean;
+  /** A picture file held over the page would go here */
+  marked: boolean;
   dragId: number | null;
   canDropOn: (sourceId: number | null, targetId: number) => boolean;
   onDropMove: (sourceId: number, targetParentId: number, slotName: string | undefined, position?: number) => void;
@@ -97,7 +99,7 @@ export function ListBand({ listId, band, owner, slotName, empty, dragId, canDrop
         if (col) parts?.dropColumn(listId, col, owner, slotName);
         else if (dragId != null) onDropMove(dragId, owner, slotName);
       }}
-      className={cn('border-t border-dashed border-border-soft p-1', over && 'bg-primary/10 outline-1 -outline-offset-1 outline-primary')}
+      className={cn('border-t border-dashed border-border-soft p-1', (over || marked) && 'bg-primary/10 outline-1 -outline-offset-1 outline-primary')}
     >
       <div className="flex h-6 items-center gap-1 font-sans text-detail text-muted-foreground">
         <span className="truncate">{bandName(t, band)}</span>
@@ -363,7 +365,7 @@ export function CanvasNode({
           {kindOf(t, node)} #{node.id}{node.displayLabel ? ` · ${node.displayLabel}` : ''}{node.dataSet ? ` [${node.dataSet}]` : ''}
         </div>
         {bands.map(({ band, rows, parentId: owner, slotName }, i) => (
-          <ListBand key={`${band}-${i}`} listId={node.id} band={band} owner={owner} slotName={slotName} empty={!rows.length} dragId={dragId} canDropOn={canDropOn} onDropMove={onDropMove} t={t}>
+          <ListBand key={`${band}-${i}`} listId={node.id} band={band} owner={owner} slotName={slotName} empty={!rows.length} marked={dropIndicator?.targetId === owner && dropIndicator.slotName === slotName} dragId={dragId} canDropOn={canDropOn} onDropMove={onDropMove} t={t}>
             {rows.map((child, at) => (
               <CanvasNode key={child.id} {...inner} node={child} parentId={owner} parentSlotName={slotName} indexInParent={at} enclosingTableId={node.id} />
             ))}
@@ -803,8 +805,14 @@ export function CanvasNode({
   }
 
   if (node.type === 'Image') {
+    const takesPicture = dropIndicator?.targetId === node.id && dropIndicator.mode === 'inside';
     return (
-      <div {...dragProps} className="inline-block">
+      <div {...dragProps} className={cn('inline-block', takesPicture && 'relative bg-primary/15 outline-2 outline-primary')}>
+        {takesPicture && (
+          <span className="pointer-events-none absolute left-0 top-0 z-10 whitespace-nowrap rounded-br bg-primary px-1 font-sans text-detail font-semibold text-primary-foreground">
+            {t.dropToReplaceImage}
+          </span>
+        )}
         <ImageCanvasBox
           node={node}
           renderVersion={renderVersion}

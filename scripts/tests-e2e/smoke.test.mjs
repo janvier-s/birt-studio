@@ -2222,3 +2222,131 @@ flow('112. Refused outline rename keeps the typed name in the input for correcti
   await box.waitFor({ state: 'detached' });
   await until('renamed element saved in engine', async () => (await engineXml()).includes('name="TakenName2"'));
 });
+
+const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGM4YGCAFTEMLQkARmxIAeJ265UAAAAASUVORK5CYII=';
+/** Files as the computer gives them: `type` is a drag event or "paste", at the middle of an element, or a little above its bottom */
+const giveFiles = (locator, type, files, low = false) =>
+  locator.evaluate((el, { type, files, low }) => {
+    const data = new DataTransfer();
+    for (const { name, mime, base64 } of files) data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name, { type: mime }));
+    const box = el.getBoundingClientRect();
+    const shared = { bubbles: true, cancelable: true };
+    const event = type === 'paste'
+      ? new ClipboardEvent('paste', { ...shared, clipboardData: data })
+      : new DragEvent(type, { ...shared, dataTransfer: data, clientX: box.left + box.width / 2, clientY: low ? box.bottom - 1 : box.top + 1 });
+    return !el.dispatchEvent(event);
+  }, { type, files, low });
+const png = (name) => ({ name, mime: 'image/png', base64: DOT });
+/** Those shown by the images of the report, without the one of the sample */
+const picturesIn = (xml) => [...xml.matchAll(/<property name="imageName">([^<]*)</g)].map((m) => m[1]).filter((name) => name !== 'sample-bars.png');
+
+flow('113. A picture pasted from the clipboard goes in at the selection, and the latest copy wins', { panels: ['visual', 'code', 'ai'] }, async ({ app }) => {
+  const { page } = app;
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const copyPicture = () => page.evaluate(async (base64) => {
+    const blob = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'image/png' });
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  }, DOT);
+  const before = await engineXml();
+  await copyPicture();
+  await app.element(PRODUCT).click();
+  await page.keyboard.press('ControlOrMeta+v');
+  const xml = await until('the pasted picture', async () => ((now) => picturesIn(now).length === 1 && now)(await engineXml()));
+  // After the selected label, in its cell
+  assert.match(xml, /<label id="49">(?:(?!<\/cell>)[\s\S])*<image id="\d+">/);
+  await app.element(48).locator('img[src^="/api/image/"]').waitFor();
+  // The new image stays selected. Another paste changes it in place.
+  await giveFiles(page.locator('body'), 'paste', [png('replacement.png')]);
+  await until('only the replacement is shown', async () => picturesIn(await engineXml()).join() === 'replacement.png');
+  await page.keyboard.press('ControlOrMeta+z');
+  await until('undo restores the first picture', async () => (await engineXml()) === xml);
+  await page.keyboard.press('ControlOrMeta+z');
+  await until('one undo takes it all back', async () => (await engineXml()) === before);
+
+  // An element copied after the picture is the one that is pasted, once
+  await app.element(TITLE).click();
+  const kept = page.waitForResponse(`**/api/element/${TITLE}/copy`);
+  await page.keyboard.press('ControlOrMeta+c');
+  await (await kept).finished();
+  await until('the copy in the clipboard', () => page.evaluate(async () => (await navigator.clipboard.readText()).includes('#29')));
+  await page.keyboard.press('ControlOrMeta+v');
+  const titles = async () => (await engineXml()).split('>Best Selling Product<').length - 1;
+  await until('the pasted label', async () => (await titles()) === 2);
+  // And a picture copied after the element
+  await copyPicture();
+  await app.element(PRODUCT).click();
+  await page.keyboard.press('ControlOrMeta+v');
+  await until('the picture', async () => picturesIn(await engineXml()).length === 1);
+  await page.waitForTimeout(400);
+  assert.equal(await titles(), 2, 'the element is not pasted too');
+
+  // The fields keep their own paste: the chat takes the picture, the report does not
+  const after = await engineXml();
+  // With a copied element still available, pasting in a dialog must not paste it behind the dialog.
+  await app.button('Réglages').click();
+  const close = app.dialog('Réglages').getByRole('button', { name: 'Fermer' }).first();
+  await close.focus();
+  await page.keyboard.press('ControlOrMeta+v');
+  await page.waitForTimeout(400);
+  assert.equal(await engineXml(), after, 'paste in a dialog leaves the report alone');
+  await close.click();
+  await app.panel('ai').locator('textarea').click();
+  await page.keyboard.press('ControlOrMeta+v');
+  await app.panel('ai').getByText('image.png').first().waitFor();
+  await app.element(TITLE).dblclick();
+  assert.equal(await giveFiles(app.element(TITLE).locator('input'), 'paste', [png('field.png')]), false);
+  await page.keyboard.press('Escape');
+  await app.panel('code').locator('.view-line').first().click();
+  await page.keyboard.press('ControlOrMeta+v');
+  // Copying there takes the text, not the element that is selected on the page
+  await page.keyboard.press('ControlOrMeta+c');
+  await until('the line of the code in the clipboard', async () => /</.test(await page.evaluate(() => navigator.clipboard.readText())));
+  await page.waitForTimeout(400);
+  assert.equal(await engineXml(), after);
+});
+
+flow('114. Picture files dropped on the page go where the mark is, and into the image under the pointer', { panels: ['visual', 'ai'] }, async ({ app }) => {
+  const { page } = app;
+  const title = app.element(TITLE);
+  const before = await engineXml();
+  await title.dblclick();
+  const field = title.locator('input');
+  assert.equal(await giveFiles(field, 'dragover', [png('field.png')]), false);
+  assert.equal(await giveFiles(field, 'drop', [png('field.png')]), false);
+  await page.keyboard.press('Escape');
+  assert.ok(await giveFiles(title, 'dragover', [png('logo.png')], true), 'the page takes the file');
+  await until('the mark under the title', async () => /border-b-primary/.test(await title.getAttribute('class')));
+  await giveFiles(title, 'drop', [png('logo.png'), png('second.png')], true);
+  const both = await until('both pictures, in order', async () => ((xml) => picturesIn(xml).length === 2 && xml)(await engineXml()));
+  assert.deepEqual(picturesIn(both), ['logo.png', 'second.png']);
+  assert.match(both, /<label id="29">(?:(?!<\/cell>)[\s\S])*logo\.png/);
+  assert.doesNotMatch(await title.getAttribute('class'), /border-b-primary/);
+
+  // Another picture on the first one: the same image shows it
+  const id = Number(both.match(/<image id="(\d+)">(?:(?!<\/image>)[\s\S])*logo\.png/)[1]);
+  const image = app.element(id);
+  await giveFiles(image, 'dragover', [png('new.svg')]);
+  await image.getByText('Remplacer', { exact: true }).waitFor();
+  const svg = { name: 'new.svg', mime: 'image/svg+xml', base64: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>').toString('base64') };
+  await giveFiles(image, 'drop', [svg]);
+  await until('the new picture', async () => new RegExp(`<image id="${id}">(?:(?!</image>)[\\s\\S])*new\\.svg`).test(await engineXml()));
+  assert.equal(picturesIn(await engineXml()).length, 2);
+
+  // The header of the page
+  await giveFiles(page.locator('[data-tour="master-header"]'), 'drop', [png('header.png')]);
+  await until('the picture in the header', async () => /<page-setup>[\s\S]*header\.png[\s\S]*<\/page-setup>/.test(await engineXml()));
+
+  // Not a picture: said, and nothing changes
+  const now = await engineXml();
+  await giveFiles(title, 'drop', [{ name: 'notes.txt', mime: 'text/plain', base64: 'bm90ZXM=' }, { name: 'fake.png', mime: 'image/png', base64: 'bm90ZXM=' }]);
+  await page.getByText('Non ajouté : notes.txt, fake.png.', { exact: false }).waitFor();
+  // The chat keeps its own drop
+  await giveFiles(app.panel('ai').locator('textarea'), 'drop', [png('chat.png')]);
+  await app.panel('ai').getByText('chat.png').first().waitFor();
+  assert.equal(await engineXml(), now);
+
+  // The elements still move, by hand
+  await app.element(PRODUCT).dragTo(app.element(REVENUE));
+  await until('the label in the other cell', async () => /<label id="49">[\s\S]*?<label id="51">|<label id="51">[\s\S]*?<label id="49">/.test((await engineXml()).match(/<cell id="50">[\s\S]*?<\/cell>/)?.[0] ?? ''));
+  assert.notEqual(before, now);
+});

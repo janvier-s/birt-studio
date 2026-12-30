@@ -69,8 +69,14 @@ final class ElementPlaces {
             DesignElementHandle created = newElement(factory, elemType, text, body, defaultRowCols);
             if (parent instanceof SimpleMasterPageHandle && targetSlot.getCount() >= 1) {
                 appendToMaster(factory, targetSlot, created);
+            } else if (body.get("position") instanceof Number n) {
+                targetSlot.add(created, Math.max(0, Math.min(targetSlot.getCount(), n.intValue())));
             } else {
                 targetSlot.add(created);
+            }
+            // Pasted or dropped: a picture that is refused leaves no empty image behind
+            if (created instanceof ImageHandle image && body.get("picture") instanceof Map<?, ?> picture) {
+                StructureService.showPicture(image, String.valueOf(picture.get("name")), String.valueOf(picture.get("data")));
             }
             cs.commit();
             return created.getID();

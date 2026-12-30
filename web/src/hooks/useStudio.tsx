@@ -35,6 +35,8 @@ import { findNodeInReport } from '../components/VisualBuilder';
 import type { TableOpPayload } from '../lib/table-op';
 import { type PreviewState } from '../components/PreviewPanel';
 import { elementReference } from '../lib/element-ref';
+import { afterItem, isPictureFile, type PicturePlace } from '../lib/picture-place';
+import { readFile } from '../components/ImagePicker';
 import { type ChatRef } from '../lib/chat-refs';
 import { elementOf, surfaceOf, type Note } from '../lib/annotations';
 import { multiText } from '../lib/multi-annot-text';
@@ -780,6 +782,47 @@ export function useStudio() {
     }
   }
 
+  /** Pictures pasted or dropped: each one is an undo step. The first may go into an image that is there, the others follow it. */
+  async function handlePictures(files: File[], place: PicturePlace) {
+    if (!report) return;
+    const refused: string[] = [];
+    let at = place;
+    try {
+      setErrorMsg(null);
+      for (const file of files) {
+        if (!isPictureFile(file)) {
+          refused.push(file.name);
+          continue;
+        }
+        const picture = { name: file.name, data: await readFile(file) };
+        if (!isHere()) return;
+        try {
+          if ('replace' in at) {
+            const id = at.replace;
+            const res = await api.mutateStructure(id, 'images', 'add', { item: picture });
+            await showEdit(id, res);
+            if (!isHere()) return;
+            handleSelect(id);
+            setStatusMsg(t.imageReplaced);
+            at = afterItem(res.report, id);
+          } else {
+            const res = await api.addElement({ type: 'Image', ...at, picture });
+            showReport(res.report);
+            if (!isHere()) return;
+            handleSelect(res.newId);
+            if (at.position != null) at = { ...at, position: at.position + 1 };
+          }
+        } catch (e: any) {
+          if (e.code !== 'IMAGE_TYPE') throw e;
+          refused.push(file.name);
+        }
+      }
+      if (refused.length) setErrorMsg(fill(t.imagesRefused, { detail: refused.join(', ') }));
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
+  }
+
   async function handleMoveElement(
     id: number,
     target: { targetParentId: number; targetSlotName?: string; position?: number },
@@ -805,8 +848,15 @@ export function useStudio() {
     }
   }
 
+  /** The latest copy is the one that is pasted: a picture copied before leaves the clipboard of the computer */
+  function markCopied(id: number) {
+    const node = report && findNodeInReport(report, id);
+    if (node) navigator.clipboard?.writeText(`${elementName(t, node)} #${id}`).catch(() => {});
+  }
+
   async function handleCopyElement(id: number) {
     if (!report) return;
+    markCopied(id);
     try {
       const { copyId } = await api.copyElement(id);
       setCopied({ id, path: report.path, copyId });
@@ -818,6 +868,7 @@ export function useStudio() {
   /** Pasted from the copy the engine keeps: the element itself is gone */
   async function handleCutElement(id: number) {
     if (!report) return;
+    markCopied(id);
     try {
       const { copyId } = await api.copyElement(id);
       setCopied({ id, path: '', copyId });
@@ -1332,7 +1383,7 @@ export function useStudio() {
     previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
     openTour, openDemoForTour, requestOpen, submitPickerPath, shownFiles, shownRecent, connect,
     quitting, answerQuit, closeReport, closeTrashed, leave, answer, leaving, showOther, outsideAsks, setOutsideAsks, openPicker,
-    handleRenameElement, handleSetProperty, handleMutateStructure, handleAddElement, handleMoveElement,
+    handleRenameElement, handleSetProperty, handleMutateStructure, handleAddElement, handlePictures, handleMoveElement,
     handleDuplicateElement, handleCopyElement, handleCutElement, handleNewPage, handlePasteElement,
     handleTableOp, handleCreateDataSource, handleCreateDataSet, handleDataChanged, handleReportEdited,
     handleBindTableColumn, handleManageTableGroup, handleDeleteElement, handleDeleteMany,

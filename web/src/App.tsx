@@ -72,7 +72,7 @@ export default function App() {
     setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, quitting, answerQuit, handleSelect,
     openTour, openDemoForTour, requestOpen, connect, closeTrashed,
     showOther, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
-    handleMutateStructure, handleAddElement, handleMoveElement, handleDuplicateElement, handleCopyElement,
+    handleMutateStructure, handleAddElement, handlePictures, handleMoveElement, handleDuplicateElement, handleCopyElement,
     handleCutElement, handleNewPage, handlePasteElement, handleTableOp, handleCreateDataSource,
     handleCreateDataSet, handleDataChanged, handleReportEdited, handleBindTableColumn, handleManageTableGroup,
     handleDeleteElement, handleDeleteMany, handleSetPropertyBatch, handleSelectMany, applyDraft,
@@ -319,6 +319,7 @@ export default function App() {
                     onSetProperty={handleSetProperty}
                     onMutateStructure={handleMutateStructure}
                     onAddElement={handleAddElement}
+                    onPictures={handlePictures}
                     onReportEdited={handleReportEdited}
                     onDeleteElement={(id) => handleDeleteElement(id)}
                     onMoveElement={handleMoveElement}

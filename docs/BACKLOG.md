@@ -22,8 +22,8 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - **Developer mode**: run Claude Code in a system sandbox. Today it has the rights of the user. Changes in `web/dist` are not in its list of changes.
 
 ## Suggested next batch (open items), in order
-(The original 10-item first batch is built except for image paste/drop and data-bound images.)
-1. Images (paste/drop and image from data)
+(The original 10-item first batch is built except for data-bound images.)
+1. Images (image from data)
 2. Values inside text
 3. Page setup form
 4. Preview with sample data
@@ -48,7 +48,7 @@ Size: S = small, M = medium, L = large. IDs: plain = walkthrough, E = Eclipse co
 - [x] **Preview language and time zone** - See dates, numbers and translations as a given reader will. (S) [E8, AX4]
 - [x] **Connection profiles** - Keep database settings outside the report and reuse them, test or live. (M) [AX3, E7]
 - [x] **Test connection** - Find a wrong address or password before the first preview. (S) [D4]
-- [ ] **Images** - Choose, paste or drop a logo, or take an image from the data. File picker is built (`ImagePicker.tsx`); paste/drop and data-bound images remain. (M) [T4, O8]
+- [ ] **Images** - Choose, paste or drop a logo, or take an image from the data. File picker (`ImagePicker.tsx`), paste and drop (`picture-place.ts`) are built; data-bound images remain. (M) [T4, O8]
 - [x] **Excel and Word export** - Deliver these formats and be told what may be lost. (M) [O5, AX10]
 - [x] **Undo one AI request** - See everything one request changed and take it all back. (M) [O2]
 - [x] **More items to insert** - Add total pages and the date from the Insert menu. (S) [T9]

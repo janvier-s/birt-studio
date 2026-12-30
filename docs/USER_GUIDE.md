@@ -68,6 +68,13 @@ Saisissez n'importe quel élément (`Label`, `Text`, `Data`, `Image`, `AutoText`
 - **Dans une cellule (`Cell`), dans le corps du rapport ou dans l'en-tête / pied de page maître** (repérez l'encadré bleu).
 Chaque déplacement utilise les commandes natives `SlotHandle.shift` et `SlotHandle.move` de BIRT : aucun XML cassé, et annulation complète avec `Cmd+Z`.
 
+**Ajouter un logo ou une autre image** (PNG, JPEG, GIF, SVG ou BMP)
+- **Glissez les fichiers** sur le canevas. Le repère bleu indique où ils seront ajoutés, dans l'ordre.
+- **Collez une image** avec `Cmd+V` / `Ctrl+V`. Elle va dans la cellule sélectionnée, après l'élément sélectionné ou à la fin du rapport si rien n'est sélectionné.
+- **Pour remplacer une image**, glissez le fichier dessus ou sélectionnez-la avant de coller. Elle garde sa taille et son style. Chaque image ajoutée reste sélectionnée, donc un deuxième collage la remplace. `Cmd+Z` / `Ctrl+Z` annule la dernière opération.
+
+Copier ou couper un élément du rapport remplace le contenu du presse-papiers par un court texte qui identifie cet élément. Le raccourci colle la dernière copie, image ou élément. La commande **Coller** du menu colle uniquement des éléments du rapport.
+
 ### 4. Clic droit partout pour la mise en page instantanée
 Faites un clic droit sur n'importe quel élément, dans la **Structure du corps** ou sur le **Canevas visuel** :
 - **Actions universelles :** Renommer (`F2`), Dupliquer (`Cmd+D`), Copier (`Cmd+C`), Couper (`Cmd+X`), Coller (`Cmd+V`), Monter / Descendre, Supprimer (`⌫`).
@@ -525,7 +532,7 @@ Le tableau donne les touches d'origine.
 | `Glisser-déposer` (Structure ou Canevas) | Réordonner ou déplacer dans une cellule, le corps ou une page maître |
 | `Glisser-déposer` (Données → Tableau) | Lier une colonne (`ComputedColumn` + `Data` + `Label` d'en-tête) en une transaction annulable |
 | `Cmd+D` / `Ctrl+D` | Dupliquer l'élément sélectionné |
-| `Cmd+C` / `Cmd+V` | Copier et coller l'élément dans un conteneur ou après un voisin |
+| `Cmd+C` / `Cmd+V` | Copier et coller l'élément dans un conteneur ou après un voisin. `Cmd+V` / `Ctrl+V` colle aussi une image |
 | `Cmd+X` | Couper l'élément, pour le coller ailleurs |
 | `Retour arrière` / `Suppr` | Supprimer l'élément sélectionné (hors saisie texte) |
 
