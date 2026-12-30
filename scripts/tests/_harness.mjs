@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import fs, { mkdtempSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +30,7 @@ function copyOfSample(sample) {
 }
 
 export const AXELOR_INVOICE_REPORT =
-  '/Users/Janvier/Work/80-89-reference/81-third-party-repos/81.03-axelor-open-suite/modules/axelor-open-suite/axelor-account/src/main/resources/reports/Invoice.rptdesign';
+  process.env.BIRT_TEST_AXELOR_INVOICE || '/Users/Janvier/Work/80-89-reference/81-third-party-repos/81.03-axelor-open-suite/modules/axelor-open-suite/axelor-account/src/main/resources/reports/Invoice.rptdesign';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -160,6 +160,19 @@ export function findSlot(node, slotName) {
   if (!node || !Array.isArray(node.slots)) return null;
   const target = String(slotName).toLowerCase();
   return node.slots.find((s) => String(s.name || '').toLowerCase() === target) || null;
+}
+
+/**
+ * Stand-ins for the Claude and OpenCode programs, for a computer that has neither: call before startTestStack.
+ * They only say a version, so OpenCode lists no model.
+ */
+export function useStandInAgents() {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'birt-agents-'));
+  for (const name of ['claude', 'opencode']) {
+    const file = path.join(folder, name);
+    writeFileSync(file, '#!/bin/sh\n[ "$1" = --version ] && echo 1.0.0\nexit 0\n', { mode: 0o755 });
+    process.env[`BIRT_CLI_${name.toUpperCase()}`] = file;
+  }
 }
 
 export async function startTestStack(options = {}) {

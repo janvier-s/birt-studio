@@ -7,13 +7,14 @@ import {
   AXELOR_INVOICE_REPORT,
   ROOT_DIR,
   findNode,
-  startTestStack,
+  startTestStack, useStandInAgents
 } from './_harness.mjs';
 
 describe('AI Architecture v2 Modes, Truthful Providers, and Visibility Metadata', () => {
   let stack;
 
   before(async () => {
+    useStandInAgents();
     stack = await startTestStack({ daemonPort: 4183, bridgePort: 4182 });
   });
 

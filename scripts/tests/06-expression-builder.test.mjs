@@ -490,8 +490,7 @@ describe('Expression builder', () => {
     assert.equal(readFileSync(file, 'utf8'), FIXTURE);
   });
 
-  test('every column used by Invoice.rptdesign is offered where it is used, and its code is accepted', async () => {
-    assert.ok(existsSync(AXELOR_INVOICE_REPORT), 'Invoice.rptdesign is needed');
+  test('every column used by Invoice.rptdesign is offered where it is used, and its code is accepted', { skip: !existsSync(AXELOR_INVOICE_REPORT) && 'needs a copy of Axelor Open Suite' }, async () => {
     const copy = path.join(dir, 'Invoice.rptdesign');
     copyFileSync(AXELOR_INVOICE_REPORT, copy);
     const report = await post('/api/open', { path: copy });

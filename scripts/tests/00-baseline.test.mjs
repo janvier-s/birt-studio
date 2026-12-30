@@ -9,6 +9,7 @@ import {
   findNode,
   findSlot,
   startTestStack,
+  useStandInAgents,
 } from './_harness.mjs';
 
 describe('Phase 0 + 1 baseline regression suite', () => {
@@ -19,6 +20,7 @@ describe('Phase 0 + 1 baseline regression suite', () => {
       existsSync(CLASSIC_MODELS_REPORT),
       `Sample report not found at ${CLASSIC_MODELS_REPORT}`,
     );
+    useStandInAgents();
     stack = await startTestStack({ daemonPort: 4179, bridgePort: 4178 });
   });
 
