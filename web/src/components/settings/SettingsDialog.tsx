@@ -4,6 +4,7 @@ import { api } from '../../api';
 import type { Lang, Messages } from '../../i18n';
 import { aboutText, APP_VERSION, commitLabel, LICENSE_ID, LICENSE_TEXT, NOTICE_TEXT, sourceUrl } from '../../lib/about';
 import { cn, FOCUS_RING } from '../../lib/cn';
+import { saveReportFolders } from '../../lib/report-folders';
 import { getSetting, reportFolders, resetSettings, useSetting } from '../../lib/settings';
 import { Button } from '../ui/button';
 import { Modal } from '../Modal';
@@ -259,7 +260,11 @@ function General({ lang, defaultDir, t }: { lang: Lang; defaultDir: string; t: M
               size="sm"
               onBlur={() => setResetting(false)}
               onClick={() => {
-                if (resetting) resetSettings();
+                if (resetting) {
+                  resetSettings();
+                  // The server has them too
+                  void saveReportFolders([]).catch(() => {});
+                }
                 setResetting(!resetting);
               }}
             >
@@ -274,10 +279,11 @@ function General({ lang, defaultDir, t }: { lang: Lang; defaultDir: string; t: M
 
 function Folders({ defaultDir, t }: { defaultDir: string; t: Messages }) {
   const s = t.settings;
-  const [saved, setSaved] = useSetting('folders');
+  const [saved] = useSetting('folders');
   const [typed, setTyped] = useState('');
   const [error, setError] = useState('');
   const folders = reportFolders(saved, defaultDir);
+  const save = (next: string[]) => saveReportFolders(next).then(() => setError(''), (err: Error) => setError(err.message));
 
   async function add() {
     const dir = typed.trim().replace(/^['"]|['"]$/g, '');
@@ -285,12 +291,11 @@ function Folders({ defaultDir, t }: { defaultDir: string; t: Messages }) {
     try {
       // A missing folder gives an empty list, not an error
       if (!(await api.listFiles(dir)).files.length) return setError(s.folderEmpty);
-      setSaved([...new Set([...folders, dir])]);
-      setTyped('');
-      setError('');
     } catch {
-      setError(t.pickerBadFolder);
+      return setError(t.pickerBadFolder);
     }
+    await save([...new Set([...folders, dir])]);
+    setTyped('');
   }
 
   return (
@@ -299,8 +304,8 @@ function Folders({ defaultDir, t }: { defaultDir: string; t: Messages }) {
         {folders.map((dir, i) => (
           <li key={dir} className="flex items-center gap-1 rounded-control bg-fill pl-2.5 text-dense">
             <span className="min-w-0 flex-1 truncate" title={dir}>{dir}</span>
-            <IconButton label={s.folderUp} disabled={i === 0} onClick={() => setSaved([...folders.slice(0, i - 1), dir, folders[i - 1], ...folders.slice(i + 1)])}><ArrowUp aria-hidden /></IconButton>
-            <IconButton label={s.folderRemove} disabled={saved.length === 0} onClick={() => setSaved(folders.filter((f) => f !== dir))}><X aria-hidden /></IconButton>
+            <IconButton label={s.folderUp} disabled={i === 0} onClick={() => void save([...folders.slice(0, i - 1), dir, folders[i - 1], ...folders.slice(i + 1)])}><ArrowUp aria-hidden /></IconButton>
+            <IconButton label={s.folderRemove} disabled={saved.length === 0} onClick={() => void save(folders.filter((f) => f !== dir))}><X aria-hidden /></IconButton>
           </li>
         ))}
       </ul>

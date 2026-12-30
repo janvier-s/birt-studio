@@ -123,6 +123,7 @@ const cssLength = (value?: string | null) => (value?.trim().endsWith('%') ? valu
 export function ImageCanvasBox({
   node,
   renderVersion,
+  trusted,
   ring,
   t,
   onPick,
@@ -131,6 +132,7 @@ export function ImageCanvasBox({
 }: {
   node: ElementNode;
   renderVersion: number;
+  trusted?: boolean;
   t: Messages;
   onPick: (picture: { name: string; data: string }) => Promise<unknown>;
   ring: string;
@@ -144,7 +146,7 @@ export function ImageCanvasBox({
 
   const imgSrc =
     node.source === 'url' && node.uri?.startsWith('http')
-      ? node.uri
+      ? (trusted ? node.uri : null)
       : node.hasPreviewImage
         ? `/api/image/${node.id}?v=${renderVersion}`
         : null;
@@ -212,6 +214,7 @@ export function CanvasNode({
   dropIndicator,
   columnDropTarget,
   renderVersion,
+  trusted,
   zoom,
   t,
   onSelect,
@@ -244,6 +247,7 @@ export function CanvasNode({
   dropIndicator: DropIndicator | null;
   columnDropTarget: ColumnDropTarget | null;
   renderVersion: number;
+  trusted?: boolean;
   zoom: number;
   t: Messages;
   onSelect: (id: number) => void;
@@ -338,7 +342,7 @@ export function CanvasNode({
 
   // What the items inside need too
   const inner = {
-    selectedId, inlineEditId, inlineDraft, dragId, dropIndicator, columnDropTarget, renderVersion, zoom, t, onSelect,
+    selectedId, inlineEditId, inlineDraft, dragId, dropIndicator, columnDropTarget, renderVersion, trusted, zoom, t, onSelect,
     onStartInlineEdit, onInlineChange, onCommitInlineEdit, onCancelInlineEdit, onResize, onPickImage, onResizeColumns, onDragStartNode,
     onDragEndNode, onSetDropIndicator, onSetColumnDropTarget, onDropColumn, onOpenTableWorkbench, canDropOn, onDropMove, onContextMenuNode,
   };
@@ -804,6 +808,7 @@ export function CanvasNode({
         <ImageCanvasBox
           node={node}
           renderVersion={renderVersion}
+          trusted={trusted}
           ring={ring}
           t={t}
           onPick={(picture) => onPickImage(node.id, picture)}

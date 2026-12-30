@@ -158,7 +158,7 @@ export function BodyTreeNode({
   onSelect: (id: number) => void;
   onStartRename: (node: ElementNode) => void;
   onEditChange: (val: string) => void;
-  onCommitRename: (id: number) => void;
+  onCommitRename: (id: number, explicit?: boolean) => void;
   onCancelRename: () => void;
   onDragStartNode?: (id: number) => void;
   onDragEndNode?: () => void;
@@ -291,10 +291,10 @@ export function BodyTreeNode({
                 onChange={(e) => onEditChange(e.target.value)}
                 onKeyDown={(e) => {
                   e.stopPropagation();
-                  if (e.key === 'Enter') onCommitRename(node.id);
+                  if (e.key === 'Enter') onCommitRename(node.id, true);
                   if (e.key === 'Escape') onCancelRename();
                 }}
-                onBlur={() => onCommitRename(node.id)}
+                onBlur={() => onCommitRename(node.id, false)}
                 className="min-w-0 flex-1 rounded border border-primary bg-field px-1 text-dense text-foreground focus:outline-none"
               />
               <button
@@ -302,7 +302,7 @@ export function BodyTreeNode({
                 aria-label={t.rename}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  onCommitRename(node.id);
+                  onCommitRename(node.id, true);
                 }}
                 className="text-success"
               >
@@ -454,7 +454,7 @@ export function ResourceSubGroup({
   onSelect: (id: number) => void;
   onStartRename: (node: ElementNode) => void;
   onEditChange: (val: string) => void;
-  onCommitRename: (id: number) => void;
+  onCommitRename: (id: number, explicit?: boolean) => void;
   onCancelRename: () => void;
   onContextMenuNode: (e: React.MouseEvent, node: ElementNode) => void;
 }) {

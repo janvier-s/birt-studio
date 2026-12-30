@@ -2,7 +2,7 @@
 // It starts it as the window will, makes PDF files, saves, uses the terminal, then checks that nothing is left running.
 // BIRT_CHECK_UNDER: a command to put before, such as "sandbox-exec -f <rules>". BIRT_CHECK_REPORTS: a folder of more reports.
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -168,6 +168,11 @@ try {
   done(`sign-in: ${login.command}`);
   assert.equal((await (await ask('/api/settings/ai', { appMode: true })).json()).appMode, false);
   done('no developer mode');
+
+  // Without a model, Nano stops on the missing file. Any other message: its native libraries did not load
+  const nano = spawnSync(nodeBin, [path.join(app, 'server', 'nano.mjs'), path.join(work, 'none.gguf'), 'fr'], { env, input: '', encoding: 'utf8', timeout: 60000 });
+  assert.match(nano.stderr, /file not found/, `the libraries of Nano: ${nano.error ?? nano.stderr}`);
+  done('the libraries of Nano load');
 
   process.kill(one.java, 'SIGKILL');
   assert.ok(await until(() => !alive(one.java), 8000));

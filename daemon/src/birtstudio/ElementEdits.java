@@ -35,9 +35,11 @@ final class ElementEdits {
             }
             cs.commit();
             return count;
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -48,21 +50,27 @@ final class ElementEdits {
         try {
             applyName(h, newName);
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
     private static void applyName(DesignElementHandle h, String newName) throws Exception {
         IElementDefn defn = h.getDefn();
         boolean clear = newName == null || newName.isEmpty();
-        String old = h.getName();
-        if (defn.getNameOption() != MetaDataConstants.NO_NAME) {
-            if (h instanceof GroupHandle group && !clear) {
+        if (h instanceof GroupHandle group) {
+            if (clear) {
+                DataBindings.requireUnused(group);
+                group.clearProperty("groupName");
+            } else {
                 DataBindings.renameGroup(group, newName);
-                return;
             }
+            return;
+        }
+        if (defn.getNameOption() != MetaDataConstants.NO_NAME) {
             if (Renames.concerns(h) && !clear) {
                 Renames.rename(h, newName);
                 return;
@@ -70,20 +78,15 @@ final class ElementEdits {
             try {
                 h.setName(clear ? null : newName);
                 // Without a name, the label stored below would show again
-                if (!clear) {
-                    // BIRT does not follow a data set or page model name written in plain text
-                    References.followRename(currentDesign, h, old, newName);
-                    return;
-                }
+                if (!clear) return;
             } catch (NameException e) {
                 // Rows, cells and columns take no name: keep a label instead. A label would not show on a named element.
                 if (h.getName() != null && !h.getName().isEmpty()) throw e;
+                // Any other reason, such as a name already used, is about the name
+                if (!NameException.DESIGN_EXCEPTION_NAME_FORBIDDEN.equals(e.getErrorCode())) throw e;
             }
         }
-        if (h.getPropertyDefn("groupName") != null) {
-            if (clear) h.clearProperty("groupName");
-            else DataBindings.renameGroup((GroupHandle) h, newName);
-        } else if (h.getPropertyDefn("bookmarkDisplayName") != null) {
+        if (h.getPropertyDefn("bookmarkDisplayName") != null) {
             if (clear) h.clearProperty("bookmarkDisplayName");
             else h.setProperty("bookmarkDisplayName", newName);
         } else {
@@ -130,8 +133,14 @@ final class ElementEdits {
         }
         IElementPropertyDefn pd = h.getPropertyDefn(propName);
         if ("style".equals(propName) && !isBlank(value)) StyleService.requireStyle(h, value);
-        if (h instanceof GroupHandle group && "groupName".equals(propName) && !isBlank(value)) {
-            DataBindings.renameGroup(group, String.valueOf(value));
+        if (h instanceof GroupHandle group && "groupName".equals(propName)) {
+            // BIRT takes a name made of spaces as no name
+            if (value == null || String.valueOf(value).isBlank()) {
+                DataBindings.requireUnused(group);
+                group.clearProperty(propName);
+            } else {
+                DataBindings.renameGroup(group, String.valueOf(value));
+            }
             return;
         }
         if (value == null || (value instanceof String s && s.isEmpty())) {
@@ -193,20 +202,23 @@ final class ElementEdits {
                     throw new IllegalArgumentException("Unknown property: " + name);
                 }
                 requireNoContents(target, name);
-                if (target instanceof ParameterHandle param && "name".equals(name)) {
+                if (Boolean.TRUE.equals(change.get("clear"))) {
+                    if (target instanceof GroupHandle group && "groupName".equals(name)) DataBindings.requireUnused(group);
+                    target.clearProperty(name);
+                } else if (target instanceof ParameterHandle param && "name".equals(name)) {
                     References.renameParameter(param, String.valueOf(change.get("value")), false);
                 } else if ("name".equals(name) && !isBlank(change.get("value")) && Renames.concerns(target)) {
                     Renames.rename(target, String.valueOf(change.get("value")).trim());
-                } else if (Boolean.TRUE.equals(change.get("clear"))) {
-                    target.clearProperty(name);
                 } else {
                     setSmartProperty(target, name, change.get("value"));
                 }
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -218,9 +230,11 @@ final class ElementEdits {
         try {
             applyStructureChange(id, body);
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -233,11 +247,17 @@ final class ElementEdits {
             StructureService.showPicture(image, String.valueOf(item.get("name")), String.valueOf(item.get("data")));
             return;
         }
+        // Written on an item that uses the bindings of another, the change would be lost: BIRT reads those of the other
+        if ("update".equals(action) && "boundDataColumns".equals(propName) && h instanceof ReportItemHandle item) h = ExpressionService.bindingsOwner(item);
         PropertyHandle ph = h.getPropertyHandle(propName);
         if (ph == null) throw new IllegalArgumentException("Unknown property: " + propName);
 
         if ("remove".equals(action)) {
-            StructureService.remove(h, ph, ((Number) body.get("index")).intValue());
+            int idx = ((Number) body.get("index")).intValue();
+            String removedComputed = "computedColumns".equals(propName) && h instanceof DataSetHandle
+                && StructureService.at(ph, idx) instanceof ComputedColumnHandle c ? c.getName() : null;
+            StructureService.remove(h, ph, idx);
+            if (removedComputed != null) DatasetRules.forget((DataSetHandle) h, removedComputed, null);
             return;
         }
         Map<String, Object> fields = body.get("item") instanceof Map<?, ?> m
@@ -252,11 +272,25 @@ final class ElementEdits {
             // Renaming a binding: the data items that read it by resultSetColumn must follow it
             String oldBinding = "boundDataColumns".equals(propName) && fields.containsKey("name") && sh.getMember("name") != null
                 ? sh.getMember("name").getStringValue() : null;
-            String newBinding = oldBinding == null ? null : String.valueOf(fields.get("name")).trim();
+            String newBinding = oldBinding == null || fields.get("name") == null ? "" : String.valueOf(fields.get("name")).trim();
             if (oldBinding != null && !newBinding.isEmpty() && h instanceof ReportItemHandle owner) {
                 if (Boolean.TRUE.equals(body.get("ask"))) Renames.askBinding(owner, oldBinding, newBinding);
                 // While it has its old name: that is how the places that read it are found
                 Renames.renameBinding(owner, oldBinding, newBinding);
+                fields = new LinkedHashMap<>(fields);
+                fields.remove("name");
+            }
+            // Renaming a data set computed column: dataSetRow[...] and row[...] references must follow it
+            String oldComputed = "computedColumns".equals(propName) && h instanceof DataSetHandle
+                && fields.containsKey("name") && sh.getMember("name") != null
+                ? sh.getMember("name").getStringValue() : null;
+            String newComputed = oldComputed == null || fields.get("name") == null ? "" : String.valueOf(fields.get("name")).trim();
+            if (oldComputed != null && !newComputed.isEmpty() && !newComputed.equals(oldComputed)) {
+                DataSetHandle ds = (DataSetHandle) h;
+                DatasetRules.nameOf(ds, newComputed, oldComputed);
+                Renames.followColumn(ds, oldComputed, newComputed);
+                sh.getMember("name").setValue(newComputed);
+                DatasetRules.forget(ds, oldComputed, newComputed);
                 fields = new LinkedHashMap<>(fields);
                 fields.remove("name");
             }

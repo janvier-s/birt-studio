@@ -37,10 +37,39 @@ final class ReportRender {
 
     /** Images are written into the page itself: a browser refuses to load local files, and a downloaded report stays complete. */
     private static final class InlineImages extends HTMLCompleteImageHandler {
+        private final boolean untrusted;
+        private final java.nio.file.Path reportDir;
+
+        InlineImages(boolean untrusted, java.nio.file.Path reportDir) {
+            this.untrusted = untrusted;
+            this.reportDir = reportDir;
+        }
+
+        private boolean blocked(IImage image) {
+            if (!untrusted) return false;
+            String id = image.getID();
+            if (id == null || id.isBlank()) return false;
+            String lower = id.trim().toLowerCase(Locale.ROOT);
+            if (lower.startsWith("data:")) return false;
+            return !ReportResources.isInsideDir(reportDir, id);
+        }
+
+        @Override
+        public String onURLImage(IImage image, Object context) {
+            return blocked(image) ? "" : super.onURLImage(image, context);
+        }
+
+        @Override
+        public String onFileImage(IImage image, Object context) {
+            return blocked(image) ? "" : super.onFileImage(image, context);
+        }
+
         @Override
         protected String handleImage(IImage image, Object context, String prefix, boolean needMap) {
             byte[] data = image.getImageData();
-            if (data == null || data.length == 0) return super.handleImage(image, context, prefix, needMap);
+            if (data == null || data.length == 0) {
+                return blocked(image) ? "" : super.handleImage(image, context, prefix, needMap);
+            }
             String mime = image.getMimeType();
             if (mime == null || mime.isBlank()) mime = ElementImage.guessImageMime(String.valueOf(image.getExtension()));
             return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(data);
@@ -119,13 +148,16 @@ final class ReportRender {
         IReportRunnable runnable;
         IRunAndRenderTask task;
         try {
-            runnable = Engines.reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes));
+            runnable = guard != null
+                ? Engines.reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes), ReportResources.confined(baseName))
+                : Engines.reportEngine.openReportDesign(baseName, new ByteArrayInputStream(xmlBytes));
             task = Engines.reportEngine.createRunAndRenderTask(runnable);
         } catch (EngineException e) {
             throw RenderProblems.explained(e, List.of(), xmlBytes);
         }
         try {
             List<Map<String, Object>> withoutAddress = dropImagesWithoutAddress(runnable);
+            if (guard != null) withoutAddress.addAll(dropUntrustedImages(runnable, baseName));
             if ("PDF".equals(format) && Boolean.TRUE.equals(body.get("pdfUa"))) makeAccessible(runnable, baseName, AxelorRender.language(xmlBytes, asked, body.get("locale")), body.get("appLocale"));
             Map<String, Object> params = new HashMap<>(asked);
             if (runnable.getDesignHandle() instanceof ReportDesignHandle copy) params.putAll(DataService.useConnection(copy, body.get("connection")));
@@ -137,7 +169,7 @@ final class ReportRender {
                     else task.setParameterValue(e.getKey(), value);
                 }
             }
-            ByteArrayOutputStream out = new ByteArrayOutputStream(65536);
+            Limits.Output out = new Limits.Output(Limits.RENDER_BYTES, task::cancel);
             List<long[]> areas = new ArrayList<>();
             if ("HTML".equals(format)) {
                 HTMLRenderOption opt = new HTMLRenderOption();
@@ -145,7 +177,7 @@ final class ReportRender {
                 opt.setOutputStream(out);
                 opt.setEmbeddable(false);
                 opt.setEnableInlineStyle(true);
-                opt.setImageHandler(new InlineImages());
+                opt.setImageHandler(new InlineImages(guard != null, ReportResources.reportDir(baseName)));
                 // Writes an `iid` on each item, so that the preview can tell which element was clicked
                 opt.setEnableMetadata(true);
                 opt.setMetadataFilter(element -> {
@@ -179,11 +211,15 @@ final class ReportRender {
                     task.run();
                     return null;
                 });
-            } catch (EngineException e) {
-                throw RenderProblems.explained(e, task.getErrors(), xmlBytes);
+            } catch (Throwable e) {
+                // The cause, not one of the many errors that follow from it
+                out.check();
+                if (e instanceof EngineException failed) throw RenderProblems.explained(failed, task.getErrors(), xmlBytes);
+                throw e;
             } finally {
                 if (guard != null) ReportTrust.require(List.of(), guard, xmlBytes);
             }
+            out.check();
             long elapsed = System.currentTimeMillis() - t0;
             List<?> errors = task.getErrors();
             String errSummary = "";
@@ -203,9 +239,9 @@ final class ReportRender {
             if (errSummary.isEmpty() && !problems.isEmpty()) errSummary = String.valueOf(problems.get(0).get("message"));
 
             job.done();
-            byte[] bytes = out.toByteArray();
             ex.getResponseHeaders().set("Content-Type", RENDER_TYPES.get(format));
             ex.getResponseHeaders().set("X-Render-Ms", String.valueOf(elapsed));
+            if (guard == null) ex.getResponseHeaders().set("X-Render-Trusted", "1");
             // Encoded: a header refuses most characters, and one accent would lose the whole preview
             ex.getResponseHeaders().set("X-Render-Errors", URLEncoder.encode(errSummary, StandardCharsets.UTF_8).replace("+", "%20"));
             if (!errSummary.isEmpty()) {
@@ -219,9 +255,10 @@ final class ReportRender {
             }
             if (!areas.isEmpty()) ex.getResponseHeaders().set("X-Render-Map", rememberAreas(areas));
             if ("PDF".equals(format)) ex.getResponseHeaders().set("X-Render-Source", rememberSource(baseName, xmlBytes));
-            ex.sendResponseHeaders(200, bytes.length);
+            ex.sendResponseHeaders(200, out.size());
             try (OutputStream os = ex.getResponseBody()) {
-                os.write(bytes);
+                // Without a second copy
+                out.writeTo(os);
             }
         } finally {
             task.close();
@@ -272,6 +309,37 @@ final class ReportRender {
             }
             Map<String, Object> problem = new LinkedHashMap<>();
             problem.put("message", "Image " + (image.getName() == null ? "#" + image.getID() : "\"" + image.getName() + "\"") + " has no address: it is not shown.");
+            problem.put("elementId", image.getID());
+            problem.put("count", 1);
+            out.add(problem);
+        }
+        return out;
+    }
+
+    /** When untrusted, drop remote URL or outside-folder images from the render copy so PDF/HTML/DOCX emitters never fetch them. */
+    private static List<Map<String, Object>> dropUntrustedImages(IReportRunnable runnable, String baseName) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!(runnable.getDesignHandle() instanceof ReportDesignHandle design)) return out;
+        java.nio.file.Path reportDir = ReportResources.reportDir(baseName);
+        for (DesignElementHandle h : References.everything(design)) {
+            if (!(h instanceof ImageHandle image)) continue;
+            String source = String.valueOf(image.getSource());
+            if (DesignChoiceConstants.IMAGE_REF_TYPE_EMBED.equals(source) || DesignChoiceConstants.IMAGE_REF_TYPE_EXPR.equals(source)) continue;
+            String uri = image.getURI();
+            if (ElementEdits.isBlank(uri)) continue;
+            String cleaned = uri.trim();
+            if (cleaned.length() >= 2 && ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) || (cleaned.startsWith("'") && cleaned.endsWith("'")))) {
+                cleaned = cleaned.substring(1, cleaned.length() - 1).trim();
+            }
+            if (cleaned.toLowerCase(Locale.ROOT).startsWith("data:") || ReportResources.isInsideDir(reportDir, cleaned)) continue;
+            try {
+                image.drop();
+            } catch (Exception partOfALibrary) {
+                continue;
+            }
+            Map<String, Object> problem = new LinkedHashMap<>();
+            problem.put("message", "Image " + (image.getName() == null ? "#" + image.getID() : "\"" + image.getName() + "\"")
+                + " points to a remote address or outside the report folder: trust the report to load it.");
             problem.put("elementId", image.getID());
             problem.put("count", 1);
             out.add(problem);

@@ -2,9 +2,14 @@
 
 export interface PreviewSnapshot {
   report: string;
+  /** Stable report path identity so two reports sharing a filename never collide */
+  path?: string;
   format: 'PDF' | 'HTML';
   pdf?: Blob;
   html?: string;
+  trusted?: boolean;
+  /** True only when the user explicitly allowed remote http(s) images for this trusted HTML preview */
+  remoteImages?: boolean;
   /** When the render ended */
   at: number;
 }
@@ -15,8 +20,8 @@ export type PreviewMessage =
   /** From the separate window, every few seconds. `have`: the time of the render it shows, 0 for none */
   | { type: 'ask'; have: number }
   /** From a main window, `from`: `snapshot` is null when the open report has no preview yet */
-  | { type: 'snapshot'; from: string; snapshot: PreviewSnapshot | null; status: PreviewStatus; report: string }
-  | { type: 'status'; from: string; status: PreviewStatus; report: string }
+  | { type: 'snapshot'; from: string; snapshot: PreviewSnapshot | null; status: PreviewStatus; report: string; path?: string }
+  | { type: 'status'; from: string; status: PreviewStatus; report: string; path?: string }
   /** The main window, or its preview, closes */
   | { type: 'bye'; from: string };
 

@@ -73,9 +73,12 @@ final class AxelorCredentials {
                 else element.setProperty(name, "odaURL".equals(name) ? STANDARD : null);
             }
             steps.commit();
-        } catch (SemanticException | RuntimeException e) {
+        } catch (Throwable t) {
             steps.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof SemanticException ex) throw ex;
+            if (t instanceof RuntimeException ex) throw ex;
+            throw new RuntimeException(t);
         }
         return found.size();
     }

@@ -2,7 +2,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directories: [/web, /server, /desktop]
+    directories: [/web, /server, /desktop, /scripts/tests-e2e]
     schedule: { interval: monthly }
     groups:
       small:

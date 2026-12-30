@@ -8,6 +8,7 @@ import { pictureNote, readPictures } from './annotations.mjs';
 import { readFindings, readPages, reviewPrompt } from './pdf-review.mjs';
 import { answerReader } from './ai-live.mjs';
 import { FileRefusal, MAX_BODY, createAttachments } from './attachments.mjs';
+import { MAX_RENDER_BYTES } from './read-body.mjs';
 import { nextReader } from './ai-next.mjs';
 import { WEB_AGENTS, createWebChats, markReader, reportMark, structureOnly, webReader } from './ai-web.mjs';
 import { maskText } from './redact.mjs';
@@ -144,8 +145,9 @@ export function chatRoutes({
       const elRes = await daemonFetch(`/api/element/${selected()}`);
       if (!elRes.ok) return context;
       // A selected connection holds its password
-      const el = hideSecrets(await elRes.json());
-      if (structure && structureOnly('birt_get_element', el).note) return context;
+      const read = hideSecrets(await elRes.json());
+      const el = structure ? structureOnly('birt_get_element', read) : read;
+      if (el.note) return context;
       const setProps = (el.properties || [])
         .filter((p) => p.isLocal)
         .map((p) => `${p.name}=${JSON.stringify(p.value)}`)
@@ -632,7 +634,7 @@ export function chatRoutes({
   let printRoot;
 
   async function handleOpenPdf(req, res, url) {
-    const pdf = await readBody(req);
+    const pdf = await readBody(req, MAX_RENDER_BYTES);
     if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') return sendJson(res, 400, { ok: false, error: 'Not a PDF' });
     const name = (url.searchParams.get('name') || '').replace(/[^\p{L}\p{N} ._-]/gu, '_').replace(/^[.\s-]+/, '').slice(0, 100) || 'report';
     printRoot ??= mkdtempSync(path.join(os.tmpdir(), 'birt-print-'));
@@ -765,7 +767,7 @@ export function chatRoutes({
           return sendJson(res, 200, await turn.card);
         }
       } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
+        return sendJson(res, err.status || 400, { ok: false, error: err.message });
       }
     }
 

@@ -259,34 +259,45 @@ final class DataBindings {
     }
 
     /** Totals name the group they are computed on: BIRT refuses the whole table when that group is gone. */
-    static void renameGroup(GroupHandle group, String name) throws Exception {
+    static void renameGroup(GroupHandle group, String wanted) throws Exception {
         String old = group.getName();
         CommandStack cs = group.getModuleHandle().getCommandStack();
         cs.startTrans("Rename group");
         try {
-            group.setName(name);
+            group.setName(wanted.trim());
+            // As BIRT keeps it: the totals must name the same one
+            String name = group.getName();
             if (old != null && !old.equals(name)) {
-                for (DesignElementHandle h : inScope(group.getContainer(), old)) renameInTotals(h, old, name);
+                followGroup(group, old, name, new Renames.Tally(true));
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
-    private static void renameInTotals(DesignElementHandle h, String old, String name) throws Exception {
-        if (h instanceof ReportItemHandle item) {
-            for (Iterator<?> it = item.columnBindingsIterator(); it.hasNext();) {
-                if (it.next() instanceof ComputedColumnHandle c && c.getAggregateOnList().contains(old)) {
+    /** The totals that name the group. */
+    static void followGroup(GroupHandle group, String old, String name, Renames.Tally tally) throws Exception {
+        Set<Object> seen = new HashSet<>();
+        for (DesignElementHandle h : inScope(group.getContainer(), old)) {
+            if (h instanceof ReportItemHandle item) {
+                // BIRT also gives the bindings of another item that this one uses
+                ReportItemHandle owner = ExpressionService.bindingsOwner(item);
+                for (Iterator<?> it = item.columnBindingsIterator(); it.hasNext();) {
+                    if (!(it.next() instanceof ComputedColumnHandle c) || !c.getAggregateOnList().contains(old) || !seen.add(Arrays.asList(owner.getID(), c.getName()))) continue;
+                    tally.add(owner, 1);
+                    if (!tally.rewrite) continue;
                     List<Object> groups = new ArrayList<>(c.getAggregateOnList());
                     groups.replaceAll(g -> old.equals(g) ? name : g);
                     c.clearAggregateOnList();
                     for (Object g : groups) c.addAggregateOn(String.valueOf(g));
                 }
             }
+            tally.add(h, ExpressionService.renameGroup(h, old, name, tally.rewrite));
         }
-        ExpressionService.renameGroup(h, old, name);
     }
 
     /** The element and all it holds, where `group` means the same group. */
@@ -337,7 +348,8 @@ final class DataBindings {
         ListingHandle table = findEnclosingTable(design, id, null);
         String action = str(body.get("action"), "").toLowerCase(Locale.ROOT);
         Long groupId = parseOptionalLong(body.get("groupId"));
-        String name = str(body.get("name"), null);
+        String given = str(body.get("name"), null);
+        String name = given == null ? null : given.trim();
         String keyExpr = str(body.get("keyExpr"), null);
         String sortDirection = str(body.get("sortDirection"), null);
         String pageBreakBefore = str(body.get("pageBreakBefore"), null);
@@ -372,9 +384,11 @@ final class DataBindings {
                     table.getGroups().add(grp);
                     cs.commit();
                     return grp.getID();
-                } catch (Exception e) {
+                } catch (Throwable t) {
                     cs.rollback();
-                    throw e;
+                    if (t instanceof Error err) throw err;
+                    if (t instanceof Exception ex) throw ex;
+                    throw new RuntimeException(t);
                 }
             }
             case "update" -> {
@@ -403,9 +417,11 @@ final class DataBindings {
                     }
                     cs.commit();
                     return grp.getID();
-                } catch (Exception e) {
+                } catch (Throwable t) {
                     cs.rollback();
-                    throw e;
+                    if (t instanceof Error err) throw err;
+                    if (t instanceof Exception ex) throw ex;
+                    throw new RuntimeException(t);
                 }
             }
             case "remove" -> {
@@ -417,9 +433,11 @@ final class DataBindings {
                     grp.drop();
                     cs.commit();
                     return removedId;
-                } catch (Exception e) {
+                } catch (Throwable t) {
                     cs.rollback();
-                    throw e;
+                    if (t instanceof Error err) throw err;
+                    if (t instanceof Exception ex) throw ex;
+                    throw new RuntimeException(t);
                 }
             }
             default -> throw new IllegalArgumentException("Unsupported group action: " + action);

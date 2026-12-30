@@ -1,28 +1,57 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react';
 import { api } from '../api';
 import type { Messages } from '../i18n';
-import { dangers, onTrustAsked, type TrustQuestion } from '../lib/trust';
+import { dangers, matchesTrustContext, onTrustAsked, type TrustQuestion } from '../lib/trust';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 
 /** Asks before the Java code of a report runs, and says what it could do */
-export function TrustDialog({ t }: { t: Messages }) {
+export function TrustDialog({
+  t,
+  reportPath,
+  reportRevision,
+  visit,
+}: {
+  t: Messages;
+  reportPath?: string;
+  reportRevision?: string;
+  visit?: number;
+}) {
   const s = t.trust;
   const [question, setQuestion] = useState<TrustQuestion | null>(null);
   const [error, setError] = useState('');
+  const currentRef = useRef({ reportPath, revision: reportRevision, visit });
+  currentRef.current = { reportPath, revision: reportRevision, visit };
+
   useEffect(() => onTrustAsked((asked) => {
+    if (!matchesTrustContext(asked, currentRef.current)) return;
     setError('');
     setQuestion(asked);
   }), []);
-  if (!question) return null;
+
+  // Dismiss any prompt whose originating report, visit, or revision is no longer active
+  useEffect(() => {
+    setError('');
+    setQuestion(null);
+  }, [reportPath, reportRevision, visit]);
+
+  if (!question || !matchesTrustContext(question, { reportPath, revision: reportRevision })) return null;
   const { uses, then } = question;
   const close = () => setQuestion(null);
   async function accept() {
-    try {
-      await api.trustReport();
+    const active = question;
+    if (!active || !matchesTrustContext(active, currentRef.current)) {
       close();
-      then();
+      return;
+    }
+    const startVisit = currentRef.current.visit;
+    try {
+      await api.trustReport(active.reportPath, active.revision);
+      close();
+      if (currentRef.current.visit === startVisit && matchesTrustContext(active, currentRef.current)) {
+        then();
+      }
     } catch (e) {
       setError((e as Error).message);
     }

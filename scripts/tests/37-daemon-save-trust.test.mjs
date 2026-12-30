@@ -2,6 +2,7 @@
 // and saving a report is atomic (a sibling file is moved into place, through symlinks, keeping permissions).
 import assert from 'node:assert/strict';
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import os from 'node:os';
@@ -162,6 +163,46 @@ describe('Daemon save and trust', () => {
     await call('/api/element/29/property', { name: 'text', value: 'Again' });
     assert.equal((await call('/api/save', {})).status, 200);
     assert.equal(await needsSave(), false);
+  });
+
+  test('an external replacement while writing the temporary file survives save', async () => {
+    const outside = simple.replace('Hello', 'External edit');
+    // Retry only when the writer missed the staging period altogether.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const file = await open(simple);
+      const replacement = path.join(dir, 'external');
+      writeFileSync(replacement, outside);
+      // A large label gives the concurrent writer time to run after the initial disk check.
+      assert.equal((await call('/api/element/7/property', { name: 'text', value: 'X'.repeat(3_000_000) })).status, 200);
+      const writer = new Worker(`
+        const { parentPort, workerData: { dir, file, replacement } } = require('node:worker_threads');
+        const { readdirSync, renameSync, existsSync } = require('node:fs');
+        parentPort.postMessage('ready');
+        const end = Date.now() + 5000;
+        let during = false;
+        while (Date.now() < end) {
+          const name = readdirSync(dir).find((f) => f.startsWith('.birt-save-'));
+          if (name) {
+            renameSync(replacement, file);
+            during = existsSync(require('node:path').join(dir, name));
+            break;
+          }
+        }
+        parentPort.postMessage(during);
+      `, { eval: true, workerData: { dir, file, replacement } });
+      try {
+        await once(writer, 'message');
+        const [during, save] = await Promise.all([once(writer, 'message'), call('/api/save', {})]);
+        if (!during[0] && save.status === 200) continue;
+        assert.deepEqual([save.status, save.data.code], [409, 'FILE_CHANGED']);
+        assert.equal(readFileSync(file, 'utf8'), outside);
+        assert.equal((await (await stack.daemonFetch('/api/report')).json()).needsSave, true);
+        return;
+      } finally {
+        await writer.terminate();
+      }
+    }
+    assert.fail('the concurrent writer missed all three attempts');
   });
 
   test('saving keeps the file permissions and writes through a symlink', async () => {

@@ -178,19 +178,51 @@ function refsFor(share, refs, reportPath) {
   return design.map((r) => (reportPath ? r.text.replaceAll(reportPath, '(the open report)') : r.text));
 }
 
+const HIDDEN = 'Its text is hidden while the web is on.';
+
+/**
+ * A property or a script without the connections in it. The report itself holds the formulas of every data source: only
+ * those of the queries stay. In a list, what is hidden keeps its place: the entries are changed by their number.
+ */
+function withoutConnections(property) {
+  const { name, value } = property;
+  const hidden = (v) => (name === 'propertyBindings' && v?.name !== 'queryText') || CONNECTION.test(JSON.stringify(v));
+  if (Array.isArray(value)) return { ...property, value: value.map((v) => (hidden(v) ? HIDDEN : v)) };
+  return CONNECTION.test(String(value ?? '')) ? { ...property, value: HIDDEN } : property;
+}
+
 /** The structure of the report without its place on the disk, its connections and the values of its parameters. */
 export function structureOnly(tool, result) {
   if (!result || typeof result !== 'object') return result;
   if (tool === 'birt_get_state') {
     const { path: _, fileName: __, parameters = [], ...rest } = result;
-    return { ...rest, parameters: parameters.map(({ defaultValue: _d, defaultValues: _ds, choices: _c, ...p }) => p) };
+    return {
+      ...rest,
+      ...(rest.pageVariables ? { pageVariables: rest.pageVariables.map(withoutConnections) } : {}),
+      parameters: parameters.map(({ defaultValue: _d, defaultValues: _ds, choices: _c, ...p }) => p),
+    };
   }
+  if (tool === 'birt_save') {
+    const { path: _, ...rest } = result;
+    return rest;
+  }
+  // The stored expression can be the value of a parameter or an address. birt_get_element shows the others
+  if (tool === 'birt_get_expression_context') {
+    const { value: _, ...rest } = result;
+    return rest;
+  }
+  // The words of the database: they can quote a value of a row, or its address
+  if (tool === 'birt_connect_query' && result.columnsError) return { ...result, columnsError: `The columns could not be read. ${HIDDEN}` };
   // These name files of the disk
   if (tool === 'birt_check_report') {
-    return { ...result, findings: (result.findings || []).map((f) => (['image', 'engine'].includes(f.category) ? { ...f, message: 'Its text is hidden while the web is on.', fix: undefined } : f)) };
+    return { ...result, findings: (result.findings || []).map((f) => (['image', 'engine'].includes(f.category) ? { ...f, message: HIDDEN, fix: undefined } : f)) };
   }
   if (tool === 'birt_get_element' && /data-?source|parameter/i.test(result.type || '')) {
     return { id: result.id, type: result.type, name: result.name, note: 'Its values are hidden while the web is on.' };
+  }
+  if (tool === 'birt_get_element') {
+    const { properties, scripts } = result;
+    return { ...result, ...(properties ? { properties: properties.map(withoutConnections) } : {}), ...(scripts ? { scripts: scripts.map(withoutConnections) } : {}) };
   }
   return result;
 }

@@ -7,6 +7,8 @@ import org.eclipse.birt.core.script.functionservice.IScriptFunction;
 import org.eclipse.birt.core.script.functionservice.IScriptFunctionArgument;
 import org.eclipse.birt.core.script.functionservice.IScriptFunctionCategory;
 import org.eclipse.birt.core.script.functionservice.impl.FunctionProvider;
+import org.eclipse.birt.data.engine.api.aggregation.AggregationManager;
+import org.eclipse.birt.data.engine.api.aggregation.IAggrFunction;
 import org.eclipse.birt.report.model.api.*;
 import org.eclipse.birt.report.model.api.elements.structures.EmbeddedImage;
 import org.eclipse.birt.report.model.api.elements.structures.TOC;
@@ -25,6 +27,7 @@ import org.mozilla.javascript.ErrorReporter;
 import org.mozilla.javascript.EvaluatorException;
 import org.mozilla.javascript.Parser;
 import org.mozilla.javascript.ast.AstNode;
+import org.mozilla.javascript.ast.AstRoot;
 import org.mozilla.javascript.ast.FunctionCall;
 import org.mozilla.javascript.ast.Name;
 import org.mozilla.javascript.ast.PropertyGet;
@@ -258,16 +261,23 @@ final class ExpressionService {
         return out;
     }
 
-    static void renameGroup(DesignElementHandle h, String old, String name) throws Exception {
+    /** Gives how many totals name the group. They are changed only with `write`. */
+    static int renameGroup(DesignElementHandle h, String old, String name, boolean write) throws Exception {
+        int places = 0;
         for (Labelled e : expressions(h)) {
-            String next = renameGroup(e.place().text(), old, name);
-            if (!next.equals(e.place().text())) write(e.place(), next);
+            int here = groupArguments(e.place().text(), old).size();
+            places += here;
+            if (write && here > 0) write(e.place(), renameGroup(e.place().text(), old, name));
         }
         if (h instanceof TextItemHandle text && text.getContent() != null) {
-            String next = VALUE_OF.matcher(text.getContent()).replaceAll(part ->
-                Matcher.quoteReplacement(part.group(1) + renameGroup(part.group(2), old, name) + part.group(3)));
-            if (!next.equals(text.getContent())) text.setContent(next);
+            Matcher part = VALUE_OF.matcher(text.getContent());
+            int here = 0;
+            while (part.find()) here += groupArguments(part.group(2), old).size();
+            places += here;
+            if (write && here > 0) text.setContent(part.replaceAll(m ->
+                Matcher.quoteReplacement(m.group(1) + renameGroup(m.group(2), old, name) + m.group(3))));
         }
+        return places;
     }
 
     private static String renameGroup(String source, String old, String name) {
@@ -289,27 +299,43 @@ final class ExpressionService {
         return quote + text + quote;
     }
 
-    /** Where `source` gives this group to a total: always the last argument, as in Total.sum(row["x"], null, "Group"). */
+    /** How many arguments a call of each total has when the last one is a group, by its name in capitals. */
+    private static final class TotalArguments {
+        static final Map<String, Integer> WITH_GROUP = new HashMap<>();
+
+        static {
+            try {
+                for (Object o : AggregationManager.getInstance().getAggregations()) {
+                    // Its own arguments, also the optional ones, then the filter and the group
+                    if (o instanceof IAggrFunction f) WITH_GROUP.put(f.getName().toUpperCase(Locale.ROOT), f.getParameterDefn().length + 2);
+                }
+            } catch (BirtException e) {
+                throw new IllegalStateException(e);
+            }
+            // BIRT counts rows without an expression: Total.count(filter, group)
+            WITH_GROUP.put("COUNT", 2);
+            WITH_GROUP.put("RUNNINGCOUNT", 2);
+        }
+    }
+
+    /** With fewer arguments, the last one is a filter or an option, as in Total.sum(row["x"], "true"). */
+    private static boolean endsWithGroup(String function, int arguments) {
+        return Objects.equals(arguments, TotalArguments.WITH_GROUP.get(function.toUpperCase(Locale.ROOT)));
+    }
+
+    /** Where `source` gives this group to a total, as in Total.sum(row["x"], null, "Group"). */
     private static List<StringLiteral> groupArguments(String source, String group) {
         List<StringLiteral> out = new ArrayList<>();
         if (!TOTAL_CALL.matcher(source).find()) return out;
-        CompilerEnvirons env = new CompilerEnvirons();
-        Context cx = Context.enter();
-        try {
-            cx.setLanguageVersion(Context.VERSION_ES6);
-            env.initFromContext(cx);
-            new Parser(env, env.getErrorReporter()).parse(source, "expression", 1).visit(node -> {
-                if (node instanceof FunctionCall call && call.getTarget() instanceof PropertyGet target
-                    && target.getTarget() instanceof Name object && "Total".equals(object.getIdentifier())
-                    && call.getArguments().size() > 1
-                    && call.getArguments().getLast() instanceof StringLiteral s && group.equals(s.getValue())) out.add(s);
-                return true;
-            });
-        } catch (EvaluatorException ignored) {
-            // Not valid code: nothing to find
-        } finally {
-            Context.exit();
-        }
+        AstRoot code = JsRenames.parse(source);
+        if (code == null) return out;
+        code.visit(node -> {
+            if (node instanceof FunctionCall call && call.getTarget() instanceof PropertyGet target
+                && target.getTarget() instanceof Name object && "Total".equals(object.getIdentifier())
+                && endsWithGroup(target.getProperty().getIdentifier(), call.getArguments().size())
+                && call.getArguments().getLast() instanceof StringLiteral s && group.equals(s.getValue())) out.add(s);
+            return true;
+        });
         return out;
     }
 
@@ -455,6 +481,14 @@ final class ExpressionService {
         return null;
     }
 
+    /** The item that really has the bindings of this one, which may use those of another by `dataBindingRef`. */
+    static ReportItemHandle bindingsOwner(ReportItemHandle item) {
+        Set<Long> seen = new HashSet<>();
+        ReportItemHandle owner = item;
+        while (owner.getDataBindingReference() != null && seen.add(owner.getID())) owner = owner.getDataBindingReference();
+        return owner;
+    }
+
     /**
      * Bindings that `row` reads on an item, by name. Without data of its own, an item also sees those of its parent,
      * except the totals: BIRT gives null for them, and only `row._outer` reads them.
@@ -466,14 +500,14 @@ final class ExpressionService {
     private static Map<String, ComputedColumnHandle> bindingsOf(ReportItemHandle item, Set<Long> seen) {
         Map<String, ComputedColumnHandle> byName = new LinkedHashMap<>();
         if (item == null || !seen.add(item.getID())) return byName;
+        // BIRT lists the bindings of the other item as if they were its own
+        if (item.getDataBindingReference() != null) return bindingsOf(item.getDataBindingReference(), seen);
         for (Iterator<?> it = item.columnBindingsIterator(); it.hasNext();) {
             if (it.next() instanceof ComputedColumnHandle c && c.getName() != null) byName.putIfAbsent(c.getName(), c);
         }
         if (hasOwnData(item)) return byName;
-        boolean shared = item.getDataBindingReference() != null;
-        Map<String, ComputedColumnHandle> parent =
-            bindingsOf(shared ? item.getDataBindingReference() : rowsOwner(item.getContainer()), seen);
-        if (!shared) parent.keySet().removeAll(totalsOf(parent));
+        Map<String, ComputedColumnHandle> parent = bindingsOf(rowsOwner(item.getContainer()), seen);
+        parent.keySet().removeAll(totalsOf(parent));
         parent.forEach(byName::putIfAbsent);
         return byName;
     }
@@ -614,7 +648,9 @@ final class ExpressionService {
     }
 
     private static Object bindingKey(ComputedColumnHandle c) {
-        return List.of(c.getElementHandle().getID(), c.getName());
+        // Reached through an item that uses the bindings of another, it is still the same binding
+        long owner = c.getElementHandle() instanceof ReportItemHandle item ? bindingsOwner(item).getID() : c.getElementHandle().getID();
+        return List.of(owner, c.getName());
     }
 
     private static void addBindings(List<Map<String, Object>> out, ReportItemHandle item, String prefix, Set<Object> listed) {

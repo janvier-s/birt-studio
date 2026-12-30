@@ -60,7 +60,7 @@ export function useVoice({ lang, active, onText }: { lang: Lang; active: boolean
     setPhase('writing');
     const abort = (request.current = new AbortController());
     try {
-      const text = await api.voiceText(await now.finish(), { model: model.current, lang: spokenLanguage(language, lang), signal: abort.signal });
+      const text = await api.voiceText(await now.finish(), { model: model.current, lang: spokenLanguage(language, lang, model.current), signal: abort.signal });
       if (turn.current !== mine) return;
       if (!text) throw new VoiceProblem('noSpeech');
       setPhase('idle');

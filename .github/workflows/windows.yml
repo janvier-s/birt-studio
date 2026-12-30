@@ -37,7 +37,7 @@ jobs:
         run: |
           npm ci --prefix server --ignore-scripts --no-audit --no-fund
           npm ci --prefix desktop --no-audit --no-fund
-          npm install -g pnpm@12.16.1
+          npm install -g pnpm@12.31.0
           cd web
           pnpm install --frozen-lockfile
           # On its own, vite build would let a type error into the installer

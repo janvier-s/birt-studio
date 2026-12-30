@@ -1,8 +1,10 @@
 // Flows of the interface, in a real Chromium, against a private daemon and server. Run by scripts/test-e2e.sh.
 // One app and one browser for all of them. Each flow has its own copy of the sample report and its own browser profile,
-// so none depends on the one before. Any uncaught error of the page, or any 5xx answer, fails the flow.
+// so none depends on the one before. Any uncaught error of the page, any 5xx answer, or anything the policy of the page
+// refuses to load, fails the flow.
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -118,8 +120,8 @@ async function unsaved(app, expected) {
   });
 }
 
-/** One flow: `open: false` starts with no report. `change`: gives another XML to the sample. `panels`: those on screen. `todo`: a known bug, which this flow shows. `restarts`: the engine is away for a moment */
-function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {}, todo, restarts = false }, run) {
+/** One flow: `open: false` starts with no report. `change`: gives another XML to the sample. `panels`: those on screen. `todo`: a known bug, which this flow shows. `restarts`: the engine is away for a moment. `refuses`: the policy of the page has something to refuse */
+function flow(name, { open = true, legacy = false, change, panels = ['visual'], settings = {}, todo, restarts = false, refuses = false }, run) {
   test(name, { skip, todo, timeout: 120_000 }, async () => {
     const problems = [];
     const stored = { lang: 'fr', tours: '{"offered":true,"done":[]}', 'panels-v1': JSON.stringify(Object.fromEntries(panels.map((key) => [key, true]))), 'code-wrap': 'off', ...settings };
@@ -133,6 +135,7 @@ function flow(name, { open = true, legacy = false, change, panels = ['visual'], 
     context.on('page', (page) => {
       // The code editor says so when it is closed while it still works
       page.on('pageerror', (err) => err.name !== 'Canceled' && problems.push(`Page error: ${err.stack ?? err.message}`));
+      page.on('console', (said) => !refuses && /Content Security Policy/i.test(said.text()) && problems.push(`Refused: ${said.text()}`));
       page.on('response', (res) => res.status() >= 500 && !restarts && problems.push(`${res.status()} ${res.request().method()} ${res.url()}`));
     });
     const newPage = async () => {
@@ -218,6 +221,109 @@ flow('4. PDF and HTML preview', { panels: ['visual', 'preview'] }, async ({ app 
   await html.getByText('Harbour Sailboat').waitFor({ timeout: RENDER_MS });
   await html.getByText('Revenue', { exact: true }).click();
   await until('the clicked label selected in the Outline', async () => (await app.outline(REVENUE).getAttribute('aria-selected', { timeout: 1000 }).catch(() => null)) === 'true');
+});
+
+flow('4b. The HTML preview of a hostile report loads nothing from elsewhere', { panels: ['visual', 'preview'], refuses: true }, async ({ app }) => {
+  const asked = [];
+  const elsewhere = http.createServer((req, res) => { asked.push(req.url); res.end(); });
+  await new Promise((done) => elsewhere.listen(0, '127.0.0.1', done));
+  try {
+    const evil = `http://127.0.0.1:${elsewhere.address().port}`;
+    const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const html = `<!DOCTYPE html><html><head><!-- <head> --><base href="${evil}/base/"><meta http-equiv="refresh" content="0;url=${evil}/refresh">
+<link rel="stylesheet" href="${evil}/link.css"><style>@import url(${evil}/import.css); @font-face{font-family:F;src:url(${evil}/font.ttf)} .mine{color:rgb(1, 2, 3)}</style></head>
+<body style="font-family:F"><p class="mine">Hostile</p><img id="far" src="${evil}/img.png"><img id="near" src="${pixel}"><div style="background:url(${evil}/background.png)">x</div>
+<iframe src="${evil}/frame"></iframe><a id="relative" href="page.html">relative</a> <a id="whole" href="https://example.invalid/whole">whole</a></body></html>`;
+    await app.page.route('**/api/render', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'X-Render-Ms': '1' }, body: html }));
+    await app.render('HTML');
+    const frame = app.panel('preview').frameLocator('iframe');
+    await frame.getByText('Hostile').waitFor({ timeout: RENDER_MS });
+    assert.equal(await frame.locator('.mine').evaluate((el) => getComputedStyle(el).color), 'rgb(1, 2, 3)', 'the styles of BIRT work');
+    await until('the picture that is in the page', () => frame.locator('#near').evaluate((img) => img.naturalWidth === 1));
+
+    // A downloaded font comes from the app, by a rule that the app adds
+    const font = readFileSync(path.join(ROOT_DIR, 'web/node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.ttf'));
+    await app.page.route('**/api/fonts/file/**', (route) => route.fulfill({ contentType: 'font/ttf', body: font }));
+    assert.equal(await frame.locator('body').evaluate(async (body) => {
+      const style = body.ownerDocument.createElement('style');
+      style.textContent = '@font-face{font-family:Own;src:url("/api/fonts/file/own/own.ttf") format("truetype")}';
+      body.ownerDocument.head.append(style);
+      return (await body.ownerDocument.fonts.load('12px Own')).map((face) => face.status).join();
+    }), 'loaded');
+
+    await app.page.evaluate(() => { window.opened = []; window.open = (url) => { window.opened.push(String(url)); return null; }; });
+    await frame.locator('#relative').click();
+    await frame.locator('#whole').click();
+    await until('the link that is a whole address', () => app.page.evaluate(() => window.opened.length > 0));
+    assert.deepEqual(await app.page.evaluate(() => window.opened), ['https://example.invalid/whole']);
+    await frame.getByText('Hostile').waitFor();
+    assert.deepEqual(asked, []);
+  } finally {
+    elsewhere.closeAllConnections();
+    elsewhere.close();
+  }
+});
+
+flow('4c. The policy of the page leaves the PDF and its print frame', {}, async ({ app }) => {
+  const refused = await app.page.evaluate(async () => {
+    const all = [];
+    document.addEventListener('securitypolicyviolation', (e) => all.push(`${e.effectiveDirective} ${e.blockedURI}`));
+    const url = URL.createObjectURL(new Blob(['<p>x</p>'], { type: 'text/html' }));
+    await (await fetch(url)).blob();
+    const frame = document.createElement('iframe');
+    await new Promise((resolve) => { frame.onload = resolve; frame.src = url; document.body.append(frame); });
+    frame.remove();
+    return all;
+  });
+  assert.deepEqual(refused, []);
+});
+
+flow('4d. The report folders of a browser are given to the server once', { settings: { folders: JSON.stringify([dir]) } }, async ({ app }) => {
+  const ask = (init) => stack.bridgeFetch('/api/settings/folders', init).then((res) => res.json());
+  const own = () => app.page.evaluate(() => localStorage.getItem('birt-studio-folders'));
+  await until('the folders on the server', async () => (await ask()).saved);
+  assert.deepEqual((await ask()).folders, [dir]);
+  // Later the list of the server is the right one, whatever a browser has
+  await app.page.evaluate(() => localStorage.setItem('birt-studio-folders', '["/Users"]'));
+  await app.page.reload();
+  await until('the list of the server', async () => (await own()) === JSON.stringify([dir]));
+  assert.deepEqual((await ask()).folders, [dir]);
+  await ask({ method: 'POST', headers: { Origin: stack.bridgeUrl }, json: { folders: [] } });
+});
+
+flow('4e. Trusted HTML preview prompts before loading remote images', { panels: ['visual', 'preview'], refuses: true }, async ({ app }) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const asked = [];
+  const srv = http.createServer((req, res) => {
+    asked.push(req.url);
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    res.end(png);
+  });
+  await new Promise((done) => srv.listen(0, '127.0.0.1', done));
+  try {
+    const host = `127.0.0.1:${srv.address().port}`;
+    const html = `<!DOCTYPE html><html><body><p>Trusted</p><img id="logo" src="http://${host}/logo.png"></body></html>`;
+    await app.page.route('**/api/render', (route) => route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      headers: { 'X-Render-Ms': '1', 'X-Render-Trusted': '1' },
+      body: html,
+    }));
+    await app.render('HTML');
+    const preview = app.panel('preview');
+    const frame = preview.frameLocator('iframe');
+    await frame.getByText('Trusted').waitFor({ timeout: RENDER_MS });
+    // Blocked by default even when trusted
+    assert.deepEqual(asked, []);
+    await preview.getByText(`Les images distantes de cet aperçu HTML sont bloquées (${host}).`).waitFor();
+    assert.equal(await frame.locator('#logo').evaluate((img) => img.naturalWidth), 0);
+    // User explicitly chooses to show remote images
+    await preview.getByRole('button', { name: 'Afficher les images' }).click();
+    await until('remote image loaded after user consent', () => frame.locator('#logo').evaluate((img) => img.naturalWidth === 1));
+    assert.deepEqual(asked, ['/logo.png']);
+  } finally {
+    srv.closeAllConnections();
+    srv.close();
+  }
 });
 
 flow('5. Word and Excel files', { panels: ['visual', 'preview'] }, async ({ app }) => {
@@ -580,9 +686,11 @@ flow('20. The question about a rename in Properties puts back the name, and noth
     await ask();
     await question.getByRole('button', { name: 'Renommer' }).click();
     if (left) {
-      await question.getByRole('button', { name: 'Renommer' }).waitFor({ state: 'hidden' });
-      await question.getByText('Fermer', { exact: true }).click();
-      await question.waitFor({ state: 'hidden' });
+      const refused = app.dialog('Pas renommé');
+      await refused.waitFor();
+      assert.equal(await refused.getByRole('button', { name: 'Renommer' }).count(), 0);
+      await refused.getByText('Fermer', { exact: true }).click();
+      await refused.waitFor({ state: 'hidden' });
       await shows(old);
       assert.equal(await inEngine(), before);
       assert.equal(await page.getByRole('alert').filter({ hasText: 'n’a pas pu' }).count(), 0);
@@ -605,26 +713,27 @@ flow('21. The form of a table column in Properties waits for the answer about it
   const field = (n) => list.locator(`input[placeholder="${n}"]`);
   const save = list.getByRole('button', { name: 'Enregistrer' });
   const question = app.dialog('Renommer partout ?');
+  const refused = app.dialog('Pas renommé');
   const before = await inEngine();
-  const fill = async (n) => {
+  const fill = async (n, dialog = question) => {
     await entry(n).click();
     await field('name').fill('Renamed');
     await field('displayName').fill('Typed title');
     await save.click();
-    await question.waitFor();
+    await dialog.waitFor();
   };
-  const kept = async () => {
-    await question.waitFor({ state: 'hidden' });
+  const kept = async (dialog = question) => {
+    await dialog.waitFor({ state: 'hidden' });
     assert.equal(await field('name').inputValue({ timeout: 1000 }), 'Renamed');
     assert.equal(await field('displayName').inputValue({ timeout: 1000 }), 'Typed title');
     assert.equal(await inEngine(), before);
     assert.equal(await properties.getByRole('alert').count(), 0);
   };
-  // A chart reads this one: there is only a button to close
-  await fill(1);
-  assert.equal(await question.getByRole('button', { name: 'Renommer' }).count(), 0);
-  await question.getByText('Fermer', { exact: true }).click();
-  await kept();
+  // A chart reads this one: there is only a button to close, with a refusal title
+  await fill(1, refused);
+  assert.equal(await refused.getByRole('button', { name: 'Renommer' }).count(), 0);
+  await refused.getByText('Fermer', { exact: true }).click();
+  await kept(refused);
   await entry(1).click();
 
   await fill(0);
@@ -833,6 +942,77 @@ flow('40. Leaving with changes: cancel keeps them, discard drops them', CODE, as
   assert.doesNotMatch(readFileSync(report, 'utf8'), /Mine/);
 });
 
+flow('96. Closing the desktop window: nothing is lost without a question', CODE, async ({ app, report }) => {
+  // What closing.rs does with the page
+  const says = (first) => app.page.evaluate((first) => globalThis.birtMayClose(first), first);
+  const closing = async (wanted) => until(`the answer ${wanted}`, async () => (await says(false)) === wanted);
+  const ask = app.dialog(UNSAVED);
+  await says(true);
+  await closing('close');
+  assert.equal(await ask.count(), 0);
+
+  // Typed in the code, and not in the engine yet
+  await typeXml(app);
+  await says(true);
+  await ask.getByText('Enregistrer et fermer').click();
+  await closing('close');
+  assert.match(readFileSync(report, 'utf8'), /Typed<\/text/);
+
+  await app.edit(TITLE, 'Mine');
+  assert.equal(await says(true), 'wait');
+  await ask.getByText('Annuler').click();
+  await closing('stay');
+  await unsaved(app, true);
+
+  await says(true);
+  await ask.getByText('Ne pas enregistrer').click();
+  await closing('close');
+  assert.doesNotMatch(readFileSync(report, 'utf8'), /Mine/);
+});
+
+flow('97. Closing the desktop window: text still in a field, a formula, a save that hangs', CODE, async ({ app, report }) => {
+  const { page } = app;
+  const says = (first) => page.evaluate((first) => globalThis.birtMayClose(first), first);
+  const closing = async (wanted) => until(`the answer ${wanted}`, async () => (await says(false)) === wanted);
+  const ask = app.dialog(UNSAVED);
+
+  // Not applied yet: its field has not been left
+  await app.element(TITLE).dblclick();
+  await app.element(TITLE).locator('input').fill('In a field');
+  await says(true);
+  await ask.getByText('Annuler').waitFor();
+  await see(app.element(TITLE), 'In a field');
+
+  // Cancel works while a save hangs, and its late answer closes nothing
+  let release;
+  await page.route('**/api/save', async (route) => {
+    await new Promise((resolve) => (release = resolve));
+    await route.continue();
+  });
+  await ask.getByText('Enregistrer et fermer').click();
+  await until('the save', () => !!release);
+  await ask.getByText('Annuler').click();
+  await closing('stay');
+  release();
+  await unsaved(app, false);
+  assert.equal(await says(false), 'stay');
+  assert.match(readFileSync(report, 'utf8'), /In a field/);
+  await page.unroute('**/api/save');
+
+  // The report is saved, the formula is not: the question is above its window, and offers no save that would lose it
+  await app.element(54).click();
+  await page.getByRole('button', { name: /^Éditeur de formule/ }).first().click();
+  const builder = app.dialog(/^Éditeur de formule/);
+  await builder.locator('.view-lines').click();
+  await page.keyboard.type('1 + ');
+  await says(true);
+  await ask.getByText('Une formule est en cours de saisie').waitFor();
+  assert.equal(await ask.getByText('Enregistrer et fermer').count(), 0);
+  await ask.getByText('Annuler').click();
+  await closing('stay');
+  assert.match(await builder.locator('.view-lines').innerText(), /1.\+/);
+});
+
 flow('41. Typed XML: asked before leaving, and saved with the rest', CODE, async ({ app, report }) => {
   const target = newReport('typed-target');
   await typeXml(app);
@@ -858,6 +1038,15 @@ flow('42. XML that cannot be applied stops the save, and the switch', CODE, asyn
   assert.equal(await openInEngine(), report);
   assert.equal(readFileSync(report, 'utf8'), original);
   await unsaved(app, true);
+  // The mistake is told in the Code panel: that nothing was saved has to be told too
+  const told = app.page.getByText(/^Rien n’a été enregistré/);
+  await told.waitFor();
+  await app.page.keyboard.press('Escape'); // The window that opens another report
+  await told.locator('xpath=ancestor::*[.//button][1]').getByRole('button').last().click();
+  await told.waitFor({ state: 'detached' });
+  await app.page.keyboard.press('ControlOrMeta+s');
+  await told.waitFor();
+  assert.equal(readFileSync(report, 'utf8'), original);
 });
 
 flow('43. A report that cannot be opened leaves the first one, and its edits', CODE, async ({ app, report }) => {
@@ -1022,10 +1211,13 @@ flow('55. A late answer does not bring the first report back', { settings: FILES
   await app.page.keyboard.press('Enter');
   await late.done;
   await row.click();
-  // The engine has the edit: the question comes, without waiting for its answer
+  // No answer yet: after 5 seconds the page says so and stays on this report
+  await app.page.getByText('Une modification est encore en cours d’application').waitFor();
+  await see(app.element(TITLE), 'Mine');
+  late.release();
+  await row.click();
   await app.dialog(UNSAVED).getByText('Ne pas enregistrer').click();
   await see(app.element(TITLE), 'Second report');
-  late.release();
   await new Promise((resolve) => setTimeout(resolve, 500));
   await see(app.element(TITLE), 'Second report');
 });
@@ -1645,4 +1837,388 @@ flow('93. Typed XML and another tab changed the same line: the user chooses', CO
   await app.button(/^Enregistrer \(/).click();
   await until('mine saved', () => />Typed</.test(readFileSync(report, 'utf8')));
   assert.doesNotMatch(readFileSync(report, 'utf8'), />Theirs</);
+});
+
+// The code editor (Monaco) is updated every month: what it could lose without any error is tried here
+const SCRIPT = '<method name="onPrepare"><![CDATA[var total = 1;\n]]></method>';
+const withScript = (xml) => xml.replace('<label id="29">', `<label id="29">${SCRIPT}`);
+const suggestions = (page) => page.locator('.suggest-widget.visible .monaco-list-row');
+/** The names proposed for what is typed */
+async function proposed(page, typed) {
+  await page.keyboard.type(typed);
+  await page.keyboard.press('Control+Space');
+  await suggestions(page).first().waitFor();
+  return (await suggestions(page).allInnerTexts()).join('\n');
+}
+
+flow('94. XML editor: tags proposed, a block folded, a colour picked', { panels: ['code'], settings: { 'auto-apply': 'off' } }, async ({ app }) => {
+  const { page } = app;
+  const code = app.panel('code');
+  // The editor opens at the body: back to the top
+  const top = async () => {
+    // In the middle: the first line can be half hidden
+    await code.locator('.monaco-editor').first().click();
+    // Monaco reads the keys of the system it runs on
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home');
+  };
+  await top();
+  await code.locator('.view-line', { hasText: '<report' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.match(await proposed(page, '<data-so'), /data-sources/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+z');
+
+  // The first block that can be folded after the report itself
+  const lines = () => code.locator('.view-line').allInnerTexts().then((all) => all.join('\n'));
+  const before = await lines();
+  const folded = async () => (await code.locator('.codicon-folding-collapsed').count()) === 1 && (await lines()) !== before;
+  // Just after an edit, the editor looks for the blocks again and can miss a click
+  await until('a folded block', async () => {
+    if (await folded()) return true;
+    await code.locator('.codicon-folding-expanded').nth(1).click();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return folded();
+  });
+  await code.locator('.codicon-folding-collapsed').click();
+
+  await top();
+  await page.keyboard.press('ControlOrMeta+f');
+  await page.keyboard.type('#4B6987');
+  await page.keyboard.press('Escape');
+  await code.locator('.colorpicker-color-decoration').first().click();
+  await page.locator('.colorpicker-widget').waitFor();
+});
+
+flow('95. Script and formula editors: JavaScript proposed, without the browser', { panels: ['code', 'visual'], change: withScript }, async ({ app }) => {
+  const { page } = app;
+  const code = app.panel('code');
+  await app.element(TITLE).click();
+  await code.getByRole('radio', { name: /^Scripts/ }).or(code.getByRole('tab', { name: /^Scripts/ })).or(code.getByRole('button', { name: /^Scripts/ })).first().click();
+  await code.locator('.view-line', { hasText: 'var total' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.match(await proposed(page, 'Mat'), /Math/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('windo');
+  await page.keyboard.press('Control+Space');
+  await page.locator('.suggest-widget.visible').waitFor();
+  assert.doesNotMatch((await suggestions(page).allInnerTexts()).join('\n'), /^window\b/m);
+  await page.keyboard.press('Escape');
+
+  // The formula editor, on a data item: it proposes what BIRT offers at this place
+  await app.togglePanel('Code');
+  await app.element(54).click();
+  await page.getByRole('button', { name: /^Éditeur de formule/ }).first().click();
+  const builder = app.dialog(/^Éditeur de formule/);
+  await builder.locator('.view-lines').click();
+  // A list asked for while the editor still loads only has the words of the text
+  await until('the columns proposed', async () => {
+    await page.keyboard.press('ControlOrMeta+a');
+    await proposed(page, 'row.');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return /PRODUCTNAME/.test((await suggestions(page).allInnerTexts()).join('\n'));
+  });
+});
+
+const NET = '<list-property name="computedColumns"><structure><property name="name">Net</property><expression name="expression" type="javascript">1</expression><property name="dataType">decimal</property></structure></list-property>';
+const withNetInChart = (xml) => withChart(xml, 'dataSetRow["Net"]').replace(/<oda-data-set [^>]*name="Total Sales By Product"[^>]*>/, (tag) => `${tag}${NET}`);
+
+flow('98. A name that is refused says why in the language of the page', { change: withNetInChart, settings: FILES }, async ({ app }) => {
+  const { page } = app;
+  await page.getByText('Total Sales By Product', { exact: true }).last().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Colonnes calculées et filtres' }).click();
+  const rules = app.dialog(/^Colonnes calculées et filtres/);
+  await rules.getByRole('button', { name: /^Modifier/ }).first().click();
+  await rules.getByRole('textbox').first().fill('Other');
+  await rules.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await rules.getByText('Pas renommé : l’élément #902 lit « Net » d’une façon qui ne peut pas être changée ici.').waitFor();
+  await page.keyboard.press('Escape');
+
+  await stack.daemonFetch(`/api/element/${TITLE}/rename`, { method: 'POST', json: { name: 'Taken' } });
+  await tellEdited(app);
+  const before = await inEngine();
+  const name = page.locator('[data-tour="properties"] [data-property="name"] input');
+  for (const [typed, said] of [['Taken', 'Ce nom existe déjà.'], ['a.b', /BIRT refuse ce nom/]]) {
+    await app.element(PRODUCT).click();
+    await page.locator('[data-tour="properties"]').getByRole('radio', { name: 'All' }).click();
+    await name.fill(typed);
+    await name.press('Enter');
+    await page.getByText(said).first().waitFor();
+  }
+  assert.equal(await inEngine(), before);
+});
+
+flow('99. Another tab edits the report while the XML request is on its way', CODE, async ({ app, report, newPage }) => {
+  const original = readFileSync(report, 'utf8');
+  const other = await newPage();
+  await app.page.bringToFront();
+  await app.element(PRODUCT).click();
+  await typeXml(app);
+  const request = await hold(app, '**/api/xml');
+  const answer = app.page.waitForResponse('**/api/xml');
+  try {
+    await app.page.keyboard.press('ControlOrMeta+s');
+    await request.asked;
+    await other.edit(TITLE, 'Theirs');
+  } finally {
+    request.release();
+  }
+  assert.equal((await answer).status(), 409);
+  await app.panel('code').getByRole('button', { name: 'Reprendre mon texte' }).click();
+  await typedXml(app).waitFor();
+  assert.match(await engineXml(), />Theirs</);
+  assert.equal(readFileSync(report, 'utf8'), original);
+});
+
+flow('100. A late save reply keeps the next edit recoverable after an engine restart', { ...CODE, restarts: true }, async ({ app, report }) => {
+  await app.edit(TITLE, 'Earlier');
+  const reply = await holdAnswer(app, '**/api/save');
+  const answer = app.page.waitForResponse('**/api/save');
+  try {
+    await app.page.keyboard.press('ControlOrMeta+s');
+    await reply.done;
+    await app.edit(TITLE, 'Later');
+    await stack.restartDaemon();
+  } finally {
+    reply.release();
+  }
+  await answer;
+  await tellEdited(app);
+  assert.match(readFileSync(report, 'utf8'), />Earlier</);
+  await app.page.getByText(/Le moteur BIRT a redémarré. Les modifications non enregistrées/).waitFor();
+  await see(app.element(TITLE), 'Later');
+});
+
+flow('101. The welcome tour identifies the Help button that opens it again', { settings: { tours: '{"offered":false,"done":[]}' } }, async ({ app }) => {
+  const hint = app.page.getByText(/Vous pourrez relancer ce tuto/);
+  const icon = hint.getByRole('img', { name: 'Aide' });
+  await icon.waitFor();
+  assert.doesNotMatch(await hint.innerText(), /\{icon\}/);
+  const drawing = (locator) => locator.evaluate((svg) => svg.innerHTML);
+  assert.equal(await drawing(icon), await drawing(app.button('Aide').locator('svg')));
+});
+
+flow('102. Clicking XML selects the named label in the path and the outline', {
+  ...CODE, change: (xml) => xml.replace('<label id="51">', '<label name="NetSales" id="51">'),
+}, async ({ app }) => {
+  await app.element(PRODUCT).click();
+  await app.panel('code').locator('.view-line', { hasText: /Revenue<\/text/ }).click();
+  await see(app.page.getByRole('navigation', { name: 'Chemin de la sélection' }).locator('[aria-current]'), 'NetSales');
+  await app.panel('code').getByRole('navigation').getByRole('button', { name: 'NetSales' }).waitFor();
+  const row = app.outline(REVENUE);
+  assert.equal(await row.getAttribute('aria-selected'), 'true');
+  const number = row.getByText('#51', { exact: true });
+  await number.waitFor();
+  const color = (locator) => locator.evaluate((el) => getComputedStyle(el).color);
+  assert.equal(await color(number), await color(row));
+});
+
+flow('103. Only movable borders have handles, and they move during the drag', {
+  change: (xml) => xml.replace('</body>', `<grid id="810">
+    <column id="811"/><column id="812"/><column id="813"/>
+    <row id="814"><cell id="815"><property name="colSpan">2</property><property name="rowSpan">2</property></cell><cell id="816"/></row>
+    <row id="817"><cell id="818"/></row>
+  </grid></body>`),
+}, async ({ app }) => {
+  const first = app.element(48);
+  const column = '[title^="Changer la largeur de la colonne"]';
+  const row = '[title^="Changer la hauteur de la ligne"]';
+  await app.element(50).waitFor();
+  assert.equal(await app.element(50).locator(column).count(), 0);
+  const merged = app.element(815);
+  await merged.waitFor();
+  assert.equal(await merged.locator(`${column}, ${row}`).count(), 0);
+  for (const [handle, side] of [[column, 'width'], [row, 'height']]) {
+    const before = await first.boundingBox();
+    const box = await first.locator(handle).boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const { mouse } = app.page;
+    await mouse.move(x, y);
+    await mouse.down();
+    try {
+      await mouse.move(x + 25, y + 25, { steps: 5 });
+      assert.ok((await first.boundingBox())[side] > before[side] + 5, side);
+      await mouse.move(x, y);
+    } finally {
+      await mouse.up();
+    }
+    await unsaved(app, false);
+  }
+});
+
+flow('104. File actions precede the layout menu, and the AI picker names the agent and model', { panels: ['visual', 'ai'] }, async ({ app }) => {
+  const layout = app.button('Disposition des panneaux');
+  const picker = app.panel('ai').getByTitle(/Agent.*Claude Code.*Modèle/);
+  await picker.click();
+  await app.page.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: 'Claude Code' }).waitFor();
+  await app.page.getByRole('radiogroup', { name: 'Modèle' }).waitFor();
+  await app.page.keyboard.press('Escape');
+  assert.ok((await app.save.boundingBox()).x < (await layout.boundingBox()).x);
+  await layout.click();
+  await app.page.getByRole('menuitemcheckbox', { name: 'Code + Visuel', exact: true }).click();
+  await app.panel('code').waitFor();
+  await app.panel('ai').waitFor({ state: 'hidden' });
+  await app.button('Switch to English').click();
+  await app.button('Panel layout').waitFor();
+});
+
+flow('105. A JDBC password field explains who can read the stored password', { settings: { 'sidebar-sections': '["structure","data"]' } }, async ({ app }) => {
+  await app.page.getByRole('button', { name: 'Nouvelle source de données' }).click();
+  const form = app.dialog('Nouvelle source de données');
+  const password = form.locator('input[type="password"]');
+  await password.waitFor();
+  const hint = await password.getAttribute('aria-describedby');
+  assert.ok(hint);
+  const warning = form.locator(`[id="${hint}"]`);
+  await warning.waitFor();
+  assert.match(await warning.innerText(), /toute personne qui a le fichier peut le lire/);
+});
+
+flow('106. Properties accept a custom size, font and colour together', {}, async ({ app }) => {
+  await app.element(TITLE).click();
+  const properties = app.page.locator('[data-tour="properties"]');
+  await properties.getByRole('radio', { name: 'All' }).click();
+  const values = { fontSize: '17.5pt', fontFamily: 'Example Sans', color: '#547ABC' };
+  const titleXml = async () => (await engineXml()).match(/<label id="29">[\s\S]*?<\/label>/)?.[0] ?? '';
+  for (const [name, value] of Object.entries(values)) {
+    const field = properties.locator(`[data-property="${name}"] input:not([type="color"])`);
+    await field.fill(value);
+    await field.press('Enter');
+    await until(name, async () => (await titleXml()).includes(value));
+  }
+  const xml = await titleXml();
+  // BIRT quotes a family name with spaces.
+  for (const [name, value] of Object.entries(values)) {
+    const written = name === 'fontFamily' ? `"${value}"` : value;
+    assert.ok(xml.includes(`name="${name}">${written}</property>`), xml);
+  }
+});
+
+flow('107. Git keeps the draft message and saves typed XML before a slow commit', CODE, async ({ app, report }) => {
+  const { page } = app;
+  // Simulate only Git. The XML editor, apply and save use the real engine and file.
+  await page.route('**/api/versions/git/state?*', (route) => route.fulfill({ json: { state: 'new', repository: { branch: 'main' } } }));
+  await page.route('**/api/versions/git/changes?*', (route) => route.fulfill({ status: 400, json: { error: 'List unavailable' } }));
+  const versions = app.dialog('Versions et Git');
+  const message = versions.getByRole('textbox', { name: 'Message du commit' });
+  const openGit = async () => {
+    await app.button('Versions et Git').click();
+    await versions.getByRole('radio', { name: 'Git', exact: true }).click();
+  };
+  await app.element(PRODUCT).click();
+  await typeXml(app);
+  await openGit();
+  await message.fill('Change the heading');
+  await page.keyboard.press('Escape');
+  await versions.waitFor({ state: 'hidden' });
+  await openGit();
+  assert.equal(await message.inputValue(), 'Change the heading');
+  const gate = Promise.withResolvers();
+  await page.route('**/api/versions/git/commit', async (route) => {
+    await gate.promise;
+    await route.fulfill({ json: { id: '12345678' } });
+  });
+  try {
+    const [request] = await Promise.all([
+      page.waitForRequest('**/api/versions/git/commit'),
+      versions.getByRole('button', { name: 'Enregistrer et commit' }).click(),
+    ]);
+    assert.equal(request.postDataJSON().message, 'Change the heading');
+    assert.match(readFileSync(report, 'utf8'), />Typed</);
+    await versions.getByText(/Git attend une signature ou un contrôle/).waitFor();
+  } finally {
+    gate.resolve();
+  }
+  await versions.getByText(/12345678/).waitFor();
+});
+
+flow('108. XML folds a whole tag even when its contents have no indentation', CODE, async ({ app }) => {
+  const { keyboard } = app.page;
+  const code = app.panel('code');
+  await code.locator('.monaco-editor').first().click();
+  await keyboard.press('ControlOrMeta+a');
+  await keyboard.insertText('<report>\n<body>\n<label>\n<![CDATA[a < b]]>\n</label>\n</body>\n</report>');
+  const lines = code.locator('.view-line');
+  await code.locator('.view-line', { hasText: 'CDATA' }).waitFor();
+  await code.locator('.codicon-folding-expanded').nth(1).click();
+  await code.locator('.codicon-folding-collapsed').waitFor();
+  const shown = (await lines.allInnerTexts()).join('\n');
+  assert.match(shown, /<body>/);
+  assert.match(shown, /<\/body>/);
+  assert.doesNotMatch(shown, /label|CDATA/);
+});
+
+flow('109. Cmd+S commits a focused inspector field before saving to disk', {}, async ({ app, report }) => {
+  await app.element(TITLE).click();
+  const properties = app.page.locator('[data-tour="properties"]');
+  await properties.getByRole('radio', { name: 'All', exact: true }).click();
+  const field = properties.locator('[data-property="text"] textarea');
+  await field.waitFor();
+  await field.click();
+  await field.fill('Saved From Focused Field');
+  await app.page.keyboard.press('ControlOrMeta+s');
+  await until('saved text on disk', () => readFileSync(report, 'utf8').includes('Saved From Focused Field'));
+  await unsaved(app, false);
+});
+
+flow('110. Selecting another element clears stale inspector so Bold never modifies the previous selection', {}, async ({ app }) => {
+  await app.element(TITLE).click();
+  const bold = app.panel('visual').getByRole('button', { name: /^Gras/ });
+  await bold.waitFor();
+  const gate = await hold(app, `**/api/element/${PRODUCT}`);
+  try {
+    await app.element(PRODUCT).click();
+    await gate.asked;
+    // Format controls must not stay enabled with the previous element's inspector
+    assert.equal(await bold.count(), 0);
+  } finally {
+    gate.release();
+  }
+  await bold.waitFor();
+  await bold.click();
+  // PRODUCT inherits bold from the table header row, so toggling Bold writes fontWeight=normal on #49
+  await until('PRODUCT fontWeight toggled', async () => {
+    const xml = await engineXml();
+    const productXml = xml.match(/<label id="49">[\s\S]*?<\/label>/)?.[0] ?? '';
+    return productXml.includes('name="fontWeight">normal</property>');
+  });
+  const titleXml = (await engineXml()).match(/<label id="29">[\s\S]*?<\/label>/)?.[0] ?? '';
+  assert.ok(!titleXml.includes('name="fontWeight"'), 'previous selection TITLE must stay untouched');
+});
+
+flow('111. Trust dialog dismisses automatically when another report replaces the active one', {
+  panels: ['visual', 'preview'],
+  settings: { 'auto-render': 'off' },
+  change: (xml) => xml.replace('<page-setup>', '<property name="eventHandlerClass">evil.SmokeHandler</property><page-setup>'),
+}, async ({ app }) => {
+  await app.button(/^Générer/).click();
+  const trust = app.dialog(/Faites-vous confiance/);
+  await trust.waitFor();
+  const other = newReport('trust-replaced-target');
+  const opened = await stack.daemonFetch('/api/open', { method: 'POST', json: { path: other } });
+  assert.equal(opened.status, 200);
+  await tellEdited(app);
+  await trust.waitFor({ state: 'detached' });
+  await app.bar.getByText(/^trust-replaced-target/).waitFor();
+});
+
+flow('112. Refused outline rename keeps the typed name in the input for correction', {}, async ({ app }) => {
+  await stack.daemonFetch(`/api/element/${TITLE}/rename`, { method: 'POST', json: { name: 'TakenName' } });
+  await tellEdited(app);
+  await app.outline(PRODUCT).click();
+  await app.page.keyboard.press('F2');
+  const box = app.outline(PRODUCT).locator('input');
+  await box.waitFor();
+  await box.fill('TakenName');
+  await box.press('Enter');
+  await app.page.getByRole('alert').waitFor();
+  // The box must stay open with the refused draft so the user can fix it
+  assert.equal(await box.inputValue(), 'TakenName');
+  await box.fill('TakenName2');
+  await box.press('Enter');
+  await box.waitFor({ state: 'detached' });
+  await until('renamed element saved in engine', async () => (await engineXml()).includes('name="TakenName2"'));
 });

@@ -14,8 +14,31 @@ final class Http {
     }
 
     static Map<String, Object> readJsonBody(HttpExchange ex) throws IOException {
+        return Json.parseObject(new String(readBody(ex), StandardCharsets.UTF_8));
+    }
+
+    /** Never more than the limit in memory, whatever length the caller announced, or did not */
+    private static byte[] readBody(HttpExchange ex) throws IOException {
+        long max = Limits.BODY_BYTES;
         try (InputStream input = ex.getRequestBody()) {
-            return Json.parseObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = announced(ex) > max ? null : input.readNBytes((int) max + 1);
+            if (body != null && body.length <= max) return body;
+            // Read on for a while and forgotten: a caller that is still sending would not see the answer
+            byte[] forgotten = new byte[65536];
+            for (long left = 4 * max; left > 0;) {
+                int read = input.read(forgotten);
+                if (read < 0) break;
+                left -= read;
+            }
+        }
+        throw new Limits.TooLarge("This request is larger than " + Limits.megabytes(max) + ". See BIRT_MAX_BODY_BYTES.");
+    }
+
+    private static long announced(HttpExchange ex) {
+        try {
+            return Long.parseLong(ex.getRequestHeaders().getFirst("Content-Length"));
+        } catch (NumberFormatException none) {
+            return -1;
         }
     }
 

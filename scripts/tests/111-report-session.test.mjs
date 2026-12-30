@@ -49,6 +49,20 @@ test('an old read, or an edit of before, makes the window ask the engine again',
   assert.deepEqual([other.doc.snapshot.xml, other.stale], ['A', true]);
 });
 
+test('a late save reply leaves the next edit recoverable after an engine crash', () => {
+  const saving = reduce(shown('A', true), { type: 'save' });
+  const snapshot = { ...snap('A', true, 'later'), revision: 'r2' };
+  const edited = reduce(saving, { type: 'edited', visit: saving.doc.visit, snapshot });
+  const reply = (revision) => reduce(edited, { type: 'saved', id: saving.task.id, path: 'A', revision });
+  assert.equal(dirty(reply('r2').doc), false);
+  const late = reply('r1');
+  assert.equal(dirty(late.doc), true);
+  const crashed = reduce(late, { type: 'seen', rev: late.rev, snapshot: null, closed: false });
+  assert.ok(onlyHere(crashed.doc));
+  const reopened = reduce(crashed, { type: 'seen', rev: crashed.rev, snapshot: snap('A') });
+  assert.equal(reopened.doc.snapshot.xml, 'later');
+});
+
 test('one task at a time, and a refused overwrite forgets the destination', () => {
   const saving = reduce(leave(shown('A', true)), { type: 'save', answer: true });
   assert.deepEqual([saving.task.kind, saving.task.next, saving.ask], ['save', { open: 'B' }, null]);
@@ -209,7 +223,7 @@ function createEngine(rnd) {
   const only = (wanted) => { if (wanted !== path) throw refuse('REPORT_CHANGED'); };
   let closed = false;
   const drop = (discard) => { if (path && xml !== saved && discard !== xml) throw refuse('UNSAVED'); };
-  const read = () => path && { path, xml, needsSave: xml !== saved };
+  const read = () => path && { path, xml, revision: xml, needsSave: xml !== saved };
   return {
     read,
     disk,
@@ -253,7 +267,7 @@ function createEngine(rnd) {
       if (path === 'B' && !version) throw refuse('VERSION');
       path = name ?? path;
       disk[path] = saved = xml;
-      return path;
+      return { path, revision: saved };
     },
   };
 }
@@ -364,9 +378,9 @@ async function game(seed) {
           send({ type: 'moved', visit, applied: draft, change: { drafts: state.doc?.drafts.filter((one) => one !== draft) } });
           send({ type: 'edited', visit, snapshot });
         }
-        send({ type: 'saved', id, path: await call(() => engine.save(path, disk, target, version)) });
+        send({ type: 'saved', id, ...await call(() => engine.save(path, disk, target, version)) });
         // Text typed during the save, or left out of it: the report stays
-        if (next && state.doc?.visit === visit && !typed(state.doc)) {
+        if (next && state.doc?.visit === visit && !dirty(state.doc)) {
           const snapshot = await call(engine.read);
           if (snapshot) send({ type: 'edited', visit, snapshot });
           await go(next);

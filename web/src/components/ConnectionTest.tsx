@@ -3,6 +3,7 @@ import { CircleCheck, Plug } from 'lucide-react';
 import { api } from '../api';
 import type { Messages } from '../i18n';
 import { fill } from '../lib/data-text';
+import { currentReportIdentity } from '../lib/page-key';
 import { askTrust } from '../lib/trust';
 import type { ConnectionAnswer, ConnectionLogin } from '../types';
 import { Button } from './ui/button';
@@ -22,6 +23,7 @@ export function ConnectionTest({ source, watch = '', t }: { source: { id: number
 
   async function test() {
     const mine = ++run.current;
+    const trustOrigin = currentReportIdentity();
     setBusy(true);
     setAnswer(null);
     try {
@@ -29,7 +31,7 @@ export function ConnectionTest({ source, watch = '', t }: { source: { id: number
       if (mine === run.current) setAnswer(got);
     } catch (e) {
       if (mine !== run.current) return;
-      askTrust(e, () => void test());
+      askTrust(e, () => void test(), trustOrigin);
       if ((e as { code?: string }).code !== 'REPORT_TRUST') setAnswer({ connected: false, code: 'FAILED', detail: e instanceof Error ? e.message : String(e) });
     } finally {
       if (mine === run.current) setBusy(false);

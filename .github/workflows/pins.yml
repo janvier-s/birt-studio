@@ -8,6 +8,7 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
+  issues: write
 concurrency: { group: pins }
 jobs:
   update:
@@ -24,7 +25,18 @@ jobs:
       - name: Pull request
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          if [ -z "$(git status --porcelain)" ]; then exit 0; fi
+          if [ -z "$(git status --porcelain)" ]; then
+            # Nothing to commit: what must be done by hand goes in an issue
+            grep -q '^- By hand:' "$RUNNER_TEMP/changes.md" || exit 0
+            title='New versions to try by hand'
+            number=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')
+            if [ -z "$number" ]; then
+              gh issue create --title "$title" --body-file "$RUNNER_TEMP/changes.md"
+            else
+              gh issue edit "$number" --body-file "$RUNNER_TEMP/changes.md"
+            fi
+            exit 0
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c deps/pins
@@ -38,3 +50,4 @@ jobs:
           fi
           # A push made with the token of the workflow starts nothing by itself
           gh workflow run windows.yml --ref deps/pins
+          gh workflow run tests.yml --ref deps/pins

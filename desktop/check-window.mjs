@@ -52,6 +52,22 @@ try {
   assert.equal(ours().filter((n) => n === 'java').length, before);
   done('a second start opens nothing new');
 
+  // The page says that something would be lost: the window must wait for its answer (src-tauri/src/closing.rs)
+  await page.evaluate(() => {
+    const own = globalThis.birtMayClose;
+    globalThis.held = { own, asked: 0, answer: 'wait' };
+    globalThis.birtMayClose = (first) => { if (first) held.asked++; return held.answer; };
+  });
+  ps(`Get-Process birt-studio | % { $_.CloseMainWindow() }`);
+  await until('the question', () => page.evaluate(() => held.asked === 1), 5000);
+  await wait(7000);
+  assert.ok(ours().includes('birt-studio'), 'the window waits for the answer');
+  await page.evaluate(() => { held.answer = 'stay'; });
+  await wait(1500);
+  assert.ok(ours().includes('birt-studio'), 'the window stays');
+  await page.evaluate(() => { globalThis.birtMayClose = held.own; });
+  done('closing asks the page first, and waits');
+
   await browser.close().catch(() => {});
   ps(`Get-Process birt-studio | % { $_.CloseMainWindow() }`);
   await until('everything ends', () => ours().length === 0, 12000);

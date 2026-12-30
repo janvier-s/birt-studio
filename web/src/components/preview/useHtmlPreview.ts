@@ -3,6 +3,7 @@ import { elementIdFromInstance } from '../../lib/element-ref';
 import { addDownloadedFonts } from '../../lib/font-library';
 import { hoveredFrom, onHover } from '../../lib/hover';
 import { isOwnAddress } from '../../lib/page-key';
+import { outsideLink } from '../../lib/preview-html';
 import type { OutputFormat } from './output-format';
 import type { PickedText } from '../PreviewTextBar';
 import type { useReportNotes } from '../ReportNotes';
@@ -186,8 +187,9 @@ export function useHtmlPreview({
         (doc.getElementById(name) || doc.getElementById(plain) || doc.getElementsByName(plain)[0])?.scrollIntoView();
         return true;
       }
-      const url = URL.canParse(href, doc.baseURI) ? new URL(href, doc.baseURI) : null;
-      if (url && ['http:', 'https:', 'mailto:'].includes(url.protocol) && !isOwnAddress(url.href)) window.open(url, '_blank', 'noopener');
+      // A relative one leads nowhere: the report is not a page of the app, nor of a site it would name
+      const url = outsideLink(href);
+      if (url && !isOwnAddress(url.href)) window.open(url, '_blank', 'noopener');
       return true;
     };
     listen('mousedown', () => {

@@ -37,10 +37,14 @@ final class DataService {
         login.put("odaPassword", String.valueOf(c.get("password")));
         for (Object source : design.getAllDataSources()) {
             if (!(source instanceof OdaDataSourceHandle oda) || !JDBC.equals(oda.getExtensionID())) continue;
+            // Clear any report-authored JNDI lookup when replacing with a saved connection
+            if (oda.getPropertyBinding("odaJndiName") != null) oda.setPropertyBinding("odaJndiName", (String) null);
+            if (oda.getPropertyDefn("odaJndiName") != null) oda.setProperty("odaJndiName", null);
             for (Map.Entry<String, String> e : login.entrySet()) {
                 String formula = oda.getPropertyBinding(e.getKey());
                 Matcher parameter = BOUND_TO.matcher(formula == null ? "" : formula);
-                if (parameter.matches()) values.put(parameter.group(1), e.getValue());
+                // Never expose the real saved password to report parameters (placeholder satisfies isRequired)
+                if (parameter.matches()) values.put(parameter.group(1), "odaPassword".equals(e.getKey()) ? "********" : e.getValue());
                 if (formula != null) oda.setPropertyBinding(e.getKey(), (String) null);
                 oda.setProperty(e.getKey(), e.getValue());
             }
@@ -322,9 +326,11 @@ final class DataService {
             design.getDataSources().add(created);
             cs.commit();
             return created.getID();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -392,9 +398,11 @@ final class DataService {
             if (!rawCols.isEmpty()) populateDataSetColumns(created, rawCols);
             cs.commit();
             return created.getID();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -465,8 +473,11 @@ final class DataService {
         IDesignEngine designEngine, byte[] designXmlBytes, String baseName, boolean trusted, Map<String, Object> body
     ) throws Exception {
         if (DataSqlGuard.hasDdlStatements(str(body.get("queryText"), null))) throw new Unread("This query changes the database: it was not run.");
-        ReportDesignHandle copy = designEngine.newSessionHandle(ULocale.ENGLISH)
-            .openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
+        ModuleOption options = ReportResources.options(baseName, !trusted);
+        SessionHandle tmpSession = designEngine.newSessionHandle(ULocale.ENGLISH);
+        ReportDesignHandle copy = options != null
+            ? tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes), options)
+            : tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
         try {
             // BIRT changes a name that is taken
             return columnsOf(designEngine, copy, copy.getElementByID(createDataSet(copy, body)).getName(), baseName, trusted, body.get("connection"));
@@ -486,7 +497,7 @@ final class DataService {
         // so a risky database is not reached only to read columns. A refusal leaves the columns unread.
         ReportTrust.Guard guard = trusted ? null : new ReportTrust.Guard();
         try {
-            if (guard != null) ReportTrust.require(ReportTrust.parts(copy), guard, xml);
+            if (guard != null) ReportTrust.require(ReportTrust.parts(copy, connection != null), guard, xml, ReportTrust.companionTexts(copy, baseName));
             PreviewResult result = previewDataSet(designEngine, xml, baseName, 0, name,
                 false, List.of(), connection == null ? Map.of("mode", "live", "maxRows", 1)
                     : Map.of("mode", "live", "maxRows", 1, "connection", connection), guard);
@@ -535,9 +546,11 @@ final class DataService {
             }
             populateDataSetColumns(dsh, read);
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 

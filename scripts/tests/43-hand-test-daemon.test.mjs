@@ -201,6 +201,8 @@ describe('Daemon hand-test fixes', () => {
     cpSync(SAMPLE, sub, { recursive: true });
     const opened = await post('/api/open', { path: path.join(sub, 'Newsfeeds_After.rptdesign') });
     assert.equal(opened.status, 200);
+    // Its library XML sources point at remote RSS URLs, which now ask for trust first
+    assert.equal((await post('/api/trust', {})).status, 200);
     const res = await post('/api/render', { format: 'PDF' });
     assert.equal(res.status, 400, res.body.slice(0, 200));
     assert.match(res.data.error, /\nEclipseHeadlines, line 16: .+/, res.data.error);

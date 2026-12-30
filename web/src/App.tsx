@@ -69,7 +69,7 @@ export default function App() {
     tourFrom, setTourFrom, tourAfterOpen, setTourAfterOpen, newBirt, setNewBirt, searchFrom, setSearchFrom,
     searchAll, saveAs, leaving, leave, answer, newPage, setNewPage, owner, hasTyped, lostInEngine, copyTyped,
     ask, defaultWorkspaceDir, recentFiles, openError,
-    setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
+    setOpenError, previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, quitting, answerQuit, handleSelect,
     openTour, openDemoForTour, requestOpen, connect, closeTrashed,
     showOther, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
     handleMutateStructure, handleAddElement, handleMoveElement, handleDuplicateElement, handleCopyElement,
@@ -355,6 +355,7 @@ export default function App() {
                   renderVersion={renderVersion}
                   reportPath={report?.path}
                   reportName={report?.fileName}
+                  reportRevision={report?.revision}
                   parameters={previewParameters}
                   dataSets={report?.dataSets || []}
                   databases={databases}
@@ -374,7 +375,14 @@ export default function App() {
                     // HTML is edited where its tags are seen
                     return node.type === 'Text' && /[<&]/.test(node.text) ? null : node.text;
                   }}
-                  onEditText={(id, text) => handleSetProperty(id, findNodeInReport(report!, id)?.type === 'Label' ? 'text' : 'content', text)}
+                  onEditText={(id, text) => {
+                    const node = report && findNodeInReport(report, id);
+                    return handleSetProperty(
+                      id,
+                      node?.type === 'Label' ? 'text' : 'content',
+                      { value: text, was: node?.text ?? '', report: report!.path },
+                    );
+                  }}
                   t={t}
                 />
               )}
@@ -477,7 +485,7 @@ export default function App() {
         />
       )}
 
-      <TrustDialog t={t} />
+      <TrustDialog t={t} reportPath={report?.path} reportRevision={report?.revision} visit={visit} />
 
       {reward && <TourReward result={reward} axelor={axelor.forWorkspaceUi} t={t} onDismiss={dismissReward} onStart={setTour} />}
       {tour ? (
@@ -606,7 +614,7 @@ export default function App() {
       {/* A save that would erase a file: the "save as" window comes back after "cancel" */}
       {renameAsk && (
         <Dialog
-          title={renameAsk.uses ? t.styling.renameTitle : t.safety.renameTitle}
+          title={renameAsk.left ? t.safety.renameRefusedTitle : renameAsk.uses ? t.styling.renameTitle : t.safety.renameTitle}
           closeLabel={t.closeDialog}
           onClose={() => setRenameAsk(null)}
           closeOnBackdrop={false}
@@ -631,7 +639,14 @@ export default function App() {
           }
         >
           {renameAsk.left ? (
-            <p>{fill(t.safety.renameLeft, { name: renameAsk.detail.name })}</p>
+            <p>
+              {renameAsk.detail.ids?.length
+                ? fill(t.safety.renameLeftIn, {
+                    ids: renameAsk.detail.ids.map((id) => nameOfElement(id) || `#${id}`).join(', '),
+                    name: renameAsk.detail.name,
+                  })
+                : fill(t.safety.renameLeft, { name: renameAsk.detail.name })}
+            </p>
           ) : renameAsk.uses ? (
             <>
               <p>{fill(t.styling.renameTo, { old: renameAsk.detail.name, name: renameAsk.name })} {renameAsk.uses.count > 0 && t.styling.renameUses(renameAsk.uses.count)}</p>
@@ -815,6 +830,31 @@ export default function App() {
             }}
           />
         </div>
+      )}
+
+      {/* The desktop window wants to close: above every other window. Cancel works while a save hangs */}
+      {quitting && (
+        <Dialog
+          title={t.unsavedChanges}
+          closeLabel={t.closeDialog}
+          onClose={() => answerQuit(false)}
+          closeOnBackdrop={false}
+          className="max-w-md"
+          layer="z-[90]"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" autoFocus={quitting.formula} onClick={() => answerQuit(false)}>{t.cancel}</Button>
+              <Button variant="outline" size="sm" className="text-destructive" onClick={() => answerQuit(true)}>{t.discardAndOpen}</Button>
+              {owner === 'here' && !quitting.formula && (
+                <Button variant="primary" size="sm" autoFocus disabled={saving} onClick={async () => answerQuit(await handleSave())}>
+                  {saving ? t.saving : t.saveAndCloseReport}
+                </Button>
+              )}
+            </>
+          }
+        >
+          <p>{fill(quitting.formula ? t.unsavedFormulaPrompt : t.unsavedQuitPrompt, { current: quitting.name })}</p>
+        </Dialog>
       )}
     </div>
     </ExpressionBuilder>

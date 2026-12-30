@@ -117,7 +117,7 @@ const refuse = (code, message) => Object.assign(new Error(message), { code });
 
 /**
  * The last answers that changed the report. `alone(work)`: with no other change of the report meanwhile (ai-gate.mjs);
- * `report()`: as it is now; `apply(path, xml)`: puts a text in its place, as an edit that can be undone.
+ * `report()`: as it is now; `apply(path, xml, baseRevision)`: puts a text in its place, as an edit that can be undone.
  */
 export function createTurnChanges({ alone, report, apply }) {
   const turns = new Map(); // turnId -> runs
@@ -164,7 +164,7 @@ export function createTurnChanges({ alone, report, apply }) {
     const now = await report();
     if (now.path !== path) throw refuse('OTHER_REPORT', 'Another report is open now.');
     if (now.xml !== after) throw refuse('CHANGED_SINCE', 'The report changed after this answer.');
-    return apply(path, before);
+    return apply(path, before, now.revision);
   });
 
   const comparison = (turnId) => runsOf(turnId).map(({ before, after }) => ({ before, after }));

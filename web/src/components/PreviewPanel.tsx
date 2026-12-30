@@ -4,6 +4,7 @@ import { printPdf, type PrintResult } from '../lib/print-pdf';
 import { ChevronDown, ChevronUp, RefreshCw, Download, ExternalLink, FileText, Globe, MoreHorizontal, SlidersHorizontal, SquareDashedMousePointer, MessageSquareText, Contrast, Search, PanelLeft, Printer, Database, Zap, Sparkles, Settings, Sheet, Accessibility, AppWindow, ListTree, Presentation, SquareSplitHorizontal } from 'lucide-react';
 import { extraText } from '../lib/extra-text';
 import { previewExtrasText } from '../lib/preview-extras-text';
+import { previewHtml, remoteImageHosts } from '../lib/preview-html';
 import { usePreviewShare } from '../lib/preview-share';
 import type { PreviewSnapshot } from '../lib/preview-channel';
 import { tellDone } from '../lib/notify-done';
@@ -78,6 +79,7 @@ interface Props {
   renderVersion: number;
   reportPath?: string;
   reportName?: string;
+  reportRevision?: string;
   parameters: ElementNode[];
   /** The name shown for an element, or null when the report no longer has it */
   nameOf: (id: number) => string | null;
@@ -112,7 +114,7 @@ function saveFile(url: string, name: string, own = false) {
   if (own) setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, revealAsked, onAskText, onFix, onOpenScript, onFonts, textOf, onEditText, t }: Props) {
+export function PreviewPanel({ appDark, onSettings, format, onFormatChange, autoRender, onAutoRenderChange, renderAsked, onRenderTaken, onState, renderVersion, reportPath, reportName, reportRevision, parameters, nameOf, dataSets, databases, selectedId, onSelect, onSendReference, referenceOf, revealAsked, onAskText, onFix, onOpenScript, onFonts, textOf, onEditText, t }: Props) {
   const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({});
   const [showParams, setShowParams] = useState(false);
   const [render, setRender] = useState(nothingRendered);
@@ -133,6 +135,16 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const pdf = made?.format === 'PDF' ? made : null;
   const pdfUrl = pdf?.url ?? null;
   const html = made?.format === 'HTML' ? made.html : null;
+  const htmlTrusted = made?.format === 'HTML' && Boolean(made.trusted);
+  const remoteHosts = useMemo(() => (html && htmlTrusted ? remoteImageHosts(html) : []), [html, htmlTrusted]);
+  const remoteKey = remoteHosts.length > 0 ? `${reportPath ?? ''}\n${remoteHosts.join('\n')}` : '';
+  const [remoteChoice, setRemoteChoice] = useState<{ key: string; allow: boolean; at: number } | null>(null);
+  const chooseRemoteImages = (allow: boolean) =>
+    setRemoteChoice((prev) => ({ key: remoteKey, allow, at: Math.max(Date.now(), (made?.at ?? 0) + 1, (prev?.at ?? 0) + 1) }));
+  const allowRemoteImages = Boolean(htmlTrusted && remoteKey && remoteChoice?.key === remoteKey && remoteChoice.allow);
+  const askRemoteImages = Boolean(htmlTrusted && remoteKey && remoteChoice?.key !== remoteKey);
+  const remoteHostSummary = remoteHosts.length > 3 ? `${remoteHosts.slice(0, 3).join(', ')} (+${remoteHosts.length - 3})` : remoteHosts.join(', ');
+  const frameHtml = useMemo(() => (html ? previewHtml(html, allowRemoteImages) : ''), [html, allowRemoteImages]);
   const renderMs = made && !failed ? made.ms : null;
   const missingFonts = made && !failed ? made.fonts : [];
   // Said once per report and list of fonts
@@ -143,9 +155,10 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   const [comparing, setComparing] = useState(false);
   const [outlineSize, setOutlineSize] = useState(0);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const snapshotAt = made ? Math.max(made.at, remoteChoice?.key === remoteKey ? remoteChoice.at : 0) : 0;
   const snapshot = useMemo<PreviewSnapshot | null>(
-    () => made && { report: reportName ?? '', at: made.at, ...(made.format === 'PDF' ? { format: 'PDF', pdf: made.blob } : { format: 'HTML', html: made.html ?? undefined }) },
-    [made],
+    () => made && { report: reportName ?? '', path: reportPath, at: snapshotAt, ...(made.format === 'PDF' ? { format: 'PDF', pdf: made.blob } : { format: 'HTML', html: made.html ?? undefined, trusted: made.trusted, remoteImages: allowRemoteImages }) },
+    [made, reportName, reportPath, snapshotAt, allowRemoteImages],
   );
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [accessibleSetting] = useSetting('pdfAccessible');
@@ -171,6 +184,12 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     setActiveNote(null);
     setComparing(false);
   }, [reportPath, format]);
+  useEffect(() => {
+    setRemoteChoice(null);
+  }, [reportPath]);
+  useEffect(() => {
+    if (html && !htmlTrusted) setRemoteChoice(null);
+  }, [html, htmlTrusted]);
   // New pages while a note is being written: its zone follows
   useEffect(() => setDraft((old) => {
     const place = old && pdf && placeOf(old, pdf.areas, Infinity);
@@ -226,7 +245,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     const saved = await editNotes((all) => [...all, { ...spot, id, n: nextNumber(all), label: labelOf(spot), text, state: 'open' }]);
     const note = saved?.find((one) => one.id === id);
     if (!note) return;
-    setDraft(null);
+    setDraft((cur) => (cur === spot ? null : cur));
     setActiveNote(id);
     if (send) {
       setAnnotating(false);
@@ -274,6 +293,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   // Read by the delayed render, which must not use the values of the previous report
   const [saved, setSaved] = useConnections(reportPath);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const overridesRef = useRef<Record<string, ParamValue>>({});
   const paramsRef = useRef<Record<string, ParamValue>>({});
   function updateParams(next: Record<string, ParamValue>) {
     paramsRef.current = next;
@@ -281,7 +301,8 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   }
 
   function typeParam(name: string, value: ParamValue) {
-    updateParams(answered(parameters, paramsRef.current, name, value));
+    overridesRef.current = answered(parameters, overridesRef.current, name, value);
+    updateParams(startingParams(parameters, overridesRef.current, true));
     if (reportPath) keepParams(reportPath, parameters, paramsRef.current);
   }
 
@@ -308,7 +329,13 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
 
   useEffect(() => {
     const sameReport = shownReport.current === reportPath;
-    updateParams(startingParams(parameters, sameReport ? paramsRef.current : keptParams(reportPath, parameters), true));
+    if (!sameReport) {
+      overridesRef.current = keptParams(reportPath, parameters);
+    } else {
+      const names = new Set(parameters.map((p) => p.name).filter((n): n is string => Boolean(n)));
+      overridesRef.current = Object.fromEntries(Object.entries(overridesRef.current).filter(([k]) => names.has(k)));
+    }
+    updateParams(startingParams(parameters, overridesRef.current, true));
     if (sameReport) return;
     // Never leave the pages of another report on screen
     shownReport.current = reportPath;
@@ -329,6 +356,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
 
   async function readLists(askedByUser: boolean) {
     const seq = ++listSeq.current;
+    const trustOrigin = { reportPath, revision: reportRevision };
     if (askedByUser && reportPath) agreeToConnect(reportPath, databases);
     if (!mayConnect(reportPath || '', databases)) {
       setListsWait(true);
@@ -343,7 +371,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     } catch (e: any) {
       if (seq !== listSeq.current) return;
       const trust = (e as ApiError).code === 'REPORT_TRUST';
-      if (trust && askedByUser) askTrust(e, () => { if (seq === listSeq.current) void readLists(true); });
+      if (trust && askedByUser) askTrust(e, () => { if (seq === listSeq.current) void readLists(true); }, trustOrigin);
       if (trust) setListsWait(true);
       else setLists(Object.fromEntries(queryLists.map((p) => [p.name, { choices: [], error: e.message }])));
     } finally {
@@ -387,6 +415,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   async function startRender(target: RenderTarget, acceptWrites?: string, askedByUser = true) {
     const since = Date.now();
     const id = crypto.randomUUID();
+    const trustOrigin = { reportPath, revision: reportRevision };
     stopRun();
     send({ type: 'started', run: { id, since, target, at: 0 }, from: source });
     try {
@@ -415,7 +444,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       const about = { ms: res.renderMs, fonts: res.missingFonts, at: Date.now() };
       send({
         type: 'done', id, said,
-        pages: target === 'PDF' ? { ...about, format: 'PDF', url: res.pdfUrl!, areas: res.areas, blob: res.pdf! } : { ...about, format: 'HTML', html: res.html && chartsAsPictures(res.html) },
+        pages: target === 'PDF' ? { ...about, format: 'PDF', url: res.pdfUrl!, areas: res.areas, blob: res.pdf! } : { ...about, format: 'HTML', html: res.html && chartsAsPictures(res.html), trusted: res.trusted },
       });
     } catch (e: any) {
       if (live.current.run?.id !== id) return;
@@ -432,11 +461,15 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
       if (code === 'REPORT_TRUST') {
         send({ type: 'refused', id, why: 'pausedTrust', question: null });
         if (askedByUser) {
-          askTrust(e, () => {
-            if (shownReport.current !== reportPath) return;
-            send({ type: 'trusted' });
-            void startRender(target, acceptWrites);
-          });
+          askTrust(
+            e,
+            () => {
+              if (shownReport.current !== reportPath) return;
+              send({ type: 'trusted' });
+              void startRender(target, acceptWrites);
+            },
+            trustOrigin,
+          );
         }
         return;
       }
@@ -485,7 +518,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
     markHtml()?.[0]?.scrollIntoView({ block: 'center' });
   }, [revealAsked]);
 
-  const openDetached = usePreviewShare({ report: reportName ?? '', status: busy ? 'rendering' : failed ? 'failed' : 'idle', snapshot });
+  const openDetached = usePreviewShare({ report: reportName ?? '', path: reportPath, status: busy ? 'rendering' : failed ? 'failed' : 'idle', snapshot });
   const detach = () => setPopupBlocked(!openDetached());
 
   const baseName = (reportName || 'report').replace(/\.[^.]+$/, '');
@@ -548,6 +581,15 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
   if (format === 'HTML' && html) {
     entries.push({ id: 'annotate', label: multiText().notes.annotate, icon: <SquareDashedMousePointer aria-hidden />, checked: annotating, dividerBefore: true, onSelect: () => setAnnotating((v) => !v) });
     entries.push({ id: 'notes', label: `${t.notes.title} (${openNotes})`, icon: <MessageSquareText aria-hidden />, checked: listing, onSelect: () => setListing((v) => !v) });
+    if (htmlTrusted && remoteKey) {
+      entries.push({
+        id: 'remote-images',
+        label: renderText().remoteImagesMenu,
+        icon: <Globe aria-hidden />,
+        checked: allowRemoteImages,
+        onSelect: () => chooseRemoteImages(!allowRemoteImages),
+      });
+    }
   }
   if (output) {
     let exportFirst = true;
@@ -767,6 +809,19 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           {detail && !said.refused && <p className="whitespace-pre-wrap font-mono text-detail">{errors}</p>}
         </InlineAlert>
       )}
+      {format === 'HTML' && askRemoteImages && (
+        <InlineAlert
+          tone="warning"
+          className="m-2 shrink-0"
+          title={renderText().remoteImagesTitle.replace('{hosts}', remoteHostSummary)}
+          actions={
+            <>
+              <Button variant="outline" size="sm" onClick={() => chooseRemoteImages(true)}>{renderText().remoteImagesShow}</Button>
+              <Button variant="ghost" size="sm" onClick={() => chooseRemoteImages(false)}>{renderText().remoteImagesKeepBlocked}</Button>
+            </>
+          }
+        />
+      )}
       {missingFonts.length > 0 && fontsHidden !== `${reportPath} ${missingFonts}` && (
         <InlineAlert
           tone="warning"
@@ -827,7 +882,7 @@ export function PreviewPanel({ appDark, onSettings, format, onFormatChange, auto
           <iframe
             style={style}
             ref={htmlFrame}
-            srcDoc={html}
+            srcDoc={frameHtml}
             // No allow-scripts: a script in the report would act as the app. The app itself still reads the page.
             sandbox="allow-same-origin"
             title={t.previewFormat}

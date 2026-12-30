@@ -25,7 +25,7 @@ before(() => {
     build = path.join(dir, 'daemon-build');
     execFileSync('bash', [path.join(ROOT_DIR, 'scripts', 'build-daemon.sh')], { env: { ...process.env, BIRT_DAEMON_BUILD: build }, stdio: 'pipe' });
   }
-  const jre = readdirSync(PLUGINS).filter((name) => name.includes('justj')).map((name) => path.join(PLUGINS, name, 'jre')).find((home) => existsSync(path.join(home, 'bin', 'java')));
+  const jre = process.env.BIRT_JAVA ? path.dirname(path.dirname(process.env.BIRT_JAVA)) : readdirSync(PLUGINS).filter((name) => name.includes('justj')).map((name) => path.join(PLUGINS, name, 'jre')).find((home) => existsSync(path.join(home, 'bin', 'java')));
   assert.ok(jre, 'The Java of Eclipse is needed');
   mkdirSync(path.join(runtime, 'birt'), { recursive: true });
   symlinkSync(jre, path.join(runtime, 'java'));
@@ -155,6 +155,8 @@ async function assertNothingLeft(programs) {
   await until(`the end of ${programs.map((row) => row.comm).join(', ')}`, () => programs.every((row) => !alive(row.pid)), 5000);
 }
 
+const workspaces = (app) => readdirSync(app.temp).filter((name) => name.startsWith('birt-studio-app-'));
+
 test('starts Java and the server on two free ports, then SIGTERM ends both', async () => {
   const app = launch();
   const { origin, port, java } = await ready(app);
@@ -166,9 +168,11 @@ test('starts Java and the server on two free ports, then SIGTERM ends both', asy
   assert.equal(app.lines().length, 1, 'one line only: the journal goes elsewhere');
 
   const programs = descendants(app.child.pid);
+  assert.equal(workspaces(app).length, 1);
   app.child.kill('SIGTERM');
   assertCleanEnd(await app.ended(), 'SIGTERM');
   await assertNothingLeft(programs);
+  assert.deepEqual(workspaces(app), []);
   await assert.rejects(fetch(`${origin}/api/health`));
   await assert.rejects(fetch(`http://127.0.0.1:${javaPort}/api/health`));
 });
@@ -199,9 +203,11 @@ test('SIGINT ends both', async () => {
   const app = launch();
   await ready(app);
   const programs = descendants(app.child.pid);
+  assert.equal(workspaces(app).length, 1);
   app.child.kill('SIGINT');
   assertCleanEnd(await app.ended(), 'SIGINT');
   await assertNothingLeft(programs);
+  assert.deepEqual(workspaces(app), []);
 });
 
 test('the window that goes away closes the pipe: everything ends, its temporary folder too', async () => {
@@ -211,7 +217,7 @@ test('the window that goes away closes the pipe: everything ends, its temporary 
   app.child.stdin.end();
   assertCleanEnd(await app.ended(), 'SIGTERM');
   await assertNothingLeft(programs);
-  assert.deepEqual(readdirSync(app.temp).filter((name) => name.startsWith('birt-studio-app-')), []);
+  assert.deepEqual(workspaces(app), []);
 });
 
 test('launch.mjs killed at once: Java ends by itself', async () => {

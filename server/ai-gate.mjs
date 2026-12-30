@@ -113,7 +113,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     const q = questions.get(id);
     if (!q || !['allow', 'allow-all', 'refuse'].includes(decision)) return false;
     if (decision === 'allow-all') {
-      if (q.always) return false;
+      if (q.always || q.turn.mode === 'external') return false;
       q.turn.allowAll = true;
     }
     q.settle(decision === 'refuse' ? 'refused' : 'allowed');
@@ -159,8 +159,11 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     if (turn.only && !turn.only.includes(name)) throw new Refusal(turn.only.length ? `${name} is refused while the web is on. Go on without it.` : `${name} is refused: answer without any tool.`);
     const requireLive = () => {
       if (turn.ended || signal?.aborted) throw new Refusal(ENDED, 401);
-      if (levelOf(turn) === 'read' && !READ_ONLY_TOOLS.includes(name)) {
-        throw new Refusal(`${name} is refused: the AI is read-only here (Lecture seule).`);
+      if (levelOf(turn) === 'read') {
+        turn.allowAll = false;
+        if (!READ_ONLY_TOOLS.includes(name)) {
+          throw new Refusal(`${name} is refused: the AI is read-only here (Lecture seule).`);
+        }
       }
     };
     requireLive();
@@ -198,7 +201,7 @@ export function createGate({ tools, run, report, element, selected, workspace, s
       }
       // As the other reasons: asked each time, without "all of them"
       if (turn.careful && cls === 'change' && !action.reasons.length) action.reasons = [{ kind: 'web', text: '' }];
-      return { action, current, mark: hashOf(JSON.stringify([current.path, current.xml, current.undoLabel])) };
+      return { action, current, mark: hashOf(JSON.stringify([current.path, current.xml, current.undoLabel, action.reasons, Boolean(action.mayWrite)])) };
     };
     const needsAnswer = ({ reasons }) => reasons.length > 0 || (cls !== 'run' && levelOf(turn) === 'ask' && !turn.allowAll);
     const note = (list, action) => list.push({ tool: name, target: action.target, kinds: action.reasons.map((r) => r.kind) });
@@ -209,20 +212,20 @@ export function createGate({ tools, run, report, element, selected, workspace, s
     for (let i = 0; i <= MAX_QUESTIONS; i++) {
       const outcome = await alone(async () => {
         const { action, current, mark } = await look();
-        if (needsAnswer(action) && accepted !== mark) return { question: { tool: name, ...action }, mark };
         requireLive();
-        if (cls === 'run') return { run: action };
+        if (needsAnswer(action) && accepted !== mark) return { question: { tool: name, ...action }, mark };
+        await requireSame();
+        if (cls === 'run') {
+          const allowDdl = action.reasons.some((r) => r.kind === 'sql') || Boolean(action.mayWrite);
+          const result = await execute(allowDdl);
+          if (action.reasons.length) note(turn.applied, action);
+          await requireSame();
+          return { result };
+        }
         const result = await recorded(turn, current, execute);
         note(turn.applied, action);
         return { result };
       });
-      if (outcome.run) {
-        // Long: the page must not wait for it. The daemon works on the report as it is now
-        const result = await execute(outcome.run.reasons.length > 0 || Boolean(outcome.run.mayWrite));
-        if (outcome.run.reasons.length) note(turn.applied, outcome.run);
-        await requireSame();
-        return seen(result);
-      }
       if (!outcome.question) return seen(outcome.result);
       const asked = Date.now();
       const said = await ask(turn, { ...outcome.question, again: i > 0 }, signal);
@@ -240,6 +243,10 @@ export function createGate({ tools, run, report, element, selected, workspace, s
 
   /** The level went down: what waits for an answer is refused at once. */
   function levelChanged() {
+    for (const turn of turns.values()) {
+      if (turn.mode === 'report') turn.level = lowest(turn.level, settings().reportLevel);
+      if (levelOf(turn) === 'read') turn.allowAll = false;
+    }
     for (const q of [...questions.values()]) if (levelOf(q.turn) === 'read') q.settle('refused');
   }
 

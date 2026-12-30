@@ -403,7 +403,9 @@ final class ParameterList {
         IReportEngine engine, byte[] xml, String baseName, Map<String, Object> asked, Object connection, ReportTrust.Guard guard
     ) throws Exception {
         Map<String, Object> out = new LinkedHashMap<>();
-        IReportRunnable runnable = engine.openReportDesign(baseName, new ByteArrayInputStream(xml));
+        IReportRunnable runnable = guard != null
+            ? engine.openReportDesign(baseName, new ByteArrayInputStream(xml), ReportResources.confined(baseName))
+            : engine.openReportDesign(baseName, new ByteArrayInputStream(xml));
         IGetParameterDefinitionTask task = engine.createGetParameterDefinitionTask(runnable);
         try {
             ReportDesignHandle design = (ReportDesignHandle) runnable.getDesignHandle();

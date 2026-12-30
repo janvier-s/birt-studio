@@ -103,7 +103,10 @@ The model is [`report-session.ts`](../../web/src/lib/report-session.ts). The app
 7. **No answer is not "nothing open".** A read that fails changes nothing. It is made again at the next event, or after 5 seconds.
 8. **An engine that starts again takes nothing from the screen.** "Nothing is open" has two meanings, and `/api/health` tells them apart (`explicitlyClosed`): a user closed the report, or the engine started again. After a close, a window with no typed text becomes empty. After a new start, the report stays, a bar says so, and unsaved edits can be copied. They leave only when the user opens something.
 
-Two answers can cross. `rev` covers a read against an edit. For two edits, the page counts the answers: when a later request was answered first, the engine is asked again. No number of the daemon is needed.
+Two answers can cross. `rev` covers a read against an edit. For two edits, the page counts the answers: when a later request was answered first, the engine is asked again. For a save or a whole XML replacement, the daemon also supplies a fingerprint of the report XML (`revision`).
+
+- The editor sends the revision it started from. Under the same lock as the replacement, the daemon refuses stale XML with `409 XML_CHANGED`. The window sets the typed text aside. "Take my text back" merges both versions and asks which one stays where both changed the same lines (flows 92, 93 and 99).
+- A save acknowledges the revision it wrote, before any changes to library paths in Save As. A later edit on screen stays unsaved and can still be copied after an engine restart (flow 100).
 
 ### Transitions
 
@@ -122,7 +125,7 @@ Two answers can cross. `rev` covers a read against an edit. For two edits, the p
 | `failed` | | `task: null`, the report stays, the reason is shown, the engine is asked |
 | `save` | Owner `here`, no task | `task: save`, with all that the question it answers held |
 | `conflict` | The disk changed, a file exists, or a version must be chosen | `ask: overwrite` or `version` |
-| `saved` | | New path if any, also for the drafts. Leaves for the destination only when nothing typed is left |
+| `saved` | | New path if any, also for the drafts. Leaves only when the saved revision matches and no typed text remains |
 | `edited` | Same `visit` | New snapshot |
 | | Another `visit` | Dropped, and the engine is asked |
 | `seen` | Something moved since the read | Dropped, asked again |
@@ -214,12 +217,11 @@ Test 111 also plays the model at random: a user, other windows, and a network th
 
 - **Recovery after the engine starts again** (left out by the user on 2026-12-28): unsaved edits are not offered back as text. They stay on screen and can be copied. When another window opens the same file before this one looks, the file replaces them on screen. When another window opens another report before this one looks, this one says so without a word about the lost edits, and an edit of the AI there shows that report at once. A cure needs a number from the daemon that says when it started.
 - Whether the versions window is open, the preview and the number of XML comments are not in `doc`. They name their report, or are replaced with it.
-- Two tabs that edit one report: typed XML replaces all of it. The window reads the report just before, and sets the text aside when another tab changed something. Between that read and the write a few milliseconds are left. "Take my text back" puts the text in the report as it is now, with both changes (`lib/merge-text.ts`), and asks which one stays where both changed the same lines (flows 92 and 93).
 - Panels, tutorials, settings, terminal, the list of files, and what the preview does inside.
 - Text in a window that is not applied yet: a property field, the expression builder, a rich text. It is lost when the report changes, as today.
 - An engine that stops takes its unsaved edits with it. The window can only offer back the last XML it saw, not an edit whose answer never came.
 - An edit sent while a Save As runs can still be refused, with a message, as today.
-- An external program that writes the file between the check and the save, as the audit says.
+- The daemon checks the file again after writing the temporary copy (test `37`). An external program can still write between that last check and the rename. Java cannot make those two operations atomic together.
 
 ## Decided by the user on 2026-12-28
 

@@ -1,10 +1,11 @@
-// Speech to text for the AI chat, on this computer only. TinyASR comes with the app (server/tinyasr); whisper.cpp
+// Speech to text for the AI chat, on this computer only. The Nano and TinyASR engines come with the app. whisper.cpp
 // (https://github.com/ggml-org/whisper.cpp, MIT) is for those who installed it and want the larger model.
 // The only thing that uses the network is the download of a model, when the user clicks.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { downloadFile } from './download.mjs';
 
@@ -13,6 +14,14 @@ const TINY = 'https://raw.githubusercontent.com/dkaraush/tinyasr/39021c5372df3d3
 const WHISPER = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1';
 /** `engine`: what reads the model. `page`: about these files, for the user. */
 export const MODELS = {
+  nano: {
+    engine: 'transcribe-cpp',
+    page: 'https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf',
+    files: [{
+      from: 'https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11',
+      file: 'cohere-transcribe-2.0-nano-Q4_K_M.gguf', size: 334728224, sha256: '96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81',
+    }],
+  },
   tiny: {
     engine: 'tinyasr',
     page: 'https://github.com/dkaraush/tinyasr',
@@ -150,12 +159,17 @@ export function createVoice(folder, { source = process.env.BIRT_VOICE_SOURCE, mo
     if (!LANGUAGES.includes(lang)) throw new VoiceError('language');
     soundLength(wav);
     const { engine: reader, files } = modelOf(model);
+    if (reader === 'transcribe-cpp' && lang === 'auto') throw new VoiceError('language');
     const bin = reader === 'whisper' && engine();
     if (reader === 'whisper' && !bin) throw new VoiceError('engine', 409);
     if (!isReady(model)) throw new VoiceError('model', 409);
     if (writing) throw new VoiceError('busy', 409);
     writing = true;
     try {
+      if (reader === 'transcribe-cpp') {
+        const script = fileURLToPath(new URL('./nano.mjs', import.meta.url));
+        return cleanText(await runEngine(process.execPath, [script, pathOf(files[0]), lang], signal, wav.subarray(44)));
+      }
       return cleanText(await (bin ? withWhisper(bin, pathOf(files[0]), wav, lang, signal) : withTiny(files.map(pathOf), wav, lang, signal)));
     } finally {
       writing = false;
@@ -199,10 +213,14 @@ async function withWhisper(bin, model, wav, lang, signal) {
   }
 }
 
-function runEngine(bin, args, signal) {
+function runEngine(bin, args, signal, input) {
   return new Promise((resolve, reject) => {
     const env = Object.fromEntries(['PATH', 'Path', 'HOME', 'USERPROFILE', 'SystemRoot', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LD_LIBRARY_PATH'].flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]]])));
-    const child = spawn(bin, args, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(bin, args, { env, stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true });
+    if (input) {
+      // A cancelled or failed child can close the pipe early. Its exit reports the error.
+      child.stdin.on('error', () => {}).end(input);
+    }
     let out = '';
     let err = '';
     child.stdout.setEncoding('utf8').on('data', (text) => { out += text; });
@@ -219,7 +237,7 @@ function runEngine(bin, args, signal) {
     child.on('close', (code) => {
       end();
       if (code === 0) resolve(out);
-      else reject(new VoiceError(signal?.aborted ? 'stopped' : 'failed', 500, err.trim().split('\n').at(-1) || `whisper-cli: ${code}`));
+      else reject(new VoiceError(signal?.aborted ? 'stopped' : 'failed', 500, err.trim().split('\n').at(-1) || `${path.basename(bin)}: ${code}`));
     });
   });
 }

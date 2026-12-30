@@ -53,6 +53,19 @@ describe('POST /api/xml', () => {
     assert.ok(!after.xml.includes('Typed'));
   });
 
+  test('an XML apply cannot replace a second tab’s edit after the first tab read the report', async () => {
+    const read = async () => (await stack.bridgeFetch('/api/report')).json();
+    const before = await read();
+    const { report } = await post('/api/element/24/property', { name: 'text', value: 'Other tab' });
+    const stale = await post('/api/xml', { report: file, xml: TYPED, baseRevision: before.revision });
+    assert.deepEqual([stale.status, stale.code], [409, 'XML_CHANGED']);
+    assert.equal((await read()).xml, report.xml);
+    const fresh = await post('/api/xml', { report: file, xml: TYPED, baseRevision: report.revision });
+    assert.equal(fresh.status, 200);
+    assert.ok(fresh.revision && fresh.revision !== report.revision);
+    assert.equal((await post('/api/save', { path: path.join(dir, 'copy.rptdesign') })).revision, fresh.revision);
+  });
+
   test('is refused when it was typed for another report', async () => {
     const res = await post('/api/xml', { xml: TYPED, report: path.join(dir, 'other.rptdesign') });
     assert.equal(res.status, 400);

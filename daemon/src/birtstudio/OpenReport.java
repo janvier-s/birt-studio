@@ -2,6 +2,7 @@ package birtstudio;
 
 import com.sun.net.httpserver.HttpExchange;
 import org.eclipse.birt.report.model.api.*;
+import org.eclipse.birt.report.model.api.activity.ActivityStackEvent;
 
 import java.io.*;
 import java.net.URLDecoder;
@@ -18,7 +19,9 @@ final class OpenReport {
     static final Object LOCK = new Object();
     static final Deque<byte[]> XML_UNDO = new ArrayDeque<>();
     static final Deque<byte[]> XML_REDO = new ArrayDeque<>();
-    private static final int MAX_XML_UNDO = 20;
+    private static final int MAX_XML_UNDO = 100;
+    /** Each step is a whole copy of the report: a big one keeps fewer of them. */
+    static final long MAX_XML_UNDO_BYTES = 20_000_000;
     /** Content at the last open or save. BIRT's own needsSave() is reset by every serialization. */
     static byte[] savedXml = new byte[0];
     static ReportVersion fileVersion;
@@ -75,9 +78,10 @@ final class OpenReport {
         fileVersion = version;
         fileAtOpen = file;
         currentPath = p.toString();
-        trusted = ReportTrust.isTrusted(currentPath, file);
+        trusted = ReportTrust.isTrusted(currentPath, ReportTrust.trustMaterial(currentDesign, currentPath, file));
         XML_UNDO.clear();
         XML_REDO.clear();
+        watchEdits(currentDesign);
         savedXml = initial;
     }
 
@@ -91,10 +95,30 @@ final class OpenReport {
     }
 
     static void reloadFromXmlBytes(byte[] bytes) throws Exception {
-        ReportDesignHandle reloaded = readDesign(currentPath, bytes);
+        replaceDesign(readDesign(currentPath, bytes));
+    }
+
+    private static void replaceDesign(ReportDesignHandle reloaded) throws Exception {
         reloaded.setFileName(currentPath);
         if (currentDesign != null) currentDesign.close();
         currentDesign = reloaded;
+        watchEdits(currentDesign);
+    }
+
+    /** Any committed GUI edit branches history and drops abandoned XML redo snapshots immediately. */
+    private static void watchEdits(ReportDesignHandle design) {
+        design.getCommandStack().addListener(event -> {
+            if (event.getAction() == ActivityStackEvent.DONE) XML_REDO.clear();
+        });
+    }
+
+    static void pushXmlUndo(byte[] snapshot) {
+        XML_UNDO.push(snapshot);
+        long size = 0;
+        for (byte[] step : XML_UNDO) size += step.length;
+        while (XML_UNDO.size() > MAX_XML_UNDO || size > MAX_XML_UNDO_BYTES && XML_UNDO.size() > 1) {
+            size -= XML_UNDO.removeLast().length;
+        }
     }
 
     /** Undoing typed XML loads a report without edits: any edit since then would be lost by redoing it. */
@@ -104,10 +128,36 @@ final class OpenReport {
     }
 
     static void applyRawXml(String xml) throws Exception {
-        byte[] prev = serializeDesignBytes();
-        reloadFromXmlBytes(xml.getBytes(StandardCharsets.UTF_8));
-        XML_UNDO.push(prev);
-        while (XML_UNDO.size() > MAX_XML_UNDO) XML_UNDO.removeLast();
+        // Read first: a mistake in the text must cost nothing and change nothing
+        ReportDesignHandle next = readDesign(currentPath, xml.getBytes(StandardCharsets.UTF_8));
+        CommandStack cs = currentDesign.getCommandStack();
+        // The latest first, as they are undone
+        List<byte[]> steps = new ArrayList<>();
+        int undone = 0;
+        try {
+            byte[] now = serializeDesignBytes();
+            steps.add(now);
+            long size = now.length;
+            while (cs.canUndo() && steps.size() < MAX_XML_UNDO && size < MAX_XML_UNDO_BYTES) {
+                cs.undo();
+                undone++;
+                byte[] step = serializeDesignBytes();
+                steps.add(step);
+                size += step.length;
+            }
+        } catch (Throwable failure) {
+            for (int i = 0; i < undone; i++) cs.redo();
+            next.close();
+            if (failure instanceof Error err) throw err;
+            if (failure instanceof Exception e) throw e;
+            throw new RuntimeException(failure);
+        }
+        // Older texts cannot be reached past edits that were left out
+        if (cs.canUndo()) XML_UNDO.clear();
+        replaceDesign(next);
+        // Raw XML can introduce untrusted scripts, handlers, or data sources: require re-verification
+        trusted = false;
+        for (int i = steps.size() - 1; i >= 0; i--) pushXmlUndo(steps.get(i));
         XML_REDO.clear();
     }
 

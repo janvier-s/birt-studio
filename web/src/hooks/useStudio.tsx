@@ -11,8 +11,9 @@ import { renderText } from '../lib/render-text';
 import { explainProblem } from '../lib/render-problems';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { meanReport, REPORT_CHANGED } from '../lib/page-key';
-import { api, editsAnswered, NOT_RENAMED, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
+import { api, editMark, editsAnswered, NOT_RENAMED, waitEdits, type ApiError, type InUse, type WorkspaceMatch, type WorkspaceSearchFile } from '../api';
 import { databasesOf } from '../lib/database';
+import { answerClosing, typedElsewhere } from '../lib/app-close';
 import type { VersionChoice } from '../api';
 import { getMessages } from '../i18n';
 import type {
@@ -26,7 +27,7 @@ import type {
   ReportSnapshot,
 } from '../types';
 import { filterFiles } from '../lib/canvas';
-import { elementSpot, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
+import { elementSpot, findDraft, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
 import { useKeys } from '../lib/shortcuts';
 import { lineOfMatch } from '../lib/workspace-files';
 import { type CodePanelHandle } from '../components/CodePanel';
@@ -40,6 +41,7 @@ import { multiText } from '../lib/multi-annot-text';
 import type { Selection } from '../lib/multi-select';
 import { elementLabel, elementName } from '../lib/element-name';
 import { fill, queryReason } from '../lib/data-text';
+import { comfortText } from '../lib/data-comfort-text';
 import { isEngineDown, openProblem } from '../lib/plain-error';
 import { logEvent } from '../lib/log';
 import { dirty, holdSession, NOTHING, onlyHere, START, typed, type Doc, type Next, type SessionEvent, type SetAside, type View } from '../lib/report-session';
@@ -49,6 +51,7 @@ import { elementRef, type UiRef } from '../lib/ui-refs';
 import { RUN_EVENT, typeInTerminal } from '../lib/run-in-terminal';
 import { finishTour, nextTour, pausedTour, toursSeen, type TourId } from '../lib/tours';
 import { GIT_PLACING, problemText, VERSIONS_CHANGED } from '../lib/versions';
+import { loadReportFolders } from '../lib/report-folders';
 import { getSetting, reportFolders, resolveTheme, useSetting } from '../lib/settings';
 
 import { usePanelLayout } from './usePanelLayout';
@@ -321,7 +324,8 @@ export function useStudio() {
   }, [changeView]);
 
   const select = useCallback((id: number) => {
-    changeView(held.state.doc?.visit, { selectedId: id, manySelected: [] });
+    const switching = id !== held.state.doc?.selectedId;
+    changeView(held.state.doc?.visit, { selectedId: id, manySelected: [], ...(switching && { inspector: null }) });
     api.setSelection(id);
     void loadInspector(id);
   }, [changeView, loadInspector]);
@@ -364,8 +368,13 @@ export function useStudio() {
     setOpenError(null);
     if (name) setStatusMsg(`${t.opening} ${name}...`);
     try {
-      // A property typed just before the click is an edit too
-      await editsAnswered();
+      // A property typed just before the click is an edit too: do not switch if it has not settled
+      if (!(await editsAnswered())) {
+        setStatusMsg('');
+        tell({ type: 'failed', id });
+        setErrorMsg(t.editStillPending);
+        return;
+      }
       if (save) await api.save(undefined, undefined, undefined, expected!);
       if (next!.open !== undefined) {
         const snapshot = await inTime(api.openReport(next!.open, expected, xml), t.engineDown);
@@ -467,7 +476,7 @@ export function useStudio() {
     [select, loadInspector],
   );
 
-  meanReport(report?.path);
+  meanReport(report?.path, report?.revision);
 
   /** Every event goes through here: when the server said something, the engine is asked again */
   const tell = useCallback((event: SessionEvent): boolean => {
@@ -513,10 +522,14 @@ export function useStudio() {
     setErrorMsg(null);
     setStatusMsg(t.connecting);
     let answered = false;
+    const folders = loadReportFolders();
+    folders.catch(() => {});
     try {
       const h = await inTime(api.health(), t.engineDown);
       answered = true;
       if (h.birtVersion) setBirtVersion(h.birtVersion);
+      // Before the list of the files asks for them. Without an answer, the ones this browser knows are shown
+      await inTime(folders, t.engineDown).catch(() => {});
       if (h.defaultDir) {
         setDefaultWorkspaceDir(h.defaultDir);
         setWorkspaceDir(reportFolders(getSetting('folders'), h.defaultDir)[0]);
@@ -609,6 +622,12 @@ export function useStudio() {
   const [outsideAsks, setOutsideAsks] = useState<Approval[]>([]);
   useEffect(() => {
     const es = new EventSource('/api/events');
+    let reconcile = false;
+    // Reconnecting after a drop may have missed an open, close or edit event
+    es.addEventListener('connected', () => {
+      if (reconcile) tell({ type: 'event' });
+      reconcile = true;
+    });
     // Hints only: the engine says what it has
     es.addEventListener('report-updated', () => tell({ type: 'event', follow: true }));
     es.addEventListener('report-closed', () => tell({ type: 'event' }));
@@ -627,7 +646,10 @@ export function useStudio() {
     es.addEventListener('approval', (e) => setOutsideAsks((all) => [...all, JSON.parse(e.data)]));
     es.addEventListener('approval-done', (e) => setOutsideAsks((all) => all.filter((a) => a.id !== JSON.parse(e.data).id)));
     // The bridge restarted: its questions are gone
-    es.addEventListener('error', () => setOutsideAsks([]));
+    es.addEventListener('error', () => {
+      reconcile = true;
+      setOutsideAsks([]);
+    });
     return () => es.close();
   }, [tell, t]);
 
@@ -639,6 +661,9 @@ export function useStudio() {
 
   /** The report reads parameters by name, and so does the program that runs it: the user decides. True when it is such a question, also when its report is gone. */
   function askRename(e: ApiError, name: string, run: () => Promise<void>, dropped?: () => void): boolean {
+    // Not a question: whoever shows the refusal takes its message
+    if (e.code === 'NAME_TAKEN') e.message = comfortText().taken;
+    if (e.code === 'NAME_INVALID') e.message = comfortText().invalidName;
     if (e.code === 'RENAME_USES' || e.code === 'RENAME_LEFT') {
       const shown = setRenameAsk({ detail: e.detail as unknown as InUse, name, left: e.code === 'RENAME_LEFT', uses: e.detail as unknown as { count: number; byName?: boolean }, run, dropped });
       if (!shown) dropped?.();
@@ -676,6 +701,10 @@ export function useStudio() {
     try {
       res = await api.setProperty(id, name, value, clear, agreed);
     } catch (e) {
+      if ((e as ApiError).code === 'CHANGED' || (e as ApiError).code === 'OTHER_REPORT') {
+        tell({ type: 'event' });
+        throw e;
+      }
       if (!askRename(e as ApiError, String(value ?? ''), () => handleSetProperty(id, name, value, clear, true))) throw e;
       // The field that asked shows again the name the element still has. Once the user agreed, it already does.
       if (agreed) return;
@@ -962,6 +991,15 @@ export function useStudio() {
       const snap = await api.getReport();
       const element = draft.report === snap.path && elementSpot(snap.xml, draft.id) !== null ? await api.getElement(draft.id) : null;
       const saved = [...(element?.scripts ?? []), ...(element?.properties ?? [])].find((p) => p.name === draft.name)?.value;
+      if (!isHere()) return left;
+      const live = findDraft(held.state.doc?.drafts ?? [], draft);
+      // Discarded while validating: do not submit and do not keep as unresolved
+      if (!live) continue;
+      // Edited or rebased while validating: skip stale text and leave the newer draft pending
+      if (live.text !== draft.text || live.base !== draft.base || live.replaced !== draft.replaced) {
+        left.push(live);
+        continue;
+      }
       if (!element || isOutdated(draft, element.type, String(saved ?? ''))) left.push(draft);
       else await applyDraft(draft);
     }
@@ -971,25 +1009,20 @@ export function useStudio() {
   const [typedComments, setTypedComments] = useState({ path: '', count: 0 });
 
   /** The XML replaces the whole report. What another tab changed in it is shown first, and the typed text is set aside */
-  async function applyTypedXml(xml: string, onSnapshot?: (xml: string) => void) {
-    let now: ReportSnapshot;
-    let rev: number;
-    do {
-      ({ rev } = held.state);
-      now = await api.getReport();
-    } while (rev !== held.state.rev);
-    if (isHere() && now.path === held.state.doc!.snapshot.path && now.xml !== held.state.doc!.snapshot.xml) {
-      showReport(now);
+  async function applyTypedXml(xml: string, onSnapshot?: (xml: string, revision: string) => void, baseRevision?: string) {
+    if (!report || !isHere()) throw new Error(t.xmlReplaced);
+    const before = held.state.doc?.snapshot.xml ?? report.xml;
+    let snap: ReportSnapshot;
+    try {
+      // Use the revision drawn with this editor (or just acknowledged by its own previous apply), even when a newer one already reached the session.
+      snap = await api.applyXml(xml, report.path, baseRevision ?? report.revision);
+    } catch (e: any) {
+      if (e.code !== 'XML_CHANGED') throw e;
+      tell({ type: 'event' });
       throw new Error(t.xmlReplaced);
     }
-    await handleApplyXml(xml, onSnapshot);
-  }
-
-  async function handleApplyXml(xml: string, onSnapshot?: (xml: string) => void) {
-    const before = report?.xml ?? '';
-    const snap = await api.applyXml(xml, report?.path);
     if (hasXmlComments(xml)) setTypedComments((was) => ({ path: snap.path, count: was.path === snap.path ? was.count + 1 : 1 }));
-    onSnapshot?.(snap.xml);
+    onSnapshot?.(snap.xml, snap.revision);
     await showReplaced(snap, before);
   }
 
@@ -1010,7 +1043,7 @@ export function useStudio() {
   }
 
   async function restoreVersion(xml: string) {
-    await handleApplyXml(xml);
+    await applyTypedXml(xml);
     if (!isHere()) return;
     void api.tellRestored().catch(() => {});
     setStatusMsg(t.versions.restored);
@@ -1141,6 +1174,31 @@ export function useStudio() {
   }
 
   const handleSave = (typedPath?: string) => save({ target: typedPath && withReportExtension(typedPath) });
+  /** The desktop window wants to close: `answer` tells it */
+  const [quitting, setQuitting] = useState<{ name: string; formula: boolean; answer: (yes: boolean) => void } | null>(null);
+  async function mayQuit(): Promise<boolean> {
+    // A name or a label still being typed is applied when its field is left
+    if (!typedElsewhere() && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await new Promise((resolve) => setTimeout(resolve));
+    await editsAnswered();
+    // The engine may have edits that this page was not told about. Without an answer, the page only knows its own
+    const engine = await Promise.race([api.getReport().catch(() => null), new Promise<null>((resolve) => setTimeout(resolve, 3000, null))]);
+    const { doc: open } = held.state;
+    const mine = !!open && dirty(open);
+    const formula = typedElsewhere();
+    if (!mine && !engine?.needsSave && !formula) return true;
+    const name = (mine ? open.snapshot.fileName : engine?.fileName) ?? open?.snapshot.fileName ?? '';
+    return new Promise((answer) => setQuitting({ name, formula, answer }));
+  }
+  function answerQuit(yes: boolean) {
+    quitting?.answer(yes);
+    // A slow save can answer a question that was cancelled meanwhile
+    setQuitting((now) => (now === quitting ? null : now));
+  }
+  const quitRef = useRef(mayQuit);
+  quitRef.current = mayQuit;
+  useEffect(() => answerClosing(() => quitRef.current()), []);
+
   /** Yes to a question that a save answers. The next one keeps what was chosen, also where to go after */
   const answerSave = (version?: VersionChoice) => save({ answer: true, version });
 
@@ -1152,11 +1210,38 @@ export function useStudio() {
     changeSaveAs({ error: undefined });
     setErrorMsg(null);
     try {
+      // Commit a focused inspector or toolbar field before flushing code and saving
+      const beforeBlur = editMark();
+      const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const inField = !!active && typeof active.blur === 'function'
+        && (typeof active.matches === 'function'
+          ? active.matches('input, textarea, select, [contenteditable="true"]') && !active.closest?.('.monaco-editor, [role="dialog"]')
+          : active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable);
+      if (inField) {
+        active.blur();
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      const edits = await waitEdits(5000, beforeBlur);
+      if (!edits.settled) {
+        if (target) changeSaveAs({ error: t.editStillPending });
+        else setErrorMsg(t.editStillPending);
+        return false;
+      }
+      if (edits.failed) {
+        if (!held.state.doc?.renameAsk) {
+          const text = edits.error || t.typedNotSaved;
+          if (target) changeSaveAs({ error: text });
+          else setErrorMsg(text);
+        }
+        return false;
+      }
       if (codePanelRef.current) {
         const ok = await codePanelRef.current.flushPending();
         if (!ok) {
-          // The reason is written there
+          // The reason is written there, but not that nothing was saved
           if (!visible.code) togglePanel('code');
+          if (target) changeSaveAs({ error: t.typedNotSaved });
+          else setErrorMsg(t.typedNotSaved);
           return false;
         }
       }
@@ -1165,13 +1250,13 @@ export function useStudio() {
       if (!isHere()) return false;
       const res = await api.save(target, disk, version);
       changeDrafts((drafts) => moveDrafts(drafts, report.path, res.path), 'moved');
-      tell({ type: 'saved', id, path: res.path });
+      tell({ type: 'saved', id, path: res.path, revision: res.revision });
       // The preview belongs to one file: under its new name it is rendered again
       if (res.path !== report.path) setRenderVersion((v) => v + 1);
       const snap = held.state.doc!.snapshot;
       recordRecent(res.path);
       changeSaveAs(null);
-      setStatusMsg(`${t.saved} ${snap.fileName}`);
+      setStatusMsg(snap.needsSave ? t.unsavedChanges : `${t.saved} ${snap.fileName}`);
       logEvent('info', t.journal.saved.replace('{name}', snap.fileName));
       if (left.length > 0) {
         // Show what changed, for the choice. The texts without an element have their own message.
@@ -1179,7 +1264,7 @@ export function useStudio() {
         const toChoose = left.filter((d) => d.report === snap.path && elementSpot(snap.xml, d.id) !== null);
         if (toChoose.length > 0) setErrorMsg(t.draftsNotSaved.replace('{list}', describeDrafts(toChoose)));
       }
-      const all = left.length === 0 && isHere() && !typed(held.state.doc!);
+      const all = left.length === 0 && isHere() && !dirty(held.state.doc!);
       if (all && next) await leave(next);
       return all;
     } catch (e: any) {
@@ -1246,7 +1331,7 @@ export function useStudio() {
     setWorkspaceDir, files, fileFilter, setFileFilter, recentDates, openError, setOpenError, folderError,
     previewParameters, databases, selectedIds, deletable, isDirty, lostDrafts, handleSelect,
     openTour, openDemoForTour, requestOpen, submitPickerPath, shownFiles, shownRecent, connect,
-    closeReport, closeTrashed, leave, answer, leaving, showOther, outsideAsks, setOutsideAsks, openPicker,
+    quitting, answerQuit, closeReport, closeTrashed, leave, answer, leaving, showOther, outsideAsks, setOutsideAsks, openPicker,
     handleRenameElement, handleSetProperty, handleMutateStructure, handleAddElement, handleMoveElement,
     handleDuplicateElement, handleCopyElement, handleCutElement, handleNewPage, handlePasteElement,
     handleTableOp, handleCreateDataSource, handleCreateDataSet, handleDataChanged, handleReportEdited,

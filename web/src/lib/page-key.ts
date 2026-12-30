@@ -11,7 +11,15 @@ if (given) {
 // BIRT Studio has one report open for all its tabs. A change says which one it is for: it is refused when another tab
 // opened another report since.
 let meant: string | undefined;
-export const meanReport = (path: string | undefined) => void (meant = path);
+let meantRevision: string | undefined;
+export const meanReport = (path: string | undefined, revision?: string) => {
+  meant = path;
+  meantRevision = path ? revision : undefined;
+};
+export const currentReportIdentity = (): { reportPath?: string; revision?: string } => ({
+  reportPath: meant,
+  revision: meantRevision,
+});
 export const REPORT_CHANGED = 'birt-report-changed';
 
 /** `fetch` for the routes of BIRT Studio */

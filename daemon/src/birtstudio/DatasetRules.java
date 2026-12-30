@@ -180,9 +180,11 @@ final class DatasetRules {
             int index = change.make();
             cs.commit();
             return index;
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
@@ -194,7 +196,7 @@ final class DatasetRules {
     }
 
     /** The columns read from the query may list the computed ones too, when Eclipse saved the report. */
-    private static void forget(DataSetHandle ds, String old, String name) throws Exception {
+    static void forget(DataSetHandle ds, String old, String name) throws Exception {
         List<SimpleValueHandle> lists = new ArrayList<>();
         CachedMetaDataHandle cached = ds.getCachedMetaDataHandle();
         if (cached != null) lists.add(cached.getResultSet());
@@ -214,7 +216,8 @@ final class DatasetRules {
         }
     }
 
-    private static String nameOf(DataSetHandle ds, Object given, String own) {
+    /** The name asked for, when no other column has it, from the query or computed. */
+    static String nameOf(DataSetHandle ds, Object given, String own) {
         String name = required(given, "name").trim();
         for (Map<String, Object> c : DataService.extractDataSetColumns(ds)) {
             if (name.equals(c.get("name")) && !name.equals(own)) {

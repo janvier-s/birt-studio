@@ -1,7 +1,7 @@
 // Dictation: the page records the microphone and gives the sound to BIRT Studio on this computer, which writes it down
 // (server/voice.mjs). The speech recognition of the browser is not used: Chrome sends the sound to Google.
 
-export type VoiceModelId = 'tiny' | 'turbo';
+export type VoiceModelId = 'nano' | 'tiny' | 'turbo';
 export interface VoiceModel {
   id: VoiceModelId;
   size: number;
@@ -36,7 +36,8 @@ export const isUsable = (m: Pick<VoiceModel, 'state' | 'needsWhisper'>) => m.sta
 export const readyModel = (models: readonly VoiceModel[], chosen: string): VoiceModelId | null =>
   (models.find((m) => m.id === chosen && isUsable(m)) ?? models.find(isUsable))?.id ?? null;
 
-export const spokenLanguage = (setting: 'app' | 'fr' | 'en' | 'auto', app: 'fr' | 'en') => (setting === 'app' ? app : setting);
+export const spokenLanguage = (setting: 'app' | 'fr' | 'en' | 'auto', app: 'fr' | 'en', model?: string) =>
+  setting === 'app' || (model === 'nano' && setting === 'auto') ? app : setting;
 
 const RATE = 16000;
 export const MAX_SECONDS = 300;

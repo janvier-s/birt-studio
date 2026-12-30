@@ -33,6 +33,8 @@ Only a browser opened through this link can use the app. For another one: `node 
 
 Optional environment variable: `BIRT_WORKSPACE_DIR=/path/to/reports` to configure the default workspace folder.
 
+Limits against a hostile report or request, each changed by its own variable: `BIRT_SCRIPT_SECONDS` (60, the processor time of all the scripts of one render), `BIRT_MAX_BODY_BYTES` (50 MiB) and `BIRT_MAX_RENDER_BYTES` (100 MiB, the file made from a report).
+
 ## Automated Tests
 
 Run the end-to-end TDD test suite (spins up isolated daemon + bridge test instances):

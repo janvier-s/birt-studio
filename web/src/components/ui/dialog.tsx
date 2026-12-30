@@ -14,12 +14,14 @@ interface Props {
   footer?: ReactNode;
   /** Size of the window, for example `max-w-3xl` */
   className?: string;
+  /** Above other windows, for example `z-[90]` */
+  layer?: string;
   children: ReactNode;
 }
 
-export function Dialog({ title, closeLabel, onClose, closeDisabled, closeOnBackdrop, footer, className, children }: Props) {
+export function Dialog({ title, closeLabel, onClose, closeDisabled, closeOnBackdrop, footer, className, layer, children }: Props) {
   return (
-    <Modal label={title} onClose={closeDisabled ? () => {} : onClose} closeOnBackdrop={closeOnBackdrop}>
+    <Modal label={title} onClose={closeDisabled ? () => {} : onClose} closeOnBackdrop={closeOnBackdrop} className={layer}>
       <div className={cn('flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-dialog border border-border bg-raised text-foreground shadow-float', className)}>
         <header className="flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
           <h2 className="truncate text-ui font-semibold">{title}</h2>

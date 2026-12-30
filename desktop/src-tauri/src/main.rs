@@ -1,6 +1,8 @@
 // The window of BIRT Studio. It starts server/launch.mjs, which starts the rest, and shows its page.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod closing;
+
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -172,6 +174,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .build()?;
     #[cfg(windows)]
     sharp_icons(&window);
+    closing::ask_before(&window);
     Ok(window)
 }
 
@@ -189,6 +192,8 @@ fn main() {
         .setup(|app| {
             // First, and the window opens meanwhile: on Windows it takes about a second
             let service = start_service(app.handle());
+            #[cfg(target_os = "macos")]
+            closing::quit_asks(app.handle())?;
             let window = open_window(app.handle())?;
             start(app.handle().clone(), window, service);
             Ok(())

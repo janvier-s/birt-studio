@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 // First: it gives the tests a settings folder of their own
 import { ROOT_DIR, startTestStack } from './_harness.mjs';
-import { allowedRoots, checkedName, isInside, revealReport, searchXml, trashReport, workspaceFileRoutes } from '../../server/report-files.mjs';
+import { allowedRoots, checkedName, folderToShow, isInside, revealReport, searchXml, trashReport, workspaceFileRoutes } from '../../server/report-files.mjs';
 import { folderMarks } from '../../server/git-changes.mjs';
 import { crumbsOf, lineOfMatch, matchesName, rootOf, splitName } from '../../web/src/lib/workspace-files.ts';
 import { WORKSPACE_FILES_TEXTS } from '../../web/src/lib/workspace-files-text.ts';
@@ -60,6 +60,7 @@ let trashDir;
 let server;
 let url;
 let openPath = null;
+let saved = [];
 
 /** The routes alone, without the engine */
 before(async () => {
@@ -69,7 +70,7 @@ before(async () => {
     return JSON.parse(raw);
   };
   const sendJson = (res, status, obj) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(obj));
-  const handle = workspaceFileRoutes({ readJson, sendJson, state: async () => ({ openPath, defaultDir: work }) });
+  const handle = workspaceFileRoutes({ readJson, sendJson, state: async () => ({ openPath, defaultDir: work }), saved: () => saved });
   server = http.createServer((req, res) => handle(req, res, new URL(req.url, 'http://x')));
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   url = `http://127.0.0.1:${server.address().port}/api/workspace/`;
@@ -93,6 +94,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   openPath = null;
+  saved = [];
   delete process.env.BIRT_TRASH_DIR;
   rmSync(base, { recursive: true, force: true });
 });
@@ -130,7 +132,11 @@ describe('List of the files', () => {
   test('the folder of an open report is allowed, and a folder of the settings too', async () => {
     const other = path.join(base, 'other');
     assert.equal((await get({ dir: other })).status, 403);
-    assert.equal((await get({ dir: other, folder: other })).status, 200);
+    saved = [other];
+    assert.equal((await get({ dir: other })).status, 200);
+    assert.equal((await get({ dir: work })).status, 200, 'the usual one stays allowed');
+    saved = [];
+    assert.equal((await get({ dir: other })).status, 403);
     openPath = path.join(other, 'Secret.rptdesign');
     assert.equal((await get({ dir: other })).status, 200);
   });
@@ -146,6 +152,31 @@ describe('Nothing outside the report folders', () => {
     assert.equal((await get({ dir: at('missing') })).status, 404);
     assert.equal((await get({ dir: 'Sales' })).status, 400);
     assert.equal((await get({ dir: `${work}/Sales/..` })).status, 200, 'still inside');
+  });
+  test('a request cannot add a folder by naming it', async () => {
+    const other = path.join(base, 'other');
+    const secret = path.join(other, 'Secret.rptdesign');
+    for (const folder of [other, base, '/', `${work}/../other`, '~']) {
+      for (const dir of [other, work]) {
+        const res = await get({ dir, folder });
+        assert.deepEqual([res.status, res.code], [403, 'OUTSIDE'], folder);
+      }
+      for (const action of ['copy', 'rename', 'trash', 'reveal']) {
+        const res = await post(`files/${action}`, { path: secret, newName: 'x.rptdesign', folders: [work, folder] });
+        assert.deepEqual([res.status, res.code], [403, 'OUTSIDE'], `${action} ${folder}`);
+      }
+      assert.equal((await post('search', { query: 'customer', folders: [folder] })).code, 'OUTSIDE', folder);
+    }
+    assert.deepEqual(readdirSync(other), ['Secret.rptdesign']);
+    await assert.rejects(folderToShow(other, [other], async () => ({ defaultDir: work }), () => []), { status: 403, code: 'OUTSIDE' });
+    assert.equal(await folderToShow(other, [], async () => ({ defaultDir: work }), () => [other]), other);
+  });
+  test('a request can look in fewer folders, and one that is gone is left out', async () => {
+    saved = [work, path.join(base, 'other')];
+    const names = async (folders) => (await post('search', { query: 'customer', folders })).files.map((f) => f.name).sort();
+    assert.deepEqual(await names(undefined), ['Invoice.rptdesign', 'Order.rptdesign', 'Secret.rptdesign']);
+    assert.deepEqual(await names([at('Sales')]), ['Order.rptdesign']);
+    assert.deepEqual(await names([path.join(base, 'gone'), at('Sales')]), ['Order.rptdesign']);
   });
   test('each action on a file refuses it, and leaves it there', async () => {
     const secret = `${work}/../other/Secret.rptdesign`;
@@ -314,7 +345,8 @@ describe('Search in all the files', () => {
     const one = await post('search', { query: 'customer', dirs: [at('Sales'), at('Sales'), at('gone')] });
     assert.deepEqual(one.files.map((f) => f.name), ['Order.rptdesign']);
     const other = path.join(base, 'other');
-    assert.deepEqual((await post('search', { query: 'invoice_line', folders: [other] })).files.map((f) => f.name), ['Secret.rptdesign'], 'the folders of the settings replace the usual one');
+    saved = [other];
+    assert.deepEqual((await post('search', { query: 'invoice_line' })).files.map((f) => f.name), ['Secret.rptdesign'], 'the folders of the settings replace the usual one');
     for (const query of ['', '  ', undefined, 'x'.repeat(501)]) assert.equal((await post('search', { query })).status, 400);
   });
 });

@@ -283,12 +283,14 @@ export interface ElementNode {
 }
 
 export interface ReportSnapshot {
+  revision: string;
   path: string;
   fileName: string;
   id: number;
   title?: string | null;
   units?: string | null;
   needsSave?: boolean;
+  trusted?: boolean;
   /** The file on disk has XML comments: BIRT does not keep them, the next save removes them */
   hadXmlComments?: boolean;
   canUndo: boolean;

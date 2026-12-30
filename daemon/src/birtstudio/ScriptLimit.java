@@ -13,14 +13,21 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 /**
- * Stops a report script that never ends. Only the processor time of one script call counts: a long report
- * runs many short scripts, and waiting for a database uses no processor.
+ * Stops the scripts of a report that never end. The processor time of all of them counts together, for one render or one
+ * preview: many calls, or calls inside others, get no more than one. The work of BIRT between the scripts does not count,
+ * and waiting for a database uses no processor.
  */
 final class ScriptLimit extends ContextFactory {
     private static final int SECONDS = Integer.parseInt(System.getenv().getOrDefault("BIRT_SCRIPT_SECONDS", "60"));
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
-    private long end;
+    /** Without a clock of the processor for each thread, the time that passes is the only one known */
+    private static final boolean CPU_CLOCK = cpuClock();
+
+    /** What the calls that are over took */
+    private long spent;
+    private long callStart;
+    private int depth;
     private boolean stopped;
 
     /** Not an Exception: a `catch` of the script must not hide it. */
@@ -57,7 +64,7 @@ final class ScriptLimit extends ContextFactory {
         } finally {
             Context.exit();
         }
-        throw new IllegalStateException("A script of the report was stopped: it ran for " + SECONDS + " seconds without ending.");
+        throw new IllegalStateException("A script of the report was stopped: its scripts ran for " + SECONDS + " seconds without ending.");
     }
 
     @Override
@@ -68,28 +75,68 @@ final class ScriptLimit extends ContextFactory {
         return cx;
     }
 
+    private static boolean cpuClock() {
+        try {
+            if (!THREADS.isCurrentThreadCpuTimeSupported()) return false;
+            if (!THREADS.isThreadCpuTimeEnabled()) THREADS.setThreadCpuTimeEnabled(true);
+            return THREADS.getCurrentThreadCpuTime() >= 0;
+        } catch (UnsupportedOperationException | SecurityException e) {
+            return false;
+        }
+    }
+
+    private static long now() {
+        return CPU_CLOCK ? THREADS.getCurrentThreadCpuTime() : System.nanoTime();
+    }
+
+    private boolean outOfTime() {
+        return spent + (depth > 0 ? now() - callStart : 0) >= TimeUnit.SECONDS.toNanos(SECONDS);
+    }
+
+    /** Only the outer call is timed: one inside it is part of its time */
     private void startCall() {
-        end = THREADS.getCurrentThreadCpuTime() + TimeUnit.SECONDS.toNanos(SECONDS);
+        if (depth == 0) {
+            // Short scripts may never be looked at while they run
+            if (stopped || outOfTime()) throw stop();
+            callStart = now();
+        }
+        depth++;
+    }
+
+    private void endCall() {
+        if (--depth == 0) spent += now() - callStart;
+    }
+
+    private Stop stop() {
+        stopped = true;
+        return new Stop();
     }
 
     @Override
     protected Object doTopCall(Callable callable, Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
         startCall();
-        return super.doTopCall(callable, cx, scope, thisObj, args);
+        try {
+            return super.doTopCall(callable, cx, scope, thisObj, args);
+        } finally {
+            endCall();
+        }
     }
 
     @Override
     protected Object doTopCall(Script script, Context cx, Scriptable scope, Scriptable thisObj) {
         startCall();
-        return super.doTopCall(script, cx, scope, thisObj);
+        try {
+            return super.doTopCall(script, cx, scope, thisObj);
+        } finally {
+            endCall();
+        }
     }
 
     @Override
     protected void observeInstructionCount(Context cx, int count) {
         // Once stopped, the next scripts of the report stop at once too
-        if (!stopped && !asked.getAsBoolean() && THREADS.getCurrentThreadCpuTime() < end) return;
-        stopped = true;
-        throw new Stop();
+        if (!stopped && !asked.getAsBoolean() && !outOfTime()) return;
+        throw stop();
     }
 
     /** Same choice as BIRT's own contexts */

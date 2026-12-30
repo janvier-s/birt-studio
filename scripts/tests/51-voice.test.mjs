@@ -45,6 +45,11 @@ describe('The sound and the text', () => {
     assert.equal(spokenLanguage('app', 'fr'), 'fr');
     assert.equal(spokenLanguage('en', 'fr'), 'en');
     const [tiny, turbo] = [{ id: 'tiny', state: 'ready', needsWhisper: false }, { id: 'turbo', state: 'ready', needsWhisper: false }];
+    const nano = { ...tiny, id: 'nano' };
+    assert.equal(readyModel([nano, tiny, turbo], 'nano'), 'nano');
+    assert.equal(readyModel([nano, tiny, turbo], 'turbo'), 'turbo');
+    assert.equal(spokenLanguage('auto', 'fr', 'nano'), 'fr');
+    assert.equal(spokenLanguage('auto', 'fr', 'turbo'), 'auto');
     assert.equal(readyModel([tiny, turbo], 'turbo'), 'turbo');
     assert.equal(readyModel([tiny, { ...turbo, state: 'loading' }], 'turbo'), 'tiny');
     assert.equal(readyModel([tiny, { ...turbo, needsWhisper: true }], 'turbo'), 'tiny');
@@ -96,7 +101,7 @@ describe('The models and the program', () => {
   const make = (name, more = {}) => createVoice(path.join(dir, name), { source, models, engine: () => path.join(dir, 'whisper-cli'), ...more });
 
   test('every model has a fixed address, a size and a checksum', () => {
-    assert.deepEqual(Object.entries(MODELS).map(([id, m]) => [id, m.engine, m.files.length]), [['tiny', 'tinyasr', 3], ['turbo', 'whisper', 1]]);
+    assert.deepEqual(Object.entries(MODELS).map(([id, m]) => [id, m.engine, m.files.length]), [['nano', 'transcribe-cpp', 1], ['tiny', 'tinyasr', 3], ['turbo', 'whisper', 1]]);
     for (const m of Object.values(MODELS)) {
       assert.match(m.page, /^https:\/\//);
       for (const f of m.files) assert.ok(/^https:\/\/[\w./-]+\/[0-9a-f]{40}(\/models)?$/.test(f.from) && f.size > 1e6 && /^[0-9a-f]{64}$/.test(f.sha256) && /^[\w.-]+$/.test(f.file), f.file);
@@ -174,7 +179,7 @@ describe('The models and the program', () => {
   const real = process.env.BIRT_TINYASR_MODELS;
   test('TinyASR writes a real sentence, in the language that is spoken', { skip: !real && 'needs BIRT_TINYASR_MODELS and BIRT_TINYASR_SOUND' }, async () => {
     const voice = createVoice(real, { engine: () => null });
-    assert.equal(voice.state().models[0].state, 'ready');
+    assert.equal(voice.state().models.find((m) => m.id === 'tiny').state, 'ready');
     const spoken = readFileSync(process.env.BIRT_TINYASR_SOUND);
     for (const lang of ['fr', 'auto']) assert.match(await voice.write(spoken, { model: 'tiny', lang }), /^Ajoute une colonne après le montant hors taxes\.$/);
     // A second of a single tone is not a message
@@ -213,6 +218,14 @@ describe('The models and the program', () => {
     assert.equal(await voice.write(wav, { model: 'base', lang: 'en' }), 'Ajoute une colonne.');
   });
 
+  test('Nano needs a language and runs without Whisper', async () => {
+    const voice = make('nano', { engine: () => null, models: { nano: { ...MODELS.nano, files: [part('test.gguf')] } } });
+    await voice.download('nano');
+    assert.equal(voice.state().models[0].needsWhisper, false);
+    await assert.rejects(voice.write(wav, { model: 'nano', lang: 'auto' }), refused('language'));
+    await assert.rejects(voice.write(wav, { model: 'nano', lang: 'fr' }), refused('failed'));
+  });
+
   test('the program is found on each system', () => {
     const own = path.join(dir, 'own');
     mkdirSync(own);
@@ -231,7 +244,7 @@ describe('Through BIRT Studio', () => {
   test('only the page of the user can ask', async () => {
     const res = await stack.bridgeFetch('/api/voice');
     const state = await res.json();
-    assert.deepEqual([res.status, state.whisper, state.models.length], [200, true, 2]);
+    assert.deepEqual([res.status, state.whisper, state.models.length], [200, true, 3]);
     assert.equal((await fetch(`${stack.bridgeUrl}/api/voice`)).status, 401);
     assert.equal((await stack.bridgeFetch('/api/voice/download', { method: 'POST', json: { model: 'tiny' }, headers: { Origin: 'https://evil.example' } })).status, 403);
   });

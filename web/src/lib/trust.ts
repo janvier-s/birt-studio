@@ -22,17 +22,44 @@ export function dangers(uses: readonly TrustUse[]): [Danger, string[]][] {
   return order.map((d): [Danger, string[]] => [d, [...new Set(uses.filter((u) => dangerOf(u) === d).map((u) => u.name))]]).filter(([, names]) => names.length > 0);
 }
 
-export interface TrustQuestion {
+import { currentReportIdentity } from './page-key.ts';
+
+export interface TrustIdentity {
+  reportPath?: string;
+  revision?: string;
+}
+
+export interface TrustQuestion extends TrustIdentity {
   uses: TrustUse[];
   /** What the user was doing, done again once the report is trusted */
   then: () => void;
 }
+
+/** True when a trust prompt still matches the report currently shown on screen. */
+export function matchesTrustContext(
+  question: Pick<TrustQuestion, 'reportPath' | 'revision'>,
+  current: TrustIdentity,
+): boolean {
+  if (question.reportPath !== undefined && question.reportPath !== current.reportPath) return false;
+  if (question.revision !== undefined && question.revision !== current.revision) return false;
+  return true;
+}
 const ASK = 'birt-studio-trust';
 /** Opens the question when `error` is about trust */
-export function askTrust(error: unknown, then: () => void) {
+export function askTrust(error: unknown, then: () => void, identity?: TrustIdentity) {
   const { code, detail } = error as { code?: string; detail?: unknown };
   if (code !== 'REPORT_TRUST') return;
-  window.dispatchEvent(new CustomEvent<TrustQuestion>(ASK, { detail: { uses: (detail as { uses?: TrustUse[] })?.uses ?? [], then } }));
+  const bound = identity ?? currentReportIdentity();
+  window.dispatchEvent(
+    new CustomEvent<TrustQuestion>(ASK, {
+      detail: {
+        uses: (detail as { uses?: TrustUse[] })?.uses ?? [],
+        then,
+        ...(bound.reportPath !== undefined && { reportPath: bound.reportPath }),
+        ...(bound.revision !== undefined && { revision: bound.revision }),
+      },
+    }),
+  );
 }
 export function onTrustAsked(show: (question: TrustQuestion) => void) {
   const listen = (e: Event) => show((e as CustomEvent<TrustQuestion>).detail);

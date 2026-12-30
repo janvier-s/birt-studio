@@ -78,6 +78,7 @@ const fr = {
     save: 'Enregistrer',
   },
   taken: 'Ce nom existe déjà.',
+  invalidName: 'BIRT refuse ce nom : évitez les signes comme . / \\ ! ; ,',
 };
 
 const en: typeof fr = {
@@ -159,6 +160,7 @@ const en: typeof fr = {
     save: 'Save',
   },
   taken: 'This name is taken.',
+  invalidName: 'BIRT refuses this name: avoid signs such as . / \\ ! ; ,',
 };
 
 export const DATA_COMFORT_TEXT = { fr, en };

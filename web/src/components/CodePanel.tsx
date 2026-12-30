@@ -57,8 +57,8 @@ interface Props {
   selectedId: number | null;
   inspector: ElementInspector | null;
   t: Messages;
-  /** `onSnapshot` gets the XML as BIRT writes it back, before the panel receives it */
-  onApplyXml: (xml: string, onSnapshot?: (xml: string) => void) => Promise<void>;
+  /** `onSnapshot` gets the XML and revision as BIRT writes it back, before the panel receives it */
+  onApplyXml: (xml: string, onSnapshot?: (xml: string, revision?: string) => void, baseRevision?: string) => Promise<void>;
   /** Script and SQL text typed but not applied: it is kept when another element is selected */
   drafts: CodeDrafts;
   onDraftsChange: (change: (drafts: CodeDrafts) => CodeDrafts) => void;
@@ -207,6 +207,8 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const xmlRef = useRef(xml);
   xmlRef.current = xml;
   const inFlight = useRef<Promise<boolean> | null>(null);
+  const inFlightTextRef = useRef<string | null>(null);
+  const ackRevisionRef = useRef<string | undefined>(undefined);
   const failedRef = useRef<string | null>(null);
   // The report XML that comes from this text: the typed text stays, so the cursor does not move
   const keepRef = useRef<string | null>(null);
@@ -215,6 +217,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
     const own = keepRef.current === xml;
     keepRef.current = null;
     if (own) return;
+    ackRevisionRef.current = undefined;
     // Cmd+Z then brings back typed text that was not applied, instead of undoing the typing with it
     if (tab === 'xml') editorRef.current?.pushUndoStop();
     const now = typedRef.current;
@@ -413,14 +416,20 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
   function handleApplyXml(auto = false): Promise<boolean> {
     const sent = typedRef.current.text;
+    inFlightTextRef.current = sent;
     const run = (async () => {
       setApplying(true);
       setError(null);
       try {
-        await onApplyXml(sent, (next) => {
-          const typing = auto || typedRef.current.text !== sent;
-          if (typing && next !== xmlRef.current) keepRef.current = next;
-        });
+        await onApplyXml(
+          sent,
+          (next, nextRevision) => {
+            const typing = auto || typedRef.current.text !== sent;
+            if (typing && next !== xmlRef.current) keepRef.current = next;
+            if (nextRevision) ackRevisionRef.current = nextRevision;
+          },
+          ackRevisionRef.current,
+        );
         failedRef.current = null;
         // What was typed meanwhile is still to be applied
         const { text } = typedRef.current;
@@ -435,6 +444,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
       } finally {
         setApplying(false);
         inFlight.current = null;
+        inFlightTextRef.current = null;
       }
     })();
     inFlight.current = run;
@@ -463,11 +473,11 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   useImperativeHandle(ref, () => ({
     typedXml: () => typedRef.current.text,
     flushPending: async () => {
-      const sent = typedRef.current.text;
-      if (inFlight.current) {
+      while (inFlight.current) {
+        const appliedText = inFlightTextRef.current;
         // Refused: the report may have changed elsewhere, and the text is about to be set aside. It must not go a second time
         if (!(await inFlight.current)) return false;
-        if (typedRef.current.text === sent) return true;
+        if (!typedRef.current.dirty && typedRef.current.text === appliedText) return true;
       }
       return typedRef.current.dirty ? handleApplyXml() : true;
     },

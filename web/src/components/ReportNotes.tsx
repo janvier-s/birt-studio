@@ -54,7 +54,7 @@ export const useReportNotes = () => useContext(Context);
 const BOX_WIDTH = 320;
 const BOX_HEIGHT = 190;
 
-type Box = { at: Anchor } & ({ target: NoteTarget } | { note: Note });
+type Box = { token: number; at: Anchor } & ({ target: NoteTarget } | { note: Note });
 
 export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t, children }: {
   report: string | undefined;
@@ -70,6 +70,8 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
 }) {
   const notes = useNotes(report);
   const [box, setBox] = useState<Box | null>(null);
+  const boxSeq = useRef(0);
+  const typedVersion = useRef(0);
   const unsaved = useRef(false);
   const [problem, setProblem] = useState('');
   const [asked, setAsked] = useState<Note | null>(null);
@@ -113,11 +115,13 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
       change,
       write: (target: NoteTarget, at: Anchor) => {
         unsaved.current = false;
-        setBox({ target, at });
+        typedVersion.current++;
+        setBox({ token: ++boxSeq.current, target, at });
       },
       edit: (note: Note, at: Anchor) => {
         unsaved.current = false;
-        setBox({ note, at });
+        typedVersion.current++;
+        setBox({ token: ++boxSeq.current, note, at });
       },
       dismiss: (except?: number) => setBox((open) => {
         if (!open || unsaved.current) return open;
@@ -152,16 +156,18 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
 
   async function save(text: string, send: boolean) {
     if (!box) return;
-    const id = 'note' in box ? box.note.id : crypto.randomUUID();
+    const openBox = box;
+    const version = typedVersion.current;
+    const id = 'note' in openBox ? openBox.note.id : crypto.randomUUID();
     const saved = await actions.change((all) =>
-      'note' in box
+      'note' in openBox
         ? // Rewritten by the user, it is theirs, and not sent yet
           all.map((note) => (note.id === id && note.text !== text ? { ...note, text, state: 'open', by: undefined } : note))
-        : [...all, { ...box.target, id, n: nextNumber(all), label: labelOf(box.target), text, state: 'open' }],
+        : [...all, { ...openBox.target, id, n: nextNumber(all), label: labelOf(openBox.target), text, state: 'open' }],
     );
     const note = saved?.find((one) => one.id === id);
     if (!saved) return;
-    setBox(null);
+    setBox((cur) => (cur === openBox && typedVersion.current === version ? null : cur));
     if (send && note) await actions.send([note]);
   }
 
@@ -178,12 +184,15 @@ export function ReportNotes({ report, xml, nameOf, referenceOf, onGo, onSend, t,
           }}
         >
           <NoteComposer
-            key={'note' in box ? box.note.id : JSON.stringify(box.target)}
+            key={box.token}
             target={'note' in box ? `${multiText().notes.editing(box.note.n)} · ${actions.labelNow(box.note)}` : labelOf(box.target)}
             copies={0}
             initial={'note' in box ? box.note.text : undefined}
             problem={problem}
-            onTyped={(typed) => { unsaved.current = typed; }}
+            onTyped={(typed) => {
+              unsaved.current = typed;
+              typedVersion.current++;
+            }}
             tools={'note' in box && (
               <>
                 <IconButton label={t.notes.finish} className="size-7" onClick={() => { void actions.change((all) => all.map((note) => (note.id === box.note.id ? { ...note, state: 'done' } : note))); setBox(null); }}><Check aria-hidden /></IconButton>

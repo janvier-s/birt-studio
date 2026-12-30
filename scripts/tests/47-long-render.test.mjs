@@ -106,7 +106,7 @@ describe('Long renders', () => {
     mkdirSync(path.join(dir, 'src'));
     writeFileSync(path.join(dir, 'src', 'SlowDriver.java'), DRIVER);
     const find = (pattern) => execFileSync('find', ['/Applications/Eclipse Java.app/Contents/Eclipse/plugins', '-maxdepth', '4', '-path', pattern, '-type', 'f'], { encoding: 'utf8' }).split('\n')[0];
-    execFileSync(find('*justj*/jre/bin/java'), ['-jar', find('*org.eclipse.jdt.core.compiler.batch_*.jar'), '-21', '-nowarn', '-d', build, path.join(dir, 'src', 'SlowDriver.java')]);
+    execFileSync(process.env.BIRT_JAVA || find('*justj*/jre/bin/java'), ['-jar', process.env.BIRT_ECJ || find('*org.eclipse.jdt.core.compiler.batch_*.jar'), '-21', '-nowarn', '-d', build, path.join(dir, 'src', 'SlowDriver.java')]);
     const env = { BIRT_DAEMON_BUILD: process.env.BIRT_DAEMON_BUILD, SLOW_DRIVER_LOG: process.env.SLOW_DRIVER_LOG };
     Object.assign(process.env, { BIRT_DAEMON_BUILD: build, SLOW_DRIVER_LOG: path.join(dir, 'driver.log') });
     try {

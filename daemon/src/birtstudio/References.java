@@ -7,7 +7,6 @@ import org.eclipse.birt.report.model.util.ContentIterator;
 
 import java.util.*;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Finds what uses a parameter, a data set, a data source, a style or a page model, so that none is lost without a word. */
 final class References {
@@ -46,60 +45,72 @@ final class References {
     // ---- Parameters ---------------------------------------------------------
 
     /** params["Name"], params.Name and reportContext.getParameterValue("Name") */
-    private static Pattern readsOf(String name) {
-        String text = Pattern.quote(name);
-        return Pattern.compile("(\\bparams\\s*\\[\\s*)([\"'])" + text + "\\2(?=\\s*\\])"
-            + "|\\bparams\\s*\\.\\s*" + text + "(?![\\w$])"
-            + "|(\\b(?:[gs]etParameter(?:Value|DisplayText)|findParameter)\\s*\\(\\s*)([\"'])" + text + "\\4");
+    private static JsRenames.Search readsOf(String old, String name) {
+        JsRenames.Key key = new JsRenames.Key(old, name, false);
+        return JsRenames.Search.of(key, JsRenames.member(key, "params"),
+            JsRenames.argument(key, "getParameterValue", "setParameterValue", "getParameterDisplayText", "setParameterDisplayText", "findParameter"));
     }
 
-    private static String rename(String code, Pattern reads, String name) {
-        return reads.matcher(code).replaceAll(m -> {
-            if (m.group(1) != null) return Matcher.quoteReplacement(m.group(1) + ExpressionService.quoted(name, m.group(2).charAt(0)));
-            if (m.group(3) != null) return Matcher.quoteReplacement(m.group(3) + ExpressionService.quoted(name, m.group(4).charAt(0)));
-            return Matcher.quoteReplacement("params[" + ExpressionService.quoted(name, '"') + "]");
-        });
+    /** What renaming a parameter changes, or the refusal it would get. */
+    static void parameter(ReportDesignHandle design, String old, String name, Renames.Tally tally) throws Exception {
+        JsRenames.Search reads = readsOf(old, name);
+        for (DesignElementHandle h : everything(design)) if (Renames.chartReads(h, reads)) throw unchangeable(old, Set.of(h.getID()));
+        parameterUses(design, old, name, tally);
     }
 
-    /** The elements that read parameter `old`. With a new name, they are changed too. */
-    private static Set<Long> parameterUses(ReportDesignHandle design, String old, String name) throws Exception {
-        Pattern reads = readsOf(old);
-        Set<Long> users = new LinkedHashSet<>();
+    private static Question unchangeable(String old, Set<Long> users) {
+        return new Question("PARAM_LEFT", "The parameter \"" + old + "\" was not renamed: a chart or another part reads it where it cannot be changed here.", detail(old, users));
+    }
+
+    /** What cannot be written again stays, and `stillReads` finds it. */
+    private static String follow(String source, JsRenames.Search reads, DesignElementHandle h, Renames.Tally tally) {
+        JsRenames.Result found = reads.in(source);
+        tally.add(h, found.places());
+        return tally.rewrite ? found.text() : source;
+    }
+
+    /** The elements that read parameter `old`. */
+    private static Set<Long> parameterUses(ReportDesignHandle design, String old) throws Exception {
+        Renames.Tally tally = new Renames.Tally(false);
+        parameterUses(design, old, old, tally);
+        return tally.ids;
+    }
+
+    private static void parameterUses(ReportDesignHandle design, String old, String name, Renames.Tally tally) throws Exception {
+        JsRenames.Search reads = readsOf(old, name);
         for (DesignElementHandle h : everything(design)) {
             for (ExpressionService.Place place : ExpressionService.places(h)) {
-                if (!reads.matcher(place.text()).find()) continue;
-                users.add(h.getID());
-                if (name != null) ExpressionService.write(place, rename(place.text(), reads, name));
+                String next = follow(place.text(), reads, h, tally);
+                if (!next.equals(place.text())) ExpressionService.write(place, next);
             }
             for (IElementPropertyDefn method : h.getDefn().getMethods()) {
                 PropertyHandle script = h.getPropertyHandle(method.getName());
                 if (script == null || !script.isLocal() || script.getStringValue() == null) continue;
-                if (!reads.matcher(script.getStringValue()).find()) continue;
-                users.add(h.getID());
-                if (name != null) script.setValue(rename(script.getStringValue(), reads, name));
+                String next = follow(script.getStringValue(), reads, h, tally);
+                if (!next.equals(script.getStringValue())) script.setValue(next);
             }
-            if (h instanceof TextItemHandle text && text.getContent() != null && reads.matcher(text.getContent()).find()) {
-                users.add(h.getID());
-                if (name != null) text.setContent(rename(text.getContent(), reads, name));
+            if (h instanceof TextItemHandle text && text.getContent() != null) {
+                String next = ExpressionService.VALUE_OF.matcher(text.getContent()).replaceAll(part ->
+                    Matcher.quoteReplacement(part.group(1) + follow(part.group(2), reads, h, tally) + part.group(3)));
+                if (!next.equals(text.getContent())) text.setContent(next);
             }
             if (h instanceof OdaDataSetHandle dataSet) {
                 for (Iterator<?> it = dataSet.parametersIterator(); it.hasNext();) {
                     if (it.next() instanceof OdaDataSetParameterHandle p && old.equals(p.getParamName())) {
-                        users.add(h.getID());
-                        if (name != null) p.setParamName(name);
+                        tally.add(h, 1);
+                        if (tally.rewrite) p.setParamName(name);
                     }
                 }
             }
             if (h.getPropertyDefn("filter") != null) {
                 for (Iterator<?> it = h.getPropertyHandle("filter").iterator(); it.hasNext();) {
                     if (it.next() instanceof FilterConditionHandle f && old.equals(f.getDynamicFilterParameter())) {
-                        users.add(h.getID());
-                        if (name != null) f.setDynamicFilterParameter(name);
+                        tally.add(h, 1);
+                        if (tally.rewrite) f.setDynamicFilterParameter(name);
                     }
                 }
             }
         }
-        return users;
     }
 
     /**
@@ -111,7 +122,7 @@ final class References {
         if (old == null || old.equals(name)) return;
         ReportDesignHandle design = (ReportDesignHandle) param.getModuleHandle();
         if (!agreed) {
-            Set<Long> users = parameterUses(design, old, null);
+            Set<Long> users = parameterUses(design, old);
             throw new Question("PARAM_NAME", "The parameter \"" + old + "\" was not renamed. The program that runs the report sends this name, and "
                 + users.size() + " element(s) of the report read it. Only the user can rename it, in BIRT Studio.", detail(old, users));
         }
@@ -119,34 +130,36 @@ final class References {
         cs.startTrans("Rename parameter");
         try {
             param.setName(name);
-            parameterUses(design, old, name);
-            // Charts keep their expressions in a text of their own
-            java.io.ByteArrayOutputStream xml = new java.io.ByteArrayOutputStream();
-            design.serialize(xml);
-            if (readsOf(old).matcher(xml.toString(java.nio.charset.StandardCharsets.UTF_8).replace("&quot;", "\"").replace("&apos;", "'")).find()) {
-                throw new Question("PARAM_LEFT", "The parameter \"" + old + "\" was not renamed: a chart or another part reads it where it cannot be changed here.", detail(old, Set.of()));
+            parameterUses(design, old, name, new Renames.Tally(true));
+            if (stillReads(design, readsOf(old, name))) {
+                throw unchangeable(old, Set.of());
             }
             cs.commit();
-        } catch (Exception e) {
+        } catch (Throwable t) {
             cs.rollback();
-            throw e;
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
         }
     }
 
-    // ---- Following a rename -------------------------------------------------
-
-    /**
-     * After a page model is renamed, the plain-text references BIRT does not follow on its own. Styles and data sets
-     * are in `Renames`.
-     */
-    static void followRename(ReportDesignHandle design, DesignElementHandle renamed, String old, String name) throws Exception {
-        if (old == null || old.isEmpty() || name == null || old.equals(name)) return;
-        if (renamed instanceof MasterPageHandle) {
-            for (DesignElementHandle e : everything(design)) {
-                if (e.getPropertyDefn("masterPage") != null && e.getPropertyHandle("masterPage").isLocal()
-                    && old.equals(e.getStringProperty("masterPage"))) e.setProperty("masterPage", name);
+    /** The code that is left as it was: a chart keeps its own in a text. What a label says is no code. */
+    private static boolean stillReads(ReportDesignHandle design, JsRenames.Search reads) throws Exception {
+        java.io.ByteArrayOutputStream xml = new java.io.ByteArrayOutputStream();
+        design.serialize(xml);
+        org.w3c.dom.Document document = JsRenames.safeXml().newDocumentBuilder().parse(new java.io.ByteArrayInputStream(xml.toByteArray()));
+        for (String tag : List.of("expression", "method", "value", "xml-property")) {
+            org.w3c.dom.NodeList all = document.getElementsByTagName(tag);
+            for (int i = 0; i < all.getLength(); i++) {
+                org.w3c.dom.Element e = (org.w3c.dom.Element) all.item(i);
+                boolean chart = "xml-property".equals(tag);
+                if (chart && !"xmlRepresentation".equals(e.getAttribute("name")) || ExpressionType.CONSTANT.equals(e.getAttribute("type"))) continue;
+                // Plain texts use the same tag, such as the resource files. A formula without a type has already followed
+                if ("value".equals(tag) && !ExpressionType.JAVASCRIPT.equals(e.getAttribute("type"))) continue;
+                if (chart ? JsRenames.anyInXml(e.getTextContent(), reads::reads) : reads.reads(e.getTextContent())) return true;
             }
         }
+        return false;
     }
 
     // ---- Deleting -----------------------------------------------------------
@@ -164,7 +177,7 @@ final class References {
         ReportDesignHandle design = (ReportDesignHandle) h.getModuleHandle();
         Set<Long> out = new LinkedHashSet<>();
         if (h instanceof ParameterHandle) {
-            if (h.getName() != null) out.addAll(parameterUses(design, h.getName(), null));
+            if (h.getName() != null) out.addAll(parameterUses(design, h.getName()));
         } else if (h instanceof ParameterGroupHandle group) {
             for (Object o : group.getParameters().getContents()) out.addAll(users((DesignElementHandle) o));
             for (Object o : group.getParameters().getContents()) out.remove(((DesignElementHandle) o).getID());

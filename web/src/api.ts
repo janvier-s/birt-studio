@@ -74,8 +74,12 @@ const apiError = (message: string, code?: string, detail?: string, { said, progr
 /** The latest edit of an element: reading an expression waits for it */
 let lastEdit: Promise<unknown> = Promise.resolve();
 
-function editReq<T>(url: `/api/${string}`, body: unknown): Promise<T> {
-  const edit = jsonReq<T>(url, { method: 'POST', body: JSON.stringify(body) });
+function editReq<T>(url: `/api/${string}`, body: unknown, report?: string): Promise<T> {
+  const edit = jsonReq<T>(url, {
+    method: 'POST',
+    ...(report !== undefined && { headers: { 'Content-Type': 'application/json', 'X-Birt-Report': encodeURIComponent(report) } }),
+    body: JSON.stringify(body),
+  });
   lastEdit = edit.catch(() => {});
   return edit;
 }
@@ -85,9 +89,33 @@ let xmlApply: Promise<unknown> = Promise.resolve();
 
 const EDIT = /^\/api\/(elements?|table|data|styles?|variables|master-page|paste|xml|undo|redo|axelor)\b(?!.*\/(copy|check|preview|connection-test|parameter-choices|schema)$)/;
 let answered = 0;
+let editSeq = 0;
+let lastEditFailure: { seq: number; message: string } | null = null;
 const onTheirWay = new Set<Promise<unknown>>();
-/** The edits sent before now have their answer, or 5 seconds went by: the engine then says what it still has unsaved */
-export const editsAnswered = () => Promise.race([Promise.allSettled([...onTheirWay]), new Promise((resolve) => setTimeout(resolve, 5000))]);
+/** Sequence number of the last edit sent so callers can detect failures from edits triggered afterward */
+export const editMark = () => editSeq;
+
+/** Waits for in-flight edits to settle, reporting whether they finished in time and whether any failed */
+export async function waitEdits(timeoutMs = 5000, sinceSeq?: number): Promise<{ settled: boolean; failed: boolean; error?: string }> {
+  const pending = [...onTheirWay];
+  if (pending.length > 0) {
+    let timer: ReturnType<typeof setTimeout>;
+    const settled = await Promise.race([
+      Promise.allSettled(pending).then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (!settled) return { settled: false, failed: false };
+  }
+  if (sinceSeq !== undefined && lastEditFailure && lastEditFailure.seq > sinceSeq) {
+    return { settled: true, failed: true, error: lastEditFailure.message };
+  }
+  return { settled: true, failed: false };
+}
+
+/** True when all edits sent before now settled within the timeout; false if timed out */
+export const editsAnswered = (timeoutMs = 5000): Promise<boolean> => waitEdits(timeoutMs).then((r) => r.settled);
 
 function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   const request = send<T>(url, init);
@@ -96,8 +124,16 @@ function jsonReq<T>(url: `/api/${string}`, init?: RequestInit): Promise<T> {
   const before = answered;
   // Overtaken by the answer to a later request: the report it brings may be the older one, so the engine is asked again
   if (edit) {
+    const seq = ++editSeq;
     onTheirWay.add(request);
-    request.catch(() => {}).finally(() => onTheirWay.delete(request));
+    request
+      .then(
+        () => {},
+        (err) => {
+          lastEditFailure = { seq, message: String(err?.message || err || '') };
+        },
+      )
+      .finally(() => onTheirWay.delete(request));
   }
   request.then(() => void (answered++ !== before && edit && dispatchEvent(new Event(REPORT_CHANGED))), () => {});
   return request;
@@ -212,14 +248,17 @@ export const api = {
   testSavedConnection: (draft: ConnectionDraft) => jsonReq<{ connected: boolean; code: string; detail?: string }>('/api/connections/test', { method: 'POST', body: JSON.stringify(draft) }),
   /** The folders inside `dir`, for "Parcourir" */
   folders: (dir: string) => jsonReq<FolderList>(`/api/folders?dir=${encodeURIComponent(dir)}`),
-  /** `folders`: the report folders of the settings, which the server cannot read. Nothing outside them is touched */
-  workspaceFiles: (dir: string | undefined, folders: readonly string[]) =>
-    jsonReq<WorkspaceFolder>(`/api/workspace/files?${new URLSearchParams([...(dir ? [['dir', dir]] : []), ...folders.map((f) => ['folder', f])])}`),
-  copyWorkspaceFile: (path: string, folders: readonly string[], lang: string) => workspacePost<{ path: string }>('files/copy', { path, folders, lang }),
-  renameWorkspaceFile: (path: string, newName: string, folders: readonly string[]) => workspacePost<{ path: string }>('files/rename', { path, newName, folders }),
-  trashWorkspaceFile: (path: string, folders: readonly string[]) => workspacePost('files/trash', { path, folders }),
-  revealWorkspaceFile: (path: string, folders: readonly string[]) => workspacePost('files/reveal', { path, folders }),
-  searchWorkspace: (what: { query: string; dirs: string[]; folders: readonly string[]; kind: WorkspaceSearchKind; caseSensitive: boolean }, signal?: AbortSignal) =>
+  /** The report folders of the settings, kept by the server. `first`: those of this browser, taken only when it has none yet */
+  reportFolders: () => jsonReq<{ saved: boolean; folders: string[] }>('/api/settings/folders'),
+  saveReportFolders: (folders: readonly string[], first = false) =>
+    jsonReq<{ saved: boolean; folders: string[] }>('/api/settings/folders', { method: 'POST', body: JSON.stringify({ folders, first }) }),
+  /** The server knows the report folders. Nothing outside them is touched */
+  workspaceFiles: (dir: string | undefined) => jsonReq<WorkspaceFolder>(`/api/workspace/files?${new URLSearchParams(dir ? { dir } : {})}`),
+  copyWorkspaceFile: (path: string, lang: string) => workspacePost<{ path: string }>('files/copy', { path, lang }),
+  renameWorkspaceFile: (path: string, newName: string) => workspacePost<{ path: string }>('files/rename', { path, newName }),
+  trashWorkspaceFile: (path: string) => workspacePost('files/trash', { path }),
+  revealWorkspaceFile: (path: string) => workspacePost('files/reveal', { path }),
+  searchWorkspace: (what: { query: string; dirs: string[]; kind: WorkspaceSearchKind; caseSensitive: boolean }, signal?: AbortSignal) =>
     workspacePost<WorkspaceSearch>('search', what, signal),
   fonts: () => jsonReq<{ families: string[] }>('/api/fonts'),
   /** The short list of fonts to download */
@@ -302,10 +341,10 @@ export const api = {
   /** Without an id, a new style */
   saveStyle: (id: number | null, change: StyleChange, agreed?: boolean) =>
     editReq<{ ok: boolean; id: number; report: ReportSnapshot }>(id == null ? '/api/style' : `/api/style/${id}`, { ...change, ask: !agreed }),
-  cssStyles: (css: string) =>
-    editReq<{ styles: { name: string; exists: boolean; style?: Record<string, string>; ignored?: string[] }[]; unsupported: string[] }>('/api/styles/css', { css, preview: true }),
-  importCss: (css: string, names: string[], replace: boolean) =>
-    editReq<{ styles: { id: number; name: string }[]; report: ReportSnapshot }>('/api/styles/css', { css, names, replace }),
+  cssStyles: (css: string, report?: string) =>
+    editReq<{ styles: { name: string; exists: boolean; style?: Record<string, string>; ignored?: string[] }[]; unsupported: string[] }>('/api/styles/css', { css, preview: true }, report),
+  importCss: (css: string, names: string[], replace: boolean, report?: string) =>
+    editReq<{ styles: { id: number; name: string }[]; report: ReportSnapshot }>('/api/styles/css', { css, names, replace }, report),
   batchRename: (items: { id: number; name: string }[]) =>
     jsonReq<{ ok: boolean; count: number; report: ReportSnapshot }>('/api/elements/rename-batch', {
       method: 'POST',
@@ -464,15 +503,15 @@ export const api = {
   cleanAxelorLogins: () => jsonReq<{ removed: number; report: ReportSnapshot }>('/api/axelor/clean-logins', { method: 'POST', body: '{}' }),
   undo: () => jsonReq<ReportSnapshot>('/api/undo', { method: 'POST', body: '{}' }),
   redo: () => jsonReq<ReportSnapshot>('/api/redo', { method: 'POST', body: '{}' }),
-  /** Refused when `report`, the path it was typed for, is not the open one */
-  applyXml: (xml: string, report?: string) => {
-    const apply = jsonReq<ReportSnapshot>('/api/xml', { method: 'POST', body: JSON.stringify({ xml, report }) });
+  /** The report and revision the editor started from must still be current. */
+  applyXml: (xml: string, report: string, baseRevision: string) => {
+    const apply = jsonReq<ReportSnapshot>('/api/xml', { method: 'POST', body: JSON.stringify({ xml, report, baseRevision }) });
     xmlApply = apply.catch(() => {});
     return apply;
   },
   /** Confirm only the disk revision the user saw. Keep that choice across version prompts. */
   save: (path?: string, diskRevision?: string, version?: VersionChoice, /** Another report than the one on screen */ report?: string) =>
-    jsonReq<{ ok: boolean; path: string }>('/api/save', {
+    jsonReq<{ ok: boolean; path: string; revision: string }>('/api/save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(report && { 'X-Birt-Report': encodeURIComponent(report) }) },
       body: JSON.stringify({ path, force: diskRevision !== undefined, diskRevision, version }),
@@ -510,8 +549,8 @@ export const api = {
   compareChange: (report: string, path: string) =>
     jsonReq<{ xml: string; current: string; summary: VersionSummary; hidden: boolean }>(`/api/versions/git/changes/compare?${new URLSearchParams({ report, path })}`),
   /** For the "Files" list: the reports of `dir` that are not as in the last commit, by path */
-  gitMarks: (report: string, dir: string, folders: readonly string[]) =>
-    jsonReq<{ marks: Record<string, 'changed' | 'new'> }>(`/api/versions/git/marks?${new URLSearchParams([['report', report], ['dir', dir], ...folders.map((f) => ['folder', f])])}`),
+  gitMarks: (report: string, dir: string) =>
+    jsonReq<{ marks: Record<string, 'changed' | 'new'> }>(`/api/versions/git/marks?${new URLSearchParams({ report, dir })}`),
   /** Without `files`: the open report only */
   gitCommit: (commit: { message: string; files?: ChosenFile[]; allowSecrets?: boolean; allowPrograms?: boolean }) =>
     jsonReq<{ id: string; subject: string }>('/api/versions/git/commit', { method: 'POST', body: JSON.stringify(commit) }),
@@ -543,7 +582,14 @@ export const api = {
   saveVersionSettings: (change: { auto?: boolean; days?: number }) => jsonReq<VersionSettings>('/api/settings/versions', { method: 'POST', body: JSON.stringify(change) }),
   /** Those of one BIRT, or all of them */
   deleteVersions: (store?: string) => jsonReq<VersionSettings>(`/api/settings/versions${store ? `?${new URLSearchParams({ store })}` : ''}`, { method: 'DELETE' }),
-  trustReport: () => jsonReq<{ ok: boolean }>('/api/trust', { method: 'POST' }),
+  trustReport: (path?: string, revision?: string) =>
+    jsonReq<{ ok: boolean }>('/api/trust', {
+      method: 'POST',
+      ...(path !== undefined && { headers: { 'Content-Type': 'application/json', 'X-Birt-Report': encodeURIComponent(path) } }),
+      ...(path !== undefined || revision !== undefined
+        ? { body: JSON.stringify({ ...(path !== undefined && { path }), ...(revision !== undefined && { revision }) }) }
+        : {}),
+    }),
   terminal: () => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal'),
   saveTerminal: (on: boolean) => jsonReq<{ on: boolean; installed: boolean }>('/api/settings/terminal', { method: 'POST', body: JSON.stringify({ on }) }),
   aiSettings: () => jsonReq<AiSettings>('/api/settings/ai'),
@@ -617,19 +663,20 @@ export const api = {
       throw Object.assign(apiError(err.error || `Render failed (${res.status})`, err.code, err.detail), { phase: res.headers.get('x-render-phase') });
     }
     const renderMs = Number(res.headers.get('x-render-ms') || 0);
+    const trusted = res.headers.get('x-render-trusted') === '1';
     const errors = decodeURIComponent(res.headers.get('x-render-errors') || '');
     const problems = parseProblems(res.headers.get('x-render-problems'));
     const missingFonts: string[] = JSON.parse(decodeURIComponent(res.headers.get('x-render-missing-fonts') || '[]'));
     if (format === 'HTML') {
       const html = await res.text();
-      return { format, html, pdf: null, pdfUrl: null, file: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
+      return { format, html, trusted, pdf: null, pdfUrl: null, file: null, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     }
     const blob = await res.blob();
-    if (format !== 'PDF') return { format, html: null, pdf: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
+    if (format !== 'PDF') return { format, html: null, trusted, pdf: null, pdfUrl: null, file: blob, areas: [] as PdfArea[], renderMs, errors, problems, missingFonts };
     // Without the positions the PDF still shows: only the click to select is missing
     const key = res.headers.get('x-render-map');
     const map = key ? await apiFetch(`/api/render-map/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
     const pdfUrl = URL.createObjectURL(blob);
-    return { format, html: null, pdf: blob, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
+    return { format, html: null, trusted, pdf: blob, pdfUrl, file: null, areas: (map?.areas || []) as PdfArea[], renderMs, errors, problems, missingFonts };
   },
 };

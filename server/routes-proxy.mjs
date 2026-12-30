@@ -61,6 +61,7 @@ export async function proxyDaemon(req, res, url, {
       'Content-Length': buf.length,
     };
     if (upstream.headers.has('x-render-ms')) headers['X-Render-Ms'] = upstream.headers.get('x-render-ms');
+    if (upstream.headers.has('x-render-trusted')) headers['X-Render-Trusted'] = upstream.headers.get('x-render-trusted');
     if (upstream.headers.has('x-render-errors')) headers['X-Render-Errors'] = upstream.headers.get('x-render-errors');
     if (upstream.headers.has('x-render-problems')) headers['X-Render-Problems'] = upstream.headers.get('x-render-problems');
     if (upstream.headers.has('x-render-missing-fonts')) headers['X-Render-Missing-Fonts'] = upstream.headers.get('x-render-missing-fonts');
@@ -69,6 +70,8 @@ export async function proxyDaemon(req, res, url, {
     res.writeHead(upstream.status, headers);
     return res.end(buf);
   } catch (err) {
+    // Refused here: the daemon was not asked
+    if (err.status === 413) return sendJson(res, 413, { ok: false, code: err.code, error: err.message });
     return sendJson(res, 502, { ok: false, error: `BIRT daemon unreachable (${DAEMON_URL}): ${err.message}` });
   }
 }

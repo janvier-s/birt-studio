@@ -1,10 +1,12 @@
 import { useCodeOptions } from '../lib/code-options';
 import { useCodeTheme } from '../lib/look';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { holdTyped } from '../lib/app-close';
 import Editor, { useMonaco, type OnMount } from '@monaco-editor/react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from 'lucide-react';
 import { api, type ApiError } from '../api';
 import { keysText } from '../lib/keys';
+import { currentReportIdentity } from '../lib/page-key';
 import { askTrust } from '../lib/trust';
 import { valueTypeName } from '../lib/parameter-text';
 import type { Messages } from '../i18n';
@@ -135,7 +137,7 @@ export function ExpressionDialog({ value, place, label, report, axelor: isAxelor
   // Autocomplete: what this place of the report offers, only while the builder is open
   useEffect(() => {
     if (!monaco || !context) return;
-    const lib = monaco.languages.typescript.javascriptDefaults.addExtraLib(buildDeclarations(context), 'ts:birt-expression.d.ts');
+    const lib = monaco.typescript.javascriptDefaults.addExtraLib(buildDeclarations(context), 'ts:birt-expression.d.ts');
     return () => lib.dispose();
   }, [monaco, context]);
 
@@ -185,6 +187,10 @@ export function ExpressionDialog({ value, place, label, report, axelor: isAxelor
     : sections;
 
   const unknown = context && !isConstant ? unknownNames(text, context) : [];
+
+  // Neither must the desktop window when it closes
+  const changed = text !== initial;
+  useEffect(() => (changed ? holdTyped() : undefined), [changed]);
 
   /** Escape and the close buttons must not lose what was typed. */
   function requestClose() {
@@ -241,6 +247,7 @@ export function ExpressionDialog({ value, place, label, report, axelor: isAxelor
   async function compute() {
     if (!context?.dataSetId) return;
     const expression = textRef.current;
+    const trustOrigin = { ...currentReportIdentity(), reportPath: report };
     setComputing(true);
     // The button is disabled meanwhile and cannot keep the focus
     editorRef.current?.focus();
@@ -258,7 +265,7 @@ export function ExpressionDialog({ value, place, label, report, axelor: isAxelor
       else next = { text: res.value === null ? 'null' : String(res.value) };
     } catch (e) {
       next = { text: describeError(e, t), failed: true };
-      askTrust(e, () => void compute());
+      askTrust(e, () => void compute(), trustOrigin);
     }
     setComputing(false);
     // The text may have changed meanwhile

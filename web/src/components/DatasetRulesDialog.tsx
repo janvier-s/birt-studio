@@ -4,6 +4,7 @@ import { api, type ApiError, type DatasetColumnRule } from '../api';
 import type { Messages } from '../i18n';
 import type { ComputedColumnInfo, ElementNode, FilterCondInfo, ReportSnapshot } from '../types';
 import { comfortText } from '../lib/data-comfort-text';
+import { fill } from '../lib/data-text';
 import { valueTypeName } from '../lib/parameter-text';
 import { columnOf, filterEdit, filterValue, shownValue } from '../lib/workbench-edit';
 import { ExpressionField } from './ExpressionField';
@@ -46,7 +47,12 @@ export function DatasetRulesDialog({ dataSet, t, onClose, onChanged }: Props) {
       onChanged((await change()).report);
       setEditing(null);
     } catch (e) {
-      setError((e as ApiError).code === 'NAME_TAKEN' ? comfortText().taken : e instanceof Error ? e.message : String(e));
+      const { code, detail } = e as ApiError;
+      if (code === 'NAME_TAKEN') setError(comfortText().taken);
+      else if (code === 'RENAME_LEFT') {
+        const { name, ids } = detail as unknown as { name: string; ids: number[] };
+        setError(fill(t.safety.renameLeftIn, { name, ids: ids.map((id) => `#${id}`).join(', ') }));
+      } else setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
