@@ -14,7 +14,7 @@ const WAKING = 1200;
 /** Between two breaths, and after a long time in a deep sleep */
 const BREATH = BREATH_TIME;
 const DEEP_AFTER = 60_000;
-const DEEP_BREATH = BREATH_TIME * 1.5;
+const DEEP_BREATH = BREATH_TIME * 1.3;
 /** Eyes do not glide after what they follow: they jump, and rest. Between two jumps, while the cursor moves on, never twice the same. */
 const followsEvery = () => 700 + Math.random() * 600;
 /** The cursor has stopped: they look at once where it is */

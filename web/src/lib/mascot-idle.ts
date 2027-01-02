@@ -58,31 +58,40 @@ export const shut = (from: number, to: number): Moves => {
   const lid: Move[] = [[from, 80, { sy: 1 }, 'ease-in'], [to, 120, { sy: 0 }]];
   return { lid0: lid, lid1: lid, lash: [[from, 80, [[0.7, { o: 0 }], [1, { o: 1 }]]], [to, 120, [[0.4, { o: 0 }]]]] };
 };
-/** How long one letter floats, and how far apart they leave */
-const FLOATS = 1300;
-const FOLLOWS = 240;
 /** One breath is this long unless the sleep is deep */
-export const BREATH_TIME = 4000;
+export const BREATH_TIME = 5000;
 /**
- * A breath: the frog swells, then settles, and as it breathes out three letters leave its head one after the other.
- * Each drifts up in waves, grows and fades away. They are one move each: every start has its own cost.
+ * A breath: the frog swells slowly, crests, sighs out, and rests. As the exhale begins, three small letters
+ * drift softly up from its head one after the other, grow a little, and fade away before the next breath.
+ * Each part is a single move starting at 0, so the graphics card plays the whole breath without timers.
  */
 export const breath = (cycle = BREATH_TIME): Moves => {
-  const inhale = cycle * 0.14;
-  const exhale = cycle * 0.26;
-  const body: Move[] = [[0, inhale, { sx: 0.985, sy: 1.035 }, 'ease-in-out'], [inhale, exhale, { sx: 1, sy: 1 }, 'ease-in-out']];
+  const body: Move[] = [[0, cycle, [
+    [0.36, { sx: 1.018, sy: 1.03 }, 'cubic-bezier(.45, 0, .55, 1)'],
+    [0.42, { sx: 1.016, sy: 1.028 }, 'ease-in-out'],
+    [0.88, { sx: 1, sy: 1 }, 'cubic-bezier(.35, 0, .65, 1)'],
+    [1, { sx: 1, sy: 1 }, 'linear'],
+  ]]];
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  const float = cycle * 0.4;
   const letters = Object.fromEntries([0, 1, 2].map((i): [string, Move[]] => {
-    const leaves = inhale + i * FOLLOWS;
-    const ms = leaves + FLOATS;
+    const leaves = cycle * (0.38 + i * 0.1);
+    const ms = leaves + float;
     const born = leaves / ms;
-    const wave = i % 2 ? -7 : 7;
+    const fan = (i - 1) * 1.1;
+    const arc = i % 2 ? -1.4 : 1.4;
     const drift = Array.from({ length: 16 }, (_, k): Frame => {
       const part = (k + 1) / 16;
-      const size = 0.55 + 0.95 * part;
-      const o = part < 0.15 ? part / 0.15 : part < 0.5 ? 1 : 2 * (1 - part);
-      return [Math.min(1, born + (part * FLOATS) / ms), { o, x: 10 * part + wave * Math.sin(part * 2.4 * Math.PI), y: 2 - 54 * part, sx: size, sy: size }, 'linear'];
+      const rise = 1 - (1 - part) ** 1.25;
+      const size = 0.65 + 0.5 * part;
+      const o = part < 0.22 ? smooth(part / 0.22) : part < 0.45 ? 1 : 1 - smooth((part - 0.45) / 0.55);
+      return [
+        Math.min(1, born + (part * float) / ms),
+        { o, x: (3.2 + fan) * part + arc * Math.sin(part * Math.PI), y: 2 - 38 * rise, sx: size, sy: size },
+        'linear',
+      ];
     });
-    return [`z${i}`, [[0, 0, { o: 0, x: 0, y: 2, sx: 0.55, sy: 0.55 }], [0, ms, [[born, {}] as Frame, ...drift]]]];
+    return [`z${i}`, [[0, 0, { o: 0, x: 0, y: 2, sx: 0.65, sy: 0.65 }], [0, ms, [[born, {}, 'linear'] as Frame, ...drift]]]];
   }));
   return { body, ...letters };
 };

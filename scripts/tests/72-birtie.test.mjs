@@ -124,16 +124,30 @@ test('it falls asleep, and any sign of life wakes it up', () => {
   assert.ok(birtie.shown.eye0.x > 0, 'it looks at the cursor, on the right');
 });
 
-test('in its sleep, letters follow one another up in waves, grow and fade away', () => {
-  const { z0, z1, z2 } = breath();
-  const born = (list) => framesOf(restOf('z0'), list[1]).find(([, look]) => look.o > 0)[0];
-  assert.ok(born(z0) < born(z1) && born(z1) < born(z2), 'one after the other');
+test('in its sleep, letters leave on the exhale, drift softly up, grow and fade before the next breath', () => {
+  const cycle = 5000;
+  const { body, z0, z1, z2 } = breath(cycle);
+  assert.equal(body.length, 1, 'one smooth move for the whole breath');
+  assert.equal(body[0][1], cycle);
+  const bodyFrames = framesOf(restOf('body'), body[0]);
+  const peak = bodyFrames.reduce((best, frame) => (frame[1].sy > best[1].sy ? frame : best));
+  const lastBody = bodyFrames.at(-1)[1];
+  assert.deepEqual(lastBody, restOf('body'), 'returns to rest');
+  const bornMs = (list) => {
+    const ms = list[1][1];
+    const frames = framesOf(framesOf(restOf('z0'), list[0]).at(-1)[1], list[1]);
+    return frames.find(([, look]) => look.o > 0)[0] * ms;
+  };
+  const starts = [z0, z1, z2].map(bornMs);
+  assert.ok(starts[0] >= peak[0] * cycle && starts[0] < starts[1] && starts[1] < starts[2], 'one after the other on the exhale');
   for (const list of [z0, z1, z2]) {
+    const ms = list[1][1];
+    assert.ok(ms < cycle, 'fades out before the next breath');
     const looks = framesOf(framesOf(restOf('z0'), list[0]).at(-1)[1], list[1]).map(([, look]) => look);
     assert.equal(looks.at(-1).o, 0);
     assert.ok(looks.every(({ y, sx }, i) => !i || (y <= looks[i - 1].y && sx >= looks[i - 1].sx)), 'up, and larger');
-    const turns = looks.map(({ x }, i) => Math.sign(x - (looks[i - 1]?.x ?? x))).filter((way, i, all) => way && way !== all.slice(0, i).findLast(Boolean));
-    assert.ok(turns.length >= 3, 'in waves');
+    const xs = looks.map(({ x }) => x);
+    assert.ok(Math.max(...xs) - Math.min(...xs) <= 8, 'gentle horizontal drift');
   }
 });
 
@@ -156,19 +170,15 @@ test('a scene ends at once when the cursor moves', () => {
 });
 
 // Each picture on the screen costs the same, however small the change: what counts is how long something moves
-test('it moves for a small part of the time while awake, and only in short breaths while asleep', () => {
+test('it moves for a small part of the time while awake, and breathes smoothly while asleep', () => {
   for (const kind of [...idles, 'yawn']) assert.ok(covered(spansOf(sceneOf(kind, turnEye).moves)) <= 3300, kind);
   let awake = 0;
-  let asleep = 0;
   for (let i = 0; i < 20; i++) {
     const birtie = frog();
     birtie.until(300_000);
     awake += birtie.moving(0, 41_000) / 20;
-    asleep += birtie.moving(200_000, 300_000) / 20;
   }
   assert.ok(awake < 0.16, `awake: ${awake}`);
-  // Each breath is a short rise and settle while the letters float; then all is still until the next breath
-  assert.ok(asleep < 0.5, `asleep: ${asleep}`);
 
   // The cursor goes round the frog, and is noticed every second
   const birtie = frog();
