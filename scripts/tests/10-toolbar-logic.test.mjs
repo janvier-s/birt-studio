@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { canMergeDown, cellPlace } from '../../web/src/lib/canvas.ts';
-import { codeBarFold } from '../../web/src/lib/toolbar-fold.ts';
+import { captionWidth, captionedWidth, codeBarFold, visualBarFold } from '../../web/src/lib/toolbar-fold.ts';
 import { elementAt, elementData, elementRange } from '../../web/src/lib/code-drafts.ts';
 import { findInPage } from '../../web/src/lib/pdf-search.ts';
 import { borderChanges, clearChanges, isBold, pasteChanges, unquote, usedValues } from '../../web/src/lib/format.ts';
@@ -139,5 +139,34 @@ describe('merge down and narrow code bar', () => {
     assert.deepEqual(codeBarFold(303, 3, false), { tabsAsMenu: false, endInMenu: true });
     assert.deepEqual(codeBarFold(211, 2, false), { tabsAsMenu: true, endInMenu: true });
     assert.deepEqual(codeBarFold(303, 2, true), { tabsAsMenu: true, endInMenu: false });
+  });
+
+  test('the code bar keeps room for named buttons', () => {
+    assert.deepEqual(codeBarFold(400, 2, true, true), { tabsAsMenu: false, endInMenu: true });
+    assert.deepEqual(codeBarFold(700, 2, true, true), { tabsAsMenu: false, endInMenu: false });
+  });
+
+  test('the visual bar with labels keeps Insert open before the other groups fold', () => {
+    const need = {
+      insert: captionedWidth(['Label', 'Text', 'Dynamic text', 'Data', 'Grid', 'Table', 'List', 'Image', 'Page number', 'Total pages']),
+      format: 112 + 64 + 24 + captionedWidth(['Bold', 'Italic', 'Underline', 'Alignment', 'Text colour', 'Background colour', 'Borders']),
+      table: captionedWidth(['Data & Groups', 'Rows', 'Columns', 'Cells']),
+      insertFolded: captionWidth('Insert'),
+      formatFolded: captionWidth('Format') + 30,
+      tableFolded: captionWidth('Table') + 30,
+    };
+    assert.equal(captionWidth('Grid'), 42);
+    assert.ok(need.insert > 500 && need.insert < 650);
+    // Without labels, the old thresholds still rule.
+    assert.deepEqual(visualBarFold(900, false, need), { insert: true, format: false, table: false });
+    assert.deepEqual(visualBarFold(800, false, need), { insert: true, format: false, table: false });
+    assert.deepEqual(visualBarFold(700, false, need), { insert: true, format: true, table: true });
+    // With labels, Insert stays open while Format and Table fold first.
+    assert.deepEqual(visualBarFold(900, true, need), { insert: false, format: true, table: true });
+    assert.deepEqual(visualBarFold(1300, true, need), { insert: false, format: true, table: false });
+    assert.deepEqual(visualBarFold(1600, true, need), { insert: false, format: true, table: false });
+    assert.deepEqual(visualBarFold(1750, true, need), { insert: false, format: false, table: false });
+    assert.deepEqual(visualBarFold(400, true, need), { insert: true, format: true, table: true });
+    assert.deepEqual(visualBarFold(0, true, need), { insert: false, format: false, table: false });
   });
 });

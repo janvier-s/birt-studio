@@ -101,6 +101,7 @@ import { readsDatabase } from '../lib/database';
 import { keptParams } from '../lib/preview';
 import { elementName, typeName } from '../lib/element-name';
 import { Toolbar, type ToolbarItem } from './ui/toolbar';
+import { captionWidth, captionedWidth, visualBarFold } from '../lib/toolbar-fold';
 import { TreeRow } from './ui/tree-row';
 import { ZoomBar } from './ui/zoom-bar';
 import { cn } from '../lib/cn';
@@ -192,11 +193,8 @@ interface Props {
 type ZoomMode = 'fit' | number;
 const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const CANVAS_GUTTER = 32;
-/** Under these widths of the panel, Insert, then Table, then Format fold into one button each */
-const FOLD_INSERT = 930;
-const FOLD_TABLE = 780;
-const FOLD_FORMAT = 720;
-/** Under this one, the folded buttons lose their names */
+/** Under these widths of the panel, Insert, then Table, then Format fold into one button each.
+ *  These old values guide the bar without labels; with labels, `visualBarFold` measures the names. */
 const TINY_CANVAS = 460;
 /** Of the tag beside the selected element, in pixels */
 const TAG_WIDTH = 110;
@@ -271,6 +269,8 @@ export function VisualBuilder({
   const keys = useKeys();
   const [accent] = useSetting('accent');
   const [darkSetting, setDark] = useSetting('visualDark');
+  const [toolbarLabels] = useSetting('toolbarLabels');
+  const labels = toolbarLabels === 'on';
   const dark = darkSetting === 'on' || (darkSetting === 'follow' && appDark);
   const toggleDark = () => setDark(dark ? 'off' : 'on');
   const [openSections, setOpenSections] = useState<SidebarSection[]>(getInitialSections);
@@ -943,8 +943,7 @@ export function VisualBuilder({
         findPath(report.masterPages, selectedId) ||
         (selectedNode ? [selectedNode] : []);
 
-  const folded = (under: number) => canvasWidth > 0 && canvasWidth < under;
-  const tinyCanvas = folded(TINY_CANVAS);
+  const tinyCanvas = canvasWidth > 0 && canvasWidth < TINY_CANVAS;
   const canDuplicate = !!(selectedId && selectedNode && canMove(selectedNode));
   const canDelete = !!selectedId && selectedId !== report.id;
   const deleteLabel = severalSelected ? `${t.deleteSelected} (${selectedIds.length})` : canDelete ? `${t.deleteSelected} #${selectedId}` : t.deleteSelected;
@@ -975,6 +974,20 @@ export function VisualBuilder({
   // The canvas is drawn again when the fonts of the PDF are known
   useFonts();
   const format = useFormat({ inspector, xml: report.xml, t, onSetProperty, selectedIds, onSetPropertyBatch });
+  const ownKind = inspector && inspector.id === selectedId ? inspector.type : null;
+  const allNodes = [...report.body, ...report.masterPages];
+  const cellAround = ownKind && ownKind !== 'Cell' ? commandCell(allNodes, { id: inspector!.id, type: ownKind }) : null;
+  const tableKind = cellAround ? 'Cell' : ownKind;
+  const inTable = tableKind === 'Table' || tableKind === 'Grid' || tableKind === 'Row' || tableKind === 'Cell';
+  const hasTableBar = inTable || (selectedId != null && !!findEnclosingTable(report.body, selectedId));
+  const barFold = visualBarFold(canvasWidth, labels, {
+    insert: captionedWidth(inserts.map((item) => item.label)),
+    format: format.available ? 112 + 64 + 24 + captionedWidth([t.fmt.bold, t.fmt.italic, t.fmt.underline, t.fmt.align, t.fmt.color, t.fmt.background, t.fmt.borders]) : 0,
+    table: hasTableBar ? captionedWidth([t.dataAndGroups, t.fmt.rows, t.fmt.columns, t.fmt.cells]) : 0,
+    insertFolded: captionWidth(t.canvasInsert),
+    formatFolded: format.available ? captionWidth(t.fmt.group) + 30 : 0,
+    tableFolded: hasTableBar ? captionWidth(t.fmt.table) + 30 : 0,
+  });
   const resizeElement = (id: number, name: 'width' | 'height', value: string) => {
     // A drag measures pixels: written in the unit of the report, like its other sizes
     const pixels = value.endsWith('px') ? lengthToPx(value) : null;
@@ -999,7 +1012,7 @@ export function VisualBuilder({
     { id: 'delete', label: deleteLabel, shortcut: deleteKey ? keys('remove') : undefined, icon: <Trash2 aria-hidden />, disabled: !canDelete, onSelect: () => (severalSelected ? onDeleteMany(deletable) : void onDeleteElement(selectedId!)) },
     { id: 'annotate', label: multiText().notes.annotate, icon: <MessageSquarePlus aria-hidden />, pressed: annotating, dividerBefore: true, onSelect: () => setAnnotating((v) => !v) },
     { id: 'notes', label: multiText().notes.list(openCount(notes)), icon: <MessageSquareText aria-hidden />, pressed: listing, onSelect: () => setListing((v) => !v) },
-    { id: 'dark', label: t.visualDark, icon: <Contrast aria-hidden />, pressed: dark, dividerBefore: true, onSelect: toggleDark },
+    { id: 'dark', label: t.visualDark, caption: t.visualDarkShort, icon: <Contrast aria-hidden />, pressed: dark, dividerBefore: true, onSelect: toggleDark },
   ];
   const parentCtx = selectedNode ? findParentContext(report, selectedNode.id) : null;
   const movable = !!(parentCtx && canDuplicate && parentCtx.siblingCount > 1);
@@ -1247,7 +1260,7 @@ export function VisualBuilder({
           start={
             <div className="flex shrink-0 items-center gap-0.5">
               <div data-tour="visual-insert" className="flex shrink-0 items-center gap-0.5">
-              {folded(FOLD_INSERT) ? (
+              {barFold.insert ? (
                 <Menu
                   align="start"
                   entries={inserts}
@@ -1267,7 +1280,7 @@ export function VisualBuilder({
                 />
               ) : (
                 inserts.map((item) => (
-                  <IconButton key={item.id} label={t.canvasInsertOne.replace('{name}', item.label)} side="bottom" onClick={item.onSelect}>
+                  <IconButton key={item.id} label={t.canvasInsertOne.replace('{name}', item.label)} caption={item.label} side="bottom" onClick={item.onSelect}>
                     {item.icon}
                   </IconButton>
                 ))
@@ -1277,7 +1290,7 @@ export function VisualBuilder({
                 <>
                   <span aria-hidden className="mx-1 h-4 w-px bg-border" />
                   <div data-tour="visual-format" className="flex shrink-0 items-center gap-0.5">
-                  {folded(FOLD_FORMAT) ? (
+                  {barFold.format ? (
                     <Popover label={t.fmt.group} icon={<Baseline aria-hidden />} text={tinyCanvas ? undefined : t.fmt.group}>
                       {() => <div className="flex flex-wrap items-center gap-1">{format.controls()}</div>}
                     </Popover>
@@ -1296,7 +1309,7 @@ export function VisualBuilder({
                 onSetProperty={onSetProperty}
                 onTableOp={onTableOp}
                 setWorkbenchTableId={setWorkbenchTableId}
-                collapsed={folded(FOLD_TABLE)}
+                collapsed={barFold.table}
                 tinyCanvas={tinyCanvas}
                 t={t}
               />

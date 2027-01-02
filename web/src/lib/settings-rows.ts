@@ -76,6 +76,7 @@ export const SETTING_ROWS = [
   { name: 'pdfAccessible', tab: 'preview', group: 'pdf', control: { type: 'switch' } },
   { name: 'pdfThumbs', tab: 'preview', group: 'pdf', control: { type: 'switch' } },
   { name: 'paneLabels', tab: 'panels', group: 'display', control: { type: 'switch' } },
+  { name: 'toolbarLabels', tab: 'panels', group: 'display', control: { type: 'switch' } },
   { name: 'startLayout', tab: 'panels', group: 'start', control: { type: 'choice', values: ['last', 'code+visual', 'visual+preview', 'code+preview', 'code+preview+ai', 'code+visual+preview+ai'] } },
   { name: 'startSidebar', tab: 'panels', group: 'start', control: { type: 'choice', values: ['open', 'closed', 'last'] } },
   { name: 'terminalTheme', tab: 'terminal', group: 'theme', control: { type: 'choice', values: TERMINAL_THEMES } },

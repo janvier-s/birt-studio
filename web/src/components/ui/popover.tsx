@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ChevronDown } from 'lucide-react';
 import { IconButton } from './icon-button';
 import { Button } from './button';
+import { ToolbarLabels } from './toolbar-labels';
 
 /** A button that opens a small panel of controls. Closes on Escape or a click outside. */
 export function Popover({ label, icon, text, button, disabled, children }: { label: string; icon?: ReactNode; text?: string; /** Instead of the usual button */ button?: (props: { 'aria-expanded': boolean; onClick: () => void }) => ReactNode; disabled?: boolean; children: (close: () => void) => ReactNode }) {
@@ -68,7 +69,7 @@ export function Popover({ label, icon, text, button, disabled, children }: { lab
           style={place}
           className={'fixed z-[60] flex w-max max-w-[min(26rem,calc(100*var(--vw)-1rem))] flex-col gap-1.5 rounded-card border border-border bg-raised p-2 shadow-float'}
         >
-          {children(() => setOpen(false))}
+          <ToolbarLabels.Provider value={false}>{children(() => setOpen(false))}</ToolbarLabels.Provider>
         </div>
       )}
     </div>

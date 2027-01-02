@@ -450,6 +450,7 @@ Travaillez sur une copie d'un BIRT, par exemple `ClassicModelsTopSellingProducts
 | [ ] | **4.190** | **Dossier fermé** | Retirez le droit d'écriture d'un dossier où un BIRT doit arriver, puis cliquez sur **Recevoir**. Rendez ce droit et recommencez. | Le dossier est nommé, et rien n'a changé. Ensuite, tout est reçu. |
 | [ ] | **4.191** | **Branche supprimée sur le serveur** | Envoyez une branche avec un mot de passe, supprimez-la sur le serveur, créez une autre branche à partir d'elle, puis **Vérifier** et **Envoyer**. | Tous les commits sont dans la liste, et le mot de passe est demandé. |
 | [ ] | **4.192** | **Annuler après avoir reçu** | Recevez un commit qui change le BIRT ouvert, puis appuyez sur Cmd+Z ou Ctrl+Z. | Rien ne change. L'ancien contenu est dans **Versions locales**. |
+| [ ] | **4.194** | **Libellés des barres d'outils** | Dans **Réglages > Apparence > Panneaux**, activez **Libellés des boutons de barre d'outils**, puis regardez les barres du Visuel et du Code. | Chaque bouton a son nom sous l'icône, et la barre est un peu plus haute. Les groupes qui ne tiennent pas se replient dans un menu qui garde les noms. Désactivez le réglage : les barres reprennent leur hauteur et leurs icônes seules. |
 
 ---
 

@@ -200,6 +200,8 @@ export const SETTINGS = {
   startLayout: choice('start-layout', ['last', 'code+visual', 'visual+preview', 'code+preview', 'code+preview+ai', 'code+visual+preview+ai'] as const, () => 'last'),
   startSidebar: choice('start-sidebar', ['open', 'closed', 'last'] as const, () => 'open'),
   paneLabels: choice('pane-labels', ['on', 'off'] as const, () => 'off'),
+  /** Names under the icons of the Visual and Code toolbars */
+  toolbarLabels: choice('toolbar-labels', ['on', 'off'] as const, () => 'off'),
   terminalFont: font('terminal-font', 'Geist Mono'),
   terminalFontSize: number('terminal-font-size', 10, 24, FONT_SIZE_DEFAULT),
   /** `app`: the theme of the code */

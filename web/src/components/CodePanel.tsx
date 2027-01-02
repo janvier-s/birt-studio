@@ -193,6 +193,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
 
   const keys = useKeys();
   const [autoSetting, setAutoSetting] = useSetting('autoApply');
+  const [toolbarLabels] = useSetting('toolbarLabels');
   const autoApply = autoSetting === 'on';
   const [applyDelay] = useSetting('autoApplyDelay');
   const root = useRef<HTMLDivElement>(null);
@@ -702,7 +703,7 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
   const canSave = tab === 'xml' ? dirty : !!codeDraft && !outdated;
   const saveLabel = withKeys({ label: applying ? t.applying : t.codeApply, shortcut: keys('codeApply') });
   const scriptName = tab === 'script' && scripts.length > 0;
-  const { tabsAsMenu, endInMenu } = codeBarFold(width, tabs.length, scriptName);
+  const { tabsAsMenu, endInMenu } = codeBarFold(width, tabs.length, scriptName, toolbarLabels === 'on');
   const scriptEntries = scripts.map((sc) => ({
     id: sc.name,
     label: `${sc.name}${hasCode(sc) ? ' •' : ''}${hasDraft(sc.name) ? ' *' : ''}`,
@@ -775,12 +776,12 @@ export const CodePanel = forwardRef<CodePanelHandle, Props>(function CodePanel(
         end={
           <>
             {canSave && !endInMenu && (
-              <IconButton label={t.discardDraft} disabled={applying} onClick={discard}>
+              <IconButton label={t.discardDraft} caption={t.draftDrop} disabled={applying} onClick={discard}>
                 <RotateCcw aria-hidden />
               </IconButton>
             )}
             {tab === 'xml' && !endInMenu && (
-              <IconButton label={t.codeAutoHint} pressed={autoApply} className={cn(autoApply && 'text-primary')} onClick={toggleAuto}>
+              <IconButton label={t.codeAutoHint} caption={t.codeAutoApply} pressed={autoApply} className={cn(autoApply && 'text-primary')} onClick={toggleAuto}>
                 <Zap aria-hidden />
               </IconButton>
             )}

@@ -195,9 +195,9 @@ export function useFormat({ inspector, xml, t, onSetProperty, selectedIds, onSet
         <ValueField key={`size-${activeInspector?.id}`} label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
           options={FONT_SIZES} onCommit={(v) => set('fontSize', fontSizeValue(v))} />
         <span className="flex shrink-0 items-center gap-0.5">
-          <IconButton label={withKeys({ label: t.fmt.bold, shortcut: keys('bold') })} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.bold}><Bold aria-hidden /></IconButton>
-          <IconButton label={withKeys({ label: t.fmt.italic, shortcut: keys('italic') })} side="bottom" pressed={value('fontStyle') === 'italic'} onClick={toggles.italic}><Italic aria-hidden /></IconButton>
-          <IconButton label={withKeys({ label: t.fmt.underline, shortcut: keys('underline') })} side="bottom" pressed={value('textUnderline') === 'underline'} onClick={toggles.underline}><Underline aria-hidden /></IconButton>
+          <IconButton label={withKeys({ label: t.fmt.bold, shortcut: keys('bold') })} caption={t.fmt.bold} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.bold}><Bold aria-hidden /></IconButton>
+          <IconButton label={withKeys({ label: t.fmt.italic, shortcut: keys('italic') })} caption={t.fmt.italic} side="bottom" pressed={value('fontStyle') === 'italic'} onClick={toggles.italic}><Italic aria-hidden /></IconButton>
+          <IconButton label={withKeys({ label: t.fmt.underline, shortcut: keys('underline') })} caption={t.fmt.underline} side="bottom" pressed={value('textUnderline') === 'underline'} onClick={toggles.underline}><Underline aria-hidden /></IconButton>
           <Popover label={t.fmt.align} icon={<Current aria-hidden />}>
             {(close) => (
               <>
