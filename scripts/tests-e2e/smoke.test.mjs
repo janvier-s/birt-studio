@@ -2604,15 +2604,22 @@ flow('118. A dark page keeps chosen colours and picks readable text for the back
   await color.fill('#FFD700');
   await color.press('Enter');
   await until('the gold colour in the XML', async () => /<label id="29">[\s\S]*?<property name="color">#ffd700<\/property>/i.test(await engineXml()));
-  const style = await page.evaluate(() => {
-    const pageEl = document.querySelector('[data-canvas-page]');
-    const title = document.querySelector('[data-panel="visual"] [data-element-id="29"]:not([role="treeitem"])');
-    const product = document.querySelector('[data-panel="visual"] [data-element-id="49"]:not([role="treeitem"])');
-    const of = (el) => {
-      const css = getComputedStyle(el);
-      return { color: css.color, filter: css.filter };
-    };
-    return { page: { ...of(pageEl), background: getComputedStyle(pageEl).backgroundColor }, title: of(title), product: of(product) };
+  // The daemon has the new colour before the browser receives and renders it
+  const readStyle = () =>
+    page.evaluate(() => {
+      const pageEl = document.querySelector('[data-canvas-page]');
+      const title = document.querySelector('[data-panel="visual"] [data-element-id="29"]:not([role="treeitem"])');
+      const product = document.querySelector('[data-panel="visual"] [data-element-id="49"]:not([role="treeitem"])');
+      const of = (el) => {
+        const css = getComputedStyle(el);
+        return { color: css.color, filter: css.filter };
+      };
+      return { page: { ...of(pageEl), background: getComputedStyle(pageEl).backgroundColor }, title: of(title), product: of(product) };
+    });
+  let style;
+  await until('the chosen gold stays exact', async () => {
+    style = await readStyle();
+    return style.title.color === 'rgb(255, 215, 0)';
   });
   assert.equal(style.page.filter, 'none', 'no colour filter on the page');
   assert.notEqual(style.page.background, 'rgb(255, 255, 255)');
