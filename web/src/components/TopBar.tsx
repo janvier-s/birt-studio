@@ -1,9 +1,11 @@
 import { extraText } from '../lib/extra-text';
+import { usageText } from '../lib/usage-text';
 import { previewExtrasText } from '../lib/preview-extras-text';
 import { CheckButton } from './DiagnosticsDrawer';
 import { diagnosticsText } from '../lib/diagnostics-text';
 import { createElement } from 'react';
 import {
+  BarChart3,
   ChevronDown,
   ChevronRight,
   GraduationCap,
@@ -281,6 +283,7 @@ export function TopBar({ studio, activePanels }: { studio: Studio; activePanels:
               onSelect: () => openSettings({ page: 'tours', find: t.tour.topics[topic.id] }),
             })),
             { id: 'shortcuts', label: t.tour.shortcuts, icon: <Keyboard aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'shortcuts' }) },
+            { id: 'usage', label: usageText(lang).helpEntry, icon: <BarChart3 aria-hidden />, onSelect: () => openSettings({ page: 'usage' }) },
             { id: 'about', label: t.tour.about, icon: <Info aria-hidden />, onSelect: () => openSettings({ page: 'about' }) },
           ]}
           trigger={

@@ -3,6 +3,7 @@ import { NARROW } from '../lib/app-zoom';
 import { startDrag } from '../lib/drag';
 import { fitPanels, NARROW_PANELS, PANEL_KEYS, readPanels, shownPanels, togglePanel as toggled, writePanels, type PanelKey, type Panels } from '../lib/panels';
 import { getSetting } from '../lib/settings';
+import { trackFeature } from '../lib/usage';
 
 /** Under this window width, the sidebar stays closed until asked for, then lies over the panels */
 const isNarrow = () => window.innerWidth < NARROW;
@@ -58,9 +59,16 @@ export function usePanelLayout(onCrowded: () => void) {
     return () => window.removeEventListener('resize', update);
   }, []);
   const sidebarShown = narrowWindow ? openedWhenNarrow : sidebarOpen;
-  const showSidebar = (open: boolean) => (narrowWindow ? setOpenedWhenNarrow : setSidebarOpen)(open);
+  const showSidebar = (open: boolean) => {
+    if (open && !sidebarShown) trackFeature('panel.files');
+    (narrowWindow ? setOpenedWhenNarrow : setSidebarOpen)(open);
+  };
 
   const [panels, setPanels] = useState<Panels>(() => fitPanels({ open: panelsAtStart(), aside: [] }, narrowWindow));
+  useEffect(() => {
+    trackFeature('session.start');
+    for (const key of panelsAtStart()) trackFeature(`panel.${key}`);
+  }, []);
   useEffect(() => setPanels((prev) => fitPanels(prev, narrowWindow)), [narrowWindow]);
   useEffect(() => localStorage.setItem(PANELS_KEY, writePanels(panels.open)), [panels]);
   const shownKeys = shownPanels(panels, narrowWindow);
@@ -68,6 +76,7 @@ export function usePanelLayout(onCrowded: () => void) {
   const [panelWeights, setPanelWeights] = useState<Record<PanelKey, number>>(getInitialWeights);
 
   function togglePanel(key: PanelKey) {
+    if (!visible[key]) trackFeature(`panel.${key}`);
     setPanels((prev) => toggled(prev, key, narrowWindow));
     if (narrowWindow && !visible[key] && shownKeys.length >= NARROW_PANELS) onCrowded();
   }

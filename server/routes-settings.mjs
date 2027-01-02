@@ -5,6 +5,7 @@ import { PRIVATE_FREE } from './ai-setup.mjs';
 import { loadPty } from './terminal.mjs';
 import { hasQuota, quotaOf } from './ai-quota.mjs';
 import { HOME, saveAiSettings, readInstructions, readReportFolders, readTerminalOn, readUsage, saveReportFolders, saveTerminalOn, saveInstructions } from './studio-home.mjs';
+import { FEATURE_IDS, clearFeatureUsage, readFeatureUsage, recordFeatures } from './feature-usage.mjs';
 import { PROVIDERS, setup } from './cli-models.mjs';
 
 import { getProvider, INSTALL } from './routes-chat.mjs';
@@ -83,6 +84,23 @@ export async function handleSettings(req, res, url, {
   if (req.method === 'GET' && pathname === '/api/settings/usage') {
     const usage = readUsage();
     return sendJson(res, 200, { ok: true, agents: PROVIDERS.filter((p) => usage[p.id]).map((p) => ({ id: p.id, label: p.label, ...usage[p.id] })) });
+  }
+  if (pathname === '/api/settings/usage/features') {
+    if (req.method === 'GET') {
+      const days = Number(url.searchParams.get('days') || 30);
+      return sendJson(res, 200, { ok: true, ...readFeatureUsage(days), knownFeatures: FEATURE_IDS });
+    }
+    if (req.method === 'DELETE') {
+      clearFeatureUsage();
+      const days = Number(url.searchParams.get('days') || 30);
+      return sendJson(res, 200, { ok: true, ...readFeatureUsage(days), knownFeatures: FEATURE_IDS });
+    }
+    return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+  }
+  if (req.method === 'POST' && pathname === '/api/settings/usage/events') {
+    const { events } = await readJson(req);
+    recordFeatures(events);
+    return sendJson(res, 200, { ok: true });
   }
 
   if (pathname === '/api/ai-setup') {

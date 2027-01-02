@@ -28,6 +28,7 @@ import { daemonReady } from './daemon-ready.mjs';
 import { chatRoutes, shellQuote } from './routes-chat.mjs';
 import { handleSettings } from './routes-settings.mjs';
 import { proxyDaemon } from './routes-proxy.mjs';
+import { recordFeature } from './feature-usage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -389,9 +390,24 @@ async function handleRequest(req, res) {
   }
 
   if (await handleFolders(req, res, url)) return;
-  if (pathname.startsWith('/api/workspace/')) return handleWorkspaceFiles(req, res, url);
-  if (await handleConnections(req, res, pathname)) return;
-  if (await handleTemplates(req, res, pathname)) return;
+  if (pathname.startsWith('/api/workspace/')) {
+    if (req.method === 'POST' && pathname === '/api/workspace/search') {
+      try { recordFeature('tool.search'); } catch { /* local usage only */ }
+    }
+    return handleWorkspaceFiles(req, res, url);
+  }
+  if (await handleConnections(req, res, pathname)) {
+    if (req.method === 'POST' && pathname === '/api/connections' && res.statusCode < 400) {
+      try { recordFeature('data.connection_save'); } catch { /* local usage only */ }
+    }
+    return;
+  }
+  if (await handleTemplates(req, res, pathname)) {
+    if (req.method === 'POST' && pathname === '/api/templates/create' && res.statusCode < 400) {
+      try { recordFeature('report.new_template'); } catch { /* local usage only */ }
+    }
+    return;
+  }
   if (pathname === '/api/annotations') {
     const report = url.searchParams.get('report') || '';
     if (!path.isAbsolute(report) || report.includes('\0')) return sendJson(res, 400, { ok: false, error: 'Report missing' });
@@ -407,13 +423,20 @@ async function handleRequest(req, res) {
       if (revision !== undefined && revision !== current().revision) {
         return sendJson(res, 409, { code: 'NOTES_CHANGED', error: 'Notes changed in another window. Try again.' });
       }
-      return sendJson(res, 200, { notes: saveNotes(report, notes) });
+      const saved = saveNotes(report, notes);
+      try { recordFeature('ai.annotation'); } catch { /* local usage only */ }
+      return sendJson(res, 200, { notes: saved });
     } catch (err) {
       return sendJson(res, err.status || 400, { ok: false, error: err.message });
     }
   }
 
-  if (pathname === '/api/voice' || pathname.startsWith('/api/voice/')) return await handleVoice(voice, { req, res, url, readBody, sendJson });
+  if (pathname === '/api/voice' || pathname.startsWith('/api/voice/')) {
+    if (req.method === 'POST' && pathname === '/api/voice/text') {
+      try { recordFeature('ai.voice'); } catch { /* local usage only */ }
+    }
+    return await handleVoice(voice, { req, res, url, readBody, sendJson });
+  }
 
   if ((pathname.startsWith('/api/chat') || pathname === '/api/open-pdf') && await handleChatRoute(req, res, url) !== false) return;
   if (pathname.startsWith('/api/')) return proxyDaemon(req, res, url, {

@@ -1,6 +1,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import type { Messages } from '../i18n';
 import type { ExpressionRequest } from '../lib/expression-request';
+import { trackFeature } from '../lib/usage';
 import { ExpressionDialog } from './ExpressionDialog';
 
 const OpenBuilder = createContext<(request: ExpressionRequest) => void>(() => {});
@@ -16,7 +17,10 @@ export function ExpressionBuilder({ report, axelor, t, children }: { report: str
   const [request, setRequest] = useState<(ExpressionRequest & { report: string }) | null>(null);
   const reportRef = useRef(report);
   reportRef.current = report;
-  const open = useRef((next: ExpressionRequest) => setRequest({ ...next, report: reportRef.current })).current;
+  const open = useRef((next: ExpressionRequest) => {
+    trackFeature('edit.expression');
+    setRequest({ ...next, report: reportRef.current });
+  }).current;
 
   return (
     <OpenBuilder.Provider value={open}>

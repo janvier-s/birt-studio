@@ -1,6 +1,7 @@
 import { hideSecrets } from './ai-permissions.mjs';
 import { maskText } from './redact.mjs';
 import { patientFetch } from './patient-fetch.mjs';
+import { recordProxyUsage } from './feature-usage.mjs';
 
 // Long, or without effect on the report: the AI does not wait for them
 const NO_CHANGE = /^\/api\/(render|render\/stop|element\/\d+\/copy|expression\/check|data\/dataset\/\d+\/preview|data\/parameter-choices|data\/connection-test|data\/source\/\d+\/schema)$/;
@@ -67,6 +68,14 @@ export async function proxyDaemon(req, res, url, {
     if (upstream.headers.has('x-render-missing-fonts')) headers['X-Render-Missing-Fonts'] = upstream.headers.get('x-render-missing-fonts');
     if (upstream.headers.has('x-render-phase')) headers['X-Render-Phase'] = upstream.headers.get('x-render-phase');
     if (upstream.headers.has('x-render-map')) headers['X-Render-Map'] = upstream.headers.get('x-render-map');
+    recordProxyUsage({
+      method: req.method,
+      pathname,
+      status: upstream.status,
+      resHeaders: upstream.headers,
+      reqBody: body,
+      resBody: /json/i.test(upstream.headers.get('content-type') || '') ? buf : undefined,
+    });
     res.writeHead(upstream.status, headers);
     return res.end(buf);
   } catch (err) {

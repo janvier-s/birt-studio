@@ -242,28 +242,45 @@ export function saveInstructions(text, file = SETTINGS_FILE) {
   writePrivate(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), instructions: text.trim() }, null, 2)}\n`);
 }
 
-const USAGE_FILE = path.join(HOME, 'usage.json');
-const USAGE_DAYS_KEPT = 90;
-const dayOf = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-const daysAgo = (now, n) => dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+export const USAGE_FILE = path.join(HOME, 'usage.json');
+export const USAGE_DAYS_KEPT = 90;
+export const dayOf = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+export const daysAgo = (now, n) => dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
 
-function readUsageDays(file) {
+export function readUsageStore(file = USAGE_FILE) {
   try {
-    const { days } = JSON.parse(readFileSync(file, 'utf8'));
-    return days && typeof days === 'object' ? days : {};
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed;
   } catch {
     return {};
   }
 }
 
+export function pruneByDay(map, oldest) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
+  return Object.fromEntries(Object.entries(map).filter(([day, v]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && day > oldest && v && typeof v === 'object' && !Array.isArray(v)));
+}
+
+function readUsageDays(file) {
+  const { days } = readUsageStore(file);
+  return days && typeof days === 'object' && !Array.isArray(days) ? days : {};
+}
+
 /** Counts one message and the changes it made. No text is kept. */
 export function recordUsage(agent, changes, file = USAGE_FILE, now = new Date()) {
   const oldest = daysAgo(now, USAGE_DAYS_KEPT);
-  const days = Object.fromEntries(Object.entries(readUsageDays(file)).filter(([day]) => day > oldest));
+  const store = readUsageStore(file);
+  const days = pruneByDay(store.days, oldest);
   const today = (days[dayOf(now)] ??= {});
   const before = today[agent] ?? { messages: 0, changes: 0 };
   today[agent] = { messages: before.messages + 1, changes: before.changes + changes };
-  writePrivate(file, `${JSON.stringify({ version: 1, days })}\n`);
+  const next = { version: 1, days };
+  for (const key of ['features', 'timings', 'errors']) {
+    const kept = pruneByDay(store[key], oldest);
+    if (Object.keys(kept).length) next[key] = kept;
+  }
+  writePrivate(file, `${JSON.stringify(next)}\n`);
 }
 
 /** { agent: { messages, changes } } over the last days, today included. */
@@ -272,10 +289,11 @@ export function readUsage(count = 7, file = USAGE_FILE, now = new Date()) {
   const total = {};
   for (const [day, agents] of Object.entries(readUsageDays(file))) {
     if (day <= oldest) continue;
-    for (const [agent, { messages, changes }] of Object.entries(agents)) {
+    for (const [agent, entry] of Object.entries(agents)) {
+      if (!entry || typeof entry !== 'object') continue;
       const sum = (total[agent] ??= { messages: 0, changes: 0 });
-      sum.messages += messages;
-      sum.changes += changes;
+      sum.messages += Number(entry.messages) || 0;
+      sum.changes += Number(entry.changes) || 0;
     }
   }
   return total;

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, ChevronRight, Copy, ExternalLink, HardDrive, Waypoints, Info, Keyboard, LayoutTemplate, Palette, Plus, ScrollText, Settings, Sparkles, Type, X } from 'lucide-react';
+import { ArrowUp, BarChart3, Check, ChevronRight, Copy, ExternalLink, HardDrive, Waypoints, Info, Keyboard, LayoutTemplate, Palette, Plus, ScrollText, Settings, Sparkles, Type, X } from 'lucide-react';
 import { api } from '../../api';
 import type { Lang, Messages } from '../../i18n';
 import { aboutText, APP_VERSION, commitLabel, LICENSE_ID, LICENSE_TEXT, NOTICE_TEXT, sourceUrl } from '../../lib/about';
@@ -28,12 +28,14 @@ import { BirtieIcon } from '../BirtieIcon';
 import { Mascot } from '../Mascot';
 import { TOUR_IDS, type TourId } from '../../lib/tours';
 import { Versions } from './Versions';
+import { UsageSection } from './UsageSection';
+import { usageText } from '../../lib/usage-text';
 import { LoadingState } from '../ui/empty';
 
 // Loaded when they are opened: they hold drawings
 const FontsPage = lazy(() => import('./FontsPage'));
 
-export type SettingsPage = 'general' | 'look' | 'ai' | 'templates' | 'fonts' | 'tours' | 'shortcuts' | 'versions' | 'storage' | 'journal' | 'about';
+export type SettingsPage = 'general' | 'look' | 'ai' | 'templates' | 'fonts' | 'tours' | 'shortcuts' | 'versions' | 'storage' | 'journal' | 'usage' | 'about';
 /** Where the window opens. `find`: the title of the setting to show. */
 export type SettingsPlace = { page: SettingsPage; tab?: LookTab | AiTab; find?: string };
 /** In small groups: how the app is, what documents are made from, how to learn it, what it keeps */
@@ -41,7 +43,7 @@ const PAGES = [
   [['general', Settings], ['look', Palette], ['ai', Sparkles]],
   [['templates', LayoutTemplate], ['fonts', Type]],
   [['tours', BirtieIcon], ['shortcuts', Keyboard]],
-  [['versions', Waypoints], ['storage', HardDrive], ['journal', ScrollText]],
+  [['versions', Waypoints], ['storage', HardDrive], ['journal', ScrollText], ['usage', BarChart3]],
   [['about', Info]],
 ] as const;
 /** How long to look for a setting whose page is still loading */
@@ -87,6 +89,7 @@ function settingIndex(t: Messages, lang: Lang): { title: string; hint: string; p
     ...at({ page: 'versions' }, ...(['auto', 'days', 'content', 'space', 'all'] as const).map((row): [string, string] => [t.versions.page[row], t.versions.page[`${row}Hint`]])),
     ...at({ page: 'storage' }, [t.storage.browser, t.storage.browserHint], ...Object.values(t.storage.items)),
     ...at({ page: 'journal' }, [s.journal, t.journal.intro]),
+    ...at({ page: 'usage' }, [usageText(lang).exportHeading, usageText(lang).exportHint], [usageText(lang).privacyTitle, usageText(lang).privacyHint], [usageText(lang).clearTitle, usageText(lang).clearHint]),
     ...at({ page: 'about' }, [s.source, s.sourceHint], [s.licence, LICENSE_ID], [s.credits, '']),
   ];
 }
@@ -120,7 +123,7 @@ export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersio
     return () => clearTimeout(timer);
   }, [place]);
   const intros: Record<SettingsPage, string> = {
-    ...s.intros, templates: t.templates.intro, fonts: t.fontsPage.intro, tours: t.tour.intro, shortcuts: t.shortcuts.intro, versions: t.versions.intro, storage: t.storage.intro, journal: t.journal.intro,
+    ...s.intros, templates: t.templates.intro, fonts: t.fontsPage.intro, tours: t.tour.intro, shortcuts: t.shortcuts.intro, versions: t.versions.intro, storage: t.storage.intro, journal: t.journal.intro, usage: usageText(lang).pageIntro,
   };
 
   return (
@@ -193,6 +196,7 @@ export function SettingsDialog({ place, onPlace, onClose, defaultDir, birtVersio
               {page === 'versions' && <Versions lang={lang} t={t} />}
               {page === 'storage' && <Storage lang={lang} t={t} />}
               {page === 'journal' && <Journal lang={lang} t={t} />}
+              {page === 'usage' && <UsageSection lang={lang} birtVersion={birtVersion} t={t} />}
               {page === 'about' && <About birtVersion={birtVersion} t={t} />}
             </>
           )}

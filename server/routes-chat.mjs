@@ -16,6 +16,7 @@ import { hideSecrets } from './ai-permissions.mjs';
 import { checkLock } from './ai-locks.mjs';
 import { TOOLS } from './mcp-stdio.mjs';
 import { HOME, readInstructions, readTerminalOn, recordUsage } from './studio-home.mjs';
+import { recordFeature } from './feature-usage.mjs';
 import { PROVIDERS, discoverCliModels, execModelsAsync } from './cli-models.mjs';
 import { openFile, startProgram, stopProgram } from './programs.mjs';
 import { describeChanges } from './app-changes.mjs';
@@ -447,6 +448,7 @@ export function chatRoutes({
       plan.release();
       try {
         recordUsage(plan.prov.id, plan.permits?.applied.length ?? 0);
+        recordFeature(`ai.chat_${plan.mode}`);
       } catch (err) {
         console.error(`Usage not counted: ${maskText(err.message)}`);
       }
@@ -618,6 +620,7 @@ export function chatRoutes({
       plan.release();
       try {
         recordUsage(plan.prov.id, 0);
+        recordFeature('ai.pdf_review');
       } catch (err) {
         console.error(`Usage not counted: ${maskText(err.message)}`);
       }

@@ -47,6 +47,7 @@ import { fill, queryReason } from '../lib/data-text';
 import { comfortText } from '../lib/data-comfort-text';
 import { isEngineDown, openProblem } from '../lib/plain-error';
 import { logEvent } from '../lib/log';
+import { trackFeature } from '../lib/usage';
 import { dirty, holdSession, NOTHING, onlyHere, START, typed, type Doc, type Next, type SessionEvent, type SetAside, type View } from '../lib/report-session';
 import { REPORT_EXT_RE, saveAsPathOf, withReportExtension } from '../lib/report-path';
 import { type SettingsPlace } from '../components/settings/SettingsDialog';
@@ -216,12 +217,17 @@ export function useStudio() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   useEffect(() => noteAxelorReport(report?.isAxelor), [report?.path, report?.isAxelor, axelor.mode]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  useEffect(() => { if (terminalOpen) trackFeature('panel.terminal'); }, [terminalOpen]);
+  useEffect(() => { if (versionsOpen) trackFeature('tool.versions'); }, [versionsOpen]);
+  useEffect(() => { if (drawerOpen) trackFeature('tool.diagnostics'); }, [drawerOpen]);
+  useEffect(() => { if (settingsOpen) trackFeature('tool.settings'); }, [settingsOpen]);
   const diagnostics = useDiagnostics(report?.path, report?.xml, axelor.forCurrentReport);
   const tooWide = useMemo(() => ({ ids: overflowIds(diagnostics.result?.findings), label: diagnosticsText(lang).tooWide }), [diagnostics.result, lang]);
   const [completedTours, setCompletedTours] = useState(() => toursSeen().done);
   const [reward, setReward] = useState<ReturnType<typeof finishTour> | null>(null);
   const dismissReward = useCallback(() => setReward(null), []);
   const [tour, setTour] = useState<TourId | null>(null);
+  useEffect(() => { if (tour) trackFeature('tool.tour'); }, [tour]);
   // The offer to resume was answered: the Help menu reads the paused tour again
   const [, refreshTours] = useReducer((n: number) => n + 1, 0);
   const upNext = nextTour(completedTours, tour ? null : pausedTour(), axelor.forWorkspaceUi);

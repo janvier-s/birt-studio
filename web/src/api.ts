@@ -10,6 +10,7 @@ import type { Note } from './lib/annotations';
 import type { Finding, ReviewPage } from './lib/pdf-review';
 import type { ChosenFile, GitChanges, GitState, ReportCommit, BothSides, SecretFile, Share, ShareSeen, VersionList, VersionSettings, VersionSummary } from './lib/versions';
 import type { FontLibrary } from './lib/font-library';
+import type { FeatureId, FeatureUsageSummary } from './lib/usage';
 import type { TemplateCheck, TemplateList } from './lib/templates';
 import type { WebAnswer } from './lib/web-search';
 import type { PdfArea } from './lib/pdf-areas';
@@ -538,6 +539,10 @@ export const api = {
   chatTest: (body: { provider: string; model?: string; effort?: string; lang: string }) =>
     jsonReq<ChatTestResult>('/api/chat/test', { method: 'POST', body: JSON.stringify({ ...body, live: true }) }),
   aiUsage: () => jsonReq<{ agents: UsageRow[] }>('/api/settings/usage'),
+  featureUsage: (days = 30) => jsonReq<FeatureUsageSummary>(`/api/settings/usage/features?days=${days}`),
+  clearFeatureUsage: (days = 30) => jsonReq<FeatureUsageSummary>(`/api/settings/usage/features?days=${days}`, { method: 'DELETE' }),
+  recordFeatureEvents: (events: { feature: FeatureId; count: number }[]) =>
+    jsonReq<{ ok: boolean }>('/api/settings/usage/events', { method: 'POST', body: JSON.stringify({ events }) }),
   aiQuota: ({ agent, fresh }: { agent?: string; fresh?: boolean }) =>
     jsonReq<{ agents: AgentQuota[] }>(`/api/settings/quota?${new URLSearchParams({ ...(agent && { agent }), ...(fresh && { fresh: '1' }) })}`),
   aiContext: (mode: string, lang: string, eclipseTerms: 'on' | 'off', nextSteps: 'on' | 'off') => jsonReq<AiContext>(`/api/settings/context?${new URLSearchParams({ mode, lang, eclipseTerms, nextSteps })}`),
