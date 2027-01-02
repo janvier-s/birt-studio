@@ -18,7 +18,6 @@ import { IconButton } from './components/ui/icon-button';
 import { cn } from './lib/cn';
 import { GlobalSearchDialog } from './components/GlobalSearchDialog';
 import { ReportFilesSidebar } from './components/ReportFilesSidebar';
-import { CodePanel } from './components/CodePanel';
 import { canMove, VisualBuilder, findNodeInReport } from './components/VisualBuilder';
 import { PreviewPanel } from './components/PreviewPanel';
 import { elementReference } from './lib/element-ref';
@@ -30,7 +29,7 @@ import { ContextMenu } from './components/ContextMenu';
 import { elementName } from './lib/element-name';
 import { fill } from './lib/data-text';
 import { type PanelKey } from './lib/panels';
-import { EmptyState } from './components/ui/empty';
+import { EmptyState, LoadingState } from './components/ui/empty';
 import { Splash } from './components/Splash';
 import { InlineAlert } from './components/ui/inline-alert';
 import { TrustDialog } from './components/TrustDialog';
@@ -51,6 +50,7 @@ import { OpenReportDialog } from './components/OpenReportDialog';
 import { SaveAsDialog } from './components/SaveAsDialog';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 
+const CodePanel = lazy(() => import('./components/CodePanel').then((m) => ({ default: m.CodePanel })));
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'));
 const VersionsDialog = lazy(() => import('./components/VersionsDialog'));
 
@@ -241,6 +241,7 @@ export default function App() {
               <div className={shown ? 'min-h-0 flex-1' : 'contents'}>
               {key === 'code' &&
                 (report ? (
+                  <Suspense fallback={<LoadingState label={t.panelCode} />}>
                   <CodePanel
                     onSettings={() => openSettings({ page: 'look', tab: 'code' })}
                     key={visit}
@@ -291,6 +292,7 @@ export default function App() {
                       remove: (id) => void handleDeleteElement(id),
                     }}
                   />
+                  </Suspense>
                 ) : null)}
 
               {key === 'visual' &&

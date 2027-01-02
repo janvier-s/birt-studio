@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import * as monaco from 'monaco-editor';
+import * as monaco from '../lib/monaco';
 import { EDITOR_OPTIONS } from '../monacoSetup';
 import type { codeOptions } from '../lib/code-options';
 

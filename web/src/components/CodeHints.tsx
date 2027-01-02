@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import * as monaco from 'monaco-editor';
+import * as monaco from '../lib/monaco';
 import type { CodeHintText } from '../lib/code-hint-text';
 import { fill } from '../lib/code-hint-text';
 import { endLabels, NOT_IN_BIRT, wordsIn } from '../lib/code-hints';

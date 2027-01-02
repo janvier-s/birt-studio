@@ -2,6 +2,7 @@ import { useCodeOptions } from '../lib/code-options';
 import { useCodeTheme } from '../lib/look';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { holdTyped } from '../lib/app-close';
+import '../monacoSetup';
 import Editor, { useMonaco, type OnMount } from '@monaco-editor/react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Search, X } from 'lucide-react';
 import { api, type ApiError } from '../api';

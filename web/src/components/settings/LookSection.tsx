@@ -1,22 +1,21 @@
-import { useId } from 'react';
-import Editor from '@monaco-editor/react';
+import { lazy, Suspense, useId } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Messages } from '../../i18n';
 import { cn, FOCUS_RING } from '../../lib/cn';
-import { useCodeOptions } from '../../lib/code-options';
-import { useCodeTheme } from '../../lib/look';
 import { useFonts } from '../../lib/fonts';
 import { isDefault, resetSome, useSetting, type SettingName } from '../../lib/settings';
 import { LOOK_TABS, SHOWN_ROWS, type LookTab, type RowName, type SettingControl, type SettingRowSpec } from '../../lib/settings-rows';
 import { DARK_THEMES, LIGHT_THEMES, THEMES, themeNames, type Mode } from '../../lib/themes';
-import { EDITOR_OPTIONS } from '../../monacoSetup';
 import { Button } from '../ui/button';
+import { LoadingState } from '../ui/empty';
 import { IconButton } from '../ui/icon-button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Select } from '../ui/select';
 import { Tabs } from '../ui/tabs';
 import { SettingGroup, SettingRow, Switch } from './SettingRow';
 import { BirtieColors, ThemeColors } from './ThemeColors';
+
+const CodeSample = lazy(() => import('./CodeSample'));
 
 export function LookSection({ tab, onTab, t }: { tab: LookTab; onTab: (tab: LookTab) => void; t: Messages }) {
   const s = t.settings;
@@ -26,7 +25,11 @@ export function LookSection({ tab, onTab, t }: { tab: LookTab; onTab: (tab: Look
   return (
     <>
       <Tabs label={s.look} idBase="settings-look" value={tab} onValueChange={onTab} className="h-9 shrink-0 border-b border-border" tabs={LOOK_TABS.map((value) => ({ value, label: s.lookTabs[value] }))} />
-      {tab === 'code' && <CodeSample label={s.sample} />}
+      {tab === 'code' && (
+        <Suspense fallback={<LoadingState className="h-44 shrink-0 rounded-card border border-border" label={s.sample} />}>
+          <CodeSample label={s.sample} />
+        </Suspense>
+      )}
       <div role="tabpanel" id={`settings-look-panel-${tab}`} className={cn('flex flex-col gap-6', tab === 'code' && 'min-h-64 flex-1 overflow-y-auto')}>
         {groups.map((group) => (
           <SettingGroup key={group} title={group === 'theme' ? undefined : s.groups[group]}>
@@ -201,28 +204,4 @@ function Control({ label, options = [], control, value, onChange, t }: { label: 
       );
     }
   }
-}
-
-const SAMPLE = `<table id="23" name="Factures">
-    <property name="width">100%</property>
-    <detail>
-        <row id="31">
-            <cell id="32">
-                <data id="33" name="Total">
-                    <expression name="valueExpr">row["TOTAL"] != null</expression>
-                </data>
-            </cell>
-        </row>
-    </detail>
-</table>`;
-
-/** A real editor, to see the settings at once */
-function CodeSample({ label }: { label: string }) {
-  const options = useCodeOptions();
-  const theme = useCodeTheme();
-  return (
-    <div className="h-44 shrink-0 overflow-hidden rounded-card border border-border">
-      <Editor height="100%" path="settings-sample.xml" language="xml" theme={theme} defaultValue={SAMPLE} options={{ ...EDITOR_OPTIONS, ...options, ariaLabel: label }} />
-    </div>
-  );
 }

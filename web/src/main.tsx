@@ -11,7 +11,7 @@ startLook();
 async function start() {
   const Page = isDetached(location.search)
     ? (await import('./components/DetachedPreview')).DetachedPreview
-    : (await Promise.all([import('./App'), import('./monacoSetup')]))[0].default;
+    : (await import('./App')).default;
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <Page />

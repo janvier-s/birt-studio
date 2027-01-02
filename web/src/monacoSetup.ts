@@ -1,5 +1,5 @@
 import { getSetting, subscribeSettings } from './lib/settings';
-import * as monaco from 'monaco-editor';
+import * as monaco from './lib/monaco';
 import { loader } from '@monaco-editor/react';
 import editorWorker from 'monaco-editor/editor/editor.worker?worker';
 import scriptWorker from 'monaco-editor/language/typescript/ts.worker?worker';

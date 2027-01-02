@@ -1,8 +1,9 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext, useRef, useState, type ReactNode } from 'react';
 import type { Messages } from '../i18n';
 import type { ExpressionRequest } from '../lib/expression-request';
 import { trackFeature } from '../lib/usage';
-import { ExpressionDialog } from './ExpressionDialog';
+
+const ExpressionDialog = lazy(() => import('./ExpressionDialog').then((m) => ({ default: m.ExpressionDialog })));
 
 const OpenBuilder = createContext<(request: ExpressionRequest) => void>(() => {});
 
@@ -25,7 +26,11 @@ export function ExpressionBuilder({ report, axelor, t, children }: { report: str
   return (
     <OpenBuilder.Provider value={open}>
       <OpenReport.Provider value={report}>{children}</OpenReport.Provider>
-      {request && <ExpressionDialog {...request} axelor={axelor} t={t} onClose={() => setRequest(null)} />}
+      {request && (
+        <Suspense fallback={null}>
+          <ExpressionDialog {...request} axelor={axelor} t={t} onClose={() => setRequest(null)} />
+        </Suspense>
+      )}
     </OpenBuilder.Provider>
   );
 }
