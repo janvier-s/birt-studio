@@ -53,6 +53,9 @@
   --overlay: rgb(0 0 0 / 0.4);
   --scrollbar: rgb(128 128 128 / 0.35);
   --float-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.3);
+  --tooltip: var(--foreground);
+  --tooltip-foreground: var(--background);
+  --tooltip-border: transparent;
 }
 
 .dark {
@@ -79,6 +82,9 @@
   --kind-media: #f0abfc;
   --overlay: rgb(0 0 0 / 0.6);
   --float-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.8);
+  --tooltip: color-mix(in srgb, var(--raised) 92%, var(--foreground));
+  --tooltip-foreground: var(--foreground);
+  --tooltip-border: color-mix(in srgb, var(--border) 78%, var(--foreground));
 }
 
 /* The user asked the system for more contrast: borders of at least 3:1, as Oleafly does */
@@ -92,6 +98,9 @@
     --border: #757575;
     --border-soft: #5c5c5c;
     --muted-foreground: #c8c8c8;
+    --tooltip: var(--raised);
+    --tooltip-foreground: var(--foreground);
+    --tooltip-border: var(--border);
   }
 }
 
@@ -105,6 +114,9 @@
   --border: #757575;
   --border-soft: #5c5c5c;
   --muted-foreground: #c8c8c8;
+  --tooltip: var(--raised);
+  --tooltip-foreground: var(--foreground);
+  --tooltip-border: var(--border);
 }
 
 /* High contrast, chosen in the settings or asked by the system: focus, links and disabled controls show more */
@@ -184,6 +196,9 @@
   --color-kind-data: var(--kind-data);
   --color-kind-media: var(--kind-media);
   --color-overlay: var(--overlay);
+  --color-tooltip: var(--tooltip);
+  --color-tooltip-foreground: var(--tooltip-foreground);
+  --color-tooltip-border: var(--tooltip-border);
   --shadow-float: var(--float-shadow);
 }
 
@@ -338,6 +353,12 @@ body:has([data-popover-panel]) [role='tooltip'] {
   border: 2px solid var(--primary);
   background-image: linear-gradient(color-mix(in srgb, var(--primary) 14%, transparent), color-mix(in srgb, var(--primary) 5%, transparent));
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 25%, transparent), 0 8px 40px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+/* A placeholder is a hint for an empty field at rest: hide it while the field has focus */
+input:focus::placeholder,
+textarea:focus::placeholder {
+  color: transparent;
 }
 
 /* Monaco fades the folding arrows for half a second each time the cursor crosses the code, which redraws the window at full speed */

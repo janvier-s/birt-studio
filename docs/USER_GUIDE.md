@@ -219,18 +219,18 @@ Cliquez sur **Chat IA** dans la barre supérieure pour travailler avec votre CLI
 - Dans une conversation vide, **Idées de demandes** (à côté de **Ce que je peux faire**) propose des exemples d'objectifs à confier à l'IA. Un clic place l'exemple dans la zone de message, sans l'envoyer : adaptez-le d'abord. La commande `/idées` les ouvre à tout moment, sans toucher à la conversation. En haut, **Pour ce BIRT** propose jusqu'à trois idées tirées du rapport ouvert : problèmes trouvés par **Vérifier**, total ou groupe manquant, formats différents, éléments sans nom. Elles sont calculées sur votre ordinateur, sans IA.
 - Sous sa dernière réponse, l'IA peut proposer un ou deux boutons (**Et ensuite ?**) : un clic écrit la demande dans la zone de message, sans l'envoyer. Pour ne plus les voir : **Réglages > IA > Proposer la suite**.
 - Dans **Vérifier**, **Tout corriger avec l'IA** envoie en une fois les problèmes affichés.
-- L'IA travaille sur tout le rapport. Pour viser l'élément sélectionné, cliquez sur **Ajouter** sous le message : le bouton montre le nom de l'élément, ou le premier texte d'une cellule sans nom.
+- L'IA travaille sur tout le rapport. Pour viser l'élément sélectionné, cliquez sur **Ajouter : nom de l'élément** sous le message : le bouton montre le nom de l'élément, ou le premier texte d'une cellule sans nom.
 - **+** commence une nouvelle conversation. L'horloge ouvre l'**historique** : cherchez, rouvrez, épinglez ou supprimez une conversation. L'historique reste dans ce navigateur.
 - **Ce que je peux faire**, dans une conversation vide, explique les capacités de l'IA et propose des questions pour commencer.
 - **+** ouvre une nouvelle conversation dans un nouvel onglet, sans toucher aux autres (six au plus). La gomme, à droite, efface la conversation de l'onglet ; elle reste dans l'historique.
-- Les onglets se voient : l'IA connaît les derniers messages de vos autres onglets, et **Voit : ...** en haut dit lesquels. Pour l'éteindre : **Réglages**, **IA**, **Les conversations se voient**. Sous une réponse, **Continuer dans Chat** (ou **Aide**) l'emporte dans l'autre mode.
+- Les onglets se voient : l'IA connaît les derniers messages de vos autres onglets ; une icône en haut de la conversation indique leur nombre et son infobulle les nomme. Pour l'éteindre : **Réglages**, **IA**, **Les conversations se voient**. Sous une réponse, **Continuer dans Agir** (ou **Continuer dans Comprendre**) l'emporte dans l'autre mode.
 - Le mode se choisit pour chaque onglet, en haut au centre :
-  - **Chat** (vert) : l'IA crée et modifie dans votre rapport.
-  - **Aide** (violet) : l'IA répond, sans rien changer.
+  - **Agir** (vert) : l'IA crée et modifie dans votre rapport.
+  - **Comprendre** (violet) : l'IA répond, sans rien changer.
   - **Développeur** : l'IA modifie BIRT Studio lui-même. Ce mode est caché. Pour l'activer : **Réglages**, **IA**, **Assistant**, puis **Mode Développeur**. L'IA pourra modifier les fichiers de BIRT Studio et lancer des commandes sur votre ordinateur.
 - Les réponses montrent le code dans une boîte, avec un bouton **Copier** qui reste visible et un bouton pour couper ou non les longues lignes.
 - L'IA n'a pas de terminal. Si une commande peut aider, elle vous la donne, et vous la lancez vous-même : voir [Le terminal, avec l'IA](#le-terminal-avec-lia).
-- En mode **Chat**, le bouton **Permissions**, sous le message, règle ce que l'IA a le droit de faire :
+- En mode **Agir**, le bouton **Permissions**, sous le message, règle ce que l'IA a le droit de faire :
   - **Lecture seule** : elle lit le rapport et répond.
   - **Demander avant chaque changement** (par défaut) : une carte montre l'ancienne et la nouvelle valeur. Cliquez sur **Refuser**, **Autoriser** ou **Tout autoriser pour cette réponse**.
   - **Appliquer directement** : elle modifie le rapport ouvert, et vous pouvez annuler.
@@ -549,7 +549,7 @@ Sélectionnez d'abord un élément (son identifiant et ses propriétés locales 
 - **Harmoniser une charte graphique :**
   > *« Mets tous les libellés d'en-tête du tableau en gras, police 10pt, texte blanc sur fond `#1e3a8a` avec 6pt de marge interne. »*
 - **Grouper et agréger un tableau :**
-  > *« Ajoute un groupe `ByProductLine` sur `row["PRODUCTLINE"]` avec en-tête et pied, puis crée une agrégation `SUM` sur `QUANTITYORDERED`. »*
+  > *« Ajoute un groupe `ByProduct` sur `row["PRODUCTNAME"]` avec en-tête et pied, puis crée une agrégation `SUM` sur `TOTALREVENUE`. »*
 - **Tester un jeu de données hors ligne :**
   > *« Affiche un aperçu Mock de 5 lignes du jeu de données principal et vérifie s'il contient des instructions DDL. »*
 - **Ajuster une mise en page :**

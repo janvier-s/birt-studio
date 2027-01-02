@@ -58,25 +58,34 @@ export const shut = (from: number, to: number): Moves => {
   const lid: Move[] = [[from, 80, { sy: 1 }, 'ease-in'], [to, 120, { sy: 0 }]];
   return { lid0: lid, lid1: lid, lash: [[from, 80, [[0.7, { o: 0 }], [1, { o: 1 }]]], [to, 120, [[0.4, { o: 0 }]]]] };
 };
-/** How long one letter floats, and when the next one leaves */
-const FLOATS = 1700;
-const FOLLOWS = 450;
-const BREATH_TIME = FLOATS + 2 * FOLLOWS;
+/** How long one letter floats, and how far apart they leave */
+const FLOATS = 1300;
+const FOLLOWS = 240;
+/** One breath is this long unless the sleep is deep */
+export const BREATH_TIME = 4000;
 /**
- * A breath: three letters are born at the head one after the other. Each drifts up in waves, grows and fades away.
- * They are one move each, that starts at the same time as the others: every start has its own cost.
+ * A breath: the frog swells, then settles, and as it breathes out three letters leave its head one after the other.
+ * Each drifts up in waves, grows and fades away. They are one move each: every start has its own cost.
  */
-export const breath = (): Moves => Object.fromEntries([0, 1, 2].map((i): [string, Move[]] => {
-  const born = (i * FOLLOWS) / BREATH_TIME;
-  const wave = i % 2 ? -7 : 7;
-  const drift = Array.from({ length: 16 }, (_, k): Frame => {
-    const part = (k + 1) / 16;
-    const size = 0.55 + 0.95 * part;
-    const o = part < 0.15 ? part / 0.15 : part < 0.5 ? 1 : 2 * (1 - part);
-    return [Math.min(1, born + (part * FLOATS) / BREATH_TIME), { o, x: 10 * part + wave * Math.sin(part * 2.4 * Math.PI), y: 2 - 54 * part, sx: size, sy: size }, 'linear'];
-  });
-  return [`z${i}`, [[0, 0, { o: 0, x: 0, y: 2, sx: 0.55, sy: 0.55 }], [0, BREATH_TIME, [...(born ? [[born, {}] as Frame] : []), ...drift, ...(i < 2 ? [[1, {}] as Frame] : [])]]]];
-}));
+export const breath = (cycle = BREATH_TIME): Moves => {
+  const inhale = cycle * 0.14;
+  const exhale = cycle * 0.26;
+  const body: Move[] = [[0, inhale, { sx: 0.985, sy: 1.035 }, 'ease-in-out'], [inhale, exhale, { sx: 1, sy: 1 }, 'ease-in-out']];
+  const letters = Object.fromEntries([0, 1, 2].map((i): [string, Move[]] => {
+    const leaves = inhale + i * FOLLOWS;
+    const ms = leaves + FLOATS;
+    const born = leaves / ms;
+    const wave = i % 2 ? -7 : 7;
+    const drift = Array.from({ length: 16 }, (_, k): Frame => {
+      const part = (k + 1) / 16;
+      const size = 0.55 + 0.95 * part;
+      const o = part < 0.15 ? part / 0.15 : part < 0.5 ? 1 : 2 * (1 - part);
+      return [Math.min(1, born + (part * FLOATS) / ms), { o, x: 10 * part + wave * Math.sin(part * 2.4 * Math.PI), y: 2 - 54 * part, sx: size, sy: size }, 'linear'];
+    });
+    return [`z${i}`, [[0, 0, { o: 0, x: 0, y: 2, sx: 0.55, sy: 0.55 }], [0, ms, [[born, {}] as Frame, ...drift]]]];
+  }));
+  return { body, ...letters };
+};
 /** All these moves, one after the other for each part */
 export function join(...all: Moves[]): Moves {
   const joined: Moves = {};

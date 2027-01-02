@@ -7,7 +7,7 @@ const HasHelp = createContext(false);
 function HelpText({ text }: { text: string }) {
   return text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).map((part, i) => {
     if (part.startsWith('`')) {
-      return <code key={i} className="rounded-[4px] border border-background/15 bg-background/10 px-1 font-mono text-[0.94em]">{part.slice(1, -1)}</code>;
+      return <code key={i} className="rounded-[4px] border border-tooltip-foreground/15 bg-tooltip-foreground/10 px-1 font-mono text-[0.94em]">{part.slice(1, -1)}</code>;
     }
     if (part.startsWith('**')) return <strong key={i} className="font-semibold">{part.slice(2, -2)}</strong>;
     return part;
@@ -31,7 +31,7 @@ export function FieldHelp({ text, technical, side, children }: Props) {
         <span className="block text-left [overflow-wrap:anywhere]">
           <HelpText text={text} />
           {technical && (
-            <span className="mt-1.5 block border-t border-background/20 pt-1.5 font-mono text-[11px] leading-tight opacity-75">
+            <span className="mt-1.5 block border-t border-tooltip-foreground/20 pt-1.5 font-mono text-[11px] leading-tight opacity-75">
               {technical}
             </span>
           )}

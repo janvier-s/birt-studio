@@ -58,6 +58,12 @@ export function SuggestField({
             hexLabel={t.fmt.hex}
             hueLabel={t.pickColorHue}
             areaLabel={t.pickColorArea}
+            modeLabel={t.pickColorMode}
+            redLabel={t.pickColorRed}
+            greenLabel={t.pickColorGreen}
+            blueLabel={t.pickColorBlue}
+            saturationLabel={t.pickColorSaturation}
+            lightnessLabel={t.pickColorLightness}
             disabled={disabled}
             onCommit={pick}
           />

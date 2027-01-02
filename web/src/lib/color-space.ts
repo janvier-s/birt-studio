@@ -55,7 +55,7 @@ export const hsvToHex = (hsv: Hsv): string => {
   return rgbToHex(r, g, b);
 };
 
-interface Hsl { h: number; s: number; l: number }
+export interface Hsl { h: number; s: number; l: number }
 
 function rgbToHsl(r: number, g: number, b: number): Hsl {
   const [rn, gn, bn] = [r / 255, g / 255, b / 255];
@@ -85,6 +85,16 @@ function hslToRgb({ h, s, l }: Hsl): [number, number, number] {
   };
   return [channel(hue + 1 / 3) * 255, channel(hue) * 255, channel(hue - 1 / 3) * 255];
 }
+
+export const hexToHsl = (hex: string): Hsl => {
+  const [r, g, b] = hexToRgb(hex);
+  return rgbToHsl(r, g, b);
+};
+
+export const hslToHex = ({ h, s, l }: Hsl): string => {
+  const [r, g, b] = hslToRgb({ h, s, l });
+  return rgbToHex(r, g, b);
+};
 
 /** The same hue and strength, with its lightness turned for the dark page. Gold stays gold. */
 export function darkPaperColor(color: string): string {

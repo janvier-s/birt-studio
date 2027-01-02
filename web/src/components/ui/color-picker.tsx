@@ -1,10 +1,11 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { colorHex } from '../../lib/format';
-import { hexToHsv, hsvToHex, type Hsv } from '../../lib/color-space';
+import { hexToHsl, hexToHsv, hexToRgb, hslToHex, hsvToHex, rgbToHex, type Hsv } from '../../lib/color-space';
 import { cn, FOCUS_RING } from '../../lib/cn';
 import { Button } from './button';
 import { Input } from './field';
 import { Popover } from './popover';
+import { SegmentedControl } from './segmented-control';
 
 const PRESETS = [
   '#000000', '#ffffff', '#808080', '#c0c0c0', '#f5f5f5', '#e8e8e8',
@@ -14,8 +15,87 @@ const PRESETS = [
 const RAINBOW = 'linear-gradient(to right, #ff0000 0%, #ffff00 16.66%, #00ff00 33.33%, #00ffff 50%, #0000ff 66.66%, #ff00ff 83.33%, #ff0000 100%)';
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
-/** A colour button that opens a standard picker, a hex field and a palette. */
-export function ColorPicker({ value, label, hexLabel, hueLabel, areaLabel, clearLabel, disabled, showHex = true, className, onCommit }: {
+type Mode = 'hex' | 'rgb' | 'hsl';
+const MODE_KEY = 'birt-studio-color-mode';
+const readMode = (): Mode => {
+  try {
+    const saved = localStorage.getItem(MODE_KEY);
+    return saved === 'rgb' || saved === 'hsl' ? saved : 'hex';
+  } catch {
+    return 'hex';
+  }
+};
+
+/** Three numeric fields for RGB or HSL: live preview and commit on blur or Enter. */
+function ChannelFields({ values, labels, max, onApply, onCommit, onEnter }: {
+  values: [number, number, number];
+  labels: [string, string, string];
+  max: [number, number, number];
+  onApply: (values: [number, number, number]) => void;
+  onCommit: () => void;
+  onEnter: () => void;
+}) {
+  const [draft, setDraft] = useState<string[]>(() => values.map(String));
+  const [last, setLast] = useState(values.join(','));
+  const shown = values.join(',');
+  if (shown !== last) {
+    setLast(shown);
+    setDraft(values.map(String));
+  }
+  const parse = (parts: string[]) => {
+    if (parts.some((part) => part.trim() === '')) return null;
+    const nums = parts.map((part) => Number(part));
+    if (nums.some((n) => !Number.isFinite(n))) return null;
+    return nums.map((n, i) => Math.min(max[i], Math.max(0, Math.round(n)))) as [number, number, number];
+  };
+  const set = (i: number, raw: string) => {
+    const next = draft.map((part, j) => (j === i ? raw : part));
+    setDraft(next);
+    const parsed = parse(next);
+    if (parsed) onApply(parsed);
+  };
+  const normalize = () => {
+    const parsed = parse(draft);
+    if (parsed) {
+      setDraft(parsed.map(String));
+      onApply(parsed);
+    } else {
+      setDraft(values.map(String));
+    }
+  };
+  return (
+    <div className="grid min-w-0 flex-1 grid-cols-3 gap-1">
+      {labels.map((label, i) => (
+        <Input
+          key={label}
+          type="text"
+          inputMode="numeric"
+          aria-label={label}
+          value={draft[i]}
+          onChange={(e) => set(i, e.target.value)}
+          onBlur={() => {
+            normalize();
+            onCommit();
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            normalize();
+            onCommit();
+            onEnter();
+          }}
+          className="h-7 min-w-0 px-1 text-center font-mono"
+        />
+      ))}
+    </div>
+  );
+}
+
+/** A colour button that opens a standard picker, a Hex, RGB or HSL field and a palette. */
+export function ColorPicker({
+  value, label, hexLabel, hueLabel, areaLabel, clearLabel, disabled, showHex = true, className,
+  modeLabel, redLabel, greenLabel, blueLabel, saturationLabel, lightnessLabel, onCommit,
+}: {
   value: string;
   label: string;
   hexLabel: string;
@@ -25,6 +105,12 @@ export function ColorPicker({ value, label, hexLabel, hueLabel, areaLabel, clear
   disabled?: boolean;
   showHex?: boolean;
   className?: string;
+  modeLabel: string;
+  redLabel: string;
+  greenLabel: string;
+  blueLabel: string;
+  saturationLabel: string;
+  lightnessLabel: string;
   onCommit: (hex: string) => void;
 }) {
   const hex = colorHex(value);
@@ -33,6 +119,7 @@ export function ColorPicker({ value, label, hexLabel, hueLabel, areaLabel, clear
   const hsvRef = useRef(hsv);
   hsvRef.current = hsv;
   const [text, setText] = useState(known);
+  const [mode, setModeState] = useState<Mode>(readMode);
   const [last, setLast] = useState(known);
   if (known !== last) {
     setLast(known);
@@ -44,12 +131,30 @@ export function ColorPicker({ value, label, hexLabel, hueLabel, areaLabel, clear
     }
   }
   const current = hsvToHex(hsv);
+  const hsl = hexToHsl(current);
+  const rgbValues: [number, number, number] = hexToRgb(current);
+  const hslValues: [number, number, number] = [Math.round(hsl.h), Math.round(hsl.s * 100), Math.round(hsl.l * 100)];
   const applying = (next: Hsv, commit = false) => {
     const color = hsvToHex(next);
     hsvRef.current = next;
     setHsv(next);
     setText(color);
     if (commit && color.toLowerCase() !== hex.toLowerCase()) onCommit(color);
+  };
+  const applyColor = (color: string, commit = false) => {
+    const next = hexToHsv(color);
+    hsvRef.current = next;
+    setHsv(next);
+    setText(color);
+    if (commit && color.toLowerCase() !== hex.toLowerCase()) onCommit(color);
+  };
+  const setMode = (next: Mode) => {
+    setModeState(next);
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // Private browsing or storage full: the mode still works for this session
+    }
   };
   const commitText = (raw = text) => {
     const trimmed = raw.trim();
@@ -158,31 +263,62 @@ export function ColorPicker({ value, label, hexLabel, hueLabel, areaLabel, clear
             />
           </label>
           {showHex && (
-            <div className="flex items-center gap-1.5">
-              <span className="size-6 shrink-0 rounded-control border border-border" style={{ background: current || 'transparent' }} />
-              <Input
-                value={text}
-                aria-label={hexLabel}
-                placeholder="#RRGGBB"
-                onChange={(e) => {
-                  setText(e.target.value);
-                  const next = colorHex(e.target.value);
-                  if (/^#[0-9a-f]{6}$/i.test(next)) {
-                    const parsed = hexToHsv(next);
-                    hsvRef.current = parsed;
-                    setHsv(parsed);
-                  }
-                }}
-                onBlur={() => commitText()}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter') return;
-                  e.preventDefault();
-                  commitText();
-                  close();
-                }}
-                className="h-7 w-full font-mono"
+            <>
+              <SegmentedControl
+                value={mode}
+                onValueChange={setMode}
+                options={[{ value: 'hex', label: 'Hex' }, { value: 'rgb', label: 'RGB' }, { value: 'hsl', label: 'HSL' }]}
+                label={modeLabel}
+                className="self-start"
               />
-            </div>
+              <div className="flex items-center gap-1.5">
+                <span className="size-6 shrink-0 rounded-control border border-border" style={{ background: current || 'transparent' }} />
+                {mode === 'hex' ? (
+                  <Input
+                    value={text}
+                    aria-label={hexLabel}
+                    placeholder="#RRGGBB"
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      const next = colorHex(e.target.value);
+                      if (/^#[0-9a-f]{6}$/i.test(next)) {
+                        const parsed = hexToHsv(next);
+                        hsvRef.current = parsed;
+                        setHsv(parsed);
+                      }
+                    }}
+                    onBlur={() => commitText()}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      commitText();
+                      close();
+                    }}
+                    className="h-7 w-full font-mono"
+                  />
+                ) : mode === 'rgb' ? (
+                  <ChannelFields
+                    key="rgb"
+                    values={rgbValues}
+                    labels={[redLabel, greenLabel, blueLabel]}
+                    max={[255, 255, 255]}
+                    onApply={(values) => applyColor(rgbToHex(...values))}
+                    onCommit={commitCurrent}
+                    onEnter={close}
+                  />
+                ) : (
+                  <ChannelFields
+                    key="hsl"
+                    values={hslValues}
+                    labels={[hueLabel, saturationLabel, lightnessLabel]}
+                    max={[360, 100, 100]}
+                    onApply={(values) => applyColor(hslToHex({ h: values[0], s: values[1] / 100, l: values[2] / 100 }))}
+                    onCommit={commitCurrent}
+                    onEnter={close}
+                  />
+                )}
+              </div>
+            </>
           )}
           <div role="group" aria-label={label} className="grid grid-cols-6 gap-1">
             {PRESETS.map((color) => (

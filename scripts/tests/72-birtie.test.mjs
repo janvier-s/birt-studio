@@ -156,7 +156,7 @@ test('a scene ends at once when the cursor moves', () => {
 });
 
 // Each picture on the screen costs the same, however small the change: what counts is how long something moves
-test('it moves for a small part of the time, and nothing runs in between', () => {
+test('it moves for a small part of the time while awake, and only in short breaths while asleep', () => {
   for (const kind of [...idles, 'yawn']) assert.ok(covered(spansOf(sceneOf(kind, turnEye).moves)) <= 3300, kind);
   let awake = 0;
   let asleep = 0;
@@ -167,7 +167,8 @@ test('it moves for a small part of the time, and nothing runs in between', () =>
     asleep += birtie.moving(200_000, 300_000) / 20;
   }
   assert.ok(awake < 0.16, `awake: ${awake}`);
-  assert.ok(asleep < 0.1, `asleep: ${asleep}`);
+  // Each breath is a short rise and settle while the letters float; then all is still until the next breath
+  assert.ok(asleep < 0.5, `asleep: ${asleep}`);
 
   // The cursor goes round the frog, and is noticed every second
   const birtie = frog();

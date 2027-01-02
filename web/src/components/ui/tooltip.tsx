@@ -27,7 +27,7 @@ export function Tooltip({ label, side = 'bottom', wide = false, children }: Prop
             side={side}
             sideOffset={6}
             collisionPadding={8}
-            className={`z-[60] rounded-control bg-foreground text-background shadow-float ${wide ? 'max-w-[min(20rem,calc(100vw-1rem))] px-3 py-2.5 text-[12.5px] leading-[1.5] text-pretty' : 'max-w-64 px-2 py-1 text-detail'}`}
+            className={`z-[60] rounded-control border border-tooltip-border bg-tooltip text-tooltip-foreground shadow-float ${wide ? 'max-w-[min(20rem,calc(100vw-1rem))] px-3 py-2.5 text-[12.5px] leading-[1.5] text-pretty' : 'max-w-64 px-2 py-1 text-detail'}`}
           >
             {label}
           </Primitive.Content>

@@ -36,6 +36,12 @@ function ColorInput({ id, value, label, t, onChange }: { id: string; value: stri
           hexLabel={t.fmt.hex}
           hueLabel={t.pickColorHue}
           areaLabel={t.pickColorArea}
+          modeLabel={t.pickColorMode}
+          redLabel={t.pickColorRed}
+          greenLabel={t.pickColorGreen}
+          blueLabel={t.pickColorBlue}
+          saturationLabel={t.pickColorSaturation}
+          lightnessLabel={t.pickColorLightness}
           showHex={false}
           onCommit={onChange}
         />

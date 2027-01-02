@@ -2424,7 +2424,7 @@ flow('116. Properties fields explain themselves in a tooltip on hover and on Tab
   await fontTip.waitFor();
   const frenchHelp = await fontTip.innerText();
   assert.match(frenchHelp, /première police disponible/);
-  assert.match(frenchHelp, /Saisissez un nom de police/);
+  assert.match(frenchHelp, /tapez une police installée/);
   assert.match(await fontTip.locator('strong').innerText(), /virgules/);
   assert.deepEqual(await fontTip.locator('code').allTextContents(), ['serif', 'sans-serif', 'monospace']);
   assert.match(frenchHelp, /fontFamily · \w+/);
@@ -2452,7 +2452,7 @@ flow('116. Properties fields explain themselves in a tooltip on hover and on Tab
   const listTip = page.getByRole('tooltip').filter({ hasText: 'visibility · struct' });
   await visibility.getByRole('button', { name: 'Ajouter' }).hover();
   await listTip.waitFor();
-  assert.match(await listTip.innerText(), /masquer cet élément/);
+  assert.match(await listTip.innerText(), /Masque cet élément/);
   assert.match(await listTip.innerText(), /Ajouter/);
   await visibility.getByRole('button', { name: 'Ajouter' }).click();
   await visibility.getByRole('button', { name: 'Annuler' }).hover();
@@ -2465,7 +2465,7 @@ flow('116. Properties fields explain themselves in a tooltip on hover and on Tab
   await visibility.getByRole('button', { name: 'Annuler' }).click();
   await visibility.getByText('Visibility', { exact: true }).first().hover();
   await listTip.waitFor();
-  assert.match(await listTip.innerText(), /masquer cet élément/);
+  assert.match(await listTip.innerText(), /Masque cet élément/);
 
   // English interface: the same field explains itself in English
   await app.button('Switch to English').click();
@@ -2473,7 +2473,7 @@ flow('116. Properties fields explain themselves in a tooltip on hover and on Tab
   await fontInput.hover();
   await fontTip.waitFor();
   const englishHelp = await fontTip.innerText();
-  assert.match(englishHelp, /Type a font name/);
+  assert.match(englishHelp, /type any installed font/);
   assert.match(englishHelp, /commas/);
   assert.match(englishHelp, /fontFamily · \w+/);
   await page.keyboard.press('Escape');
@@ -2482,6 +2482,43 @@ flow('116. Properties fields explain themselves in a tooltip on hover and on Tab
   const toolbarTip = page.getByRole('tooltip').filter({ hasText: 'first available font' });
   await toolbarTip.waitFor();
   assert.doesNotMatch(await toolbarTip.innerText(), /fontFamily ·/);
+
+  // Real dark mode (default charcoal theme): the tooltip stays dark and stands out from the dark background
+  await page.evaluate(() => localStorage.setItem('birt-studio-theme', 'dark'));
+  await page.reload();
+  await see(app.element(TITLE), 'Best Selling Product');
+  await app.element(TITLE).click();
+  await properties.getByRole('radio', { name: 'All' }).click();
+  await fontInput.hover();
+  await fontTip.waitFor();
+  const darkLook = await fontTip.evaluate((el) => {
+    const box = el.closest('[data-side]') ?? el;
+    const tip = getComputedStyle(box);
+    const panel = getComputedStyle(document.body);
+    const ctx = document.createElement('canvas').getContext('2d');
+    const toRgb = (css) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    return {
+      rawBg: tip.backgroundColor,
+      bg: toRgb(tip.backgroundColor),
+      fg: toRgb(tip.color),
+      bodyBg: toRgb(panel.backgroundColor),
+    };
+  });
+  const lum = ([r, g, b]) => {
+    const [lr, lg, lb] = [r, g, b].map((v) => {
+      const n = v / 255;
+      return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+  };
+  assert.ok(lum(darkLook.bg) < 0.15, `dark tooltip background should stay dark, got ${JSON.stringify(darkLook)}`);
+  assert.ok(lum(darkLook.fg) > 0.6, `dark tooltip text should stay light, got ${JSON.stringify(darkLook)}`);
+  assert.notDeepEqual(darkLook.bg, darkLook.bodyBg, `dark tooltip should not blend with background: ${JSON.stringify(darkLook)}`);
 });
 
 flow('117. Properties keep their group, colour pickers speak hex, and selecting text in a dialog keeps it open', { settings: { 'sidebar-sections': '["structure","data"]' } }, async ({ app }) => {

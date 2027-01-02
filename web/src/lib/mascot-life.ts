@@ -1,7 +1,7 @@
 /** What Birtie does, and when: she looks around, follows the cursor, gets bored, falls asleep and wakes up */
 import { BIRTIE_CHANGED } from './birtie-colors.ts';
 import { EYES, restOf, type Point } from './mascot-draw.ts';
-import { blink, breath, GLANCE, pickIdle, sceneOf, YAWN_TIME, type Idle } from './mascot-idle.ts';
+import { blink, breath, BREATH_TIME, GLANCE, pickIdle, sceneOf, YAWN_TIME, type Idle } from './mascot-idle.ts';
 import { createStage, type Move, type Stage } from './mascot-stage.ts';
 
 /** How long the cursor rests before the frog looks around on its own */
@@ -12,9 +12,9 @@ const FALLS_ASLEEP = 14_000;
 /** The start, the blinks and the glances around, before the cursor matters again */
 const WAKING = 1200;
 /** Between two breaths, and after a long time in a deep sleep */
-const BREATH = 15_000;
+const BREATH = BREATH_TIME;
 const DEEP_AFTER = 60_000;
-const DEEP_BREATH = 30_000;
+const DEEP_BREATH = BREATH_TIME * 1.5;
 /** Eyes do not glide after what they follow: they jump, and rest. Between two jumps, while the cursor moves on, never twice the same. */
 const followsEvery = () => 700 + Math.random() * 600;
 /** The cursor has stopped: they look at once where it is */
@@ -149,8 +149,9 @@ export function createLife(now: number, follows: boolean, stage: Stage, random =
       at.breath = t + 1500;
     },
     breath: (t) => {
-      stage.play(breath());
-      at.breath = t + (t - since < DEEP_AFTER ? BREATH : DEEP_BREATH);
+      const cycle = t - since < DEEP_AFTER ? BREATH : DEEP_BREATH;
+      stage.play(breath(cycle));
+      at.breath = t + cycle;
     },
     awake: (t) => {
       feel('awake', t);

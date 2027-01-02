@@ -33,7 +33,7 @@ describe('Properties help', () => {
   });
 
   test('the help says how to edit the field, not only what it is', () => {
-    assert.match(ROM_HELP.en.fontFamily, /type a font name/i);
+    assert.match(ROM_HELP.en.fontFamily, /type any installed font/i);
     assert.match(ROM_HELP.en.fontFamily, /commas/i);
     assert.match(ROM_HELP.en.fontSize, /12pt/);
     assert.match(ROM_HELP.en.color, /#1F2937/);
@@ -44,7 +44,7 @@ describe('Properties help', () => {
     assert.match(ROM_HELP.en.style, /pencil/i);
     assert.match(ROM_HELP.en.valueExpr, /fx/);
     assert.match(ROM_HELP.fr.fontFamily, /virgules/);
-    assert.match(ROM_HELP.fr.color, /hexadécimale/);
+    assert.match(ROM_HELP.fr.color, /hexadécimal/);
     assert.match(ROM_HELP.fr.highlightRules, /Ajouter/);
   });
 
@@ -52,7 +52,7 @@ describe('Properties help', () => {
     assert.match(romHelpFor('en', 'rareLength', 'dimension'), /length with its unit/i);
     assert.match(romHelpFor('fr', 'rareLength', 'dimension'), /longueur avec son unité/i);
     assert.match(romHelpFor('en', 'rareColour', 'color'), /#1F2937/);
-    assert.match(romHelpFor('fr', 'rareColour', 'color'), /hexadécimale/);
+    assert.match(romHelpFor('fr', 'rareColour', 'color'), /hexadécimal/);
     assert.match(romHelpFor('en', 'rareFlag', 'boolean'), /Check/);
     assert.match(romHelpFor('fr', 'rareFlag', 'boolean'), /Cochez/);
     assert.match(romHelpFor('en', 'rareFormula', 'expression'), /fx/);
@@ -80,6 +80,20 @@ describe('Properties help', () => {
     assert.match(frEclipse.romHelp('fontFamily', 'string'), /première police disponible/);
     assert.equal(frEclipse.romLabels.fontFamily, undefined, 'the eclipse terms leave the BIRT label in English');
     assert.ok(!frEclipse.romHelp('fontFamily', 'string').includes(EM_DASH));
+  });
+
+  test('tooltips keep a dark surface in dark mode instead of inverting to white', () => {
+    const tooltip = readFileSync(new URL('../../web/src/components/ui/tooltip.tsx', import.meta.url), 'utf8');
+    const help = readFileSync(new URL('../../web/src/components/ui/field-help.tsx', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../../web/src/index.css', import.meta.url), 'utf8');
+    assert.match(tooltip, /bg-tooltip/);
+    assert.match(tooltip, /text-tooltip-foreground/);
+    assert.match(tooltip, /border-tooltip-border/);
+    assert.doesNotMatch(tooltip, /bg-foreground|text-background/);
+    assert.match(help, /tooltip-foreground/);
+    assert.doesNotMatch(help, /background\//);
+    assert.match(css, /\.dark\s*\{[\s\S]*?--tooltip:/);
+    assert.match(css, /\.dark\s*\{[\s\S]*?--tooltip-border:/);
   });
 
   test('the new source files contain no em dash', () => {
