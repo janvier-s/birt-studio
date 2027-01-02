@@ -44,13 +44,17 @@ export function parseColors<N extends string>(raw: string, names: readonly N[]):
 export function lookVariables(id: string, mode: Mode, accent: string, own: OwnColors, moreContrast = false): Record<string, string> {
   const theme = themeVariables(id, mode, moreContrast);
   const dark = mode === 'dark';
-  const vars: Record<string, string> = { ...theme, ...accentVariables(accent || (THEMES[mode][id]?.accent ?? ''), dark, theme['--fill']) };
+  // The theme of index.css has no entry in THEMES: in high contrast it still has its accent
+  const base = accent || THEMES[mode][id]?.accent || (moreContrast ? BIRT_COLORS[mode].primary : '');
+  // Every surface the accent may be drawn on: those of the theme, or those of index.css
+  const surfaces = (['background', 'raised', 'desk', 'fill', 'selected'] as const).map((name) => theme[`--${name}`] ?? BIRT_COLORS[mode][name]);
+  const vars: Record<string, string> = { ...theme, ...accentVariables(base, dark, theme['--fill'], moreContrast, surfaces) };
   for (const [name, color] of Object.entries(own)) vars[`--${name}`] = color;
   // What goes with a colour follows it
   if (own.raised) vars['--field'] = own.raised;
   if (own.border) vars['--border-soft'] = mix(vars['--background'] ?? BIRT_COLORS[mode].background, own.border, 0.6);
   if (own.primary) {
-    const { '--primary-foreground': on, '--ring': ring } = accentVariables(own.primary, dark, vars['--fill']);
+    const { '--primary-foreground': on, '--ring': ring } = accentVariables(own.primary, dark, vars['--fill'], moreContrast, surfaces);
     Object.assign(vars, { '--primary-foreground': on, '--ring': ring });
   }
   if (own.destructive) vars['--destructive-foreground'] = contrast(own.destructive, '#ffffff') >= contrast(own.destructive, '#0d0d0d') ? '#ffffff' : '#0d0d0d';

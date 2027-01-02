@@ -3,6 +3,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { COLOR_NAMES, parseColors } from './app-colors.ts';
 import { BIRTIE_NAMES } from './birtie-colors.ts';
 import { DARK_THEMES, LIGHT_THEMES, TERMINAL_THEMES } from './themes.ts';
+import type { StatusBarSetting } from './status-bar.ts';
 
 export const KEY_PREFIX = 'birt-studio-';
 export const FONT_SIZE_MIN = 10;
@@ -111,6 +112,17 @@ function browserLang(): LangSetting {
   return globalThis.navigator?.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
 }
 
+/** The language saved for the interface, or the one of the browser */
+function interfaceLang(): LangSetting {
+  try {
+    const saved = globalThis.localStorage?.getItem(`${KEY_PREFIX}lang`);
+    if (saved === 'fr' || saved === 'en') return saved;
+  } catch {
+    // Storage blocked: use the browser language
+  }
+  return browserLang();
+}
+
 const codeFontSize: Def<number> = {
   key: `${KEY_PREFIX}code-font-size`,
   fallback: () => FONT_SIZE_DEFAULT,
@@ -147,6 +159,8 @@ export const SETTINGS = {
   appFont: font('app-font', 'system'),
   appFontSize: number('app-font-size', APP_FONT_SIZE.min, APP_FONT_SIZE.max, APP_FONT_SIZE.normal),
   zoom: choice('zoom', APP_ZOOMS, () => '100'),
+  /** `auto`: only while it has a message or a render to show */
+  statusBar: choice<StatusBarSetting>('status-bar', ['shown', 'auto', 'hidden'], () => 'shown'),
   radius: number('radius', 0, 16, 7),
   motion: choice('motion', ['system', 'reduced'] as const, () => 'system'),
   codeFont: font('code-font', 'Geist Mono'),
@@ -163,7 +177,8 @@ export const SETTINGS = {
   codeErrorLens: choice('code-error-lens', ['on', 'off'] as const, () => 'on'),
   codeColors: choice('code-colors', ['on', 'off'] as const, () => 'on'),
   codeEndLabels: choice('code-end-labels', ['on', 'off'] as const, () => 'on'),
-  codeSpelling: choice('code-spelling', ['fr', 'en', 'both', 'off'] as const, browserLang),
+  /** Until it is chosen, the spelling follows the language of the interface */
+  codeSpelling: choice('code-spelling', ['fr', 'en', 'both', 'off'] as const, interfaceLang),
   codeWhitespace: choice('code-whitespace', ['none', 'selection', 'all'] as const, () => 'selection'),
   codeFoldingArrows: choice('code-folding-arrows', ['mouseover', 'always'] as const, () => 'mouseover'),
   codeBracketColors: choice('code-bracket-colors', ['on', 'off'] as const, () => 'on'),

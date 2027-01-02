@@ -484,7 +484,10 @@ export function createVersions({ home = HOME, changed = () => {}, now = Date.now
     const all = dir ? await read(dir) : [];
     for (const [i, v] of all.entries()) {
       const before = all[i + 1];
-      if (!before || v.base === before.blob) continue;
+      if (!before) continue;
+      // A summary kept before the details of the changed settings is made again once, and shown from the memory after that
+      const old = v.summary && !v.summary.sizes && v.summary.v !== 2;
+      if (v.base === before.blob && !old) continue;
       const key = `${before.blob} ${v.blob}`;
       if (!summaries.has(key)) {
         const texts = v.blob === before.blob ? null : await Promise.all([contentOf(dir, before), contentOf(dir, v)]).catch(() => null);

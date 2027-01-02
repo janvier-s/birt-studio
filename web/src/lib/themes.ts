@@ -232,7 +232,16 @@ export function themeVariables(id: string, mode: Mode, moreContrast = false): Re
   const p = THEMES[mode][id];
   if (!p) return {};
   const toward = mode === 'dark' ? '#ffffff' : '#000000';
-  const read = (color: string, least = moreContrast ? 7 : 4.5) => readable(color, p.fill, toward, least);
+  const surfaces = [p.bg, p.raised, p.desk, p.fill, p.selected];
+  // High contrast asks the ratio of every surface a text may sit on; the normal look only of the buttons
+  const read = (color: string, least = moreContrast ? 7 : 4.5) => {
+    if (!moreContrast) return readable(color, p.fill, toward, least);
+    for (let part = 0; part < 1; part += 0.05) {
+      const mixed = mix(color, toward, part);
+      if (surfaces.every((surface) => contrast(mixed, surface) >= least)) return mixed;
+    }
+    return toward;
+  };
   const red = read(p.red);
   return {
     '--background': p.bg,
@@ -241,8 +250,8 @@ export function themeVariables(id: string, mode: Mode, moreContrast = false): Re
     '--fill': p.fill,
     '--selected': p.selected,
     '--muted-foreground': read(p.muted),
-    '--border': moreContrast ? readable(p.border, p.bg, toward, 3) : p.border,
-    '--border-soft': moreContrast ? p.border : mix(p.bg, p.border, 0.6),
+    '--border': moreContrast ? read(p.border, 3) : p.border,
+    '--border-soft': moreContrast ? read(p.border, 3) : mix(p.bg, p.border, 0.6),
     '--field': p.raised,
     '--desk': p.desk,
     '--link': read(p.blue),

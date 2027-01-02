@@ -25,6 +25,7 @@ import type {
   ElementInspector,
   ManageTableGroupPayload,
   ReportSnapshot,
+  UpdateDataSetPayload,
 } from '../types';
 import { filterFiles } from '../lib/canvas';
 import { elementSpot, findDraft, isOutdated, moveDrafts, settleDraft, trackElements, type CodeDraft, type CodeDrafts } from '../lib/code-drafts';
@@ -185,7 +186,13 @@ export function useStudio() {
 
   const [copied, setCopied] = useState<{ id: number; path: string; copyId: string } | null>(null);
   const [renderVersion, setRenderVersion] = useState(0);
-  const [statusMsg, setStatusMsg] = useState<string>(t.connecting);
+  const [statusMsg, setStatusMsgText] = useState<string>(t.connecting);
+  // Counts every message, even the same text again, so an auto-hidden status bar wakes up
+  const [statusSeq, setStatusSeq] = useState(0);
+  const setStatusMsg = useCallback((text: string) => {
+    setStatusMsgText(text);
+    setStatusSeq((n) => n + 1);
+  }, []);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [birtVersion, setBirtVersion] = useState('4.26');
   const [format, setFormat] = useSetting('previewFormat');
@@ -935,6 +942,14 @@ export function useStudio() {
     }
   }
 
+  async function handleUpdateDataSet(id: number, payload: UpdateDataSetPayload) {
+    setErrorMsg(null);
+    const res = await api.updateDataSet(id, payload);
+    if (res.columnsError) setErrorMsg(fill(t.data.columnsUnread, { reason: explainProblem(queryReason(res.columnsError), t.renderCauses) }));
+    showReport(res.report);
+    handleSelect(id);
+  }
+
   /** A parameter was created, or a query received its values */
   function handleDataChanged(res: { report: ReportSnapshot; columnsError?: string }, select?: number) {
     setErrorMsg(res.columnsError ? fill(t.data.columnsUnread, { reason: explainProblem(queryReason(res.columnsError), t.renderCauses) }) : null);
@@ -1198,7 +1213,7 @@ export function useStudio() {
     const reference = report && elementReference(report, id);
     if (!reference) return null;
     const node = findNodeInReport(report, id);
-    return { kind: 'element', label: node ? elementLabel(t, node) : `#${id}`, text: reference };
+    return { kind: 'element', label: node ? elementLabel(t, node) : id === report!.id ? t.reportRoot : `#${id}`, text: reference };
   }
 
   function handleSendReference(...ids: number[]) {
@@ -1369,7 +1384,7 @@ export function useStudio() {
     setTheme, theme, savedFolders, settingsPlace, setSettingsPlace, settingsOpen, setSettingsOpen, pointed,
     setPointed, pointAt, chipName, showElement, openSettings, report, axelor, t, selectedId, visit, copied,
     renameAsk, setRenameAsk, deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion,
-    statusMsg, engine: session.engine, errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender,
+    statusMsg, statusSeq, engine: session.engine, errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender,
     setAutoRender, renderAsked, setRenderAsked, preview, setPreview, codeDirty, aside: doc?.aside ?? NO_ASIDE, codeDrafts,
     changeDrafts, changeTyped, codePanelRef, mainRef, sidebarSlot, setSidebarSlot, narrowWindow, sidebarShown, showSidebar,
     visible, panelWeights, togglePanel, applyPreset, startPanelResize, pickerOpen, setPickerOpen,
@@ -1385,7 +1400,7 @@ export function useStudio() {
     quitting, answerQuit, closeReport, closeTrashed, leave, answer, leaving, showOther, outsideAsks, setOutsideAsks, openPicker,
     handleRenameElement, handleSetProperty, handleMutateStructure, handleAddElement, handlePictures, handleMoveElement,
     handleDuplicateElement, handleCopyElement, handleCutElement, handleNewPage, handlePasteElement,
-    handleTableOp, handleCreateDataSource, handleCreateDataSet, handleDataChanged, handleReportEdited,
+    handleTableOp, handleCreateDataSource, handleCreateDataSet, handleUpdateDataSet, handleDataChanged, handleReportEdited,
     handleBindTableColumn, handleManageTableGroup, handleDeleteElement, handleDeleteMany,
     handleSetPropertyBatch, handleSelectMany, applyDraft, typedComments, applyTypedXml, applyTyped,
     restoreVersion, revertTurn, handleUndo, handleRedo, aiInsert, setAiInsert, renameAsked, setRenameAsked,

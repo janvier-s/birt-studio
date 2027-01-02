@@ -11,7 +11,7 @@ E2E="$ROOT/scripts/tests-e2e"
 CACHE="$E2E/.cache"
 mkdir -p "$CACHE"
 
-if [[ ! -d "$E2E/node_modules/playwright-core" ]]; then
+if [[ ! -d "$E2E/node_modules/playwright-core" || ! -d "$E2E/node_modules/axe-core" ]]; then
   (cd "$E2E" && npm ci --ignore-scripts --no-audit --no-fund) || echo "[e2e] Playwright could not be installed." >&2
 fi
 

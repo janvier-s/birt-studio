@@ -31,6 +31,7 @@ const en = {
   isLibrary: 'This file is a library, not a report. BIRT Studio cannot open it yet: open a report that uses it.',
   connection: {
     test: 'Test the connection', testing: 'Connecting...', works: 'The connection works: {database}.',
+    testHint: 'Try the connection with these settings, without rendering the preview.',
     problems: {
       INCOMPLETE: 'Fill in the driver and the address first.',
       NO_DRIVER: 'The driver for this database is not installed.',
@@ -85,6 +86,7 @@ const fr: typeof en = {
   isLibrary: "Ce fichier est une bibliothèque, pas un BIRT. BIRT Studio ne sait pas encore l'ouvrir : ouvrez un BIRT qui l'utilise.",
   connection: {
     test: 'Tester la connexion', testing: 'Connexion en cours...', works: 'La connexion fonctionne : {database}.',
+    testHint: 'Essaie la connexion avec ces réglages, sans générer l’aperçu.',
     problems: {
       INCOMPLETE: "Remplissez d'abord le pilote et l'adresse.",
       NO_DRIVER: "Le pilote de cette base de données n'est pas installé.",

@@ -140,7 +140,7 @@ export function TableDataWorkbench({
   // The linked column or total whose questions are asked again
   const [editingName, setEditingName] = useState<string | null>(null);
   const addButton = (label: string) => (
-    <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+    <Button variant="outline" size="sm" tooltip={t.newEntryHint} onClick={() => setAdding(true)}>
       <Plus aria-hidden />
       {label}
     </Button>
@@ -356,8 +356,8 @@ export function TableDataWorkbench({
 
   const addButtons = (incomplete: boolean) => (
     <div className="flex justify-end gap-2">
-      <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>{t.cancel}</Button>
-      <Button variant="primary" size="sm" type="submit" disabled={busy || incomplete}>
+      <Button variant="ghost" size="sm" tooltip={t.cancelEntryHint} onClick={() => setAdding(false)}>{t.cancel}</Button>
+      <Button variant="primary" size="sm" type="submit" tooltip={t.addEntryHint} disabled={busy || incomplete}>
         <Plus aria-hidden />
         {busy ? t.workbenchSaving : text.add}
       </Button>
@@ -682,6 +682,7 @@ export function TableDataWorkbench({
                               variant="primary"
                               size="sm"
                               type="button"
+                              tooltip={t.saveEntryHint}
                               disabled={busy}
                               onClick={() => runAction(() => saveGroup(g, editGrpKeyExpr.trim() || g.keyExpr || ''))}
                             >
@@ -692,6 +693,7 @@ export function TableDataWorkbench({
                               variant="ghost"
                               size="sm"
                               type="button"
+                              tooltip={t.cancelEntryHint}
                               onClick={() => setEditingGroupId(null)}
                             >
                               {t.cancel}
@@ -975,13 +977,14 @@ export function TableDataWorkbench({
                 )}
 
                 <div className="flex justify-end">
-                  <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAdding(false)}>
+                  <Button variant="ghost" size="sm" className="ml-auto" tooltip={t.cancelEntryHint} onClick={() => setAdding(false)}>
                     {t.cancel}
                   </Button>
                   <Button
                     variant="primary"
                     size="sm"
                     type="submit"
+                    tooltip={t.addEntryHint}
                     disabled={busy || !filterExpr.trim() || (!UNARY_OPS.has(filterOp) && !filterVal1.trim()) || (RANGE_OPS.has(filterOp) && !filterVal2.trim())}
                   >
                     <Plus aria-hidden />

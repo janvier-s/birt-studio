@@ -24,7 +24,7 @@ export function ImagePicker({ t, onPick, disabled }: { t: Messages; onPick: (pic
   return (
     // On the canvas a click selects what is under it
     <span className="inline-flex min-w-0" onClick={(e) => e.stopPropagation()}>
-      <Button size="sm" variant="outline" className="font-sans" disabled={disabled} onClick={() => input.current?.click()}>
+      <Button size="sm" variant="outline" className="font-sans" tooltip={t.chooseImageHint} disabled={disabled} onClick={() => input.current?.click()}>
         <ImageUp aria-hidden />
         {t.chooseImage}
       </Button>

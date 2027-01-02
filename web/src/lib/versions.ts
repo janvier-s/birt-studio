@@ -2,9 +2,12 @@ import type { Lang, Messages } from '../i18n';
 import { fill } from './data-text.ts';
 import { typeName } from './element-name.ts';
 
-export type VersionPart = { count: number; items: { type: string; extension?: string; name: string; /** Its name or its text before */ was?: string }[] };
+/** A setting that changed on an element: its name, and its old and new values when safe to show */
+export type VersionProperty = { name: string; part?: string; from?: string; to?: string };
+export type VersionItem = { type: string; extension?: string; name: string; /** Its name or its text before */ was?: string; properties?: VersionProperty[] };
+export type VersionPart = { count: number; items: VersionItem[] };
 /** What changed, by element, or only the two sizes for a very large BIRT */
-export type VersionSummary = { sizes: [number, number] } | { sizes?: undefined; added: VersionPart; removed: VersionPart; changed: VersionPart; moved: VersionPart };
+export type VersionSummary = { v?: number; sizes: [number, number] } | { v?: number; sizes?: undefined; added: VersionPart; removed: VersionPart; changed: VersionPart; moved: VersionPart };
 export type SavedVersion = {
   id: string;
   at: number;
@@ -110,6 +113,8 @@ export type VersionList = {
   /** Where the file stands in a Git repository of the user, for information */
   repository: { branch: string; state: 'same' | 'changed' | 'new' } | null;
   lost: LostVersions[];
+  /** What the editor changed since the newest version, when it differs */
+  pending?: VersionSummary | null;
 };
 export type VersionSettings = {
   git: boolean;
@@ -177,13 +182,28 @@ export function agoText(at: number, now: number, lang: Lang, t: Messages): strin
 /** Its name, or the time it was saved */
 export const versionTitle = (v: Pick<SavedVersion, 'name' | 'at'>, lang: Lang, t: Messages) => v.name || fill(t.versions.unnamed, { time: clock(v.at, lang) });
 
+/** A setting name in the language of the interface: BIRT's French names, or an English one made readable */
+function propertyName(name: string, lang: Lang, t: Messages): string {
+  if (lang === 'fr' && t.romLabels?.[name]) return t.romLabels[name];
+  return name.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').toLowerCase();
+}
+
+function propertyText(p: VersionProperty, lang: Lang, t: Messages): string {
+  const name = [p.name, p.part].filter((x): x is string => Boolean(x)).map((x) => propertyName(x, lang, t)).join(', ');
+  if (p.from === undefined && p.to === undefined) return name;
+  const value = (text: string | undefined) => (text === undefined ? t.versions.notSet : t.romChoices?.[text] || text);
+  return `${name}${lang === 'fr' ? ' : ' : ': '}${value(p.from)} → ${value(p.to)}`;
+}
+
 function partText(part: VersionPart, lang: Lang, t: Messages): string {
   const quoted = (name: string) => (lang === 'fr' ? `«\u00a0${name}\u00a0»` : `“${name}”`);
   // Two cells without a name are said once: "cellule (2)"
   const said = new Map<string, number>();
   for (const item of part.items) {
     const kind = item.type === 'ReportDesign' ? t.versions.reportItself : typeName(t, item.type, item.extension).toLocaleLowerCase();
-    const words = item.name && item.type !== 'ReportDesign' ? `${kind} ${item.was ? `${quoted(item.was)} → ` : ''}${quoted(item.name)}` : kind;
+    const base = item.name && item.type !== 'ReportDesign' ? `${kind} ${item.was ? `${quoted(item.was)} → ` : ''}${quoted(item.name)}` : kind;
+    const details = item.properties?.length ? ` (${item.properties.map((p) => propertyText(p, lang, t)).join(', ')})` : '';
+    const words = `${base}${details}`;
     said.set(words, (said.get(words) ?? 0) + 1);
   }
   const words = [...said].map(([text, n]) => (n > 1 ? `${text} (${n})` : text)).join(', ');

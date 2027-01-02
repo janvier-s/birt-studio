@@ -136,7 +136,7 @@ function savedMessages(tab: string): ChatMessage[] {
 }
 
 const MODE_LOOKS = {
-  report: { icon: <Sparkles aria-hidden />, chosenClass: 'bg-success/15 text-success', text: 'text-success' },
+  report: { icon: <Sparkles aria-hidden />, chosenClass: 'bg-success/10 text-success', text: 'text-success' },
   help: { icon: <CircleHelp aria-hidden />, chosenClass: 'bg-kind-text/15 text-kind-text', text: 'text-kind-text' },
   app: { icon: <Code aria-hidden />, chosenClass: 'bg-warning/15 text-warning', text: 'text-warning' },
 };
@@ -210,7 +210,7 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
 
   const bar = (
     <div className="flex h-full min-w-0 flex-1 items-center gap-0.5">
-      <div role="tablist" aria-label={t.aiChats} className="flex h-full min-w-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
+      <div role="group" aria-label={t.aiChats} className="flex h-full min-w-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
         {tabs.map((tab) => {
           const chosen = tab.id === active;
           const look = MODE_LOOKS[modeOf(tab)];
@@ -228,8 +228,7 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={chosen}
+                aria-pressed={chosen}
                 title={titleOf(tab)}
                 onClick={() => setTabs((old) => ({ ...old, active: tab.id }))}
                 onAuxClick={(e) => e.button === 1 && close(tab.id)}
@@ -446,10 +445,32 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
     }
   }
 
+  const modelsRefreshAt = useRef(0);
+  const refreshModels = async (refresh: boolean) => {
+    if (refresh) modelsRefreshAt.current = Date.now();
+    return fetchProviders(refresh);
+  };
+
   useEffect(() => {
-    fetchProviders(false);
+    refreshModels(false);
     return () => { providersSeq.current++; };
   }, []);
+
+  // Signing in happens in a terminal, outside the window. Back in BIRT Studio, ask the programs again.
+  const waitingForModels = Boolean(setupHint || terminal);
+  useEffect(() => {
+    if (!waitingForModels) return;
+    const askAgain = () => {
+      if (document.hidden || refreshingModels || Date.now() - modelsRefreshAt.current < 3000) return;
+      void refreshModels(true);
+    };
+    window.addEventListener('focus', askAgain);
+    document.addEventListener('visibilitychange', askAgain);
+    return () => {
+      window.removeEventListener('focus', askAgain);
+      document.removeEventListener('visibilitychange', askAgain);
+    };
+  }, [waitingForModels, provider, refreshingModels]);
 
   async function saveSettings(change: Partial<Omit<AiSettings, 'problem'>>) {
     try {
@@ -1385,6 +1406,12 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
                 <Button variant="outline" size="sm" onClick={() => openTerminal()}>
                   <Terminal aria-hidden />
                   {t.aiSignIn}
+                </Button>
+              )}
+              {setupHint && (
+                <Button variant="outline" size="sm" disabled={refreshingModels} onClick={() => void refreshModels(true)}>
+                  <RefreshCw aria-hidden className={cn(refreshingModels && 'animate-spin')} />
+                  {t.aiRefreshModels}
                 </Button>
               )}
             </div>

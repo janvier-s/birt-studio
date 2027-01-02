@@ -381,6 +381,18 @@ describe('The summary', () => {
     const said = summarize(source('c2VjcmV0'), source('b3RoZXI='));
     assert.deepEqual(said.changed.items, [{ type: 'OdaDataSource', name: 'Main' }]);
     assert.ok(!JSON.stringify(said).includes('b3Ro'));
+    const query = (text) => `<report id="1"><body><oda-data-set name="Q" id="2"><property name="queryText">${text}</property></oda-data-set></body></report>`;
+    const sql = summarize(query('select secret'), query('select other'));
+    assert.deepEqual(sql.changed.items, [{ type: 'OdaDataSet', name: 'Q', properties: [{ name: 'queryText' }] }]);
+    assert.doesNotMatch(JSON.stringify(sql), /secret|other/);
+  });
+  test('a changed setting says which one, and its old and new value when safe', () => {
+    const label = (color) => `<report id="1"><body><label id="5"><property name="color">${color}</property><text-property name="text">L</text-property></label></body></report>`;
+    assert.deepEqual(summarize(label('#000000'), label('#ff0000')).changed.items, [
+      { type: 'Label', name: 'L', properties: [{ name: 'color', from: '#000000', to: '#ff0000' }] },
+    ]);
+    const both = summarize(label('#000000'), label('#ff0000').replace('>L<', '>M<'));
+    assert.deepEqual(both.changed.items, [{ type: 'Label', name: 'M', was: 'L', properties: [{ name: 'color', from: '#000000', to: '#ff0000' }] }]);
   });
 });
 
@@ -408,6 +420,9 @@ describe('The words of the page', () => {
     ]);
     assert.equal(summaryLines(summary, 'en', getMessages('en'), true)[1][0], 'Would come back');
     assert.deepEqual(summaryLines({ added: none, removed: none, changed: none, moved: none }, 'en', getMessages('en')), [['', 'Small differences in the code only']]);
+    const withSetting = { added: none, removed: none, moved: none, changed: part({ type: 'Label', name: 'L', properties: [{ name: 'color', from: '#000000', to: '#ff0000' }, { name: 'textAlign', from: 'left', to: 'center' }] }) };
+    assert.deepEqual(summaryLines(withSetting, 'fr', getMessages('fr')), [['Modifié', 'label «\u00a0L\u00a0» (Couleur du texte : #000000 → #ff0000, Alignement du texte : gauche → centré)']]);
+    assert.deepEqual(summaryLines(withSetting, 'en', getMessages('en')), [['Changed', 'label “L” (color: #000000 → #ff0000, text align: left → center)']]);
     assert.equal(await blobOf('é\n'), blobId(Buffer.from('é\n')));
   });
 });

@@ -8,6 +8,8 @@ import { chartsAsPictures, elementIdFromInstance, elementReference, stripInstanc
 import { birtToCss } from '../../web/src/lib/canvas.ts';
 
 const report = {
+  id: 1,
+  title: 'Annual Sales',
   path: '/reports/Sales.rptdesign',
   body: [
     { id: 10, type: 'Grid', slots: [{ children: [{ id: 13, type: 'Row', slots: [{ children: [{ id: 14, type: 'Label', text: 'Best <b>Selling</b>' }] }] }] }] },
@@ -22,6 +24,7 @@ describe('Links to an element', () => {
       '[BIRT Label #14 "Best Selling" in Grid #10 > Row #13 | id="14" in /reports/Sales.rptdesign]',
     );
     assert.equal(elementReference(report, 7), '[BIRT OdaDataSet #7 "Total Sales" | id="7" in /reports/Sales.rptdesign]');
+    assert.equal(elementReference(report, 1), '[BIRT ReportDesign #1 "Annual Sales" | id="1" in /reports/Sales.rptdesign]');
     assert.equal(elementReference(report, 99), null);
   });
   test('a spot in the HTML preview leads to its element', () => {
@@ -41,6 +44,15 @@ describe('Styles shown on the canvas', () => {
       { marginTop: '4pt', textDecoration: 'underline line-through', textTransform: 'uppercase', letterSpacing: '2pt' },
     );
     assert.deepEqual(birtToCss({ textUnderline: 'none' }), {});
+  });
+
+  test('a dark page keeps chosen colours and picks readable neutral text for its background', () => {
+    assert.deepEqual(birtToCss({ color: 'black', backgroundColor: '#FFD700' }, true), { color: '#0a0a0a', backgroundColor: '#FFD700' });
+    assert.deepEqual(birtToCss({ color: 'black' }, true, '#161616'), { color: '#f2f2f2' });
+    assert.deepEqual(birtToCss({ color: 'white' }, true, '#4B6987'), { color: '#f2f2f2' });
+    assert.deepEqual(birtToCss({ color: 'black' }, true, '#EAEAEA'), { color: '#0a0a0a' });
+    assert.deepEqual(birtToCss({ color: '#FFD700' }, true, '#161616'), { color: '#FFD700' });
+    assert.deepEqual(birtToCss({ color: 'black' }), { color: 'black' });
   });
 });
 

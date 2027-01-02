@@ -236,7 +236,7 @@ export function TopBar({ studio, activePanels }: { studio: Studio; activePanels:
               { id: 'settings', label: t.settings.openPreview, icon: <Settings aria-hidden />, dividerBefore: true, onSelect: () => openSettings({ page: 'look', tab: 'preview' }) },
             ]}
             trigger={
-              <Button variant="primary" size="sm" className="rounded-l-none border-l border-primary-foreground/25 px-1" aria-label={t.renderOptions}>
+              <Button variant="primary" size="sm" className="min-w-6 rounded-l-none border-l border-primary-foreground/25 px-1" aria-label={t.renderOptions}>
                 <ChevronDown aria-hidden />
               </Button>
             }
@@ -253,7 +253,7 @@ export function TopBar({ studio, activePanels }: { studio: Studio; activePanels:
           {separator}
         </div>
         <Tooltip label={t.switchLanguage} side="bottom">
-          <Button variant="ghost" size="sm" className="shrink-0 px-1.5 font-semibold" aria-label={t.switchLanguage} onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}>
+          <Button variant="ghost" size="sm" className="shrink-0 px-1.5 font-semibold" aria-label={`${lang.toUpperCase()} · ${t.switchLanguage}`} onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}>
             {lang.toUpperCase()}
           </Button>
         </Tooltip>

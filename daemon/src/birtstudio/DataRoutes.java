@@ -27,6 +27,7 @@ final class DataRoutes {
         .onId("POST", DATA_SET, "/filter", (ex, id) -> changeRule(ex, id, false))
         .on("POST", "/api/variables", DataRoutes::changeVariable)
         .on("POST", "/api/data/dataset", DataRoutes::createDataSet)
+        .onId("POST", DATA_SET, "", DataRoutes::updateDataSet)
         .on("POST", "/api/data/parameter", DataRoutes::createParameter)
         .onId("POST", "/api/data/parameter/", "", DataRoutes::updateParameter)
         .on("POST", "/api/data/parameter-choices", ex -> sendParameterChoices(ex, readJsonBody(ex)))
@@ -149,6 +150,79 @@ final class DataRoutes {
             long createdId = DataService.createDataSet(currentDesign, body);
             sendChanged(ex, unread == null ? fields("id", createdId) : fields("columnsError", unread, "id", createdId));
         }
+    }
+
+    private static void updateDataSet(HttpExchange ex, long id) throws Exception {
+        Map<String, Object> body = readJsonBody(ex);
+        String unread = null;
+        ReportDesignHandle original = null;
+        List<String> readFrom = List.of();
+        byte[] xmlBytes = null;
+        String baseName = null;
+        boolean trustedNow = false;
+        boolean clearColumns = false;
+        synchronized (LOCK) {
+            requireOpen();
+            requireReport(ex);
+            DataSetHandle dsh = dataSet(id);
+            if (dsh instanceof OdaDataSetHandle ods) {
+                String currentQuery = ods.getQueryText();
+                String currentSource = ods.getDataSourceName();
+                boolean queryGiven = body.containsKey("queryText");
+                String nextQuery = queryGiven ? DataService.str(body.get("queryText"), "") : currentQuery;
+                if (queryGiven && nextQuery.isBlank()) throw new IllegalArgumentException("Query text is required.");
+                boolean sourceGiven = body.containsKey("dataSource");
+                String nextSource = sourceGiven ? DataService.str(body.get("dataSource"), "").trim() : currentSource;
+                if (sourceGiven && nextSource.isBlank()) throw new IllegalArgumentException("DataSet data source is required.");
+                boolean queryChanged = queryGiven && !Objects.equals(nextQuery, currentQuery);
+                boolean sourceChanged = sourceGiven && !Objects.equals(nextSource, currentSource);
+                boolean explicitColumns = body.get("columns") instanceof List<?> l && !l.isEmpty();
+                boolean columnsGiven = body.containsKey("columns");
+                if ((queryChanged || sourceChanged) && !explicitColumns && !columnsGiven) {
+                    if (ParameterService.marks(nextQuery == null ? "" : nextQuery) == 0) {
+                        if (DataSqlGuard.hasDdlStatements(nextQuery)) {
+                            unread = "This query changes the database: it was not run.";
+                            clearColumns = true;
+                        } else {
+                            original = currentDesign;
+                            readFrom = columnsReadFrom(ods, ods.getDataSource());
+                            xmlBytes = serializeDesignBytes();
+                            baseName = currentPath;
+                            trustedNow = trusted;
+                        }
+                    } else {
+                        // Its "?" have no value yet: the old columns no longer match the new question
+                        clearColumns = true;
+                    }
+                }
+            }
+        }
+        if (xmlBytes != null) {
+            SlowWork.takeSlowPlace(null);
+            try {
+                body.put("columns", DataService.readColumnsForUpdate(Engines.designEngine, xmlBytes, baseName, trustedNow, id, body));
+            } catch (DataService.Unread e) {
+                unread = e.getMessage();
+                clearColumns = true;
+            } finally {
+                SlowWork.SLOW_WORK.release();
+            }
+        }
+        if (clearColumns) body.put("columns", List.of());
+        String note = unread;
+        ReportDesignHandle expectedDesign = original;
+        List<String> expectedReadFrom = readFrom;
+        changing(ex, () -> {
+            DataSetHandle now = dataSet(id);
+            if (expectedDesign != null) {
+                requireSameDesign(expectedDesign);
+                if (!(now instanceof OdaDataSetHandle odsNow) || !expectedReadFrom.equals(columnsReadFrom(odsNow, odsNow.getDataSource()))) {
+                    throw new ExpressionService.Conflict("REPORT_CHANGED", "The data set changed while its columns were read. Nothing was changed: try again.");
+                }
+            }
+            DataService.updateDataSet(currentDesign, now, body);
+            sendChanged(ex, note == null ? fields("id", id) : fields("columnsError", note, "id", id));
+        });
     }
 
     private static void createParameter(HttpExchange ex) throws Exception {

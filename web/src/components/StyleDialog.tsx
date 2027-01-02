@@ -5,7 +5,7 @@ import type { Messages } from '../i18n';
 import { api } from '../api';
 import { birtToCss } from '../lib/canvas';
 import { cn } from '../lib/cn';
-import { FONT_SIZES, GENERIC_FONTS } from '../lib/format';
+import { colorHex, FONT_SIZES, GENERIC_FONTS } from '../lib/format';
 import { emptyStyle, SIDES, styleChange, styleForm, styleTargets, type Side, type StyleForm } from '../lib/style-form';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
@@ -13,25 +13,48 @@ import { Field, Input } from './ui/field';
 import { IconButton } from './ui/icon-button';
 import { InlineAlert } from './ui/inline-alert';
 import { Select } from './ui/select';
+import { ColorPicker } from './ui/color-picker';
 
 const ALIGNS = { left: AlignLeft, center: AlignCenter, right: AlignRight, justify: AlignJustify };
 const SECTION = 'space-y-2 border-t border-border pt-3 first:border-t-0 first:pt-0';
-const HEX = /^#[0-9a-f]{6}$/i;
 
 function ColorInput({ id, value, label, t, onChange }: { id: string; value: string; label: string; t: Messages; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState(colorHex(value));
+  const shown = colorHex(value);
+  const [last, setLast] = useState(shown);
+  if (shown !== last) {
+    setLast(shown);
+    setDraft(shown);
+  }
   return (
     <span className="relative flex">
-      <span className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 rounded-sm border border-border" style={{ background: value || 'transparent' }}>
-        <input
-          type="color"
-          value={HEX.test(value) ? value : '#000000'}
-          aria-label={`${label} : ${t.styling.pick}`}
-          title={t.styling.pick}
-          onChange={(e) => onChange(e.target.value.toUpperCase())}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
+      <span className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2">
+        <ColorPicker
+          className="inline-flex size-full shrink-0"
+          value={shown}
+          label={`${label} : ${t.styling.pick}`}
+          hexLabel={t.fmt.hex}
+          hueLabel={t.pickColorHue}
+          areaLabel={t.pickColorArea}
+          showHex={false}
+          onCommit={onChange}
         />
       </span>
-      <Input id={id} value={value} placeholder={t.styling.unset} onChange={(e) => onChange(e.target.value)} className="pl-7" />
+      <Input
+        id={id}
+        value={draft}
+        placeholder={t.styling.unset}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          onChange(colorHex(e.target.value));
+        }}
+        onBlur={() => {
+          const hex = colorHex(draft);
+          setDraft(hex);
+          onChange(hex);
+        }}
+        className="pl-7"
+      />
     </span>
   );
 }
@@ -149,8 +172,8 @@ export function StyleDialog({ style, target, targetLabel, t, onSaved, onClose }:
         <fieldset className={SECTION}>
           <legend className="float-left mb-2 w-full text-dense font-semibold">{s.text}</legend>
           <div className="clear-both grid grid-cols-2 gap-3 sm:grid-cols-[2fr_1fr_1.4fr]">
-            <Field label={s.font}>{(id) => <Input id={id} list="style-fonts" value={form.values.fontFamily} placeholder={s.unset} onChange={(e) => set('fontFamily', e.target.value)} />}</Field>
-            <Field label={s.size}>{(id) => <Input id={id} list="style-sizes" value={form.values.fontSize} placeholder="10pt" onChange={(e) => set('fontSize', e.target.value)} />}</Field>
+            <Field label={s.font} help={t.romHelp('fontFamily', 'string')}>{(id) => <Input id={id} list="style-fonts" value={form.values.fontFamily} placeholder={s.unset} onChange={(e) => set('fontFamily', e.target.value)} />}</Field>
+            <Field label={s.size} help={t.romHelp('fontSize', 'dimension')}>{(id) => <Input id={id} list="style-sizes" value={form.values.fontSize} placeholder="10pt" onChange={(e) => set('fontSize', e.target.value)} />}</Field>
             {color('color', s.color)}
           </div>
           <datalist id="style-fonts">{['Arial', 'Helvetica', 'Times New Roman', 'Courier New', ...GENERIC_FONTS].map((f) => <option key={f} value={f} />)}</datalist>

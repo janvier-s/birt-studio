@@ -130,6 +130,14 @@ export interface CreateDataSetPayload {
   columns?: { name: string; dataType: string; displayName?: string }[];
 }
 
+/** Changes an existing data set. `columns` is left out for a query whose columns must be read again. */
+export interface UpdateDataSetPayload {
+  name: string;
+  dataSource: string;
+  queryText?: string;
+  columns?: { name: string; dataType: string; displayName?: string }[];
+}
+
 export interface ParameterChoice {
   value: string;
   label: string;

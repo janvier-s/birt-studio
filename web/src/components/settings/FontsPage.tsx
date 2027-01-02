@@ -109,6 +109,7 @@ function ServerAdvice({ folder, t }: { folder?: string; t: Messages }) {
       </summary>
       <div className="flex flex-col gap-2 px-4 pb-4 pl-11 text-dense text-muted-foreground">
         <p className="max-w-[68ch]">{own.serverText}</p>
+        <p className="max-w-[68ch]">{own.serverCheck}</p>
         {folder && <><p>{own.serverHow}</p><CopyPath path={folder} t={t} /></>}
       </div>
     </details>

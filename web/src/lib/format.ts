@@ -8,6 +8,61 @@ export const FORMAT_PROPS = [
 export const FONT_SIZES = [7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36].map((n) => `${n}pt`);
 export const GENERIC_FONTS = ['serif', 'sans-serif', 'cursive', 'fantasy', 'monospace'];
 
+/** The BIRT colour names, to show and store them as hex by default. */
+const COLOR_NAMES: Record<string, string> = {
+  aqua: '#00ffff', black: '#000000', blue: '#0000ff', fuchsia: '#ff00ff', gray: '#808080', green: '#008000',
+  lime: '#00ff00', maroon: '#800000', navy: '#000080', olive: '#808000', orange: '#ffa500', purple: '#800080',
+  red: '#ff0000', silver: '#c0c0c0', teal: '#008080', white: '#ffffff', yellow: '#ffff00',
+};
+
+const hexByte = (n: number) => Math.min(255, Math.max(0, Math.round(n))).toString(16).padStart(2, '0');
+
+/** A colour as hex when it has a known name or another CSS form; other values stay as they are. */
+export const colorHex = (value: string): string => {
+  const text = value.trim();
+  const named = COLOR_NAMES[text.toLowerCase()];
+  if (named) return named;
+  if (/^#[0-9a-f]{3}$/i.test(text)) return `#${text.slice(1).split('').map((c) => c + c).join('')}`;
+  if (/^#[0-9a-f]{6}$/i.test(text)) return text;
+  const rgb = /^rgba?\(\s*([^)]+)\s*\)$/i.exec(text);
+  if (rgb) {
+    const parts = rgb[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3);
+    if (parts.length === 3) {
+      const values = parts.map((part) => (part.endsWith('%') ? Number(part.slice(0, -1)) * 255 / 100 : Number(part)));
+      if (values.every(Number.isFinite)) return `#${values.map(hexByte).join('')}`;
+    }
+  }
+  const hex = /^0x([0-9a-f]{6})$/i.exec(text);
+  if (hex) return `#${hex[1]}`;
+  if (/^\d+$/.test(text)) {
+    const number = Number(text);
+    if (Number.isFinite(number) && number >= 0 && number <= 0xffffff) return `#${number.toString(16).padStart(6, '0')}`;
+  }
+  return value;
+};
+
+/** Choices of the font family field: BIRT families, fonts of the report, then fonts of this computer. */
+export function fontFamilyChoices<T extends { name: string; label: string }>(
+  base: T[],
+  used: string[],
+  installed: string[] | null,
+): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  const add = (choice: T) => {
+    const key = choice.name.trim().toLowerCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push(choice);
+  };
+  for (const choice of base) add(choice);
+  for (const name of used) add({ name, label: name } as T);
+  for (const name of [...(installed ?? [])].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))) {
+    add({ name, label: name } as T);
+  }
+  return out;
+}
+
 export interface Change {
   name: string;
   value?: string;
@@ -34,7 +89,7 @@ export function usedValues(xml: string): { fonts: string[]; colors: string[] } {
   for (const [, name, value] of xml.matchAll(/<property name="(fontFamily|color|backgroundColor|border\w+Color)">([^<]+)<\/property>/g)) {
     const text = value.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
     if (name === 'fontFamily') fonts.add(unquote(text));
-    else colors.add(text);
+    else colors.add(colorHex(text));
   }
   return { fonts: [...fonts], colors: [...colors] };
 }

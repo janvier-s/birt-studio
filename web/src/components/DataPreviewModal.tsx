@@ -220,7 +220,7 @@ export function DataPreviewModal({ dataSet, database, params, t, onClose }: Prop
         {result && result.ok && !failed && (
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-5 py-1.5 text-dense">
             <Badge tone={result.mode === 'live' ? 'success' : 'accent'}>
-              {result.mode === 'live' ? t.previewModeLive : t.previewModeMock}
+              {result.mode === 'live' ? t.previewModeLive : t.previewModeMockOffline}
             </Badge>
             <span>
               {search.trim()

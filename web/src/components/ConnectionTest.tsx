@@ -41,7 +41,7 @@ export function ConnectionTest({ source, watch = '', t }: { source: { id: number
   const text = t.data.connection;
   return (
     <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-      <Button variant="outline" size="sm" disabled={busy} onClick={() => void test()}>
+      <Button variant="outline" size="sm" tooltip={text.testHint} disabled={busy} onClick={() => void test()}>
         <Plug aria-hidden />
         {busy ? text.testing : text.test}
       </Button>

@@ -28,6 +28,7 @@ export const SETTING_ROWS = [
   { name: 'appFont', tab: 'app', group: 'text', control: { type: 'font', own: 'Geist' } },
   { name: 'appFontSize', tab: 'app', group: 'text', control: { type: 'range', min: APP_FONT_SIZE.min, max: APP_FONT_SIZE.max, step: APP_FONT_SIZE.step, unit: 'px' } },
   { name: 'zoom', tab: 'app', group: 'display', control: { type: 'choice', values: APP_ZOOMS } },
+  { name: 'statusBar', tab: 'app', group: 'display', control: { type: 'choice', values: ['shown', 'auto', 'hidden'] } },
   { name: 'radius', tab: 'app', group: 'shape', control: { type: 'range', min: 0, max: 16, step: 1, unit: 'px' } },
   { name: 'motion', tab: 'app', group: 'shape', control: { type: 'choice', values: ['system', 'reduced'] } },
   { name: 'codeThemeLight', tab: 'code', group: 'theme', control: { type: 'choice', values: ['app', ...LIGHT_THEMES] } },

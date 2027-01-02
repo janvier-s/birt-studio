@@ -1,7 +1,8 @@
 // Adapted from Oleafly (src/components/ui/button.tsx, commit a02c591), Copyright 2026 Prajwal Murthy and contributors, AGPL-3.0-or-later. Changed for BIRT Studio.
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { Tooltip } from './tooltip';
 import { cn, FOCUS_RING } from '../../lib/cn';
 
 export const buttonVariants = cva(
@@ -25,9 +26,17 @@ export const buttonVariants = cva(
   },
 );
 
-export type ButtonProps = ComponentProps<'button'> & VariantProps<typeof buttonVariants> & { asChild?: boolean };
+export type ButtonProps = ComponentProps<'button'> & VariantProps<typeof buttonVariants> & {
+  asChild?: boolean;
+  /** Hover and Tab focus help, shown with the same tooltip as icon buttons */
+  tooltip?: ReactNode;
+  tooltipSide?: 'top' | 'bottom' | 'left' | 'right';
+  /** Wider room for a longer help text */
+  tooltipWide?: boolean;
+};
 
-export function Button({ className, variant, size, asChild = false, type, ...props }: ButtonProps) {
+export function Button({ className, variant, size, asChild = false, type, tooltip, tooltipSide, tooltipWide, ...props }: ButtonProps) {
   const Tag = asChild ? Slot : 'button';
-  return <Tag type={asChild ? undefined : (type ?? 'button')} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+  const button = <Tag type={asChild ? undefined : (type ?? 'button')} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+  return tooltip ? <Tooltip label={tooltip} side={tooltipSide} wide={tooltipWide}>{button}</Tooltip> : button;
 }

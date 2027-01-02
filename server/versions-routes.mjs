@@ -7,7 +7,7 @@ import { check, compareSides, receive, send, shareState, stopNetwork } from './g
 import { folderToShow } from './report-files.mjs';
 import { secretsIn } from './template-secrets.mjs';
 import { commitFiles, commitReport, gitState, repositoryOf, startRepository } from './user-git.mjs';
-import { findGit, realPath, reportCommits, userRepository } from './versions.mjs';
+import { blobId, findGit, realPath, reportCommits, userRepository } from './versions.mjs';
 import { summarize } from './version-summary.mjs';
 
 const refuse = (code, message, status = 409) => Object.assign(new Error(message), { code, status });
@@ -182,6 +182,17 @@ export function versionRoutes({ versions, savedFolders, daemonJson, readJson, se
     throw refuse('NOT_FOUND', 'Unknown address', 404);
   }
 
+  /** What the editor changed since the newest version: null when it is the same, or when there is no version yet */
+  async function pendingOf(report, all) {
+    if (!all.length) return null;
+    const current = await daemonJson('/api/report').catch(() => null);
+    if (!current || current.path !== report) return null;
+    const xml = Buffer.from(current.xml);
+    if (blobId(xml) === all[0].blob) return null;
+    const latest = await versions.content(report, all[0].id).catch(() => null);
+    return latest ? summarize(latest.xml.toString('utf8'), xml.toString('utf8')) : null;
+  }
+
   async function settingsPage() {
     return { ...(await versions.settings()), git: Boolean(findGit()), folder: versions.folder, reports: await versions.overview() };
   }
@@ -253,11 +264,11 @@ export function versionRoutes({ versions, savedFolders, daemonJson, readJson, se
     }
     const git = Boolean(findGit());
     const [settings, repository] = await Promise.all([versions.settings(), git ? userRepository(report) : null]);
-    if (!git) return { git, ...settings, versions: [], repository, lost: [] };
+    if (!git) return { git, ...settings, versions: [], repository, lost: [], pending: null };
     const all = await versions.list(report);
     // Only asked for when it may help: this file has few versions and others lost their file
     const lost = all.length < 5 ? (await versions.overview()).filter((r) => !r.exists && r.count).slice(0, 8) : [];
-    return { git, ...settings, versions: all, repository, lost: lost.map(({ id: store, name, path: at, count, latest }) => ({ id: store, name, path: at, count, latest })), now: now() };
+    return { git, ...settings, versions: all, repository, lost: lost.map(({ id: store, name, path: at, count, latest }) => ({ id: store, name, path: at, count, latest })), pending: await pendingOf(report, all), now: now() };
   }
 
   return async function handle(req, res, url) {

@@ -5,7 +5,7 @@ import { NewPageDialog } from './components/NewPageDialog';
 import { AxelorLogins } from './components/AxelorLogins';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
 import { TooWide } from './components/visual/WidthWarning';
-import { Fragment, lazy, Suspense } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { AlertTriangle, CircleCheck, FilePlus2, FolderOpen, RefreshCw, Settings, X } from 'lucide-react';
 import { api, type PasteMissing } from './api';
 import { isJdbc } from './lib/database';
@@ -41,7 +41,8 @@ import { UiActions } from './components/UiChip';
 import { UI_REFS } from './lib/ui-refs';
 import { TourReward } from './components/TourReward';
 import { finishTour } from './lib/tours';
-import { reportFolders } from './lib/settings';
+import { reportFolders, useSetting } from './lib/settings';
+import { STATUS_BAR_HOLD_MS, statusBarHasNews, statusBarShown, statusBarStays } from './lib/status-bar';
 import { useStudio, describeDrafts, folderOf } from './hooks/useStudio';
 import { PANEL_MIN_PX, PANEL_MIN_SHARE } from './hooks/usePanelLayout';
 import { TopBar } from './components/TopBar';
@@ -60,7 +61,7 @@ export default function App() {
     lang, paneLabels, setPaneLabels, barMenu, setBarMenu, terminalOpen, setTerminalOpen, theme, savedFolders,
     settingsPlace, setSettingsPlace, settingsOpen, setSettingsOpen, pointed, setPointed, pointAt, chipName,
     showElement, openSettings, report, axelor, t, selectedId, visit, copied, renameAsk, setRenameAsk,
-    deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion, statusMsg, engine,
+    deleteAsk, setDeleteAsk, pasteMissing, setPasteMissing, inspector, renderVersion, statusMsg, statusSeq, engine,
     errorMsg, setErrorMsg, saving, birtVersion, format, setFormat, autoRender, setAutoRender, renderAsked,
     setRenderAsked, preview, setPreview, codeDirty, aside, codeDrafts, changeDrafts, changeTyped, codePanelRef,
     mainRef, sidebarSlot, setSidebarSlot, narrowWindow, sidebarShown, showSidebar, visible, panelWeights,
@@ -74,7 +75,7 @@ export default function App() {
     showOther, outsideAsks, setOutsideAsks, openPicker, handleRenameElement, handleSetProperty,
     handleMutateStructure, handleAddElement, handlePictures, handleMoveElement, handleDuplicateElement, handleCopyElement,
     handleCutElement, handleNewPage, handlePasteElement, handleTableOp, handleCreateDataSource,
-    handleCreateDataSet, handleDataChanged, handleReportEdited, handleBindTableColumn, handleManageTableGroup,
+    handleCreateDataSet, handleUpdateDataSet, handleDataChanged, handleReportEdited, handleBindTableColumn, handleManageTableGroup,
     handleDeleteElement, handleDeleteMany, handleSetPropertyBatch, handleSelectMany, applyDraft,
     typedComments, applyTypedXml, applyTyped, restoreVersion, revertTurn, aiInsert, setAiInsert, renameAsked,
     setRenameAsked, revealAsked, setRevealAsked, scriptAsked, setScriptAsked, xmlLineAsked, setXmlLineAsked,
@@ -82,6 +83,21 @@ export default function App() {
     nameOfElement, showNote, handleSave, answerSave, askRender,
   } = studio;
 
+  const [statusBarMode] = useSetting('statusBar');
+  const barNews = { message: statusMsg, busy: !!preview?.busy, failed: !!preview?.error, rendered: !!preview?.rendered };
+  const barHasNews = statusBarHasNews(barNews);
+  const barStays = statusBarStays(barNews);
+  // In `auto`, the bar wakes on any message or render, then sleeps after a short hold
+  const [barAwake, setBarAwake] = useState(false);
+  useEffect(() => {
+    if (statusBarMode !== 'auto') return;
+    if (!barHasNews) return setBarAwake(false);
+    setBarAwake(true);
+    if (barStays) return;
+    const timer = window.setTimeout(() => setBarAwake(false), STATUS_BAR_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [statusBarMode, barHasNews, barStays, statusSeq, statusMsg, preview?.busy, preview?.error, preview?.rendered]);
+  const barVisible = statusBarShown(statusBarMode, barAwake);
   // Under Visual when it is open, else in the footer of Code, else along the window
   const renderState = preview?.busy ? (
     <span className="shrink-0">{t.rendering}</span>
@@ -252,10 +268,10 @@ export default function App() {
                     onTyped={changeTyped}
                     onMoved={(change) => changeTyped(change, 'moved')}
                     onReplaced={() => !visible.code && togglePanel('code')}
-                    status={codeStatus}
+                    status={barVisible && codeStatus}
                     // An element just typed is not in the report until its XML is applied
                     onSelect={(id) => elementSpot(report.xml, id) !== null && handleSelect(id)}
-                    version={!visible.visual && version}
+                    version={barVisible && !visible.visual && version}
                     onAskAi={(selection) => askAi(codeRef(selection))}
                     element={{
                       isFixed: (id) => {
@@ -334,6 +350,7 @@ export default function App() {
                     onTableOp={handleTableOp}
                     onCreateDataSource={handleCreateDataSource}
                     onCreateDataSet={handleCreateDataSet}
+                    onUpdateDataSet={handleUpdateDataSet}
                     onDataChanged={handleDataChanged}
                     onOpenScript={(id) => openScript(id)}
                     onBindTableColumn={handleBindTableColumn}
@@ -390,7 +407,7 @@ export default function App() {
 
               {key === 'ai' && <UiActions.Provider value={{ t, point: (id) => pointAt(UI_REFS[id]), startTour: setTour, elementName: chipName, elementType: (id) => (report && findNodeInReport(report, id)?.type) || '', showElement, runCommand: (command) => void typeCommand(command) }}><AiChatPanel onSettings={(tab = 'assistant') => openSettings({ page: 'ai', tab })} reportName={report?.fileName ?? ''} reportPath={report?.path ?? ''} reportXml={report?.xml ?? ''} report={report} diagnostics={diagnostics.result} selectedId={selectedId} onRevertTurn={revertTurn} selection={selectedId == null || selectedId === report?.id ? null : elementRefOf(selectedId)} axelor={axelor.forCurrentReport} lang={lang} t={t} insert={aiInsert} onInserted={() => setAiInsert(null)} /></UiActions.Provider>}
               </div>
-              {key === 'visual' && shown && statusBar}
+              {key === 'visual' && shown && barVisible && statusBar}
             </div>
 
             {shown && idx < activePanels.length - 1 && (
@@ -412,7 +429,8 @@ export default function App() {
           <TerminalPanel onClose={() => setTerminalOpen(false)} onSettings={() => openSettings({ page: 'look', tab: 'terminal' })} onAskAi={(ref) => askAi(ref)} t={t} />
         </Suspense>
       )}
-      {!focusProperties && !visible.visual && !visible.code && statusBar}
+      {!focusProperties && !visible.visual && !visible.code && barVisible && statusBar}
+      {!barVisible && <span role="status" className="sr-only">{statusMsg}</span>}
 
       {barMenu && (
         <ContextMenu

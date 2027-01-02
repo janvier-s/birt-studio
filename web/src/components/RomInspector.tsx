@@ -4,6 +4,8 @@ import { ChevronDown, ListFilter, Sparkles, MoreHorizontal, Pencil, Plus, Rotate
 import { listValueOf, replaceValueOf } from '../lib/expression';
 import { ignoredInPdf } from '../lib/pdf-support';
 import { shortSize } from '../lib/numbers';
+import { colorHex, fontFamilyChoices, usedValues } from '../lib/format';
+import { useFonts } from '../lib/fonts';
 import type { ElementInspector, ExpressionEdit, RomProperty, ValueOrigin } from '../types';
 import { NOT_RENAMED } from '../api';
 import type { Messages } from '../i18n';
@@ -11,6 +13,7 @@ import { fill } from '../lib/data-text';
 import { originNote } from '../lib/style-form';
 import { propertyGroup, sizeExamples } from '../lib/workbench-edit';
 import { isValueFormat } from '../lib/value-format';
+import { romChoiceText } from '../lib/rom-labels';
 import { ExpressionField } from './ExpressionField';
 import { FontWarning } from './FontWarning';
 import { ConnectionTest } from './ConnectionTest';
@@ -30,6 +33,7 @@ import { Pin } from './PdfNotes';
 import { useReportNotes } from './ReportNotes';
 import { StructPropertyRow } from './rom/StructureListEditor';
 import { SuggestField, EXPRESSION_CLASS } from './rom/SuggestField';
+import { PropertyHelp } from './rom/PropertyHelp';
 
 interface Props {
   /** False: only the title line is shown */
@@ -53,6 +57,8 @@ interface Props {
   onEditStyle?: (name: string) => void;
   onNewStyle?: () => void;
   onSelectSource?: (id: number) => void;
+  /** The report XML, to offer the fonts it already uses */
+  xml?: string;
 }
 
 const GROUP_ORDER = [
@@ -68,9 +74,20 @@ const GROUP_ORDER = [
   'Format',
   'Advanced',
 ];
+const GROUP_KEY = 'birt-studio-properties-group';
 
-export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStructure, onSendReference, open = true, onToggle, styles, canEditStyle, onEditStyle, onNewStyle, onSelectSource }: Props) {
-  const [group, setGroup] = useState<string>('General');
+const savedGroup = () => {
+  try {
+    return localStorage.getItem(GROUP_KEY) || 'General';
+  } catch {
+    return 'General';
+  }
+};
+
+export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStructure, onSendReference, open = true, onToggle, styles, canEditStyle, onEditStyle, onNewStyle, onSelectSource, xml }: Props) {
+  const installedFonts = useFonts();
+  const usedFonts = useMemo(() => usedValues(xml ?? '').fonts, [xml]);
+  const [group, setGroup] = useState<string>(savedGroup);
   const [search, setSearch] = useState('');
   // In a narrow panel the search is an icon that opens the field
   const [searching, setSearching] = useState(false);
@@ -88,6 +105,11 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
   }
   function pickGroup(name: string) {
     setGroup(name);
+    try {
+      localStorage.setItem(GROUP_KEY, name);
+    } catch {
+      // Private browsing or storage full: the tab still works for this session
+    }
     setSearch('');
   }
 
@@ -98,8 +120,12 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
         ...p,
         displayName: t.romLabels[p.name] ?? p.displayName,
         group: propertyGroup(p),
+        choices:
+          p.name === 'fontFamily'
+            ? fontFamilyChoices(p.choices ?? [], usedFonts, installedFonts)
+            : p.choices,
       })),
-    [inspector, t],
+    [inspector, t, usedFonts, installedFonts],
   );
 
   const groups = useMemo(() => {
@@ -311,7 +337,7 @@ export function RomInspector({ inspector, kind, t, onSetProperty, onMutateStruct
             onMutateStructure={(action, opts) => mutate(prop.name, action, opts)}
             styleField={
               prop.name === 'style' && styles ? (
-                <StyleField value={String(prop.value ?? '')} styles={styles} label={prop.displayName} disabled={prop.isReadOnly || busyProp === prop.name} canEdit={!!canEditStyle?.(String(prop.value ?? ''))} onEdit={onEditStyle} onNew={onNewStyle} onPick={(name) => commit('style', name, !name)} t={t} />
+                <StyleField value={String(prop.value ?? '')} styles={styles} label={prop.displayName} type={prop.type} disabled={prop.isReadOnly || busyProp === prop.name} canEdit={!!canEditStyle?.(String(prop.value ?? ''))} onEdit={onEditStyle} onNew={onNewStyle} onPick={(name) => commit('style', name, !name)} t={t} />
               ) : undefined
             }
             onSelectSource={onSelectSource}
@@ -462,38 +488,47 @@ function PropertyRow({
   onSelectSource?: (id: number) => void;
 }) {
   const strVal = prop.value == null ? '' : typeof prop.value === 'string' ? prop.value : '';
-  const [draft, setDraft] = useState(strVal);
+  const isColor = prop.type === 'color';
+  const shownStr = isColor ? colorHex(strVal) : strVal;
+  const [draft, setDraft] = useState(shownStr);
   const [lastPropVal, setLastPropVal] = useState(strVal);
   // A long size is shown rounded, and whole while it is edited
   const [editing, setEditing] = useState(false);
 
   if (strVal !== lastPropVal) {
     setLastPropVal(strVal);
-    setDraft(strVal);
+    setDraft(isColor ? colorHex(strVal) : strVal);
   }
 
   async function commitText() {
     // Match the blur: an unchanged value must not be committed, which would make an inherited value local
-    if (draft !== strVal && !(await onCommit(draft, draft === ''))) setDraft(strVal);
+    const value = isColor ? colorHex(draft) : draft;
+    if (value !== shownStr && !(await onCommit(value, value === ''))) setDraft(shownStr);
   }
 
   if (prop.type === 'struct' && isValueFormat(prop.structName)) {
     const [entry] = Array.isArray(prop.value) ? (prop.value as Record<string, string>[]) : [];
     return (
       <div className={ROW_CLASS}>
-        <div className="flex min-w-0 items-center gap-1.5" title={`${prop.displayName} (${prop.name})`}>
-          {entry && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
-          <span className={cn('truncate', entry && 'font-medium')}>{prop.displayName}</span>
-        </div>
-        <ValueFormatField
-          structName={prop.structName!}
-          label={prop.displayName}
-          entry={entry}
-          disabled={prop.isReadOnly || busy}
-          t={t}
-          onSet={(item) => onMutateStructure('add', { item })}
-          onClear={() => onMutateStructure('remove', { index: 0 })}
-        />
+        <PropertyHelp t={t} name={prop.name} type={prop.type}>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {entry && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
+            <span className={cn('truncate', entry && 'font-medium')}>{prop.displayName}</span>
+          </div>
+        </PropertyHelp>
+        <PropertyHelp t={t} name={prop.name} type={prop.type}>
+          <div className="min-w-0">
+            <ValueFormatField
+              structName={prop.structName!}
+              label={prop.displayName}
+              entry={entry}
+              disabled={prop.isReadOnly || busy}
+              t={t}
+              onSet={(item) => onMutateStructure('add', { item })}
+              onClear={() => onMutateStructure('remove', { index: 0 })}
+            />
+          </div>
+        </PropertyHelp>
         <div className="flex justify-end">
           {entry && prop.isLocal && (
             <IconButton label={t.clearOverride} onClick={() => onMutateStructure('remove', { index: 0 }).catch(() => {})}>
@@ -508,135 +543,145 @@ function PropertyRow({
     return <StructPropertyRow prop={prop} elementId={elementId} t={t} onMutateStructure={onMutateStructure} />;
   }
 
-  const isColor = prop.type === 'color';
-  const inheritLabel = prop.defaultValue ? `${t.inheritDefault}: ${prop.defaultValue}` : t.inheritDefault;
   const isBool = prop.type === 'boolean';
   const hasChoices = Array.isArray(prop.choices) && prop.choices.length > 0;
+  const defaultChoice = hasChoices ? prop.choices!.find((c) => c.name === prop.defaultValue) : undefined;
+  const inheritLabel = prop.defaultValue
+    ? `${t.inheritDefault}: ${defaultChoice ? romChoiceText(defaultChoice.name, defaultChoice.label, t.romChoices) : prop.defaultValue}`
+    : t.inheritDefault;
   const isMultiline = prop.name === 'content' || prop.name === 'text' || prop.name === 'queryText' || prop.type === 'html';
 
   return (
     <div className={ROW_CLASS}>
-      <div className="min-w-0 leading-4" title={`${prop.displayName} (${prop.name} · ${prop.type})`}>
-        <div className="flex items-center gap-1.5">
-          {prop.isLocal && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
-          <span className={cn('truncate', prop.isLocal && 'font-medium')}>{prop.displayName}</span>
-          {ignoredInPdf(elementType, prop.name) && (
-            <Badge tone="warning" title={t.romNotInPdfTip}>
-              {t.romNotInPdf}
-            </Badge>
-          )}
+      <PropertyHelp t={t} name={prop.name} type={prop.type}>
+        <div className="min-w-0 leading-4">
+          <div className="flex items-center gap-1.5">
+            {prop.isLocal && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
+            <span className={cn('truncate', prop.isLocal && 'font-medium')}>{prop.displayName}</span>
+            {ignoredInPdf(elementType, prop.name) && (
+              <Badge tone="warning" title={t.romNotInPdfTip}>
+                {t.romNotInPdf}
+              </Badge>
+            )}
+          </div>
         </div>
-      </div>
+      </PropertyHelp>
 
       <div className="min-w-0">
-        {styleField ? styleField : prop.type === 'expression' ? (
-          <ExpressionField
-            value={draft}
-            place={{ elementId, property: prop.name }}
-            label={prop.displayName}
-            t={t}
-            disabled={prop.isReadOnly}
-            placeholder={prop.defaultValue || ''}
-            onChange={setDraft}
-            onCommit={() => {
-              if (draft !== strVal && !busy) onCommit(draft, draft === '');
-            }}
-            onApply={onApply}
-            className={EXPRESSION_CLASS}
-          />
-        ) : isBool ? (
-          <label className="inline-flex h-7 cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              disabled={prop.isReadOnly || busy}
-              checked={strVal === 'true'}
-              onChange={(e) => onCommit(e.target.checked)}
-              aria-label={prop.displayName}
-              className={cn('size-4 cursor-pointer accent-primary', FOCUS_RING)}
-            />
-            <span className="font-mono text-detail text-muted-foreground">{strVal === 'true' ? 'true' : 'false'}</span>
-          </label>
-        ) : prop.type === 'choice' && hasChoices ? (
-          <Select
-            disabled={prop.isReadOnly || busy}
-            value={strVal}
-            aria-label={prop.displayName}
-            className={cn(strVal === '' && '[&>select]:text-muted-foreground')}
-            onChange={(e) => onCommit(e.target.value, e.target.value === '')}
-          >
-            <option value="">{inheritLabel}</option>
-            {prop.choices!.map((c) => (
-              <option key={c.name} value={c.name}>
-                {t.romChoices[c.name] ?? c.label} ({c.name})
-              </option>
-            ))}
-          </Select>
-        ) : hasChoices || isColor ? (
-          <SuggestField
-            value={draft}
-            choices={prop.choices || []}
-            isColor={isColor}
-            disabled={prop.isReadOnly || busy}
-            placeholder={isColor ? prop.defaultValue || '#RRGGBB' : inheritLabel}
-            inheritLabel={inheritLabel}
-            t={t}
-            onChange={setDraft}
-            onCommit={(text) => {
-              if (text !== strVal) onCommit(text, text === '');
-            }}
-            warning={prop.name === 'fontFamily' && <FontWarning value={strVal} t={t} />}
-          />
-        ) : isMultiline ? (
-          <div className="space-y-1">
-            <textarea
-              rows={2}
-              disabled={prop.isReadOnly || busy}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={() => {
-                if (draft !== strVal) onCommit(draft, draft === '');
-              }}
-              aria-label={prop.displayName}
-              className={AREA_CLASS}
-            />
-            {prop.name === 'content' &&
-              listValueOf(draft).map((part, i) => (
+        {styleField ? styleField : (
+          <PropertyHelp t={t} name={prop.name} type={prop.type}>
+            <div className="min-w-0">
+              {prop.type === 'expression' ? (
                 <ExpressionField
-                  key={i}
-                  value={part.expression}
+                  value={draft}
                   place={{ elementId, property: prop.name }}
-                  label={`${t.exprValuePart} ${i + 1}`}
+                  label={prop.displayName}
                   t={t}
-                  javascriptOnly
                   disabled={prop.isReadOnly}
-                  onChange={(text) => setDraft(replaceValueOf(draft, i, text))}
+                  placeholder={prop.defaultValue || ''}
+                  onChange={setDraft}
                   onCommit={() => {
-                    if (draft !== strVal && !busy) onCommit(draft);
+                    if (draft !== strVal && !busy) onCommit(draft, draft === '');
                   }}
-                  onApply={(edit) => onApply({ ...edit, value: replaceValueOf(draft, i, edit.value) })}
+                  onApply={onApply}
                   className={EXPRESSION_CLASS}
                 />
-              ))}
-          </div>
-        ) : (
-          <Input
-            type={prop.name === 'odaPassword' ? 'password' : 'text'}
-            autoComplete="off"
-            aria-label={prop.displayName}
-            disabled={prop.isReadOnly || busy}
-            value={editing ? draft : shortSize(draft, document.documentElement.lang)}
-            title={prop.name === 'odaPassword' ? undefined : draft || undefined}
-            placeholder={prop.type === 'dimension' ? t.sizeExample : prop.defaultValue || ''}
-            onFocus={() => setEditing(true)}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => {
-              setEditing(false);
-              void commitText();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void commitText();
-            }}
-          />
+              ) : isBool ? (
+                <label className="inline-flex h-7 cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    disabled={prop.isReadOnly || busy}
+                    checked={strVal === 'true'}
+                    onChange={(e) => onCommit(e.target.checked)}
+                    aria-label={prop.displayName}
+                    className={cn('size-4 cursor-pointer accent-primary', FOCUS_RING)}
+                  />
+                  <span className="font-mono text-detail text-muted-foreground">{strVal === 'true' ? 'true' : 'false'}</span>
+                </label>
+              ) : prop.type === 'choice' && hasChoices ? (
+                <Select
+                  disabled={prop.isReadOnly || busy}
+                  value={strVal}
+                  aria-label={prop.displayName}
+                  className={cn(strVal === '' && '[&>select]:text-muted-foreground')}
+                  onChange={(e) => onCommit(e.target.value, e.target.value === '')}
+                >
+                  <option value="">{inheritLabel}</option>
+                  {prop.choices!.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {romChoiceText(c.name, c.label, t.romChoices)}
+                    </option>
+                  ))}
+                </Select>
+              ) : hasChoices || isColor ? (
+                <SuggestField
+                  value={draft}
+                  choices={prop.choices || []}
+                  isColor={isColor}
+                  disabled={prop.isReadOnly || busy}
+                  placeholder={isColor ? prop.defaultValue || '#RRGGBB' : inheritLabel}
+                  inheritLabel={inheritLabel}
+                  t={t}
+                  onChange={setDraft}
+                  onCommit={(text) => {
+                    const value = isColor ? colorHex(text) : text;
+                    if (value !== shownStr) onCommit(value, value === '');
+                  }}
+                  warning={prop.name === 'fontFamily' && <FontWarning value={strVal} t={t} />}
+                />
+              ) : isMultiline ? (
+                <div className="space-y-1">
+                  <textarea
+                    rows={2}
+                    disabled={prop.isReadOnly || busy}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onBlur={() => {
+                      if (draft !== strVal) onCommit(draft, draft === '');
+                    }}
+                    aria-label={prop.displayName}
+                    className={AREA_CLASS}
+                  />
+                  {prop.name === 'content' &&
+                    listValueOf(draft).map((part, i) => (
+                      <ExpressionField
+                        key={i}
+                        value={part.expression}
+                        place={{ elementId, property: prop.name }}
+                        label={`${t.exprValuePart} ${i + 1}`}
+                        t={t}
+                        javascriptOnly
+                        disabled={prop.isReadOnly}
+                        onChange={(text) => setDraft(replaceValueOf(draft, i, text))}
+                        onCommit={() => {
+                          if (draft !== strVal && !busy) onCommit(draft);
+                        }}
+                        onApply={(edit) => onApply({ ...edit, value: replaceValueOf(draft, i, edit.value) })}
+                        className={EXPRESSION_CLASS}
+                      />
+                    ))}
+                </div>
+              ) : (
+                <Input
+                  type={prop.name === 'odaPassword' ? 'password' : 'text'}
+                  autoComplete="off"
+                  aria-label={prop.displayName}
+                  disabled={prop.isReadOnly || busy}
+                  value={editing ? draft : shortSize(draft, document.documentElement.lang)}
+                  placeholder={prop.type === 'dimension' ? t.sizeExample : prop.defaultValue || ''}
+                  onFocus={() => setEditing(true)}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onBlur={() => {
+                    setEditing(false);
+                    void commitText();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void commitText();
+                  }}
+                />
+              )}
+            </div>
+          </PropertyHelp>
         )}
         <OriginNote origin={prop.origin} onSelect={onSelectSource} t={t} />
       </div>
@@ -653,10 +698,11 @@ function PropertyRow({
 }
 
 /** The style of an element, chosen by its name, with a way to change it or to make one */
-function StyleField({ value, styles, label, disabled, canEdit, onEdit, onNew, onPick, t }: {
+function StyleField({ value, styles, label, type, disabled, canEdit, onEdit, onNew, onPick, t }: {
   value: string;
   styles: string[];
   label: string;
+  type: string;
   disabled: boolean;
   canEdit: boolean;
   onEdit?: (name: string) => void;
@@ -666,10 +712,14 @@ function StyleField({ value, styles, label, disabled, canEdit, onEdit, onNew, on
 }) {
   return (
     <span className="flex items-center gap-1">
-      <Select aria-label={label} value={value} disabled={disabled} onChange={(e) => onPick(e.target.value)}>
-        <option value="">{t.styling.noStyle}</option>
-        {[...new Set([...styles, value])].filter(Boolean).map((name) => <option key={name} value={name}>{name}</option>)}
-      </Select>
+      <PropertyHelp t={t} name="style" type={type}>
+        <span className="min-w-0 flex-1">
+          <Select aria-label={label} value={value} disabled={disabled} onChange={(e) => onPick(e.target.value)}>
+            <option value="">{t.styling.noStyle}</option>
+            {[...new Set([...styles, value])].filter(Boolean).map((name) => <option key={name} value={name}>{name}</option>)}
+          </Select>
+        </span>
+      </PropertyHelp>
       {canEdit && <IconButton label={t.styling.editStyle} onClick={() => onEdit?.(value)}><Pencil aria-hidden /></IconButton>}
       <IconButton label={t.styling.newStyle} onClick={() => onNew?.()}><Plus aria-hidden /></IconButton>
     </span>

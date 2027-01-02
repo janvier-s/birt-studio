@@ -159,7 +159,7 @@ export function ParameterDialog({ axelor, param, dataSets, parameters, oneOnly =
             {(id, hint) => <Input id={id} aria-describedby={hint} autoFocus required placeholder={text.nameExample} value={draft.name} onChange={(e) => set({ name: e.target.value })} />}
           </Field>
         )}
-        <Field label={text.question} hint={text.questionHint}>
+        <Field label={text.question} help={text.questionHint}>
           {(id, hint) => <Input id={id} aria-describedby={hint} placeholder={text.questionExample} value={draft.promptText} onChange={(e) => set({ promptText: e.target.value })} />}
         </Field>
         {!param && (
@@ -182,7 +182,7 @@ export function ParameterDialog({ axelor, param, dataSets, parameters, oneOnly =
         )}
 
         {how === 'fixed' && (
-          <Field label={text.choices} hint={text.choicesHint}>
+          <Field label={text.choices} help={text.choicesHint}>
             {(id, hint) => (
               <div id={id} role="group" aria-label={text.choices} aria-describedby={hint} className="flex flex-col gap-1.5">
                 {draft.choices.map((c, i) => (

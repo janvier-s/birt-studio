@@ -7,7 +7,7 @@ import { writePrivate } from './studio-home.mjs';
 /** What a run may do to the database: refuse, ask each time, or go on without asking */
 export const WRITES = ['never', 'ask', 'allow'];
 /** The requests that reach a database */
-const RUNS = /^\/api\/(render|data\/parameter-choices|data\/source\/\d+\/schema|data\/dataset(\/\d+\/(preview|inputs))?)$/;
+const RUNS = /^\/api\/(render|data\/parameter-choices|data\/source\/\d+\/schema|data\/dataset(\/\d+(\/(preview|inputs))?)?)$/;
 
 const refuse = (code, message, status = 400) => Object.assign(new Error(message), { code, status });
 const text = (value, max = 2000) => (typeof value === 'string' ? value.trim().slice(0, max) : '');

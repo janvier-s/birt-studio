@@ -31,7 +31,7 @@ Plus besoin d'attendre le démarrage d'Eclipse, de parcourir quinze onglets de p
 
 ### Retrouver les termes d’Eclipse BIRT
 
-Dans **Réglages > Général**, sous **Langue**, choisissez **Français**. L’option **Termes Eclipse BIRT en anglais** est activée par défaut. Vous retrouverez par exemple **Outline**, **Data**, **Properties**, **Body**, **Grid**, **Data Sets**, ainsi que les onglets et les noms de propriétés (**General**, **Border**, **Height**, **Width**, **Bookmark**, **TOC**...) en anglais dans une interface en français. Les tutos et les consignes données à l’IA reprennent les libellés affichés. Les explications et les commandes restent en français. Désactivez cette option pour afficher tous les termes en français. Ce choix ne modifie ni les noms ni les textes de votre rapport.
+Dans **Réglages > Général**, sous **Langue**, choisissez **Français**. L’option **Termes Eclipse BIRT en anglais** est activée par défaut. Vous retrouverez par exemple **Outline**, **Data**, **Properties**, **Body**, **Grid**, **Data Sets**, les types de colonnes (**String**, **Integer**, **Decimal**, **Float**, **Date**, **DateTime**, **Boolean**) ainsi que les onglets et les noms de propriétés (**General**, **Border**, **Height**, **Width**, **Bookmark**, **TOC**...) en anglais dans une interface en français. Les tutos et les consignes données à l’IA reprennent les libellés affichés. Les explications et les commandes restent en français. Désactivez cette option pour afficher tous les termes en français. Ce choix ne modifie ni les noms ni les textes de votre rapport.
 
 ### S’entraîner sans modifier son rapport
 
@@ -302,6 +302,7 @@ Dans la barre latérale gauche du panneau central, basculez sur l'onglet **Donn�
 - **Inventaire clair :** consultez toutes les **Sources de données** (avec leur type d'extension) et tous les **Jeux de données** avec leurs colonnes et leurs types BIRT (`string`, `integer`, `decimal`, `date`...).
 - **Ajouter un total :** ouvrez **Colonnes, totaux et groupes** sur le tableau, puis **Ajouter une colonne ou un total**. Choisissez **Total**, le calcul, la colonne et l'endroit. Le total se place seul sous sa colonne, avec son texte à gauche.
 - **Création rapide :** créez directement des Sources de données (**Base de données**, **Fichier XML**, **Script**) et des Jeux de données (**Requête** ou **Script** avec scripts `open`/`fetch` et définition de colonnes), sans enchaîner les assistants modaux d'Eclipse.
+- **Modifier un jeu de données :** cliquez sur le crayon sur sa ligne, ou faites un clic droit puis **Modifier le jeu de données**. La même fenêtre s'ouvre avec son nom, sa source, sa requête ou ses colonnes. Si la requête ou la source change, les colonnes sont relues ; un seul `Cmd+Z` annule toute la modification.
 - **Badges de vigilance intégrés :**
   - Badge **`beforeOpen`** : signale immédiatement qu'un jeu de données possède un script `beforeOpen` susceptible de réécrire `this.queryText` à l'exécution (fréquent sur les rapports Axelor). Vous savez ainsi d'un coup d'œil que le SQL statique diffère de la requête finale.
   - **Triangle orange** (« Peut modifier la base ») : signale que la requête SQL contient des instructions potentiellement destructrices ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), que BIRT Studio ne lance pas sans votre accord.
@@ -352,10 +353,10 @@ Dans **Aperçu**, le bouton **Paramètres** montre ces listes. Changer de pays v
 
 ### Aperçu des données : vraies données ou lignes inventées
 Ouvrez l'**Aperçu des données** sur n'importe quel jeu de données pour inspecter les premières lignes sans quitter le studio :
-- **Automatique / Vraies données :** exécute la requête sur votre source de données connectée (avec bascule automatique vers les lignes inventées en mode `Automatique` si la base n'est pas joignable).
-- **Lignes inventées :** génère instantanément des lignes de données synthétiques cohérentes avec les types de colonnes déclarés (`integer`, `decimal`, `string`, `date`...). Contrairement à la boîte *Preview Results* d'Eclipse BIRT qui échoue dès qu'une base de données ou un service Tomcat/Axelor n'est pas disponible, vous pouvez vérifier la structure et travailler la mise en page **100 % hors ligne**.
+- **Automatique / Vraies données :** exécute la requête sur votre source de données connectée. En mode `Automatique`, si la base n'est pas joignable, BIRT Studio signale l'échec et propose **Voir des lignes inventées** : aucune ligne inventée n'est affichée tant que vous ne le demandez pas.
+- **Lignes inventées (hors ligne) :** génère instantanément des lignes de démonstration pour les colonnes et les types déclarés dans le BIRT (`integer`, `decimal`, `string`, `date`...), sans jamais interroger la base. Elles servent à vérifier la structure et à travailler la mise en page **100 % hors ligne**, jamais à valider une requête, un calcul ou des données réelles. Si le BIRT ne connaît pas les colonnes du jeu de données, il n'y a rien à inventer et un message le dit.
 - **Protection de la base :** avec les vraies données, si un jeu de données contient une instruction DDL ou d'écriture (`DROP`, `CREATE`, `UPDATE`, `DELETE`), BIRT Studio **bloque l'exécution par défaut** tant que vous ne confirmez pas explicitement l'autorisation. Vos bases de pré-production et de test restent protégées.
-- **Rapports qui lisent une base de données :** l'aperçu des données s'ouvre sur les lignes inventées, et l'aperçu du rapport n'est pas généré tout seul tant que vous n'avez pas cliqué une première fois sur **Générer**. Si ses requêtes modifient la base, BIRT Studio les montre et demande à chaque fois.
+- **Rapports qui lisent une base de données :** l'aperçu des données s'ouvre sur **Vraies données** (et non sur les lignes inventées), et l'aperçu du rapport n'est pas généré tout seul tant que vous n'avez pas cliqué une première fois sur **Générer**. Si ses requêtes modifient la base, BIRT Studio les montre et demande à chaque fois.
 
 ### Glisser-déposer une colonne directement sur un Tableau
 Pour afficher un champ dans un tableau sans jongler entre trois onglets :
@@ -489,7 +490,7 @@ L'éditeur explique une erreur au bout de sa ligne, signale les noms inconnus da
 
 - **4 panneaux activables à la demande :** `Code` · `Visuel + ROM` · `Aperçu` · `Chat IA` dans la barre supérieure. L'affichage par défaut ouvre **Code + Visuel + ROM** pour garder un espace lisible.
 - **Ouvrir un rapport en 2 étapes :** cliquez sur le nom du rapport en haut à gauche, choisissez ou collez un dossier (**1**), puis filtrez par nom et cliquez sur le rapport (**2**). Coller directement le chemin d'un fichier `.rptdesign` l'ouvre aussitôt.
-- **Lire le canevas :** les pastilles **vertes** sont des colonnes de données et les **violettes** des expressions (`fmt(prix)` = valeur formatée, `a | b` = l'une ou l'autre selon une condition). Survolez-les pour voir l'expression complète. L'icône ambre (oeil barré) et le trait ambre au-dessus d'une colonne signalent une règle de visibilité.
+- **Lire le canevas :** les colonnes de données apparaissent entre crochets (`[COLONNE]`) et les expressions sous leur nom court (`fmt(prix)` = valeur formatée, `a | b` = l'une ou l'autre selon une condition), soulignés d'un pointillé. Survolez-les pour voir l'expression complète. L'icône ambre (oeil barré) et le trait ambre au-dessus d'une colonne signalent une règle de visibilité.
 - **Zoom du canevas :** **Ajuster**, **75%**, **100%** ou **125%** en bas à droite. La page respecte le format et les marges de la page maître.
 - **Tout est redimensionnable :** glissez les séparateurs entre les panneaux principaux, entre la Structure du corps et le Canevas, ainsi qu'au-dessus de l'inspecteur ROM. Vos largeurs et panneaux actifs sont conservés automatiquement.
 - **Français / Anglais et thème Clair / Sombre :** boutons dédiés en haut à droite.

@@ -24,7 +24,7 @@ export function ZoomBar({ value, onStep, onReset, menu, labels, className }: {
           side="top"
           entries={menu}
           trigger={
-            <Button variant="ghost" size="sm" className="min-w-14 rounded-full px-1 font-mono text-foreground" aria-label={labels.bar}>
+            <Button variant="ghost" size="sm" className="min-w-14 rounded-full px-1 font-mono text-foreground" aria-label={`${labels.bar} · ${Math.round(value * 100)}%`}>
               {Math.round(value * 100)}%
             </Button>
           }

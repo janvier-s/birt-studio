@@ -4,7 +4,8 @@ import { canMergeDown, cellPlace } from '../../web/src/lib/canvas.ts';
 import { captionWidth, captionedWidth, codeBarFold, visualBarFold } from '../../web/src/lib/toolbar-fold.ts';
 import { elementAt, elementData, elementRange } from '../../web/src/lib/code-drafts.ts';
 import { findInPage } from '../../web/src/lib/pdf-search.ts';
-import { borderChanges, clearChanges, isBold, pasteChanges, unquote, usedValues } from '../../web/src/lib/format.ts';
+import { borderChanges, clearChanges, colorHex, fontFamilyChoices, isBold, pasteChanges, unquote, usedValues } from '../../web/src/lib/format.ts';
+import { hexToHsv, hsvToHex } from '../../web/src/lib/color-space.ts';
 
 const XML = `<report id="1">
   <body>
@@ -40,6 +41,35 @@ test('bold rule, font quotes, values used in the report', () => {
   assert.equal(unquote('"DejaVu Sans"'), 'DejaVu Sans');
   const xml = '<property name="fontFamily">&quot;DejaVu Sans&quot;</property><property name="color">#0F766E</property>';
   assert.deepEqual(usedValues(xml), { fonts: ['DejaVu Sans'], colors: ['#0F766E'] });
+});
+
+test('colours are shown as hex and font lists include the fonts of the report and the computer', () => {
+  assert.equal(colorHex('black'), '#000000');
+  assert.equal(colorHex(' Red '), '#ff0000');
+  assert.equal(colorHex('#ABC'), '#AABBCC');
+  assert.equal(colorHex('#547ABC'), '#547ABC');
+  assert.equal(colorHex('rgb(1, 2, 3)'), '#010203');
+  assert.equal(colorHex('rgba(255, 0, 128, 0.5)'), '#ff0080');
+  assert.equal(colorHex('rgb(50%, 25%, 0%)'), '#804000');
+  assert.equal(colorHex('0xFF00AA'), '#FF00AA');
+  assert.equal(colorHex('16711680'), '#ff0000');
+  const base = [{ name: 'serif', label: 'Serif' }, { name: 'sans-serif', label: 'Sans Serif' }];
+  assert.deepEqual(
+    fontFamilyChoices(base, ['DejaVu Sans', 'serif'], ['Times New Roman', 'Arial', 'arial']),
+    [
+      { name: 'serif', label: 'Serif' },
+      { name: 'sans-serif', label: 'Sans Serif' },
+      { name: 'DejaVu Sans', label: 'DejaVu Sans' },
+      { name: 'Arial', label: 'Arial' },
+      { name: 'Times New Roman', label: 'Times New Roman' },
+    ],
+  );
+  for (const hex of ['#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff', '#804000', '#1F2937', '#C02A2A']) {
+    assert.equal(hsvToHex(hexToHsv(hex)), hex.toLowerCase(), hex);
+  }
+  assert.deepEqual(hexToHsv('#ff0000'), { h: 0, s: 1, v: 1 });
+  assert.deepEqual(hexToHsv('#000000'), { h: 0, s: 0, v: 0 });
+  assert.deepEqual(hsvToHex({ h: 240, s: 1, v: 1 }), '#0000ff');
 });
 
 test('border, paste and clear changes', () => {

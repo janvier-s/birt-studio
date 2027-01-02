@@ -139,6 +139,11 @@ Proposed order: Command search, AI sees the pages, Automatic PDF copy, Saved sni
 
 Focus mode is "More room to work" [O37]. Several reports at once is "Several reports open" [O29], a separate and larger job: the engine holds one open report today.
 
+## Added on 2026-12-31, from a Nimbra discussion about Ask and Edit modes
+Source: https://github.com/nimbra-mail/desktop/discussions/1663#discussioncomment-20938817. Corentin Clichy's worry with a mode switch: forgetting which mode you are in.
+- [ ] **Clearer chat mode** - Show the current mode where you type, not only in the switch at the top of the chat and in the grey prompt text, which goes away once you type. Idea to try: the mode's colour and name beside the send button. (S)
+- [ ] **One read-only choice, to decide** - "Understand" and "Act" with the "Read only" permission both promise that nothing changes. Check what really differs, then decide whether to keep the modes, or have one chat where the permission does the work. (M)
+
 ## Left from the audit of 2026-12-29
 
 Small gaps found while fixing undo, renames and AI permissions.

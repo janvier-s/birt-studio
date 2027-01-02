@@ -3,8 +3,11 @@ import type { Lang, Messages } from '../i18n';
 
 /** The limits that count for a model: a limit shared by some models only is kept when it names this one. */
 export function windowsFor(windows: readonly QuotaWindow[], model: string): QuotaWindow[] {
-  const id = model.toLowerCase();
-  return windows.filter((w) => !w.scope || w.scope.toLowerCase().split(/[^a-z0-9]+/).some((word) => word.length > 2 && word !== 'and' && word !== 'models' && id.includes(word)));
+  const id = model.trim().toLowerCase();
+  if (!id) return [...windows];
+  const listed = windows.filter((w) => !w.scope || w.scope.toLowerCase().split(/[^a-z0-9]+/).some((word) => word.length > 2 && word !== 'and' && word !== 'models' && id.includes(word)));
+  // A model the scopes do not name still has the agent's limits: better the tightest of all than no ring
+  return listed.length > 0 ? listed : [...windows];
 }
 
 /** The one that will stop the user first */

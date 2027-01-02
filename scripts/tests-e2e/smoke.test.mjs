@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import axe from 'axe-core';
 
 const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'birt-e2e-')));
 const workspace = path.join(dir, 'reports');
@@ -2349,4 +2350,235 @@ flow('114. Picture files dropped on the page go where the mark is, and into the 
   await app.element(PRODUCT).dragTo(app.element(REVENUE));
   await until('the label in the other cell', async () => /<label id="49">[\s\S]*?<label id="51">|<label id="51">[\s\S]*?<label id="49">/.test((await engineXml()).match(/<cell id="50">[\s\S]*?<\/cell>/)?.[0] ?? ''));
   assert.notEqual(before, now);
+});
+
+/** WCAG 2.2 A and AA, by axe-core: run inside the page, since the policy of the page forbids inline scripts */
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+async function axeViolations(page) {
+  await page.evaluate(axe.source);
+  return page.evaluate(async (tags) => {
+    const result = await window.axe.run(document, { runOnly: { type: 'tag', values: tags } });
+    return result.violations.map((v) => ({
+      id: v.id, impact: v.impact, help: v.help,
+      nodes: v.nodes.map((n) => `${n.target.join(' ')}: ${(n.failureSummary ?? '').replace(/\s+/g, ' ')}`),
+    }));
+  }, AXE_TAGS);
+}
+async function accessible(page, view) {
+  assert.deepEqual(await axeViolations(page), [], `WCAG 2.2 AA, ${view}`);
+}
+
+flow('115. Accessibility: the screens meet WCAG 2.2 AA (axe-core)', {}, async ({ app }) => {
+  const { page } = app;
+  const reload = async (stored) => {
+    for (const [key, value] of Object.entries(stored)) await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`birt-studio-${key}`, value]);
+    await page.reload();
+    await see(app.element(TITLE), 'Best Selling Product');
+  };
+
+  await accessible(page, 'visual');
+
+  await reload({ 'panels-v1': JSON.stringify({ code: true, visual: true }) });
+  await app.panel('code').locator('.view-line').first().waitFor();
+  await accessible(page, 'code + visual');
+
+  await reload({ 'panels-v1': JSON.stringify({ visual: true, ai: true }) });
+  await app.panel('ai').locator('textarea').waitFor();
+  await accessible(page, 'visual + AI');
+
+  await reload({ 'panels-v1': JSON.stringify({ visual: true, preview: true }) });
+  await app.panel('preview').waitFor();
+  await accessible(page, 'visual + preview');
+
+  await app.bar.getByRole('button', { name: 'Réglages', exact: true }).click();
+  await app.dialog('Réglages').waitFor();
+  await accessible(page, 'settings');
+  await page.keyboard.press('Escape');
+  await app.dialog('Réglages').waitFor({ state: 'detached' });
+
+  await reload({ 'sidebar-sections': '["structure","data"]' });
+  await page.getByRole('button', { name: 'Nouvelle source de données' }).click();
+  await app.dialog('Nouvelle source de données').waitFor();
+  await accessible(page, 'new data source');
+  await page.keyboard.press('Escape');
+  await app.dialog('Nouvelle source de données').waitFor({ state: 'detached' });
+
+  // Dark and high contrast too: the canvas keeps its white paper and must stay readable
+  await reload({ theme: 'dark', contrast: 'more', 'sidebar-sections': '["structure"]', 'panels-v1': JSON.stringify({ visual: true, ai: true, code: true, preview: true }) });
+  await app.panel('ai').locator('textarea').waitFor();
+  await app.panel('code').locator('.view-line').first().waitFor();
+  await accessible(page, 'dark + high contrast, all panels');
+});
+
+flow('116. Properties fields explain themselves in a tooltip on hover and on Tab focus, in both languages', {}, async ({ app }) => {
+  const { page } = app;
+  await app.element(TITLE).click();
+  const properties = page.locator('[data-tour="properties"]');
+  await properties.getByRole('radio', { name: 'All' }).click();
+
+  // French interface with the default Eclipse BIRT terms: labels stay English, help is French
+  const font = properties.locator('[data-property="fontFamily"]');
+  const fontInput = font.locator('input:not([type="color"])').first();
+  await fontInput.hover();
+  const fontTip = page.getByRole('tooltip').filter({ hasText: 'fontFamily ·' });
+  await fontTip.waitFor();
+  const frenchHelp = await fontTip.innerText();
+  assert.match(frenchHelp, /première police disponible/);
+  assert.match(frenchHelp, /Saisissez un nom de police/);
+  assert.match(await fontTip.locator('strong').innerText(), /virgules/);
+  assert.deepEqual(await fontTip.locator('code').allTextContents(), ['serif', 'sans-serif', 'monospace']);
+  assert.match(frenchHelp, /fontFamily · \w+/);
+  assert.match(await font.innerText(), /Font/);
+
+  // Hovering does not stop typing in the field
+  const before = await engineXml();
+  await fontInput.click();
+  await fontInput.fill('DejaVu Sans');
+  await fontInput.press('Enter');
+  await until('the chosen font', async () => (await engineXml()).includes('<property name="fontFamily">"DejaVu Sans"</property>'));
+  await page.keyboard.press('ControlOrMeta+z');
+  await until('the first font again', async () => (await engineXml()) === before);
+
+  // Keyboard focus, after a Tab, shows the same help
+  await page.mouse.move(1590, 990);
+  await fontTip.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Tab');
+  await fontInput.focus();
+  await fontTip.waitFor();
+  assert.match(await fontTip.innerText(), /première police disponible/);
+
+  // A structure list has its own help on its Add button and its member fields too
+  const visibility = properties.locator('[data-property="visibility"]');
+  const listTip = page.getByRole('tooltip').filter({ hasText: 'visibility · struct' });
+  await visibility.getByRole('button', { name: 'Ajouter' }).hover();
+  await listTip.waitFor();
+  assert.match(await listTip.innerText(), /masquer cet élément/);
+  assert.match(await listTip.innerText(), /Ajouter/);
+  await visibility.getByRole('button', { name: 'Ajouter' }).click();
+  await visibility.getByRole('button', { name: 'Annuler' }).hover();
+  const cancelTip = page.getByRole('tooltip').filter({ hasText: 'Fermer le formulaire sans enregistrer' });
+  await cancelTip.waitFor();
+  await visibility.getByText('Format', { exact: true }).first().hover();
+  const memberTip = page.getByRole('tooltip').filter({ hasText: 'visibility.format ·' });
+  await memberTip.waitFor();
+  assert.match(await memberTip.innerText(), /où masquer l’élément/);
+  await visibility.getByRole('button', { name: 'Annuler' }).click();
+  await visibility.getByText('Visibility', { exact: true }).first().hover();
+  await listTip.waitFor();
+  assert.match(await listTip.innerText(), /masquer cet élément/);
+
+  // English interface: the same field explains itself in English
+  await app.button('Switch to English').click();
+  await app.button('Passer en français').waitFor();
+  await fontInput.hover();
+  await fontTip.waitFor();
+  const englishHelp = await fontTip.innerText();
+  assert.match(englishHelp, /Type a font name/);
+  assert.match(englishHelp, /commas/);
+  assert.match(englishHelp, /fontFamily · \w+/);
+  await page.keyboard.press('Escape');
+  await fontTip.waitFor({ state: 'hidden' });
+  await page.getByRole('textbox', { name: 'Font', exact: true }).first().hover();
+  const toolbarTip = page.getByRole('tooltip').filter({ hasText: 'first available font' });
+  await toolbarTip.waitFor();
+  assert.doesNotMatch(await toolbarTip.innerText(), /fontFamily ·/);
+});
+
+flow('117. Properties keep their group, colour pickers speak hex, and selecting text in a dialog keeps it open', { settings: { 'sidebar-sections': '["structure","data"]' } }, async ({ app }) => {
+  const { page } = app;
+  await app.element(TITLE).click();
+  const properties = page.locator('[data-tour="properties"]');
+  await properties.getByRole('radio', { name: 'Font & Text' }).click();
+  assert.equal(await properties.getByRole('radio', { name: 'Font & Text' }).getAttribute('aria-checked'), 'true');
+
+  await page.reload();
+  await see(app.element(TITLE), 'Best Selling Product');
+  await app.element(TITLE).click();
+  await properties.getByRole('radio', { name: 'Font & Text' }).waitFor();
+  assert.equal(await properties.getByRole('radio', { name: 'Font & Text' }).getAttribute('aria-checked'), 'true', 'the chosen group stays after a reload');
+
+  const titleXml = async () => (await engineXml()).match(/<label id="29">[\s\S]*?<\/label>/)?.[0] ?? '';
+  const color = properties.locator('[data-property="color"]');
+  const colorInput = color.locator('input').first();
+  assert.match(await colorInput.inputValue(), /^#[0-9a-f]{6}$/i);
+  await color.getByText('Font color', { exact: true }).first().hover();
+  const fieldTip = page.getByRole('tooltip').filter({ hasText: 'color · color' });
+  await fieldTip.waitFor();
+  await color.getByRole('button', { name: 'Choisir une couleur' }).click();
+  await fieldTip.waitFor({ state: 'hidden' });
+  const picker = page.getByRole('dialog', { name: 'Choisir une couleur' });
+  await picker.waitFor();
+  const panel = await picker.boundingBox();
+  assert.ok(panel && panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= 1600 && panel.y + panel.height <= 1000, `picker inside the window: ${JSON.stringify(panel)}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scrollbar');
+  assert.equal(await picker.locator('input[type="color"]').count(), 0, 'no native RGB picker');
+  const hex = picker.getByRole('textbox');
+  await hex.waitFor();
+  assert.match(await hex.inputValue(), /^#[0-9a-f]{6}$/i);
+  await picker.getByRole('slider', { name: 'Teinte' }).waitFor();
+  const area = picker.locator('[data-color-area]');
+  await area.waitFor();
+  const areaBox = await area.boundingBox();
+  await page.mouse.click(areaBox.x + areaBox.width - 1, areaBox.y + areaBox.height / 2);
+  await until('the picked colour', async () => {
+    const found = (await titleXml()).match(/<property name="color">(#[0-9a-f]{6})<\/property>/i);
+    return found && found[1].toLowerCase() !== '#000000';
+  });
+  await picker.getByRole('button', { name: '#ff0000', exact: true }).click();
+  await until('the red colour', async () => /<property name="color">#ff0000<\/property>/i.test(await titleXml()));
+
+  // A tooltip still waiting on its hover delay when the picker opens must not appear over it
+  await page.mouse.move(1200, 200);
+  await color.getByText('Font color', { exact: true }).first().hover();
+  await color.getByRole('button', { name: 'Choisir une couleur' }).click();
+  await picker.waitFor();
+  await page.waitForTimeout(600);
+  assert.equal(await page.getByRole('tooltip').filter({ hasText: 'color · color' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'detached' });
+
+  await page.getByRole('button', { name: 'Nouvelle source de données' }).click();
+  const form = app.dialog('Nouvelle source de données');
+  await form.waitFor();
+  await form.getByText('Type de base', { exact: true }).waitFor();
+  const address = form.getByLabel('Adresse de la base');
+  await address.waitFor();
+  const mysql = form.getByRole('button', { name: 'MySQL' });
+  await mysql.click();
+  assert.equal(await mysql.getAttribute('aria-pressed'), 'true');
+  assert.equal(await form.getByRole('button', { name: 'PostgreSQL' }).getAttribute('aria-pressed'), 'false');
+  const box = await address.boundingBox();
+  await page.mouse.move(box.x + 8, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(4, 4, { steps: 6 });
+  await page.mouse.up();
+  await form.waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await form.waitFor({ state: 'detached' });
+});
+
+flow('118. A dark page keeps chosen colours and picks readable text for the background behind it', { settings: { 'sidebar-sections': '["structure"]', 'visual-dark': 'on' } }, async ({ app }) => {
+  const { page } = app;
+  const face = app.element(TITLE);
+  await face.click();
+  const properties = page.locator('[data-tour="properties"]');
+  await properties.getByRole('radio', { name: 'All' }).click();
+  const color = properties.locator('[data-property="color"] input').first();
+  await color.fill('#FFD700');
+  await color.press('Enter');
+  await until('the gold colour in the XML', async () => /<label id="29">[\s\S]*?<property name="color">#ffd700<\/property>/i.test(await engineXml()));
+  const style = await page.evaluate(() => {
+    const pageEl = document.querySelector('[data-canvas-page]');
+    const title = document.querySelector('[data-panel="visual"] [data-element-id="29"]:not([role="treeitem"])');
+    const product = document.querySelector('[data-panel="visual"] [data-element-id="49"]:not([role="treeitem"])');
+    const of = (el) => {
+      const css = getComputedStyle(el);
+      return { color: css.color, filter: css.filter };
+    };
+    return { page: { ...of(pageEl), background: getComputedStyle(pageEl).backgroundColor }, title: of(title), product: of(product) };
+  });
+  assert.equal(style.page.filter, 'none', 'no colour filter on the page');
+  assert.notEqual(style.page.background, 'rgb(255, 255, 255)');
+  assert.equal(style.title.color, 'rgb(255, 215, 0)', 'the chosen gold stays exact');
+  assert.equal(style.product.color, 'rgb(10, 10, 10)', 'dark text stays dark on the light header behind it');
 });

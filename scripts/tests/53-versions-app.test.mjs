@@ -173,6 +173,21 @@ describe('Versions in the app', () => {
     assert.equal((await call('/api/settings/versions', { method: 'POST', json: { days: 5 } })).status, 409);
   });
 
+  test('unsaved edits since the last version are shown, and a saved one keeps what changed', async () => {
+    const setColor = (value) => call('/api/element/19/property', { method: 'POST', json: { name: 'color', value } });
+    assert.equal((await setColor('#000000')).status, 200);
+    await call('/api/versions', { method: 'POST', json: {} });
+    const before = await call(`/api/versions?report=${encodeURIComponent(report)}`);
+    assert.equal(before.pending, null);
+    assert.equal((await setColor('#ff0000')).status, 200);
+    const shown = await call(`/api/versions?report=${encodeURIComponent(report)}`);
+    assert.deepEqual(shown.pending.changed.items, [{ type: 'Label', name: 'While it is off', properties: [{ name: 'color', from: '#000000', to: '#FF0000' }] }]);
+    await call('/api/versions', { method: 'POST', json: {} });
+    const after = await call(`/api/versions?report=${encodeURIComponent(report)}`);
+    assert.equal(after.pending, null);
+    assert.deepEqual(after.versions[0].summary.changed.items[0].properties, [{ name: 'color', from: '#000000', to: '#FF0000' }]);
+  });
+
   test('the settings page counts them, and deletes those of one BIRT or all of them', async () => {
     const page = await call('/api/settings/versions');
     assert.equal(page.reports.length, 2);

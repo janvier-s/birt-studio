@@ -38,6 +38,7 @@ import type {
   ParameterChoice,
   ParamValue,
   PreviewDataSetPayload,
+  UpdateDataSetPayload,
   ReportSnapshot,
   ComputedColumnInfo,
   DatabaseSchema,
@@ -435,6 +436,11 @@ export const api = {
     }),
   createDataSet: (payload: CreateDataSetPayload) =>
     jsonReq<{ ok: boolean; id?: number; newId?: number; report: ReportSnapshot; columnsError?: string }>('/api/data/dataset', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateDataSet: (id: number, payload: UpdateDataSetPayload) =>
+    jsonReq<{ ok: boolean; id: number; report: ReportSnapshot; columnsError?: string }>(`/api/data/dataset/${id}`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

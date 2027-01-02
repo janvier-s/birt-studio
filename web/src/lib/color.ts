@@ -33,14 +33,43 @@ export function readable(color: string, background: string, toward: '#000000' | 
 }
 
 /** The variables of index.css that follow the accent colour. `surface`: the background, when a theme changes it. */
-export function accentVariables(accent: string, dark: boolean, surface?: string): Record<string, string> {
+export function accentVariables(accent: string, dark: boolean, surface?: string, moreContrast = false, surfaces?: readonly string[]): Record<string, string> {
   if (!accent) return {};
   const background = surface ?? (dark ? '#121212' : '#ffffff');
   const toward = dark ? '#ffffff' : '#000000';
+  // High contrast checks every surface a link or a ring may sit on
+  const backs = moreContrast && surfaces?.length ? surfaces : [background];
+  const readableOn = (least: number) => {
+    if (backs.length === 1) return readable(accent, backs[0], toward, least);
+    for (let part = 0; part < 1; part += 0.05) {
+      const mixed = mix(accent, toward, part);
+      if (backs.every((back) => contrast(mixed, back) >= least)) return mixed;
+    }
+    return toward;
+  };
+  // The text of a filled control: of white and of the near black, the one that is read best
+  const bestOn = (fill: string) => (contrast(fill, '#ffffff') >= contrast(fill, '#0a0a0a') ? '#ffffff' : '#0a0a0a');
+  let primary = accent;
+  let on = bestOn(primary);
+  // High contrast: a filled control reads at 7:1, and its edge is seen on the page (3:1).
+  // The accent moves the little it needs to, toward the text of its mode.
+  if (moreContrast && (contrast(primary, on) < 7 || backs.some((back) => contrast(primary, back) < 3))) {
+    primary = toward;
+    on = bestOn(primary);
+    for (let part = 0; part <= 1; part += 0.05) {
+      const fill = mix(accent, toward, part);
+      const text = bestOn(fill);
+      if (contrast(fill, text) >= 7 && backs.every((back) => contrast(fill, back) >= 3)) {
+        primary = fill;
+        on = text;
+        break;
+      }
+    }
+  }
   return {
-    '--primary': accent,
-    '--primary-foreground': contrast(accent, '#ffffff') >= 4.5 ? '#ffffff' : contrast(accent, '#0a0a0a') >= 4.5 ? '#0a0a0a' : '#ffffff',
-    '--ring': readable(accent, background, toward, 3),
-    '--link': readable(accent, background, toward, 5),
+    '--primary': primary,
+    '--primary-foreground': on,
+    '--ring': readableOn(moreContrast ? 7 : 3),
+    '--link': readableOn(moreContrast ? 7 : 5),
   };
 }

@@ -56,6 +56,9 @@ export function SectionStack<Id extends string>({ sections, open, onToggle, divi
       {sections.map((section, i) => {
         const isOpen = open.includes(section.id);
         const above = sections.slice(0, i).filter((s) => open.includes(s.id)).pop();
+        const aboveShare = above ? shares[above.id] ?? usual : usual;
+        const belowShare = shares[section.id] ?? usual;
+        const share = Math.round((aboveShare / (aboveShare + belowShare)) * 100);
         return (
           <Fragment key={section.id}>
             {above && isOpen && (
@@ -63,6 +66,10 @@ export function SectionStack<Id extends string>({ sections, open, onToggle, divi
                 role="separator"
                 aria-orientation="horizontal"
                 aria-label={dividerLabel}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={share}
+                aria-valuetext={`${share} %`}
                 tabIndex={0}
                 onPointerDown={(e) => {
                   const move = mover(above.id, section.id);

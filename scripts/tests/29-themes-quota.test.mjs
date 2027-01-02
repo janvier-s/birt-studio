@@ -70,7 +70,10 @@ describe('Quota of the agents', () => {
     assert.deepEqual(quota.windows.map((w) => [w.scope, w.minutes, w.used, w.resets !== null]), [['Gemini Models', 300, 0, false], ['Gemini Models', 10080, 0, true], ['Claude and GPT models', 10080, 100, false]]);
     assert.equal(tightest(windowsFor(quota.windows, 'gemini-neon')).used, 0);
     assert.equal(tightest(windowsFor(quota.windows, 'claude-opus-5-5')).used, 100);
-    assert.equal(tightest(windowsFor(quota.windows, '')), undefined);
+    // No model chosen yet: the agent decides, so show its tightest limit
+    assert.equal(tightest(windowsFor(quota.windows, '')).used, 100);
+    assert.equal(tightest(windowsFor(quota.windows, '  ')).used, 100);
+    assert.equal(tightest(windowsFor(quota.windows, 'unlisted-model')).used, 100);
   });
 
   test('Copilot: only the limits that exist', () => {

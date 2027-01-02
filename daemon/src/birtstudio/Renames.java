@@ -96,17 +96,10 @@ final class Renames {
 
     /** In one undo step. Gives the number of places that followed. */
     static int rename(DesignElementHandle h, String name) throws Exception {
-        String old = h.getName();
-        if (old == null || old.equals(name)) return 0;
-        ReportDesignHandle design = (ReportDesignHandle) h.getModuleHandle();
-        Walk walk = walkOf(h, old, name);
-        int count = count(walk).count;
-        CommandStack cs = design.getCommandStack();
+        CommandStack cs = ((ReportDesignHandle) h.getModuleHandle()).getCommandStack();
         cs.startTrans("Rename everywhere");
         try {
-            h.setName(name);
-            // BIRT follows some of them by itself: this finds the ones that still have the old name
-            walk.on(new Tally(true));
+            int count = renameIn(h, name);
             cs.commit();
             return count;
         } catch (Throwable t) {
@@ -115,6 +108,18 @@ final class Renames {
             if (t instanceof Exception ex) throw ex;
             throw new RuntimeException(t);
         }
+    }
+
+    /** The same, inside a transaction the caller already opened. */
+    static int renameIn(DesignElementHandle h, String name) throws Exception {
+        String old = h.getName();
+        if (old == null || old.equals(name)) return 0;
+        Walk walk = walkOf(h, old, name);
+        int count = count(walk).count;
+        h.setName(name);
+        // BIRT follows some of them by itself: this finds the ones that still have the old name
+        walk.on(new Tally(true));
+        return count;
     }
 
     /** Through an item that uses the bindings of another, it is the binding of the other that is renamed, for both. */

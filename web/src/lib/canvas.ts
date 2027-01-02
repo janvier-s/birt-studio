@@ -1,6 +1,9 @@
 // Pure helpers behind the visual canvas (tested in scripts/tests/01d-canvas.test.mjs).
 import type { CSSProperties } from 'react';
 import { canvasFont } from './font-names.ts';
+import { colorHex } from './format.ts';
+import { hexToRgb, rgbToHsv } from './color-space.ts';
+import { contrast } from './color.ts';
 
 export type TextSegment =
   | { kind: 'text'; value: string }
@@ -221,12 +224,26 @@ export function filterFiles<F extends { name: string; relPath: string }>(files: 
   return files.filter((f) => words.every((w) => fold(`${f.name} ${f.relPath}`).includes(w)));
 }
 
+/** A dark page keeps chosen colours; neutral text picks the ink that reads best on its background. */
+function darkPageText(value: string, background: string): string {
+  const hex = colorHex(value);
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return value;
+  const [r, g, b] = hexToRgb(hex);
+  const { s, v } = rgbToHsv(r, g, b);
+  if (s >= 0.1 || (v >= 0.2 && v <= 0.85)) return value;
+  const behind = /^#[0-9a-f]{6}$/i.test(colorHex(background)) ? colorHex(background) : '#161616';
+  const light = '#f2f2f2';
+  const ink = '#0a0a0a';
+  return contrast(light, behind) >= contrast(ink, behind) ? light : ink;
+}
+
 /** BIRT style properties, as computed by the daemon, to CSS for the canvas. */
-export function birtToCss(s?: Record<string, string>): CSSProperties {
+export function birtToCss(s?: Record<string, string>, dark = false, background = '#161616'): CSSProperties {
   if (!s) return {};
   const css: CSSProperties = {};
+  const behind = s.backgroundColor || background;
   if (s.backgroundColor) css.backgroundColor = s.backgroundColor;
-  if (s.color) css.color = s.color;
+  if (s.color) css.color = dark ? darkPageText(s.color, behind) : s.color;
   if (s.fontFamily) css.fontFamily = canvasFont(s.fontFamily);
   if (s.fontSize) css.fontSize = s.fontSize;
   if (s.fontWeight) css.fontWeight = s.fontWeight as any;
@@ -278,7 +295,9 @@ export const PAPER_THEME = {
   '--border': '#d9d9d9',
   '--border-soft': '#ebebeb',
   '--field': '#ffffff',
+  '--paper': '#ffffff',
   '--primary': '#195be3',
+  '--primary-foreground': '#ffffff',
   '--link': '#1650c8',
   '--ring': '#195be3',
   '--success': '#07703b',
@@ -286,6 +305,27 @@ export const PAPER_THEME = {
   '--destructive': '#c5221f',
   color: '#0a0a0a',
   colorScheme: 'light',
+} as Record<string, string>;
+
+/** The same page controls on a dark page: BIRT colours stay as they were chosen. */
+export const DARK_PAPER_THEME = {
+  ...PAPER_THEME,
+  '--background': '#161616',
+  '--foreground': '#f2f2f2',
+  '--muted-foreground': '#a3a3a3',
+  '--fill': '#262626',
+  '--selected': '#303030',
+  '--border': '#3a3a3a',
+  '--border-soft': '#2b2b2b',
+  '--field': '#1e1e1e',
+  '--paper': '#161616',
+  '--link': '#8fb4ff',
+  '--ring': '#8fb4ff',
+  '--success': '#5fd8a3',
+  '--warning': '#f5b96a',
+  '--destructive': '#ff8a82',
+  color: '#f2f2f2',
+  colorScheme: 'dark',
 } as Record<string, string>;
 
 interface CellNode {

@@ -1,3 +1,4 @@
+import { FieldHelp } from './ui/field-help';
 import { actionFor, useKeys } from '../lib/shortcuts';
 import { withKeys } from './ui/menu';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -5,10 +6,11 @@ import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Gr
 import { api } from '../api';
 import type { ElementInspector } from '../types';
 import type { Messages } from '../i18n';
-import { borderChanges, fontSizeValue, FONT_SIZES, GENERIC_FONTS, isBold, unquote, usedValues, type Change, type Formatting } from '../lib/format';
+import { borderChanges, colorHex, fontSizeValue, FONT_SIZES, GENERIC_FONTS, isBold, unquote, usedValues, type Change, type Formatting } from '../lib/format';
 import { IconButton } from './ui/icon-button';
 import { Button } from './ui/button';
 import { Popover } from './ui/popover';
+import { ColorPicker } from './ui/color-picker';
 import { useFonts } from '../lib/fonts';
 import { FontWarning } from './FontWarning';
 import { cn, FOCUS_RING } from '../lib/cn';
@@ -41,8 +43,9 @@ export function formatting(inspector: ElementInspector): Formatting {
 }
 
 /** A field that takes any value, with the usual ones in a list; written on Enter or on leaving */
-export function ValueField({ label, value, grey, options, width, listLabel, onCommit }: {
+export function ValueField({ label, help, value, grey, options, width, listLabel, onCommit }: {
   label: string;
+  help?: string;
   value: string;
   grey?: boolean;
   options?: string[];
@@ -64,19 +67,21 @@ export function ValueField({ label, value, grey, options, width, listLabel, onCo
   };
   return (
     <span className="relative inline-flex shrink-0 items-center">
-      <input
-        aria-label={label}
-        title={label}
-        placeholder={label}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') void commit();
-          if (e.key === 'Escape') setDraft(value);
-        }}
-        className={cn(FIELD, width, options && 'pr-5', grey && 'text-muted-foreground')}
-      />
+      <FieldHelp text={help}>
+        <input
+          aria-label={label}
+          title={help ? undefined : label}
+          placeholder={label}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void commit();
+            if (e.key === 'Escape') setDraft(value);
+          }}
+          className={cn(FIELD, width, options && 'pr-5', grey && 'text-muted-foreground')}
+        />
+      </FieldHelp>
       {options && (
         <>
           <ChevronDown aria-hidden className="pointer-events-none absolute right-1 size-3.5 text-muted-foreground" />
@@ -93,27 +98,32 @@ export function ValueField({ label, value, grey, options, width, listLabel, onCo
 }
 
 function ColorList({ value, used, t, onPick }: { value: string; used: string[]; t: Messages; onPick: (color: string) => void }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  // Dragging in the picker sends dozens of colours: keep one change, one undo step
-  useEffect(() => {
-    if (picked === null) return;
-    const timer = setTimeout(() => onPick(picked), 350);
-    return () => clearTimeout(timer);
-  }, [picked]);
+  const pick = (color: string) => onPick(color ? colorHex(color) : '');
   return (
     <>
       <div className="flex items-center gap-1.5">
-        <input type="color" aria-label={t.fmt.picker} title={t.fmt.picker} value={picked ?? (/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000')} onChange={(e) => setPicked(e.target.value)} className="h-6 w-8 cursor-pointer" />
-        <ValueField label={t.fmt.hex} value={value} width="w-32" onCommit={onPick} />
+        <span className="size-6 shrink-0">
+          <ColorPicker
+            className="inline-flex size-full shrink-0"
+            value={value}
+            label={t.fmt.picker}
+            hexLabel={t.fmt.hex}
+            hueLabel={t.pickColorHue}
+            areaLabel={t.pickColorArea}
+            showHex={false}
+            onCommit={pick}
+          />
+        </span>
+        <ValueField label={t.fmt.hex} value={colorHex(value)} width="w-32" onCommit={pick} />
       </div>
       {used.length > 0 && (
         <div className="flex max-w-52 flex-wrap gap-1">
           {used.map((color) => (
-            <button key={color} type="button" title={color} aria-label={color} onClick={() => onPick(color)} style={{ background: color }} className={cn('size-5 cursor-pointer rounded border border-border', FOCUS_RING)} />
+            <button key={color} type="button" title={color} aria-label={color} onClick={() => pick(color)} style={{ background: color }} className={cn('size-5 cursor-pointer rounded border border-border', FOCUS_RING)} />
           ))}
         </div>
       )}
-      <Button variant="outline" size="sm" onClick={() => onPick('')}>{t.fmt.inherit}</Button>
+      <Button variant="outline" size="sm" tooltip={t.fmt.inheritHint} onClick={() => onPick('')}>{t.fmt.inherit}</Button>
     </>
   );
 }
@@ -189,10 +199,10 @@ export function useFormat({ inspector, xml, t, onSetProperty, selectedIds, onSet
     const Current = current;
     return (
       <>
-        <ValueField key={`font-${activeInspector?.id}`} label={t.fmt.font} listLabel={t.fmt.more} width="w-28" grey={grey('fontFamily')} value={unquote(value('fontFamily'))}
+        <ValueField key={`font-${activeInspector?.id}`} label={t.fmt.font} help={t.romHelp('fontFamily', 'string')} listLabel={t.fmt.more} width="w-28" grey={grey('fontFamily')} value={unquote(value('fontFamily'))}
           options={[...new Set([...fonts, ...GENERIC_FONTS, ...(installed ?? [])])]} onCommit={(v) => set('fontFamily', v)} />
         <FontWarning value={value('fontFamily')} t={t} iconOnly />
-        <ValueField key={`size-${activeInspector?.id}`} label={t.fmt.size} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
+        <ValueField key={`size-${activeInspector?.id}`} label={t.fmt.size} help={t.romHelp('fontSize', 'dimension')} listLabel={t.fmt.more} width="w-16" grey={grey('fontSize')} value={value('fontSize')}
           options={FONT_SIZES} onCommit={(v) => set('fontSize', fontSizeValue(v))} />
         <span className="flex shrink-0 items-center gap-0.5">
           <IconButton label={withKeys({ label: t.fmt.bold, shortcut: keys('bold') })} caption={t.fmt.bold} side="bottom" pressed={isBold(value('fontWeight'))} onClick={toggles.bold}><Bold aria-hidden /></IconButton>
@@ -256,17 +266,17 @@ export function useFormat({ inspector, xml, t, onSetProperty, selectedIds, onSet
                 </span>
                 <span className="flex items-center gap-1.5">
                   <ValueField label={t.fmt.width} listLabel={t.fmt.more} width="w-20" value={border.width} options={WIDTHS} onCommit={(width) => setBorder((b) => ({ ...b, width }))} />
-                  <ValueField label={t.fmt.lineColor} width="w-24" value={border.color} onCommit={(color) => setBorder((b) => ({ ...b, color: color || 'black' }))} />
+                  <ValueField label={t.fmt.lineColor} width="w-24" value={colorHex(border.color)} onCommit={(color) => setBorder((b) => ({ ...b, color: color ? colorHex(color) : '#000000' }))} />
                 </span>
                 <span role="group" aria-label={t.fmt.lineColor} className="flex max-w-52 flex-wrap gap-1">
                   {[...new Set(['black', 'gray', 'silver', ...colors])].map((color) => (
                     <button
                       key={color}
                       type="button"
-                      title={color}
-                      aria-label={color}
-                      aria-pressed={border.color === color}
-                      onClick={() => setBorder((b) => ({ ...b, color }))}
+                      title={colorHex(color)}
+                      aria-label={colorHex(color)}
+                      aria-pressed={colorHex(border.color) === colorHex(color)}
+                      onClick={() => setBorder((b) => ({ ...b, color: colorHex(color) }))}
                       style={{ background: color }}
                       className={cn('size-5 cursor-pointer rounded border border-border aria-pressed:ring-2 aria-pressed:ring-primary', FOCUS_RING)}
                     />

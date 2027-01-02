@@ -1,16 +1,118 @@
-// What changed between two versions of a BIRT, element by element. Names and kinds only: a value may be a password.
+// What changed between two versions of a BIRT, element by element. Values are only shown for safe presentation settings: a value may be a password or a query.
 
 /** Above this the text is not read element by element: only its size is compared */
 const MAX_TEXT = 3_000_000;
 const SHOWN = 4;
+/** Longer than this, or on several lines: only said to have changed. The comparison shows the text */
+export const MAX_VALUE = 80;
+/** Settings whose value is never shown, also in the changes of an answer */
+export const SECRET = /password|passwd|secret|token|odaurl|privatedriverproperties/i;
 
 export const TAG = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([\w:-]+)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
 const SLOT = /^(header|detail|footer)$/;
 const attribute = (attributes, name) => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1];
 const plain = (text) => text
   .replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1')
-  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&')
   .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+/** The same for a value: its lines and spaces are kept, for a script too */
+const plainValue = (text) => text
+  .replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
+
+/** The settings written in the text of one element (`own` of `elementsOf`): path -> value. */
+function settingsOf(element) {
+  const values = new Map();
+  const secret = new Set();
+  const scripts = new Set();
+  const end = element.own.indexOf('\n');
+  // Attributes, on the first line
+  for (const [, name, value] of element.own.slice(0, end).matchAll(/([\w:-]+)="([^"]*)"/g)) if (name !== 'id') values.set(name, plainValue(value));
+  const open = []; // { key, seen, text, leaf }
+  let last = 0;
+  const body = element.own.slice(end + 1);
+  const root = { key: '', seen: new Map(), text: '', leaf: false };
+  const top = () => open.at(-1) ?? root;
+  const text = (part) => { if (part.trim()) top().text += part.startsWith('<![CDATA[') ? plainValue(part) : plainValue(part.trim()); };
+  for (const match of body.matchAll(TAG)) {
+    text(body.slice(last, match.index));
+    last = match.index + match[0].length;
+    const [whole, closing, tag, attributes = ''] = match;
+    if (!tag) {
+      if (whole.startsWith('<![CDATA[')) text(whole);
+      continue;
+    }
+    if (closing) {
+      const closed = open.pop();
+      if (closed?.leaf && closed.text) values.set(closed.key, closed.text);
+      continue;
+    }
+    const parent = top();
+    parent.leaf = false;
+    const name = /(?:^|\s)name="([^"]*)"/.exec(attributes)?.[1] ?? tag;
+    const n = parent.seen.get(name) ?? 0;
+    parent.seen.set(name, n + 1);
+    const key = `${parent.key ? `${parent.key}/` : ''}${name}${n ? `#${n}` : ''}`;
+    if (tag === 'encrypted-property') secret.add(key);
+    if (tag === 'method') scripts.add(key);
+    // The key of a translated text, the kind of an expression
+    for (const [, attribute, value] of attributes.matchAll(/([\w:-]+)="([^"]*)"/g)) if (attribute !== 'name') values.set(`${key}/@${attribute}`, plainValue(value));
+    if (!attributes.endsWith('/')) open.push({ key, seen: new Map(), text: '', leaf: true });
+  }
+  return { values, secret, scripts };
+}
+
+export const shortValue = (value) => value === undefined || (value.length <= MAX_VALUE && !value.includes('\n'));
+
+/** [{ name, part?, script?, from?, to?, hidden?, long? }]: `part` is the detail inside a list or a structure. No `from`: it was not set. */
+export function propertiesChanged(old, now) {
+  const [a, b] = [settingsOf(old), settingsOf(now)];
+  const groups = new Map(); // Property -> its paths that differ
+  for (const key of new Set([...a.values.keys(), ...b.values.keys()])) {
+    if (a.values.get(key) === b.values.get(key)) continue;
+    const name = key.split('/')[0].replace(/#\d+$/, '');
+    groups.set(name, [...(groups.get(name) ?? []), key]);
+  }
+  return [...groups].map(([name, keys]) => {
+    if (keys.some((key) => SECRET.test(key) || a.secret.has(key) || b.secret.has(key))) return { name, hidden: true };
+    const only = keys.filter((key) => !key.includes('/@'));
+    // Several details at once: the comparison says them better
+    if (only.length !== 1) return { name, long: true };
+    const [key] = only;
+    const part = key.includes('/') ? key.split('/').at(-1).replace(/#\d+$/, '') : undefined;
+    const [from, to] = [a.values.get(key), b.values.get(key)];
+    return { name, ...(part && { part }), ...((a.scripts.has(key) || b.scripts.has(key)) && { script: true }), ...(shortValue(from) && shortValue(to) ? { from, to } : { long: true }) };
+  });
+}
+
+// Presentation settings whose value is safe to read in a list or a commit message. Never a query, a script or an address.
+const SAFE_VALUE = new Set([
+  'color', 'backgroundColor', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant',
+  'textAlign', 'verticalAlign', 'textUnderline', 'textOverline', 'textLineThrough', 'textDecoration',
+  'textTransform', 'textIndent', 'letterSpacing', 'wordSpacing', 'lineHeight', 'whiteSpace',
+  'borderTopStyle', 'borderTopWidth', 'borderTopColor', 'borderBottomStyle', 'borderBottomWidth', 'borderBottomColor',
+  'borderLeftStyle', 'borderLeftWidth', 'borderLeftColor', 'borderRightStyle', 'borderRightWidth', 'borderRightColor',
+  'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'topMargin', 'bottomMargin', 'leftMargin', 'rightMargin',
+  'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight',
+  'width', 'height', 'x', 'y', 'zIndex', 'orientation', 'size', 'scale', 'fitToContainer', 'proportionalScale',
+  'visibility', 'display', 'isVisible', 'showIfBlank', 'canShrink', 'overflow',
+  'pageBreakBefore', 'pageBreakAfter', 'pageBreakInside', 'repeatHeader', 'text', 'content',
+]);
+
+/** The changed settings that may appear in a version list: no secrets, and values only for safe presentation settings. */
+function propertyDetails(old, now, hiddenName) {
+  return propertiesChanged(old, now).flatMap((p) => {
+    if (p.hidden) return [];
+    // The name of the element already says this change: "label A -> B"
+    if (hiddenName && p.name === hiddenName && !p.part) return [];
+    const kept = { name: p.name, ...(p.part && { part: p.part }) };
+    if (!p.long && !p.script && SAFE_VALUE.has(p.name) && !p.part) {
+      if (p.from !== undefined) kept.from = p.from;
+      if (p.to !== undefined) kept.to = p.to;
+    }
+    return [kept];
+  });
+}
 /** "oda-data-set" is "OdaDataSet" in the rest of the app */
 const typeOf = (tag) => (tag === 'report' ? 'ReportDesign' : tag.replace(/(?:^|-)(\w)/g, (_, c) => c.toUpperCase()));
 
@@ -90,8 +192,14 @@ const nameOf = (e) => e.name || e.label;
 const shown = (elements, old) => ({
   count: elements.length,
   items: elements.slice(0, SHOWN).map((e) => {
-    const was = old && nameOf(old.get(e.id));
-    return { type: e.type, ...(e.extension && { extension: e.extension }), name: nameOf(e), ...(was && was !== nameOf(e) && { was }) };
+    const prev = old?.get(e.id);
+    const was = prev && nameOf(prev);
+    const renamed = Boolean(was && was !== nameOf(e));
+    const properties = prev ? propertyDetails(prev, e, renamed ? LABELS[e.tag] : undefined) : [];
+    return {
+      type: e.type, ...(e.extension && { extension: e.extension }), name: nameOf(e),
+      ...(renamed && { was }), ...(properties.length > 0 && { properties }),
+    };
   }),
 });
 
@@ -100,7 +208,7 @@ export function summarize(before, after) {
   const found = compareElements(before, after);
   if (found.sizes) return found;
   const { old, added, removed, changed, moved } = found;
-  return { added: shown(added), removed: shown(removed), changed: shown(changed, old), moved: shown(moved) };
+  return { v: 2, added: shown(added), removed: shown(removed), changed: shown(changed, old), moved: shown(moved) };
 }
 
 /** The elements themselves: { old, now } as `elementsOf` gives them, and the lists of those added, removed, changed and moved. */

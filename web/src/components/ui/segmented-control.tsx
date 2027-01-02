@@ -13,7 +13,7 @@ export interface SegmentedOption<Value extends string> {
 }
 
 /** A choice between 2 to 6 options. Arrows, Home and End move the choice. */
-export function SegmentedControl<Value extends string>({ value, onValueChange, options, label, className, compact }: {
+export function SegmentedControl<Value extends string>({ value, onValueChange, options, label, className, compact, disabled }: {
   value: Value;
   onValueChange: (value: Value) => void;
   options: readonly SegmentedOption<Value>[];
@@ -21,11 +21,13 @@ export function SegmentedControl<Value extends string>({ value, onValueChange, o
   className?: string;
   /** In a narrow container (`@container`), only the chosen option keeps its text */
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const chosen = options.findIndex((o) => o.value === value);
 
   function onKeyDown(event: KeyboardEvent) {
+    if (disabled) return;
     const last = options.length - 1;
     const to: Record<string, number> = {
       ArrowRight: chosen >= last ? 0 : chosen + 1,
@@ -43,7 +45,7 @@ export function SegmentedControl<Value extends string>({ value, onValueChange, o
   }
 
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={cn('flex shrink-0 gap-0.5 rounded-full bg-fill p-0.5', className)}>
+    <div role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown} className={cn('flex shrink-0 gap-0.5 rounded-full bg-fill p-0.5', disabled && 'opacity-60', className)}>
       {options.map((option, i) => {
         const checked = i === chosen;
         const item = (
@@ -55,9 +57,11 @@ export function SegmentedControl<Value extends string>({ value, onValueChange, o
             aria-checked={checked}
             aria-label={option.label}
             tabIndex={i === Math.max(chosen, 0) ? 0 : -1}
+            disabled={disabled}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              'flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-dense font-medium transition-colors [&_svg]:size-3.5',
+              'flex h-6 items-center gap-1.5 rounded-full px-2.5 text-dense font-medium transition-colors [&_svg]:size-3.5',
+              disabled ? 'cursor-default' : 'cursor-pointer',
               checked ? (option.chosenClass ?? 'bg-primary text-primary-foreground') : 'text-muted-foreground hover:text-foreground',
               FOCUS_RING,
             )}

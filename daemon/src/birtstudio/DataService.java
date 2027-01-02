@@ -406,6 +406,50 @@ final class DataService {
         }
     }
 
+    /** Changes a data set and its known columns in one undo step. `body` names only what changes. */
+    static long updateDataSet(ReportDesignHandle design, DataSetHandle dsh, Map<String, Object> body) throws Exception {
+        String name = body.containsKey("name") ? str(body.get("name"), "").trim() : null;
+        if (name != null && name.isBlank()) {
+            throw new IllegalArgumentException("DataSet name is required.");
+        }
+        String dataSourceName = body.containsKey("dataSource") ? str(body.get("dataSource"), "").trim() : null;
+        if (dataSourceName != null && dataSourceName.isBlank()) {
+            throw new IllegalArgumentException("DataSet data source is required.");
+        }
+        CommandStack cs = design.getCommandStack();
+        cs.startTrans("Change Data Set");
+        try {
+            if (name != null && !name.equals(dsh.getName())) Renames.renameIn(dsh, name);
+            if (dataSourceName != null && !dataSourceName.equals(dsh.getDataSourceName())) dsh.setDataSource(dataSourceName);
+            if (dsh instanceof OdaDataSetHandle ods && body.containsKey("queryText")) {
+                String query = str(body.get("queryText"), "");
+                if (query.isBlank()) throw new IllegalArgumentException("Query text is required.");
+                if (!query.equals(ods.getQueryText())) ods.setQueryText(query);
+            }
+            if (body.containsKey("columns")) {
+                List<?> rawCols = body.get("columns") instanceof List<?> l ? l : Collections.emptyList();
+                replaceDataSetColumns(dsh, rawCols);
+            }
+            cs.commit();
+            return dsh.getID();
+        } catch (Throwable t) {
+            cs.rollback();
+            if (t instanceof Error err) throw err;
+            if (t instanceof Exception ex) throw ex;
+            throw new RuntimeException(t);
+        }
+    }
+
+    /** Replaces the known columns and keeps the computed ones. */
+    static void replaceDataSetColumns(DataSetHandle dsh, List<?> rawCols) throws Exception {
+        for (String prop : List.of(DataSetHandle.RESULT_SET_PROP, DataSetHandle.RESULT_SET_HINTS_PROP)) {
+            PropertyHandle list = dsh.getPropertyHandle(prop);
+            if (list == null || list.getListValue() == null) continue;
+            for (int i = list.getListValue().size() - 1; i >= 0; i--) list.removeItem(i);
+        }
+        populateDataSetColumns(dsh, rawCols);
+    }
+
     private static String inferOdaDataSetExtensionId(ReportDesignHandle design, String dataSourceName) {
         if (dataSourceName != null && !dataSourceName.isBlank()) {
             DataSourceHandle dsrc = design.findDataSource(dataSourceName);
@@ -481,6 +525,24 @@ final class DataService {
         try {
             // BIRT changes a name that is taken
             return columnsOf(designEngine, copy, copy.getElementByID(createDataSet(copy, body)).getName(), baseName, trusted, body.get("connection"));
+        } finally {
+            copy.close();
+        }
+    }
+
+    /** The columns a changed data set will have, read on a copy of the report with its new query and source. */
+    static List<Map<String, Object>> readColumnsForUpdate(
+        IDesignEngine designEngine, byte[] designXmlBytes, String baseName, boolean trusted, long id, Map<String, Object> body
+    ) throws Exception {
+        ModuleOption options = ReportResources.options(baseName, !trusted);
+        SessionHandle tmpSession = designEngine.newSessionHandle(ULocale.ENGLISH);
+        ReportDesignHandle copy = options != null
+            ? tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes), options)
+            : tmpSession.openDesign(baseName, new ByteArrayInputStream(designXmlBytes));
+        try {
+            if (!(copy.getElementByID(id) instanceof DataSetHandle copyDs)) throw new IllegalArgumentException("Element #" + id + " is not a DataSet.");
+            updateDataSet(copy, copyDs, body);
+            return columnsOf(designEngine, copy, copyDs.getName(), baseName, trusted, body.get("connection"));
         } finally {
             copy.close();
         }

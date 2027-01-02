@@ -33,6 +33,12 @@ function describe(node: ElementNode): string {
 
 /** The ID is the `id="..."` of the element in the file and the ID used by the BIRT Studio tools. */
 export function elementReference(report: Tree, id: number): string | null {
+  // The report itself is not inside its tree, but its properties can be shown and sent to the AI
+  if (id === report.id) {
+    const title = (report.title || '').replace(/\s+/g, ' ').trim();
+    const short = title.length > 40 ? `${title.slice(0, 40)}...` : title;
+    return `[BIRT ReportDesign #${id}${short ? ` "${short}"` : ''} | id="${id}" in ${report.path}]`;
+  }
   const path = findElementPath(report, id);
   if (!path) return null;
   const parents = path.slice(0, -1).map((n) => `${n.type} #${n.id}`);

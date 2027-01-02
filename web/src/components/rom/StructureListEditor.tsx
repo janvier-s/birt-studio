@@ -14,8 +14,10 @@ import { IconButton } from '../ui/icon-button';
 import { Select } from '../ui/select';
 import { cn, FOCUS_RING } from '../../lib/cn';
 import { reconcileStructEdit } from '../../lib/struct-edit';
+import { romChoiceText } from '../../lib/rom-labels';
 
 import { SuggestField, EXPRESSION_CLASS } from './SuggestField';
+import { PropertyHelp } from './PropertyHelp';
 
 /** What each kind of link uses */
 const LINK_FIELDS: Record<string, string[]> = {
@@ -159,57 +161,63 @@ export function StructPropertyRow({
         <div className="max-h-56 space-y-1.5 overflow-y-auto p-0.5">
           {entryFields(usefulFields(prop.structName, members, values), values).map((m) => ({ ...m, displayName: t.data.fields[m.name] ?? m.displayName })).map((m) => (
             <div key={m.name} className={cn('grid grid-cols-[min(140px,38%)_minmax(0,1fr)] items-center gap-2', prop.structName === 'HideRule' && m.name === 'valueExpr' && 'items-start [&>span]:pt-1.5')}>
-              <span className="truncate text-dense text-muted-foreground" title={`${m.displayName} (${m.name})`}>
-                {prop.structName === 'HideRule' && m.name === 'valueExpr' ? t.hide.when : m.displayName}
-              </span>
-              {prop.structName === 'EmbeddedImage' && m.name === 'data' ? (
-                <input
-                  type="file"
-                  accept="image/*"
-                  aria-label={t.data.imageFile}
-                  className={cn('min-w-0 text-detail', FOCUS_RING)}
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const data = await readFile(file);
-                    setValues((prev) => ({ ...prev, data, type: file.type, name: prev.name || file.name }));
-                  }}
-                />
-              ) : m.type === 'choice' && m.choices?.length ? (
-                <Select
-                  value={values[m.name] || ''}
-                  aria-label={m.displayName}
-                  onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
-                >
-                  <option value="">--</option>
-                  {m.choices.map((c) => (
-                    <option key={c} value={c}>
-                      {prop.structName === 'HideRule' && c === 'all' ? t.hide.anywhere : t.romChoices[c] ? `${t.romChoices[c]} (${c})` : c}
-                    </option>
-                  ))}
-                </Select>
-              ) : m.choices?.length || m.type === 'color' ? (
-                <SuggestField
-                  value={values[m.name] || ''}
-                  choices={(m.choices || []).map((c) => ({ name: c, label: c }))}
-                  isColor={m.type === 'color'}
-                  placeholder={m.name}
-                  inheritLabel={t.inheritDefault}
-                  t={t}
-                  onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
-                />
-              ) : m.type === 'expression' ? (
-                memberExpression(m)
-              ) : (
-                <Input
-                  type="text"
-                  value={values[m.name] || ''}
-                  aria-label={m.displayName}
-                  onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
-                  placeholder={m.name}
-                  className="font-mono"
-                />
-              )}
+              <PropertyHelp t={t} name={m.name} type={m.type} context={prop.structName ?? prop.name} prefix={prop.name}>
+                <span className="truncate text-dense text-muted-foreground">
+                  {prop.structName === 'HideRule' && m.name === 'valueExpr' ? t.hide.when : m.displayName}
+                </span>
+              </PropertyHelp>
+              <PropertyHelp t={t} name={m.name} type={m.type} context={prop.structName ?? prop.name} prefix={prop.name}>
+                <div className="min-w-0">
+                  {prop.structName === 'EmbeddedImage' && m.name === 'data' ? (
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label={t.data.imageFile}
+                      className={cn('min-w-0 text-detail', FOCUS_RING)}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const data = await readFile(file);
+                        setValues((prev) => ({ ...prev, data, type: file.type, name: prev.name || file.name }));
+                      }}
+                    />
+                  ) : m.type === 'choice' && m.choices?.length ? (
+                    <Select
+                      value={values[m.name] || ''}
+                      aria-label={m.displayName}
+                      onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
+                    >
+                      <option value="">--</option>
+                      {m.choices.map((c) => (
+                        <option key={c} value={c}>
+                          {prop.structName === 'HideRule' && c === 'all' ? t.hide.anywhere : romChoiceText(c, undefined, t.romChoices)}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : m.choices?.length || m.type === 'color' ? (
+                    <SuggestField
+                      value={values[m.name] || ''}
+                      choices={(m.choices || []).map((c) => ({ name: c, label: c }))}
+                      isColor={m.type === 'color'}
+                      placeholder={m.name}
+                      inheritLabel={t.inheritDefault}
+                      t={t}
+                      onChange={(text) => setValues((prev) => ({ ...prev, [m.name]: text }))}
+                    />
+                  ) : m.type === 'expression' ? (
+                    memberExpression(m)
+                  ) : (
+                    <Input
+                      type="text"
+                      value={values[m.name] || ''}
+                      aria-label={m.displayName}
+                      onChange={(e) => setValues((prev) => ({ ...prev, [m.name]: e.target.value }))}
+                      placeholder={m.name}
+                      className="font-mono"
+                    />
+                  )}
+                </div>
+              </PropertyHelp>
             </div>
           ))}
         </div>
@@ -217,10 +225,16 @@ export function StructPropertyRow({
           <p className="text-detail text-warning">{t.hideRuleAlways}</p>
         )}
         <div className="flex justify-end gap-1.5 border-t border-border-soft pt-2">
-          <Button variant="ghost" size="sm" onClick={onCancel}>
+          <Button variant="ghost" size="sm" tooltip={t.cancelEntryHint} onClick={onCancel}>
             {t.cancel}
           </Button>
-          <Button variant="primary" size="sm" disabled={prop.structName === 'HideRule' && !(values.valueExpr ?? '').trim()} onClick={onSubmit}>
+          <Button
+            variant="primary"
+            size="sm"
+            tooltip={index === null ? t.addEntryHint : t.saveEntryHint}
+            disabled={prop.structName === 'HideRule' && !(values.valueExpr ?? '').trim()}
+            onClick={onSubmit}
+          >
             {submitLabel}
           </Button>
         </div>
@@ -231,27 +245,33 @@ export function StructPropertyRow({
   return (
     <div className="border-b border-border-soft px-3 py-1.5 text-dense">
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <div className="min-w-0" title={`${prop.displayName} (${prop.name})`}>
-          <div className="flex items-center gap-1.5">
-            {items.length > 0 && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
-            <span className="truncate font-medium">{prop.displayName}</span>
-            <Badge>{items.length}</Badge>
+        <PropertyHelp t={t} name={prop.name} type={prop.type}>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              {items.length > 0 && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
+              <span className="truncate font-medium">{prop.displayName}</span>
+              <Badge>{items.length}</Badge>
+            </div>
           </div>
-        </div>
-        {prop.canAdd !== false && <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => {
-            setEditingIdx(null);
-            if (!adding && prop.structName === 'Action') setNewItem({ linkType: 'hyperlink' });
-            // Without an expression, BIRT ignores the rule: start from one that hides everywhere
-            if (!adding && prop.structName === 'HideRule') setNewItem({ format: 'all', valueExpr: 'true' });
-            setAdding((v) => !v);
-          }}
-        >
-          <Plus aria-hidden />
-          {t.add}
-        </Button>}
+        </PropertyHelp>
+        {prop.canAdd !== false && (
+          <PropertyHelp t={t} name={prop.name} type={prop.type}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setEditingIdx(null);
+                if (!adding && prop.structName === 'Action') setNewItem({ linkType: 'hyperlink' });
+                // Without an expression, BIRT ignores the rule: start from one that hides everywhere
+                if (!adding && prop.structName === 'HideRule') setNewItem({ format: 'all', valueExpr: 'true' });
+                setAdding((v) => !v);
+              }}
+            >
+              <Plus aria-hidden />
+              {t.add}
+            </Button>
+          </PropertyHelp>
+        )}
       </div>
 
       {items.length > 0 && (

@@ -72,9 +72,10 @@ import type {
   ElementNode,
   ManageTableGroupPayload,
   ReportSnapshot,
+  UpdateDataSetPayload,
 } from '../types';
 import type { Messages } from '../i18n';
-import { lengthToPx, pxToLength, pageSizePx, canMergeDown, commandCell, PAPER_THEME, translationKey } from '../lib/canvas';
+import { lengthToPx, pxToLength, pageSizePx, canMergeDown, commandCell, PAPER_THEME, DARK_PAPER_THEME, translationKey } from '../lib/canvas';
 import { canMove, findEnclosingTable, findNodeInList, findNodeInReport, findParentContext, findPath, isDescendant } from '../lib/report-tree';
 import { notAPicture } from './ImagePicker';
 import { dropPlace, inBand, type PictureDrop, type PicturePlace } from '../lib/picture-place';
@@ -105,7 +106,7 @@ import { captionWidth, captionedWidth, visualBarFold } from '../lib/toolbar-fold
 import { TreeRow } from './ui/tree-row';
 import { ZoomBar } from './ui/zoom-bar';
 import { cn } from '../lib/cn';
-import { ListParts, CanvasNode, type ColumnDropTarget } from './visual/CanvasNode';
+import { ListParts, CanvasNode, CanvasDarkContext, type ColumnDropTarget } from './visual/CanvasNode';
 import type { DropIndicator } from './visual/drop-indicator';
 import { CanvasMarks } from './visual/CanvasMarks';
 import { SelectionBar, UsageBar } from './visual/VisualBars';
@@ -171,6 +172,7 @@ interface Props {
   onTableOp: (id: number, op: TableOpPayload) => Promise<void>;
   onCreateDataSource: (payload: CreateDataSourcePayload) => Promise<void>;
   onCreateDataSet: (payload: CreateDataSetPayload) => Promise<void>;
+  onUpdateDataSet: (id: number, payload: UpdateDataSetPayload) => Promise<void>;
   onDataChanged: (res: { report: ReportSnapshot; columnsError?: string }, select?: number) => void;
   onOpenScript: (id: number) => void;
   onBindTableColumn: (tableId: number, payload: BindTableColumnPayload) => Promise<void>;
@@ -251,6 +253,7 @@ export function VisualBuilder({
   onTableOp,
   onCreateDataSource,
   onCreateDataSet,
+  onUpdateDataSet,
   onDataChanged,
   onOpenScript,
   onBindTableColumn,
@@ -268,6 +271,8 @@ export function VisualBuilder({
 }: Props) {
   const keys = useKeys();
   const [accent] = useSetting('accent');
+  const [contrast] = useSetting('contrast');
+  const moreContrast = contrast === 'more' || window.matchMedia?.('(prefers-contrast: more)').matches;
   const [darkSetting, setDark] = useSetting('visualDark');
   const [toolbarLabels] = useSetting('toolbarLabels');
   const labels = toolbarLabels === 'on';
@@ -1205,6 +1210,7 @@ export function VisualBuilder({
           onPreviewDataSet={(ds) => setPreviewDataSetId(ds.id)}
           onCreateDataSource={onCreateDataSource}
           onCreateDataSet={onCreateDataSet}
+          onUpdateDataSet={onUpdateDataSet}
           onDataChanged={onDataChanged}
           onFindUses={findUses}
         />
@@ -1411,15 +1417,18 @@ export function VisualBuilder({
           <CanvasSpelling page={pageRef} />
           <CanvasMarks selected={otherSelected} used={usedIds} version={report} zoom={zoom} scroller={canvasRef} page={pageRef} />
           <CanvasNotes key={report.path} version={report} zoom={zoom} scroller={canvasRef} page={pageRef} onSelect={onSelect} t={t} />
+          <CanvasDarkContext.Provider value={dark}>
           <div
             ref={pageRef}
+            data-canvas-page=""
             onClickCapture={(e) => takeClick(e)}
             onDoubleClickCapture={(e) => takeClick(e)}
             onPointerOver={(e) => setHovered(elementIdOf(e.target), 'canvas')}
             onPointerLeave={() => setHovered(null, 'canvas')}
             style={{
-              ...PAPER_THEME,
-              ...accentVariables(accent, false),
+              ...(dark ? DARK_PAPER_THEME : PAPER_THEME),
+              // The paper is always light, in high contrast too: its accent follows the light rules
+              ...accentVariables(moreContrast ? accent || '#195be3' : accent, dark, dark ? '#161616' : '#ffffff', moreContrast, moreContrast ? (dark ? ['#161616', '#262626'] : ['#ffffff', '#f5f5f5', '#ececec', '#e8e8e8']) : undefined),
               zoom,
               width: page.width,
               minHeight: page.height,
@@ -1428,7 +1437,6 @@ export function VisualBuilder({
             }}
             className={cn(
               'mx-auto flex flex-col rounded-sm border border-border-soft bg-paper py-6 shadow-md',
-              dark && '[filter:invert(0.92)_hue-rotate(180deg)]',
               annotating && 'cursor-crosshair [&_*]:cursor-crosshair',
             )}
           >
@@ -1529,6 +1537,7 @@ export function VisualBuilder({
                         columnDropTarget={columnDropTarget}
                         renderVersion={renderVersion}
                         trusted={report.trusted}
+                        background={dark ? '#161616' : '#ffffff'}
                         zoom={zoom}
                         t={t}
                         onSelect={onSelect}
@@ -1588,6 +1597,7 @@ export function VisualBuilder({
                   columnDropTarget={columnDropTarget}
                   renderVersion={renderVersion}
                   trusted={report.trusted}
+                  background={dark ? '#161616' : '#ffffff'}
                   zoom={zoom}
                   t={t}
                   onSelect={onSelect}
@@ -1704,6 +1714,7 @@ export function VisualBuilder({
                         columnDropTarget={columnDropTarget}
                         renderVersion={renderVersion}
                         trusted={report.trusted}
+                        background={dark ? '#161616' : '#ffffff'}
                         zoom={zoom}
                         t={t}
                         onSelect={onSelect}
@@ -1733,6 +1744,7 @@ export function VisualBuilder({
               </div>
             )}
           </div>
+          </CanvasDarkContext.Provider>
           </div>
         </div>
 
@@ -1772,6 +1784,7 @@ export function VisualBuilder({
           }}
           inspector={inspector}
           kind={selectedNode ? kindOf(t, selectedNode) : inspector ? typeName(t, inspector.type) : ''}
+          xml={report.xml}
           t={t}
           onSetProperty={onSetProperty}
           onMutateStructure={onMutateStructure}

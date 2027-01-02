@@ -107,6 +107,18 @@ describe('Settings in a file', () => {
     assert.deepEqual(['autoRenderDelay', 'dataPreviewRows', 'excelSheets', 'notifyDone'].map(getSetting), ['200', '25', 'pages', 'off']);
     assert.ok(SETTINGS.visualSpelling);
   });
+
+  test('the spelling follows the language of the interface until it is chosen', () => {
+    resetSettings();
+    setSetting('lang', 'fr');
+    assert.equal(getSetting('codeSpelling'), 'fr');
+    setSetting('lang', 'en');
+    assert.equal(getSetting('codeSpelling'), 'en');
+    setSetting('codeSpelling', 'both');
+    setSetting('lang', 'fr');
+    assert.equal(getSetting('codeSpelling'), 'both');
+    resetSettings();
+  });
 });
 
 test('the words of a label are judged as those of the code', () => {

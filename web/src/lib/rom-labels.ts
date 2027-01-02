@@ -96,6 +96,13 @@ export const FR_ROM_LABELS: Record<string, string> = {
   bidiLayoutOrientation: 'Sens du BIRT',
 };
 
+/** A value in a list of choices. The BIRT value in brackets is only added when our French name says something else. */
+export function romChoiceText(name: string, label: string | undefined, translations: Record<string, string>): string {
+  const own = translations[name];
+  if (!own) return label || name;
+  return own.toLowerCase() === name.toLowerCase() ? own : `${own} (${name})`;
+}
+
 /** Values offered in the lists of the properties. A value that is not here keeps the name BIRT gives it. */
 export const FR_ROM_CHOICES: Record<string, string> = {
   none: 'aucun', auto: 'automatique', always: 'toujours', avoid: 'éviter', inherit: 'hérité', normal: 'normal', all: 'tout', custom: 'personnalisé',

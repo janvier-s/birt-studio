@@ -315,10 +315,37 @@ export default function VersionsDialog({ report, dirty, lang, t, onReady, onRest
     const rows = all.versions.filter((v) => (!named || v.name) && (!search || matches(
       versionTitle(v, lang, t), fill(own.kinds[v.kind], { from: v.from }), ...(v.summary ? summaryLines(v.summary, lang, t).flat() : []),
     )));
+    const latest = all.versions[0];
+    const pending = all.pending && latest && !named && !search ? all.pending : null;
     return (
       <>
         {all.versions.length === 0 && <EmptyState className="min-h-44" icon={<Files />} title={own.empty} description={all.auto ? own.emptyHint : own.emptyHintOff} />}
         {all.versions.length > 0 && !rows.length && noMatches}
+        {pending && (
+          <section aria-label={own.unsaved} className="mb-3">
+            <ol>
+              <li className="relative rounded-control border border-primary/30 bg-primary/5 py-3 pl-10 pr-2">
+                <span aria-hidden className="absolute left-1.5 top-3 flex size-5 items-center justify-center rounded-full bg-raised text-link">
+                  <Pencil className="size-3.5" />
+                </span>
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                  <div className="min-w-36 flex-1 sm:min-w-48">
+                    <span className="block break-words text-ui font-semibold">{own.unsaved}</span>
+                    <time dateTime={new Date(latest.at).toISOString()} className="mt-0.5 block break-words text-detail tabular-nums text-muted-foreground">
+                      {fill(own.sinceLast, { time: clock(latest.at, lang) })}
+                    </time>
+                    <Summary summary={pending} lang={lang} t={t} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Button variant="outline" size="sm" aria-label={fill(own.compareFor, { name: versionTitle(latest, lang, t) })} disabled={!!busy} onClick={() => void compare(latest)}>
+                      <GitCompare aria-hidden />{own.compare}
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            </ol>
+          </section>
+        )}
         <div role="group" aria-label={own.list}>
           {byDay(rows, now, lang, t).map(({ day, versions }) => (
             <section key={day} aria-label={day} className="mb-3">

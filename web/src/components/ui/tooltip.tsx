@@ -11,21 +11,23 @@ window.addEventListener('pointerdown', () => { movedByKeys = false; }, true);
 interface Props {
   label: ReactNode;
   side?: 'top' | 'bottom' | 'left' | 'right';
+  /** Wider room for help texts that explain how to edit a field */
+  wide?: boolean;
   children: ReactElement;
 }
 
-export function Tooltip({ label, side = 'bottom', children }: Props) {
+export function Tooltip({ label, side = 'bottom', wide = false, children }: Props) {
   const container = usePortalContainer();
   return (
     <Primitive.Provider delayDuration={400}>
       <Primitive.Root>
-        <Primitive.Trigger asChild onFocus={(e) => { if (!movedByKeys) e.preventDefault(); }}>{children}</Primitive.Trigger>
+        <Primitive.Trigger asChild data-tooltip-trigger="" onFocus={(e) => { if (!movedByKeys) e.preventDefault(); }}>{children}</Primitive.Trigger>
         <Primitive.Portal container={container}>
           <Primitive.Content
             side={side}
             sideOffset={6}
             collisionPadding={8}
-            className="z-[60] max-w-64 rounded-control bg-foreground px-2 py-1 text-detail text-background shadow-float"
+            className={`z-[60] rounded-control bg-foreground text-background shadow-float ${wide ? 'max-w-[min(20rem,calc(100vw-1rem))] px-3 py-2.5 text-[12.5px] leading-[1.5] text-pretty' : 'max-w-64 px-2 py-1 text-detail'}`}
           >
             {label}
           </Primitive.Content>

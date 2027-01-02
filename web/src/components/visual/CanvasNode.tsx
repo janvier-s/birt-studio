@@ -1,4 +1,5 @@
 import { createContext, Fragment, useContext, useEffect, useState } from 'react';
+export const CanvasDarkContext = createContext(false);
 import { startDrag } from '../../lib/drag';
 import { EyeOff, FolderTree, Hash, Image as ImageIcon, PieChart, Plus } from 'lucide-react';
 import { extraText } from '../../lib/extra-text';
@@ -128,6 +129,7 @@ export function ImageCanvasBox({
   trusted,
   ring,
   t,
+  background = '#ffffff',
   onPick,
   onClick,
   onContextMenu,
@@ -136,11 +138,13 @@ export function ImageCanvasBox({
   renderVersion: number;
   trusted?: boolean;
   t: Messages;
+  background?: string;
   onPick: (picture: { name: string; data: string }) => Promise<unknown>;
   ring: string;
   onClick: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
 }) {
+  const dark = useContext(CanvasDarkContext);
   const [broken, setBroken] = useState(false);
   useEffect(() => {
     setBroken(false);
@@ -173,7 +177,7 @@ export function ImageCanvasBox({
     <div
       onClick={onClick}
       onContextMenu={onContextMenu}
-      style={birtToCss(node.style)}
+      style={birtToCss(node.style, dark, background)}
       className={`inline-flex items-center gap-1.5 cursor-pointer text-xs ${
         imgSrc && !broken
           ? 'p-0.5 bg-transparent'
@@ -217,6 +221,7 @@ export function CanvasNode({
   columnDropTarget,
   renderVersion,
   trusted,
+  background = '#ffffff',
   zoom,
   t,
   onSelect,
@@ -250,6 +255,8 @@ export function CanvasNode({
   columnDropTarget: ColumnDropTarget | null;
   renderVersion: number;
   trusted?: boolean;
+  /** Effective background behind this node, to pick a readable text colour on a dark page */
+  background?: string;
   zoom: number;
   t: Messages;
   onSelect: (id: number) => void;
@@ -271,6 +278,8 @@ export function CanvasNode({
   onDropMove: (srcId: number, parentId: number, slotName: string | undefined, pos?: number) => void;
   onContextMenuNode: (e: React.MouseEvent, node: ElementNode) => void;
 }) {
+  const dark = useContext(CanvasDarkContext);
+  const ownBackground = node.style?.backgroundColor || background;
   const isSelected = selectedId === node.id;
   const isInlineEditing = inlineEditId === node.id;
   const isDraggable = canMove(node) && !isInlineEditing;
@@ -297,7 +306,7 @@ export function CanvasNode({
   ) : null;
   const tip = (...lines: (string | false | null | undefined)[]) => [...lines, visibilityNote].filter(Boolean).join('\n\n');
   const boxStyle: React.CSSProperties = {
-    ...birtToCss(node.style),
+    ...birtToCss(node.style, dark, background),
     maxWidth: '100%',
     ...(node.style?.display === 'inline' && node.type !== 'Grid' && node.type !== 'Table'
       ? { display: 'inline-block', verticalAlign: 'top', marginRight: 4 }
@@ -344,7 +353,7 @@ export function CanvasNode({
 
   // What the items inside need too
   const inner = {
-    selectedId, inlineEditId, inlineDraft, dragId, dropIndicator, columnDropTarget, renderVersion, trusted, zoom, t, onSelect,
+    selectedId, inlineEditId, inlineDraft, dragId, dropIndicator, columnDropTarget, renderVersion, trusted, background: ownBackground, zoom, t, onSelect,
     onStartInlineEdit, onInlineChange, onCommitInlineEdit, onCancelInlineEdit, onResize, onPickImage, onResizeColumns, onDragStartNode,
     onDragEndNode, onSetDropIndicator, onSetColumnDropTarget, onDropColumn, onOpenTableWorkbench, canDropOn, onDropMove, onContextMenuNode,
   };
@@ -438,6 +447,7 @@ export function CanvasNode({
     const renderRow = (row: ElementNode, bandLabel: string | null, starts: number[]) => {
       const cells = row.slots?.[0]?.children || [];
       const isEmptyRow = cells.every((cell) => !cell.slots?.[0]?.children.length);
+      const rowBg = row.style?.backgroundColor || ownBackground;
       return (
         <tr
           key={row.id}
@@ -446,12 +456,13 @@ export function CanvasNode({
             onSelect(row.id);
           }}
           onContextMenu={(e) => onContextMenuNode(e, row)}
-          style={birtToCss(row.style)}
+          style={birtToCss(row.style, dark, ownBackground)}
           title={row.hidden ? t.canvasAlwaysHidden : undefined}
           data-element-id={row.id}
           className={`${selectedId === row.id ? 'outline-2 outline-primary' : ''} ${row.hidden ? 'opacity-40' : ''}`}
         >
           {cells.map((cell, cellIdx) => {
+            const cellBg = cell.style?.backgroundColor || rowBg;
             const cellStartCol = starts[cellIdx];
             const span = Math.max(1, cell.colSpan || 1);
             // A column has no box of its own on the page: its cells show the selection
@@ -521,7 +532,7 @@ export function CanvasNode({
                   border: '1px dashed var(--border)',
                   padding: '6px',
                   verticalAlign: 'top',
-                  ...birtToCss(cell.style),
+                  ...birtToCss(cell.style, dark, rowBg),
                   ...(conditionalCol ? { boxShadow: 'inset 0 2px 0 var(--warning)' } : {}),
                 }}
                 className={`relative max-w-0 overflow-hidden cursor-pointer transition-colors ${
@@ -561,6 +572,7 @@ export function CanvasNode({
                       parentSlotName="content"
                       indexInParent={cIdx}
                       {...inner}
+                      background={cellBg}
                       enclosingTableId={activeTableId}
                     />
                   ))}
@@ -710,7 +722,7 @@ export function CanvasNode({
               if (e.key === 'Escape') onCancelInlineEdit();
             }}
             onBlur={() => onCommitInlineEdit(node)}
-            style={birtToCss(node.style)}
+            style={birtToCss(node.style, dark, background)}
             className="w-full rounded border border-primary bg-field px-1 py-0.5 text-foreground focus:outline-none"
           />
         ) : (
@@ -795,7 +807,7 @@ export function CanvasNode({
         {...dragProps}
         onClick={handleClick}
         onContextMenu={handleContext}
-        style={birtToCss(node.style)}
+        style={birtToCss(node.style, dark, background)}
         className={`inline-flex cursor-pointer items-center gap-1 rounded-sm bg-fill px-1.5 font-mono text-xs text-muted-foreground ${ring}`}
       >
         <Hash className="size-3" />
@@ -817,6 +829,7 @@ export function CanvasNode({
           node={node}
           renderVersion={renderVersion}
           trusted={trusted}
+          background={background}
           ring={ring}
           t={t}
           onPick={(picture) => onPickImage(node.id, picture)}

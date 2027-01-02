@@ -30,6 +30,7 @@ import type {
   DraggedColumnData,
   ElementNode,
   ReportSnapshot,
+  UpdateDataSetPayload,
 } from '../types';
 import { ConnectionTest } from './ConnectionTest';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -68,6 +69,7 @@ interface Props {
   onPreviewDataSet: (dataSet: ElementNode) => void;
   onCreateDataSource: (payload: CreateDataSourcePayload) => Promise<void>;
   onCreateDataSet: (payload: CreateDataSetPayload) => Promise<void>;
+  onUpdateDataSet: (id: number, payload: UpdateDataSetPayload) => Promise<void>;
   /** A parameter was created or a query connected */
   onDataChanged: (res: { report: ReportSnapshot; columnsError?: string }, select?: number) => void;
   /** Shows where the report uses it */
@@ -126,7 +128,7 @@ function RowButton({ label, name, danger, onClick, children }: { label: string; 
       onKeyDown={(e) => e.stopPropagation()}
       title={label}
       aria-label={`${label} : ${name}`}
-      className={cn('cursor-pointer rounded-control p-1 hover:bg-selected [&_svg]:size-3.5', danger ? 'hover:text-destructive' : 'hover:text-link', FOCUS_RING)}
+      className={cn('inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control hover:bg-selected [&_svg]:size-3.5', danger ? 'hover:text-destructive' : 'hover:text-link', FOCUS_RING)}
     >
       {children}
     </button>
@@ -142,6 +144,7 @@ export function DataExplorer({
   onPreviewDataSet,
   onCreateDataSource,
   onCreateDataSet,
+  onUpdateDataSet,
   onDataChanged,
   onFindUses,
 }: Props) {
@@ -149,6 +152,8 @@ export function DataExplorer({
   const [expandedDsIds, setExpandedDsIds] = useState<Record<number, boolean>>({});
   const [createSourceOpen, setCreateSourceOpen] = useState(false);
   const [createDataSetOpen, setCreateDataSetOpen] = useState(false);
+  const [editDataSetId, setEditDataSetId] = useState<number | null>(null);
+  const editingDataSet = report.dataSets.find((d) => d.id === editDataSetId);
   const [createParameterOpen, setCreateParameterOpen] = useState(false);
   const [editParameterId, setEditParameterId] = useState<number | null>(null);
   const editing = report.parameters.find((p) => p.id === editParameterId);
@@ -328,6 +333,7 @@ export function DataExplorer({
                     title={[ds.dataSource, `${(ds.columns || []).length} ${t.cols}`].filter(Boolean).join(' · ')}
                     onClick={() => onSelect(ds.id)}
                     onContextMenu={(e) => openMenu(e, ds.name ?? '', [
+                      ...(isEditableDataSet(ds) ? [{ label: t.editDataSet, icon: <Pencil aria-hidden className="size-4" />, onClick: () => setEditDataSetId(ds.id) }] : []),
                       { label: comfort.rules.open, icon: <Calculator aria-hidden className="size-4" />, onClick: () => setRulesId(ds.id) },
                       { label: t.previewData, icon: <Play aria-hidden className="size-4" />, onClick: () => onPreviewDataSet(ds) },
                     ])}
@@ -357,6 +363,9 @@ export function DataExplorer({
                         <ConnectQueryButton dataSet={ds} parameters={report.parameters} onClick={() => setConnectId(ds.id)} />
                         {ds.name && usesButton({ kind: 'dataSet', name: ds.name })}
                         {(ds.columns || []).length}
+                        {isEditableDataSet(ds) && (
+                          <RowButton label={t.editDataSet} name={ds.name || String(ds.id)} onClick={() => setEditDataSetId(ds.id)}><Pencil aria-hidden /></RowButton>
+                        )}
                         <RowButton label={comfort.rules.open} name={ds.name || String(ds.id)} onClick={() => setRulesId(ds.id)}><Calculator aria-hidden /></RowButton>
                         <button
                           type="button"
@@ -367,7 +376,7 @@ export function DataExplorer({
                           onKeyDown={(e) => e.stopPropagation()}
                           title={t.previewData}
                           aria-label={`${t.previewData} : ${ds.name || ds.id}`}
-                          className={cn('cursor-pointer rounded-control p-1 hover:bg-selected hover:text-link', FOCUS_RING)}
+                          className={cn('inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control hover:bg-selected hover:text-link', FOCUS_RING)}
                         >
                           <Play className="size-3.5" />
                         </button>
@@ -588,14 +597,29 @@ export function DataExplorer({
 
       {/* Create Data Set Modal */}
       {createDataSetOpen && (
-        <CreateDataSetModal
+        <DataSetDialog
           dataSources={report.dataSources}
           t={t}
           onClose={() => setCreateDataSetOpen(false)}
-          onSubmit={async (payload) => {
+          onCreate={async (payload) => {
             await onCreateDataSet(payload);
             setCreateDataSetOpen(false);
             setJustCreated(payload.name);
+          }}
+          onUpdate={onUpdateDataSet}
+        />
+      )}
+      {editingDataSet && (
+        <DataSetDialog
+          key={editingDataSet.id}
+          dataSources={report.dataSources}
+          dataSet={editingDataSet}
+          t={t}
+          onClose={() => setEditDataSetId(null)}
+          onCreate={onCreateDataSet}
+          onUpdate={async (id, payload) => {
+            await onUpdateDataSet(id, payload);
+            setEditDataSetId(null);
           }}
         />
       )}
@@ -708,26 +732,28 @@ function CreateDataSourceModal({
 
         {kind === 'jdbc' && (
           <>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-detail text-muted-foreground">{text.source.kind}</span>
-              {JDBC_PRESETS.map((p) => (
-                <Button
-                  key={p.label}
-                  variant="outline"
-                  size="sm"
-                  className="h-6 rounded-full"
-                  aria-pressed={odaDriverClass === p.driver}
-                  onClick={() => {
-                    setOdaDriverClass(p.driver);
-                    setOdaURL(p.url);
-                  }}
-                >
-                  {p.label}
-                </Button>
-              ))}
+            <div className="flex flex-col gap-1">
+              <span className="text-dense font-medium text-foreground">{text.source.kind}</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {JDBC_PRESETS.map((p) => (
+                  <Button
+                    key={p.label}
+                    variant={odaDriverClass === p.driver ? 'primary' : 'outline'}
+                    size="sm"
+                    className="h-6 rounded-full"
+                    aria-pressed={odaDriverClass === p.driver}
+                    onClick={() => {
+                      setOdaDriverClass(p.driver);
+                      setOdaURL(p.url);
+                    }}
+                  >
+                    {p.label}
+                  </Button>
+                ))}
+              </div>
             </div>
             {driverFolder && <InlineAlert title={fill(t.data.driverMissing, { folder: driverFolder })} />}
-            <Field label={text.source.url} hint={t.dsJdbcHint}>
+            <Field label={text.source.url} help={t.dsJdbcHint}>
               {(id, hint) => <Input id={id} aria-describedby={hint} className="font-mono" value={odaURL} onChange={(e) => setOdaURL(e.target.value)} />}
             </Field>
             <div className="grid grid-cols-2 gap-3">
@@ -772,25 +798,40 @@ const SCRIPT_COLUMNS = [
   { name: 'label', dataType: 'string' },
 ];
 
-function CreateDataSetModal({
+/** Only a query or a script data set has what this dialog edits. */
+function isEditableDataSet(ds: ElementNode): boolean {
+  return ds.type === 'OdaDataSet' || ds.type === 'ScriptDataSet' || ds.extensionId === 'script';
+}
+
+function DataSetDialog({
   dataSources,
+  dataSet,
   t,
   onClose,
-  onSubmit,
+  onCreate,
+  onUpdate,
 }: {
   dataSources: ElementNode[];
+  /** The data set to change; missing when creating a new one */
+  dataSet?: ElementNode;
   t: Messages;
   onClose: () => void;
-  onSubmit: (payload: CreateDataSetPayload) => Promise<void>;
+  onCreate: (payload: CreateDataSetPayload) => Promise<void>;
+  onUpdate: (id: number, payload: UpdateDataSetPayload) => Promise<void>;
 }) {
+  const editing = !!dataSet;
+  const initialKind: 'oda' | 'script' = dataSet?.extensionId === 'script' || dataSet?.type === 'ScriptDataSet' ? 'script' : 'oda';
+  const initialColumns = (dataSet?.columns || []).filter((c) => !c.isComputed).map((c) => ({ name: c.name, dataType: c.dataType }));
   const [more, setMore] = useState(false);
-  const [kind, setKind] = useState<'oda' | 'script'>('oda');
-  const [name, setName] = useState('');
-  const [dataSource, setDataSource] = useState(dataSources[0]?.name || '');
-  const [queryText, setQueryText] = useState('');
+  const [kind, setKind] = useState<'oda' | 'script'>(initialKind);
+  const [name, setName] = useState(dataSet?.name ?? '');
+  const [dataSource, setDataSource] = useState(dataSet?.dataSource || dataSources[0]?.name || '');
+  const [queryText, setQueryText] = useState(dataSet?.queryText ?? '');
   // A script must name its columns; those of a query are read from it
-  const [columns, setColumns] = useState<{ name: string; dataType: string }[]>([]);
+  const [columns, setColumns] = useState(initialColumns);
+  const [firstColumns] = useState(initialColumns);
   function changeKind(next: 'oda' | 'script') {
+    if (editing) return;
     setKind(next);
     setColumns(next === 'script' ? SCRIPT_COLUMNS : []);
   }
@@ -806,20 +847,35 @@ function CreateDataSetModal({
       const validCols = columns
         .map((c) => ({ name: c.name.trim(), dataType: c.dataType }))
         .filter((c) => c.name.length > 0);
-      const payload: CreateDataSetPayload = {
-        kind,
-        name: name.trim(),
-        dataSource: dataSource.trim(),
-      };
-      if (kind === 'oda') {
-        payload.queryText = queryText;
-        if (validCols.length > 0) payload.columns = validCols;
+      if (dataSet) {
+        const payload: UpdateDataSetPayload = {
+          name: name.trim(),
+          dataSource: dataSource.trim(),
+        };
+        if (kind === 'oda') {
+          payload.queryText = queryText;
+          // Left out when untouched, so a new query reads its columns again
+          if (JSON.stringify(validCols) !== JSON.stringify(firstColumns)) payload.columns = validCols;
+        } else {
+          payload.columns = validCols;
+        }
+        await onUpdate(dataSet.id, payload);
       } else {
-        payload.columns = validCols;
+        const payload: CreateDataSetPayload = {
+          kind,
+          name: name.trim(),
+          dataSource: dataSource.trim(),
+        };
+        if (kind === 'oda') {
+          payload.queryText = queryText;
+          if (validCols.length > 0) payload.columns = validCols;
+        } else {
+          payload.columns = validCols;
+        }
+        await onCreate(payload);
       }
-      await onSubmit(payload);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to create data set');
+      setError(err instanceof Error ? err.message : 'Failed to save data set');
       setBusy(false);
     }
   }
@@ -848,7 +904,7 @@ function CreateDataSetModal({
             onChange={(e) => setColumns((prev) => prev.map((c, i) => (i === idx ? { ...c, dataType: e.target.value } : c)))}
             className="w-32"
           >
-            {COLUMN_DATA_TYPES.map((dt) => (
+            {[...new Set([...COLUMN_DATA_TYPES, col.dataType])].map((dt) => (
               <option key={dt} value={dt}>
                 {valueTypeName(dt)}
               </option>
@@ -862,26 +918,29 @@ function CreateDataSetModal({
     </div>
   );
 
+  const sourceNames = dataSources.map((ds) => ds.name || '');
+
   return (
     <Dialog
-      title={t.newDataSet}
+      title={editing ? t.editDataSet : t.newDataSet}
       closeLabel={t.closeDialog}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={onClose}>{t.cancel}</Button>
-          <Button variant="primary" size="sm" type="submit" form="new-data-set" disabled={!name.trim() || !dataSource.trim() || (kind === 'oda' && !queryText.trim()) || busy}>
-            {busy ? t.creating : t.create}
+          <Button variant="primary" size="sm" type="submit" form="data-set" disabled={!name.trim() || !dataSource.trim() || (kind === 'oda' && !queryText.trim()) || busy}>
+            {editing ? (busy ? t.saving : t.save) : busy ? t.creating : t.create}
           </Button>
         </>
       }
     >
-      <form id="new-data-set" onSubmit={handleSubmit} className="flex flex-col gap-3">
+      <form id="data-set" onSubmit={handleSubmit} className="flex flex-col gap-3">
         <p className="text-dense text-muted-foreground">{formText().set.intro}</p>
         <SegmentedControl
-          label={t.newDataSet}
+          label={editing ? t.editDataSet : t.newDataSet}
           value={kind}
           onValueChange={changeKind}
+          disabled={editing}
           className="self-start"
           options={[
             { value: 'oda', label: t.dsetKindOda },
@@ -897,6 +956,7 @@ function CreateDataSetModal({
             {(id) =>
               dataSources.length > 0 ? (
                 <Select id={id} value={dataSource} onChange={(e) => setDataSource(e.target.value)}>
+                  {dataSource && !sourceNames.includes(dataSource) && <option value={dataSource}>{dataSource}</option>}
                   {dataSources.map((ds) => (
                     <option key={ds.id} value={ds.name || ''}>
                       {ds.name || `#${ds.id}`}
@@ -911,7 +971,7 @@ function CreateDataSetModal({
         </div>
 
         {kind === 'oda' && (
-          <Field label={t.dsetQuerySql} hint={t.dsetQueryHint}>
+          <Field label={t.dsetQuerySql} help={t.dsetQueryHint}>
             {(id) => (
               <textarea
                 id={id}

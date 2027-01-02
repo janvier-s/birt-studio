@@ -53,7 +53,7 @@ export function ConnectionsDialog({ saved, onChange, onClose }: { saved: SavedCo
     return (
       <Dialog title={draft.id ? draft.name || text.edit : text.add} closeLabel={text.close} onClose={onClose} footer={
         <>
-          <Button variant="outline" size="sm" className="mr-auto" disabled={tried === 'busy'} onClick={() => void test()}><Plug aria-hidden />{tried === 'busy' ? text.testing : text.test}</Button>
+          <Button variant="outline" size="sm" className="mr-auto" tooltip={text.testHint} disabled={tried === 'busy'} onClick={() => void test()}><Plug aria-hidden />{tried === 'busy' ? text.testing : text.test}</Button>
           <Button variant="ghost" size="sm" onClick={() => start(null)}>{text.back}</Button>
           <Button variant="primary" size="sm" type="submit" form="connection-form">{text.save}</Button>
         </>
@@ -107,7 +107,7 @@ export function ConnectionsDialog({ saved, onChange, onClose }: { saved: SavedCo
   return (
     <Dialog title={text.title} closeLabel={text.close} onClose={onClose} footer={
       <>
-        <Button variant="outline" size="sm" className="mr-auto" onClick={() => start(EMPTY)}><Plus aria-hidden />{text.add}</Button>
+        <Button variant="outline" size="sm" className="mr-auto" tooltip={text.addHint} onClick={() => start(EMPTY)}><Plus aria-hidden />{text.add}</Button>
         <Button variant="primary" size="sm" onClick={onClose}>{text.close}</Button>
       </>
     }>

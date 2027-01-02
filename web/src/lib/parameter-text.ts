@@ -1,3 +1,5 @@
+import { getSetting } from './settings.ts';
+
 /** The texts of the windows that create a parameter and connect a query */
 const fr = {
   newParameter: 'Nouveau paramètre',
@@ -7,9 +9,9 @@ const fr = {
   questionExample: 'ex. Numéro de la facture',
   examples: { string: 'ex. Paris', integer: 'ex. 14', decimal: 'ex. 12,5', float: 'ex. 12,5' } as Record<string, string>,
   markIn: 'Remplacer le « ? » de : {text}',
-  question: 'Quelle question poser ?',
-  questionHint: 'Ce que lit la personne à côté de la case à remplir.',
-  type: 'Quelle sorte de réponse ?',
+  question: 'Question affichée',
+  questionHint: 'Cette question apparaît à côté du champ. Vous pouvez la modifier sans changer le nom du paramètre.',
+  type: 'Type de réponse',
   types: { string: 'Texte', integer: 'Nombre entier', decimal: 'Nombre décimal', float: 'Nombre à virgule flottante', boolean: 'Oui ou non', date: 'Date', dateTime: 'Date et heure', time: 'Heure' } as Record<string, string>,
   shortTypes: { string: 'Texte', integer: 'Entier', decimal: 'Décimal', float: 'Décimal', boolean: 'Oui/non', date: 'Date', dateTime: 'Date', time: 'Heure' } as Record<string, string>,
   test: 'Réponse par défaut (facultatif)',
@@ -33,25 +35,25 @@ const fr = {
   loading: 'Lecture de la requête…',
   editTitle: 'Modifier le paramètre « {name} »',
   edit: 'Modifier le paramètre',
-  how: 'Comment la personne répond-elle ?',
+  how: 'Mode de réponse',
   hows: { free: 'Elle écrit sa réponse', fixed: 'Elle choisit dans une liste que j’écris', query: 'Elle choisit dans une liste lue dans la base de données', keep: 'Garder la liste actuelle (elle utilise une formule)' } as Record<string, string>,
-  choices: 'Quelles sont les réponses possibles ?',
-  choicesHint: 'La valeur sert dans la requête. Le texte affiché est ce que lit la personne : laissez-le vide s’il est identique.',
+  choices: 'Réponses possibles',
+  choicesHint: 'La requête utilise la valeur. Si vous laissez le libellé vide, la liste affiche cette valeur.',
   choiceValue: 'Valeur',
   choiceLabel: 'Texte affiché',
   choiceValueExample: 'ex. FR',
   choiceLabelExample: 'ex. France',
   addChoice: 'Ajouter une réponse',
   removeChoice: 'Retirer cette réponse',
-  listQuery: 'Quelle requête donne la liste ?',
+  listQuery: 'Requête de la liste',
   listQueryHint: 'Chaque réponse n’apparaît qu’une fois, même si la requête la donne sur plusieurs lignes.',
   noListQuery: 'Il faut d’abord une requête qui donne la liste. Créez-la dans « Jeux de données », puis revenez ici.',
   unread: '{name} (colonnes pas encore lues)',
-  valueColumn: 'Quelle colonne sert de réponse ?',
+  valueColumn: 'Colonne de la valeur',
   valueColumnHint: 'Souvent un code ou un numéro. Il va dans la requête.',
-  labelColumn: 'Quelle colonne montrer à la personne ?',
+  labelColumn: 'Colonne affichée',
   sameColumn: '(la même)',
-  after: 'Cette liste dépend-elle d’une autre réponse ?',
+  after: 'Dépend d’une autre réponse',
   afterHint: 'Par exemple, seulement les villes du pays choisi.',
   afterNo: 'Non',
   afterYes: 'Oui, de la réponse à « {name} »',
@@ -110,9 +112,9 @@ const en: typeof fr = {
   questionExample: 'e.g. Invoice number',
   examples: { string: 'e.g. Paris', integer: 'e.g. 14', decimal: 'e.g. 12.5', float: 'e.g. 12.5' },
   markIn: 'Replace the "?" of: {text}',
-  question: 'What should it ask?',
-  questionHint: 'What the person reads next to the box to fill in.',
-  type: 'What kind of answer?',
+  question: 'Question shown',
+  questionHint: 'This prompt appears beside the field. You can change it without renaming the parameter.',
+  type: 'Answer type',
   types: { string: 'Text', integer: 'Whole number', decimal: 'Decimal number', float: 'Floating point number', boolean: 'Yes or no', date: 'Date', dateTime: 'Date and time', time: 'Time' },
   shortTypes: { string: 'Text', integer: 'Integer', decimal: 'Decimal', float: 'Decimal', boolean: 'Yes/no', date: 'Date', dateTime: 'Date', time: 'Time' },
   test: 'Default answer (optional)',
@@ -136,25 +138,25 @@ const en: typeof fr = {
   loading: 'Reading the query…',
   editTitle: 'Change the parameter "{name}"',
   edit: 'Change the parameter',
-  how: 'How does the person answer?',
+  how: 'Answer mode',
   hows: { free: 'They type the answer', fixed: 'They choose from a list I write', query: 'They choose from a list read in the database', keep: 'Keep the current list (it uses a formula)' },
-  choices: 'What are the possible answers?',
-  choicesHint: 'The value goes to the query. The text shown is what the person reads: leave it empty when it is the same.',
+  choices: 'Possible answers',
+  choicesHint: 'The query uses the value. Leave the label blank to show that value in the list.',
   choiceValue: 'Value',
   choiceLabel: 'Text shown',
   choiceValueExample: 'e.g. FR',
   choiceLabelExample: 'e.g. France',
   addChoice: 'Add an answer',
   removeChoice: 'Remove this answer',
-  listQuery: 'Which query gives the list?',
+  listQuery: 'List query',
   listQueryHint: 'Each answer shows only once, even when the query gives it on several rows.',
   noListQuery: 'A query that gives the list is needed first. Create it in "Data Sets", then come back here.',
   unread: '{name} (columns not read yet)',
-  valueColumn: 'Which column is the answer?',
+  valueColumn: 'Value column',
   valueColumnHint: 'Often a code or a number. It goes to the query.',
-  labelColumn: 'Which column should the person see?',
+  labelColumn: 'Displayed column',
   sameColumn: '(the same)',
-  after: 'Does this list depend on another answer?',
+  after: 'Depends on another answer',
   afterHint: 'For example, only the cities of the chosen country.',
   afterNo: 'No',
   afterYes: 'Yes, on the answer to "{name}"',
@@ -207,14 +209,22 @@ const en: typeof fr = {
 
 export const parameterText = () => (document.documentElement.lang === 'en' ? en : fr);
 
+/** The names of the types in Eclipse BIRT, kept in English with the other Eclipse terms. */
+const eclipseTypes = { string: 'String', integer: 'Integer', decimal: 'Decimal', float: 'Float', boolean: 'Boolean', date: 'Date', dateTime: 'DateTime', time: 'Time' } as Record<string, string>;
+
+function typeText(): { types: Record<string, string>; shortTypes: Record<string, string> } {
+  if (document.documentElement.lang === 'en') return en;
+  return getSetting('eclipseTerms') === 'on' ? { types: eclipseTypes, shortTypes: eclipseTypes } : fr;
+}
+
 /** "string" is a word of programmers: the type as a person says it. Unknown ones keep their name. */
 export function valueTypeName(dataType: string | null | undefined): string {
   if (!dataType) return '';
-  return parameterText().types[dataType === 'date-time' ? 'dateTime' : dataType] ?? dataType;
+  return typeText().types[dataType === 'date-time' ? 'dateTime' : dataType] ?? dataType;
 }
 
 /** For a narrow row, where the name comes first. The tooltip has the whole name of the type. */
 export function shortTypeName(dataType: string | null | undefined): string {
   if (!dataType) return '';
-  return parameterText().shortTypes[dataType === 'date-time' ? 'dateTime' : dataType] ?? dataType;
+  return typeText().shortTypes[dataType === 'date-time' ? 'dateTime' : dataType] ?? dataType;
 }

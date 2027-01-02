@@ -36,7 +36,14 @@ final class RouteSupport {
 
         /** An ID between the two parts. The end may be empty. */
         Routes onId(String method, String start, String end, CallOnId call) {
-            return when(method, path -> path.startsWith(start) && path.endsWith(end), ex -> {
+            return when(method, path -> {
+                if (!path.startsWith(start) || !path.endsWith(end) || path.length() <= start.length() + end.length()) return false;
+                String id = path.substring(start.length(), path.length() - end.length());
+                for (int i = 0; i < id.length(); i++) {
+                    if (!Character.isDigit(id.charAt(i))) return false;
+                }
+                return true;
+            }, ex -> {
                 String path = ex.getRequestURI().getPath();
                 call.run(ex, parseId(path.substring(start.length(), path.length() - end.length())));
             });
