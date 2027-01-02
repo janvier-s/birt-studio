@@ -615,6 +615,13 @@ Here I only explain: nothing changes in your report. To change it, open an **Act
     aiWelcome: { start: 'What would you like to', accent: 'create or change?' },
     aiWelcomeHelp: { start: 'What would you like', accent: 'to understand?' },
     aiWelcomeHelpBadge: 'Read only: never modifies your BIRT',
+    aiModeBanner: {
+      reportRead: 'Act tab (paused)',
+      reportAsk: 'Edits your BIRT',
+      reportApply: 'Edits your BIRT',
+      help: 'Read only: answers without modifying your BIRT',
+      app: 'Developer mode: can edit BIRT Studio files and run commands',
+    },
     aiWelcomeHelpHint: 'A formula, an error, a button you cannot find? I answer without touching your BIRT.',
     aiWelcomeHint: 'I edit your BIRT for you: texts, tables, data, layout, and more.',
     aiWelcomeCards: {
@@ -1711,6 +1718,13 @@ Ici, je ne fais qu’expliquer : rien ne change dans votre BIRT. Pour le modifie
     aiWelcome: { start: 'Que voulez-vous', accent: 'créer ou changer ?' },
     aiWelcomeHelp: { start: 'Que voulez-vous', accent: 'comprendre ?' },
     aiWelcomeHelpBadge: 'Lecture seule : ne modifie jamais votre BIRT',
+    aiModeBanner: {
+      reportRead: 'Onglet Agir (en pause)',
+      reportAsk: 'Modifie votre BIRT',
+      reportApply: 'Modifie votre BIRT',
+      help: 'Lecture seule : répond sans modifier votre BIRT',
+      app: 'Mode Développeur : peut modifier BIRT Studio et lancer des commandes',
+    },
     aiWelcomeHelpHint: 'Une formule, une erreur, un bouton introuvable ? Je vous réponds sans toucher à votre BIRT.',
     aiWelcomeHint: 'Je modifie votre BIRT pour vous : textes, tableaux, données, mise en page, et plus encore.',
     aiWelcomeCards: {

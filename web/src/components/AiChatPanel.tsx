@@ -10,6 +10,7 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
   CircleHelp,
   Code,
   Eraser,
@@ -19,6 +20,7 @@ import {
   MessageSquareShare,
   MessagesSquare,
   MoreHorizontal,
+  Pencil,
   Plus,
   RefreshCw,
   Settings,
@@ -136,9 +138,36 @@ function savedMessages(tab: string): ChatMessage[] {
 }
 
 const MODE_LOOKS = {
-  report: { icon: <Sparkles aria-hidden />, chosenClass: 'bg-success/10 text-success', text: 'text-success' },
-  help: { icon: <CircleHelp aria-hidden />, chosenClass: 'bg-kind-text/15 text-kind-text', text: 'text-kind-text' },
-  app: { icon: <Code aria-hidden />, chosenClass: 'bg-warning/15 text-warning', text: 'text-warning' },
+  report: {
+    icon: <Pencil aria-hidden />,
+    chosenClass: 'bg-success text-background shadow-xs',
+    text: 'text-success',
+    tabBar: 'after:bg-success',
+    strip: 'border-success/25 bg-success/[0.08] text-success',
+    composer: 'border-success/40 bg-success/[0.025] focus-within:border-success',
+    footer: 'border-success/25 bg-success/[0.03]',
+    sendBtn: 'bg-success text-background hover:bg-success/90 disabled:bg-fill disabled:text-muted-foreground',
+  },
+  help: {
+    icon: <CircleHelp aria-hidden />,
+    chosenClass: 'bg-kind-text text-background shadow-xs',
+    text: 'text-kind-text',
+    tabBar: 'after:bg-kind-text',
+    strip: 'border-kind-text/25 bg-kind-text/[0.09] text-kind-text',
+    composer: 'border-kind-text/45 bg-kind-text/[0.03] focus-within:border-kind-text',
+    footer: 'border-kind-text/25 bg-kind-text/[0.035]',
+    sendBtn: 'bg-kind-text text-background hover:bg-kind-text/90 disabled:bg-fill disabled:text-muted-foreground',
+  },
+  app: {
+    icon: <Code aria-hidden />,
+    chosenClass: 'bg-warning text-background shadow-xs',
+    text: 'text-warning',
+    tabBar: 'after:bg-warning',
+    strip: 'border-warning/30 bg-warning/[0.10] text-warning',
+    composer: 'border-warning/45 bg-warning/[0.03] focus-within:border-warning',
+    footer: 'border-warning/30 bg-warning/[0.035]',
+    sendBtn: 'bg-warning text-background hover:bg-warning/90 disabled:bg-fill disabled:text-muted-foreground',
+  },
 };
 
 /** What the card of the changes does not say */
@@ -215,7 +244,7 @@ export function AiChatPanel({ insert, onInserted, reportXml, ...props }: Props) 
           const chosen = tab.id === active;
           const look = MODE_LOOKS[modeOf(tab)];
           return (
-            <div key={tab.id} data-chat-tab-open={chosen || undefined} className={cn('group/tab relative flex h-7 min-w-16 items-center rounded-control', chosen ? 'text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full after:bg-primary' : 'text-muted-foreground hover:bg-fill hover:text-foreground')}>
+            <div key={tab.id} data-chat-tab-open={chosen || undefined} className={cn('group/tab relative flex h-7 min-w-16 items-center rounded-control', chosen ? cn('text-foreground after:absolute after:inset-x-0 after:-bottom-1 after:h-[3px] after:rounded-full', look.tabBar) : 'text-muted-foreground hover:bg-fill hover:text-foreground')}>
               <button
                 type="button"
                 aria-label={`${t.aiCloseTab} : ${titleOf(tab)}`}
@@ -1100,11 +1129,24 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
   const modeNames = { report: t.aiModeReport, help: t.aiModeHelp, app: t.aiModeApp };
   const headed = (group: string, entries: MenuEntry[]) => entries.map((e, i) => (i ? e : { ...e, group }));
   const levelNames = { read: t.aiLevelRead, ask: t.aiLevelAsk, apply: t.aiLevelApply };
+  const levelShortNames = { read: t.aiLevelRead, ask: t.aiLevelAskShort, apply: t.aiLevelApplyShort };
   const levelHints = { read: t.aiLevelReadHint, ask: t.aiLevelAskHint, apply: t.aiLevelApplyHint };
   // Help never changes anything; Developer mode never touches the report
   const level: AiLevel = mode === 'help' ? 'read' : settings.reportLevel;
   // Closed, with a question, or open: the shield tells the choice without words
   const LevelIcon = { read: ShieldOff, ask: ShieldQuestion, apply: ShieldCheck }[level];
+  const modeLook = MODE_LOOKS[mode];
+  const BannerIcon = mode === 'help' ? ShieldOff : mode === 'app' ? AlertTriangle : LevelIcon;
+  const bannerText =
+    mode === 'help'
+      ? t.aiModeBanner.help
+      : mode === 'app'
+        ? t.aiModeBanner.app
+        : level === 'read'
+          ? t.aiModeBanner.reportRead
+          : level === 'ask'
+            ? t.aiModeBanner.reportAsk
+            : t.aiModeBanner.reportApply;
   const modes: ChatMode[] = ['report', 'help', ...(settings.appMode ? (['app'] as const) : [])];
   /** What the AI may do to the report. The other modes leave no choice. */
   const levelEntries: MenuEntry[] = headed(t.aiLevel, LEVELS.map((l) => ({ id: `level:${l}`, label: levelNames[l], hint: levelHints[l], checked: level === l, onSelect: () => void saveSettings({ reportLevel: l }) })));
@@ -1162,31 +1204,48 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
           }
         />
       </div>
-      <div className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2">
-        <div className="min-w-0">
-          {others.length > 0 && (
-            <span className="flex min-w-0 items-center gap-1.5 pl-1 text-detail text-muted-foreground" title={t.aiSeesChats(others.map((o) => o.title).join(', '))}>
-              <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" />
-              <span aria-hidden>{others.length}</span>
-              <span className="sr-only">{t.aiSeesChats(others.map((o) => o.title).join(', '))}</span>
-            </span>
-          )}
-        </div>
+      <div className="flex shrink-0 items-center gap-1.5 px-2 py-1.5">
+        {others.length > 0 && (
+          <span className="flex shrink-0 items-center gap-1 pl-0.5 text-detail text-muted-foreground" title={t.aiSeesChats(others.map((o) => o.title).join(', '))}>
+            <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-link" />
+            <span aria-hidden>{others.length}</span>
+            <span className="sr-only">{t.aiSeesChats(others.map((o) => o.title).join(', '))}</span>
+          </span>
+        )}
         <SegmentedControl
-          compact
+          equal
+          compact={modes.length > 2}
           label={t.aiMode}
           value={mode}
           onValueChange={changeMode}
           options={modes.map((m) => ({ value: m, label: modeNames[m], tooltip: modeHints[m], icon: MODE_LOOKS[m].icon, chosenClass: MODE_LOOKS[m].chosenClass }))}
-          className="border border-border bg-transparent"
+          className="min-w-0 flex-1 border border-border bg-fill/70"
         />
-        <div className="flex justify-end">
-          {messages.length > 0 && (
-            <IconButton label={`${keepHistory === 'on' ? t.aiClearKept : t.aiClear} (/${lang === 'fr' ? 'effacer' : 'clear'})`} onClick={clearChat}>
-              <Eraser aria-hidden />
-            </IconButton>
-          )}
-        </div>
+        {messages.length > 0 && (
+          <IconButton label={`${keepHistory === 'on' ? t.aiClearKept : t.aiClear} (/${lang === 'fr' ? 'effacer' : 'clear'})`} onClick={clearChat}>
+            <Eraser aria-hidden />
+          </IconButton>
+        )}
+      </div>
+      <div role="note" className={cn('flex min-h-8 shrink-0 items-center gap-2 border-y px-3 py-1 text-detail font-medium leading-snug transition-colors', modeLook.strip)}>
+        <BannerIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{bannerText}</span>
+        {mode === 'report' && (
+          <PickMenu
+            side="bottom"
+            align="end"
+            className={cn(
+              'h-6 shrink-0 rounded-full border px-2 text-detail font-medium [&_svg]:size-3',
+              level === 'apply'
+                ? 'border-warning/40 bg-warning/10 text-warning hover:bg-warning/15 hover:text-warning'
+                : 'border-success/35 bg-background/70 text-success hover:bg-background hover:text-success',
+            )}
+            label={levelShortNames[level]}
+            chevron={<ChevronDown aria-hidden className="opacity-70" />}
+            title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`}
+            entries={levelEntries}
+          />
+        )}
       </div>
 
       {showHistory && (
@@ -1441,7 +1500,7 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
       />
 
       {/* Message box */}
-      <div hidden={needsSetup} className="relative mx-3 shrink-0 rounded-dialog border border-border bg-raised p-2 shadow-sm focus-within:border-ring">
+      <div hidden={needsSetup} className={cn('relative mx-3 shrink-0 rounded-dialog border p-2 shadow-sm transition-colors', modeLook.composer)}>
         {commands.length > 0 && (
           <div
             ref={listRef}
@@ -1566,16 +1625,12 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
             />
             {mode !== 'app' && <AttachButton onFiles={addFiles} t={t} />}
             {canWeb && <WebGlobe on={webOn} wanted={Boolean(toRepeat)} disabled={!canSend} onClick={() => void clickGlobe()} t={t} />}
-            {/* Always in sight, whatever the width */}
-            {mode === 'report' && (
-              <PickMenu className="h-8 shrink-0 px-2 [&_svg]:size-4 @max-[22rem]:[&>span]:hidden" icon={<LevelIcon aria-hidden className={cn(level === 'apply' && 'text-warning')} />} label={t.aiLevel} title={`${t.aiLevel} : ${levelNames[level]}. ${levelHints[level]}`} entries={levelEntries} />
-            )}
           </div>
 
           <div className="ml-auto flex shrink-0 items-center">
           <VoiceButton voice={voice} t={t} />
           {streaming && (input.trim() || refs.some((r) => r.note)) && (
-            <Button variant="primary" size="icon" className="mr-1 size-8 rounded-full" onClick={submit} disabled={attached.reading.length > 0} aria-label={previewExtrasText().queue.add} title={previewExtrasText().queue.add}>
+            <Button variant="primary" size="icon" className={cn('mr-1 size-8 rounded-full', modeLook.sendBtn)} onClick={submit} disabled={attached.reading.length > 0} aria-label={previewExtrasText().queue.add} title={previewExtrasText().queue.add}>
               <ArrowUp aria-hidden />
             </Button>
           )}
@@ -1587,7 +1642,7 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
             <Button
               variant="primary"
               size="icon"
-              className="size-8 rounded-full"
+              className={cn('size-8 rounded-full', modeLook.sendBtn)}
               onClick={submit}
               disabled={(!input.trim() && !refs.some((r) => r.note)) || attached.reading.length > 0 || (!canSend && !matchesChatCommand)}
               aria-label={t.aiSend}
@@ -1601,7 +1656,7 @@ function ChatView({ report, diagnostics, selectedId, onSettings, reportName, rep
       </div>
 
       {/* What the message is about: the whole report, and what the user adds */}
-      <div hidden={needsSetup} className="mx-[22px] mb-3 flex h-9 shrink-0 items-center gap-1.5 rounded-b-[14px] border border-t-0 border-border pl-3 pr-1.5 text-[12.5px] text-muted-foreground">
+      <div hidden={needsSetup} className={cn('mx-[22px] mb-3 flex h-9 shrink-0 items-center gap-1.5 rounded-b-[14px] border border-t-0 pl-3 pr-1.5 text-[12.5px] text-muted-foreground transition-colors', modeLook.footer)}>
         <span className="flex shrink-0 items-center gap-1.5" title={t.aiSeesReport}>
           <FileText aria-hidden className="size-3.5" />
           {t.aiWholeReport}

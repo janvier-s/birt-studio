@@ -13,7 +13,7 @@ export interface SegmentedOption<Value extends string> {
 }
 
 /** A choice between 2 to 6 options. Arrows, Home and End move the choice. */
-export function SegmentedControl<Value extends string>({ value, onValueChange, options, label, className, compact, disabled }: {
+export function SegmentedControl<Value extends string>({ value, onValueChange, options, label, className, compact, equal, disabled }: {
   value: Value;
   onValueChange: (value: Value) => void;
   options: readonly SegmentedOption<Value>[];
@@ -21,6 +21,8 @@ export function SegmentedControl<Value extends string>({ value, onValueChange, o
   className?: string;
   /** In a narrow container (`@container`), only the chosen option keeps its text */
   compact?: boolean;
+  /** Every option takes an equal share of the control width */
+  equal?: boolean;
   disabled?: boolean;
 }) {
   const items = useRef<(HTMLButtonElement | null)[]>([]);
@@ -61,13 +63,14 @@ export function SegmentedControl<Value extends string>({ value, onValueChange, o
             onClick={() => onValueChange(option.value)}
             className={cn(
               'flex h-6 items-center gap-1.5 rounded-full px-2.5 text-dense font-medium transition-colors [&_svg]:size-3.5',
+              equal && 'h-7 min-w-0 flex-1 justify-center',
               disabled ? 'cursor-default' : 'cursor-pointer',
               checked ? (option.chosenClass ?? 'bg-primary text-primary-foreground') : 'text-muted-foreground hover:text-foreground',
               FOCUS_RING,
             )}
           >
             {option.icon}
-            <span className={cn(compact && !checked && 'hidden @[30rem]:inline')}>{option.label}</span>
+            <span className={cn('truncate', compact && !checked && 'hidden @[30rem]:inline')}>{option.label}</span>
           </button>
         );
         return option.tooltip ? <Tooltip key={option.value} label={option.tooltip}>{item}</Tooltip> : item;

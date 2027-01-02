@@ -1,6 +1,6 @@
 import { Button } from '../ui/button';
 import { cn, FOCUS_RING } from '../../lib/cn';
-import { Building2, ClipboardCheck, CircleHelp, Lightbulb, Pencil, Search, ShieldOff, Sparkles, Wrench } from 'lucide-react';
+import { Building2, ClipboardCheck, CircleHelp, Lightbulb, Pencil, Search, Sparkles, Wrench } from 'lucide-react';
 import type { Lang, Messages } from '../../i18n';
 import { axelorText } from '../../lib/axelor-mode';
 import { COMMANDS, type ChatMode } from '../../lib/slash-commands';
@@ -24,33 +24,28 @@ interface Props {
 export function ChatWelcome({ mode, t, lang, sharing, tabCount, axelor, hasRefs, canSend, send, showAbilities, showIdeas, modeQuickPrompts }: Props) {
   const welcome = mode === 'help' ? t.aiWelcomeHelp : t.aiWelcome;
   const { audit } = axelorText(lang);
+  const accentText = mode === 'help' ? 'text-kind-text' : mode === 'app' ? 'text-warning' : 'text-success';
   return (
     <div className="flex min-h-full flex-col justify-center gap-3">
       <div className="space-y-1.5 text-center">
         <Mascot className="mx-auto mb-3 w-[90px] [@media(max-height:700px)]:w-16" />
         <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight text-foreground">
           {welcome.start}{' '}
-          <span className="bg-gradient-to-r from-foreground via-link to-link bg-clip-text text-transparent">{welcome.accent}</span>
+          <span className={accentText}>{welcome.accent}</span>
         </h2>
         <p className="mx-auto max-w-80 text-balance text-dense text-muted-foreground">{mode === 'app' ? t.aiAppIntroDesc : mode === 'help' ? t.aiWelcomeHelpHint : t.aiWelcomeHint}</p>
         {mode !== 'app' && sharing && tabCount > 1 && (
           <p className="mx-auto max-w-80 text-balance text-dense text-muted-foreground">{t.aiTabsTalk}</p>
         )}
       </div>
-      {mode === 'help' && (
-        <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-kind-text/25 bg-kind-text/10 px-2.5 py-1 text-detail font-medium text-kind-text">
-          <ShieldOff aria-hidden className="size-3.5 shrink-0" />
-          <span>{t.aiWelcomeHelpBadge}</span>
-        </div>
-      )}
       {mode !== 'app' && (
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="outline" size="sm" className="rounded-full px-3" onClick={showAbilities}>
-            <Sparkles aria-hidden className="text-link" />
+            <Sparkles aria-hidden className={accentText} />
             {t.aiAbilities.button}
           </Button>
           <Button variant="outline" size="sm" className="rounded-full px-3" onClick={showIdeas}>
-            <Lightbulb aria-hidden className="text-link" />
+            <Lightbulb aria-hidden className={accentText} />
             {t.aiAbilities.ideas.button}
           </Button>
         </div>
@@ -84,7 +79,7 @@ export function ChatWelcome({ mode, t, lang, sharing, tabCount, axelor, hasRefs,
                   'focus-visible:-outline-offset-2',
                 )}
               >
-                <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', mode === 'help' ? 'text-kind-text' : 'text-link')} />
+                <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', accentText)} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-dense font-medium text-foreground">{label}</span>
                   <span className="mt-0.5 block text-detail leading-snug text-muted-foreground">{hint}</span>
